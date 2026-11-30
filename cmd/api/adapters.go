@@ -131,8 +131,6 @@ func toParticipation(m challenge.UserChallenge) (activity.Participation, error) 
 		EndsAt:      m.EndsAt,
 		Location:    loc,
 		Factors:     m.Factors,
-		Reference:   m.Reference,
-		Exercise:    m.Exercise,
 	}, m.Membership), nil
 }
 

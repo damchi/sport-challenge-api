@@ -135,23 +135,24 @@ func TestCreateActivityRecords(t *testing.T) {
 	}
 }
 
-// The repetitions are shown as entered, sorted by exercise; an exercise no
-// challenge offers answers 422 unknown_exercise (SC-API-216).
-func TestCreateActivityRepetitions(t *testing.T) {
-	c1 := challengeOf(t, "8a0c2f4e-1b3d-4e5f-9a7b-6c8d0e2f4a6b")
-	c1.Reference, c1.Exercise = "crossfit", "wall_ball"
-	c2 := c1
-	c2.Exercise = "burpee"
-	svc := newService(t, &fakeRepository{}, fakeParticipations{challenges: []Participation{c1, c2}})
-	body := `{"sport_code":"crossfit","started_at":"2026-06-10T11:00:00Z","duration_seconds":1500,"repetitions":[{"exercise":"wall_ball","repetitions":40},{"exercise":"burpee","repetitions":0}]}`
-	rec, out := postActivity(t, svc, body, nil)
-	want := []any{map[string]any{"exercise": "burpee", "repetitions": 0.0}, map[string]any{"exercise": "wall_ball", "repetitions": 40.0}}
-	if rec.Code != http.StatusCreated || !reflect.DeepEqual(out["repetitions"], want) {
-		t.Fatalf("got %d %v, want 201 with %v", rec.Code, out["repetitions"], want)
+// A body with repetitions answers 400 validation_failed, at the creation as
+// at a change: the contract takes them no more (SC-API-248).
+func TestActivityRepetitionsRefused(t *testing.T) {
+	repo := &fakeRepository{stored: map[string]Activity{activityID: storedRun(t)}}
+	svc := newService(t, repo, fakeParticipations{challenges: []Participation{challengeOf(t, "c1")}})
+	body := `{"sport_code":"crossfit","started_at":"2026-06-10T11:00:00Z","duration_seconds":1500,"repetitions":[{"exercise":"burpee","repetitions":40}]}`
+	for _, method := range []string{http.MethodPost, http.MethodPatch} {
+		target := "/api/v1/activities"
+		if method == http.MethodPatch {
+			target = activityTarget
+		}
+		rec, out := serve(t, svc, method, target, body, nil)
+		if rec.Code != http.StatusBadRequest || errorCode(out) != "validation_failed" {
+			t.Fatalf("%s: got %d %v, want 400 validation_failed", method, rec.Code, out)
+		}
 	}
-	rec, out = postActivity(t, svc, strings.Replace(body, `"burpee"`, `"thruster"`, 1), nil)
-	if e, _ := out["error"].(map[string]any); rec.Code != http.StatusUnprocessableEntity || e["code"] != "unknown_exercise" {
-		t.Fatalf("got %d %v, want 422 unknown_exercise", rec.Code, out)
+	if repo.recorded != nil || repo.updated != nil {
+		t.Fatal("written despite the refusal")
 	}
 }
 
@@ -447,51 +448,6 @@ func TestListMyActivities(t *testing.T) {
 	}
 }
 
-// A change replaces the repetitions, shown sorted by exercise; an exercise
-// neither on the activity nor offered answers 422 unknown_exercise
-// (SC-API-221).
-func TestUpdateActivityRepetitions(t *testing.T) {
-	c1 := challengeOf(t, "8a0c2f4e-1b3d-4e5f-9a7b-6c8d0e2f4a6b")
-	c1.Reference, c1.Exercise = "crossfit", "wall_ball"
-	c2 := c1
-	c2.Exercise = "burpee"
-	repo := &fakeRepository{stored: map[string]Activity{activityID: storedRun(t)}}
-	svc := newService(t, repo, fakeParticipations{challenges: []Participation{c1, c2}})
-	body := `{"sport_code":"crossfit","started_at":"2026-06-10T11:00:00Z","duration_seconds":1500,"repetitions":[{"exercise":"wall_ball","repetitions":40},{"exercise":"burpee","repetitions":0}]}`
-	rec, out := serve(t, svc, http.MethodPatch, activityTarget, body, nil)
-	want := []any{map[string]any{"exercise": "burpee", "repetitions": 0.0}, map[string]any{"exercise": "wall_ball", "repetitions": 40.0}}
-	if rec.Code != http.StatusOK || !reflect.DeepEqual(out["repetitions"], want) {
-		t.Fatalf("got %d %v, want 200 with %v", rec.Code, out["repetitions"], want)
-	}
-	rec, out = serve(t, svc, http.MethodPatch, activityTarget, strings.Replace(body, `"burpee"`, `"thruster"`, 1), nil)
-	if rec.Code != http.StatusUnprocessableEntity || errorCode(out) != "unknown_exercise" {
-		t.Fatalf("got %d %v, want 422 unknown_exercise", rec.Code, out)
-	}
-}
-
-// The list shows the repetitions of an activity; one without has no field.
-func TestListMyActivitiesRepetitions(t *testing.T) {
-	session := storedRun(t)
-	session.SportCode, session.DistanceMeters = "crossfit", nil
-	session.Repetitions = []Repetitions{{Exercise: "air_squat", Count: 20}, {Exercise: "burpee", Count: 30}}
-	plain := storedRun(t)
-	plain.ID = "5f1e7c1a-0000-4000-8000-000000000003"
-	svc := newService(t, &fakeRepository{listing: []Activity{session, plain}}, fakeParticipations{})
-	rec, body := serve(t, svc, http.MethodGet, "/api/v1/me/activities", "", nil)
-	items, _ := body["items"].([]any)
-	if rec.Code != http.StatusOK || len(items) != 2 {
-		t.Fatalf("got %d %v, want 200 with two items", rec.Code, body)
-	}
-	first, _ := items[0].(map[string]any)
-	want := []any{map[string]any{"exercise": "air_squat", "repetitions": 20.0}, map[string]any{"exercise": "burpee", "repetitions": 30.0}}
-	if !reflect.DeepEqual(first["repetitions"], want) {
-		t.Fatalf("repetitions %v, want %v", first["repetitions"], want)
-	}
-	if second, _ := items[1].(map[string]any); second["repetitions"] != nil {
-		t.Fatalf("item %v, want no repetitions field", second)
-	}
-}
-
 func TestListMyActivitiesRefusals(t *testing.T) {
 	noDate, err := httpx.EncodeCursor(Position{ID: activityID})
 	if err != nil {
@@ -611,11 +567,10 @@ const challengeActivities = "/api/v1/challenges/8a0c2f4e-1b3d-4e5f-9a7b-6c8d0e2f
 func TestListChallengeActivities(t *testing.T) {
 	c1 := challengeOf(t, "8a0c2f4e-1b3d-4e5f-9a7b-6c8d0e2f4a6b")
 	run := storedRun(t)
-	// Repetitions of an exercise c1 does not offer: shown all the same.
-	run.UserID, run.Repetitions = participant, []Repetitions{{Exercise: "wall_ball", Count: 12}}
-	plain := run
-	plain.Repetitions = nil
-	repo := &fakeRepository{listing: []Activity{run, plain}}
+	run.UserID = participant
+	older := run
+	older.ID = "5f1e7c1a-0000-4000-8000-000000000003"
+	repo := &fakeRepository{listing: []Activity{run, older}}
 	pseudo := "lea"
 	profiles := fakeProfiles{names: map[string]Name{participant: {Pseudo: &pseudo}}}
 	var asked scopeCall
@@ -636,14 +591,6 @@ func TestListChallengeActivities(t *testing.T) {
 	want := map[string]any{"id": participant, "pseudo": pseudo, "first_name": nil, "last_name": nil, "avatar": nil}
 	if !reflect.DeepEqual(first["user"], want) {
 		t.Fatalf("user %v, want %v", first["user"], want)
-	}
-	if reps := []any{map[string]any{"exercise": "wall_ball", "repetitions": 12.0}}; !reflect.DeepEqual(first["repetitions"], reps) {
-		t.Fatalf("repetitions %v, want %v", first["repetitions"], reps)
-	}
-	// Without repetitions, no field.
-	_, body = serve(t, svc, http.MethodGet, challengeActivities, "", nil)
-	if items, _ := body["items"].([]any); len(items) != 2 || items[1].(map[string]any)["repetitions"] != nil {
-		t.Fatalf("items %v, want the second without repetitions", body["items"])
 	}
 }
 

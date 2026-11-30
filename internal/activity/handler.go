@@ -303,32 +303,7 @@ func toDraft(b api.ActivityCreate) Draft {
 		DurationSeconds:     b.DurationSeconds,
 		DistanceMeters:      b.DistanceMeters,
 		ElevationGainMeters: b.ElevationGainMeters,
-		Repetitions:         RepetitionsOf(b.Repetitions),
 	}
-}
-
-// APIRepetitions are reps in their contract form, nil (left out) for none.
-func APIRepetitions(reps []Repetitions) *[]api.ActivityRepetitions {
-	if len(reps) == 0 {
-		return nil
-	}
-	out := make([]api.ActivityRepetitions, len(reps))
-	for i, r := range reps {
-		out[i] = api.ActivityRepetitions{Exercise: r.Exercise, Repetitions: r.Count}
-	}
-	return &out
-}
-
-// RepetitionsOf reads the repetitions of the contract, nil when left out.
-func RepetitionsOf(in *[]api.ActivityRepetitions) []Repetitions {
-	if in == nil {
-		return nil
-	}
-	out := make([]Repetitions, len(*in))
-	for i, r := range *in {
-		out[i] = Repetitions{Exercise: r.Exercise, Count: r.Repetitions}
-	}
-	return out
 }
 
 func toAPI(rec Recorded) (api.Activity, error) {
@@ -352,7 +327,6 @@ func toAPI(rec Recorded) (api.Activity, error) {
 		v := Speed(*rec.DistanceMeters, rec.DurationSeconds)
 		out.SpeedMps, out.PaceSecondsPerKm = &v.MetersPerSecond, &v.SecondsPerKilometer
 	}
-	out.Repetitions = APIRepetitions(rec.Repetitions)
 	for _, c := range rec.Contributions {
 		cid, err := uuid.Parse(c.ChallengeID)
 		if err != nil {
@@ -392,7 +366,6 @@ func toChallengeActivity(it Authored) (api.ChallengeActivity, error) {
 		PaceSecondsPerKm:    a.PaceSecondsPerKm,
 		Contributions:       a.Contributions,
 		Locked:              a.Locked,
-		Repetitions:         a.Repetitions,
 		User:                api.LeaderboardUser{Id: userID, Pseudo: it.Author.Pseudo, FirstName: it.Author.FirstName, LastName: it.Author.LastName},
 	}, nil
 }

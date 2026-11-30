@@ -53,7 +53,7 @@ var ErrRecordedBefore = errors.New("activity recorded before with this idempoten
 // account: the journal tells them apart. idempotencyKey, if any, is that of
 // the account, as for Record: an activity of userID recorded before with it
 // makes Write give ErrRecordedBefore, or 404 activity_not_found once
-// deleted, whatever draft is; its repetitions are checked as for Record.
+// deleted, whatever draft is.
 func (s *Service) AdminRecord(ctx context.Context, actor auth.Actor, userID string, idempotencyKey *string, draft Draft) (AdminWrite, error) {
 	draft, err := s.adminDraft(ctx, actor, draft)
 	if err != nil {
@@ -78,10 +78,8 @@ func (s *Service) AdminRecord(ctx context.Context, actor auth.Actor, userID stri
 	return AdminWrite{
 		Touched: Touched(ps, a.StartedAt),
 		Write: func(ctx context.Context) (AdminChange, error) {
-			// Checked on a creation only, as for Record: no week lock.
-			stored, created, err := s.repo.Record(ctx, a, func(context.Context) error {
-				return UnknownExerciseRefusal(a.SportCode, a.StartedAt, a.Repetitions, nil, ps)
-			})
+			// Nothing to decide: no week lock applies (anyActivity).
+			stored, created, err := s.repo.Record(ctx, a, func(context.Context) error { return nil })
 			if err != nil {
 				return AdminChange{}, storageError(err)
 			}
@@ -94,9 +92,9 @@ func (s *Service) AdminRecord(ctx context.Context, actor auth.Actor, userID stri
 }
 
 // AdminUpdate prepares the replacement of activity id with draft, as Update
-// replaces it, repetitions included: a missing or deleted activity, or that
-// of a deleted account, answers 404 activity_not_found. The challenges
-// touched are those of its current start and of the new one.
+// replaces it: a missing or deleted activity, or that of a deleted account,
+// answers 404 activity_not_found. The challenges touched are those of its
+// current start and of the new one.
 func (s *Service) AdminUpdate(ctx context.Context, actor auth.Actor, id string, draft Draft) (AdminWrite, error) {
 	draft, err := s.adminDraft(ctx, actor, draft)
 	if err != nil {
@@ -107,9 +105,6 @@ func (s *Service) AdminUpdate(ctx context.Context, actor auth.Actor, id string, 
 		return AdminWrite{}, err
 	}
 	a := draftActivity(draft)
-	if err := UnknownExerciseRefusal(a.SportCode, a.StartedAt, a.Repetitions, current.Repetitions, ps); err != nil {
-		return AdminWrite{}, err
-	}
 	return AdminWrite{
 		Touched: Touched(ps, current.StartedAt, a.StartedAt),
 		Write: func(ctx context.Context) (AdminChange, error) {
@@ -226,21 +221,7 @@ func journalFields(a Activity) map[string]any {
 		"duration_seconds":      a.DurationSeconds,
 		"distance_meters":       deref(a.DistanceMeters),
 		"elevation_gain_meters": deref(a.ElevationGainMeters),
-		"repetitions":           repetitionCounts(a.Repetitions),
 	}
-}
-
-// repetitionCounts are the repetitions of reps by exercise, as the journal
-// keeps them; nil for none.
-func repetitionCounts(reps []Repetitions) any {
-	if len(reps) == 0 {
-		return nil
-	}
-	out := make(map[string]int, len(reps))
-	for _, r := range reps {
-		out[r.Exercise] = r.Count
-	}
-	return out
 }
 
 // changedFields keeps the fields of before and after whose values differ.
