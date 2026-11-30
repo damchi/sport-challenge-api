@@ -89,9 +89,13 @@ func newFakeRepo(cs ...Challenge) *fakeRepo {
 	return &fakeRepo{challenges: cs, closed: map[string][]int{}, recorded: map[string][]scoring.Eliminated{}, closedAt: map[string]time.Time{}, snapshots: map[string][]Snapshot{}}
 }
 
-func (f *fakeRepo) ClosableChallenges(context.Context, time.Time) ([]Challenge, error) {
+func (f *fakeRepo) ClosableChallenges(context.Context, time.Time) ([]string, error) {
 	f.loads++
-	return f.challenges, nil
+	ids := make([]string, len(f.challenges))
+	for i, c := range f.challenges {
+		ids[i] = c.ID
+	}
+	return ids, nil
 }
 
 func (f *fakeRepo) ClosedWeeks(_ context.Context, id string) ([]int, error) {
@@ -115,15 +119,15 @@ func (f *fakeRepo) CloseWeek(_ context.Context, c Challenge, week int, at time.T
 
 // EndedChallenges and SaveSnapshots keep the snapshots in memory, as the
 // database does: a challenge with snapshots is no longer listed.
-func (f *fakeRepo) EndedChallenges(_ context.Context, now time.Time) ([]EndedChallenge, error) {
+func (f *fakeRepo) EndedChallenges(_ context.Context, now time.Time) ([]string, error) {
 	f.loads++
-	var out []EndedChallenge
+	var ids []string
 	for _, c := range f.ended {
 		if _, done := f.snapshots[c.ID]; !done && !now.Before(c.EndsAt) {
-			out = append(out, c)
+			ids = append(ids, c.ID)
 		}
 	}
-	return out, nil
+	return ids, nil
 }
 
 func (f *fakeRepo) SaveSnapshots(_ context.Context, id string, at time.Time, snapshots []Snapshot, last LastWeek) (bool, error) {
@@ -746,8 +750,12 @@ func TestFinalizeChallenges(t *testing.T) {
 // does that read the listing just before another one finalized.
 type staleRepo struct{ *fakeRepo }
 
-func (s staleRepo) EndedChallenges(context.Context, time.Time) ([]EndedChallenge, error) {
-	return s.ended, nil
+func (s staleRepo) EndedChallenges(context.Context, time.Time) ([]string, error) {
+	ids := make([]string, len(s.ended))
+	for i, c := range s.ended {
+		ids[i] = c.ID
+	}
+	return ids, nil
 }
 
 func TestEliminationSettings(t *testing.T) {

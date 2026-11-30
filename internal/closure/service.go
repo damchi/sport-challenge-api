@@ -25,18 +25,18 @@ type repository interface {
 	// AwaitActivityWrites waits for the end of every activity write that
 	// checked the lock of its weeks before it was called (db.AwaitWeekWrites).
 	AwaitActivityWrites(ctx context.Context) error
-	// ClosableChallenges lists the challenges not deleted and started at now
-	// that still have a week to close before the last one.
-	ClosableChallenges(ctx context.Context, now time.Time) ([]Challenge, error)
+	// ClosableChallenges lists the ids of the challenges not deleted and
+	// started at now that still have a week to close before the last one.
+	ClosableChallenges(ctx context.Context, now time.Time) ([]string, error)
 	// ClosedWeeks gives the numbers of the weeks of the challenge already closed.
 	ClosedWeeks(ctx context.Context, challengeID string) ([]int, error)
 	// CloseWeek records, in one transaction, the closure of a week and the
 	// eliminations of that week. It reports false, and records nothing, when
 	// the week was already closed (by a run at the same time).
 	CloseWeek(ctx context.Context, c Challenge, week int, closedAt time.Time, eliminated []scoring.Eliminated) (bool, error)
-	// EndedChallenges lists the challenges not deleted that are over at now
-	// and have no result snapshot.
-	EndedChallenges(ctx context.Context, now time.Time) ([]EndedChallenge, error)
+	// EndedChallenges lists the ids of the challenges not deleted that are
+	// over at now and have no result snapshot.
+	EndedChallenges(ctx context.Context, now time.Time) ([]string, error)
 	// SaveSnapshots records the snapshots of a challenge and the closure of
 	// its last week in one transaction. It reports false, and records
 	// nothing, when they were already taken (by a run at the same time). It
@@ -118,7 +118,7 @@ func (s *Service) CloseWeeks(ctx context.Context) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	challenges, err := s.repo.ClosableChallenges(ctx, now)
+	ids, err := s.repo.ClosableChallenges(ctx, now)
 	if err != nil {
 		return Result{}, err
 	}
@@ -127,10 +127,10 @@ func (s *Service) CloseWeeks(ctx context.Context) (Result, error) {
 	// now was read before the lock of each challenge, unlike Recompute: an
 	// earlier instant locks no more weeks, and the writes that checked
 	// against it were awaited (s.now).
-	for _, listed := range challenges {
+	for _, id := range ids {
 		var weeks, eliminations int
 		err := s.repo.WithWeeksShared(ctx, func(ctx context.Context) error {
-			c, ok, err := s.reread(ctx, listed.ID)
+			c, ok, err := s.reread(ctx, id)
 			if err != nil || !ok {
 				return err
 			}
@@ -151,8 +151,8 @@ func (s *Service) CloseWeeks(ctx context.Context) (Result, error) {
 			result.Challenges++
 		}
 		if err != nil {
-			s.logger.Error("close weeks", slog.String("challenge_id", listed.ID), slog.String("error", err.Error()))
-			errs = append(errs, fmt.Errorf("challenge %s: %w", listed.ID, err))
+			s.logger.Error("close weeks", slog.String("challenge_id", id), slog.String("error", err.Error()))
+			errs = append(errs, fmt.Errorf("challenge %s: %w", id, err))
 		}
 	}
 	return result, errors.Join(errs...)
@@ -337,16 +337,16 @@ func (s *Service) FinalizeChallenges(ctx context.Context) (FinalizeResult, error
 	if err != nil {
 		return FinalizeResult{}, err
 	}
-	challenges, err := s.repo.EndedChallenges(ctx, now)
+	ids, err := s.repo.EndedChallenges(ctx, now)
 	if err != nil {
 		return FinalizeResult{}, err
 	}
 	var result FinalizeResult
 	var errs []error
-	for _, listed := range challenges {
+	for _, id := range ids {
 		var done bool
 		err := s.repo.WithWeeksShared(ctx, func(ctx context.Context) error {
-			c, ok, err := s.reread(ctx, listed.ID)
+			c, ok, err := s.reread(ctx, id)
 			if err != nil || !ok {
 				return err
 			}
@@ -360,8 +360,8 @@ func (s *Service) FinalizeChallenges(ctx context.Context) (FinalizeResult, error
 			result.Challenges++
 		}
 		if err != nil {
-			s.logger.Error("finalize challenge", slog.String("challenge_id", listed.ID), slog.String("error", err.Error()))
-			errs = append(errs, fmt.Errorf("challenge %s: %w", listed.ID, err))
+			s.logger.Error("finalize challenge", slog.String("challenge_id", id), slog.String("error", err.Error()))
+			errs = append(errs, fmt.Errorf("challenge %s: %w", id, err))
 		}
 	}
 	return result, errors.Join(errs...)
