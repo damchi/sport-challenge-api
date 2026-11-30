@@ -1,6 +1,6 @@
 ---
 name: new-module
-description: Crée un nouveau module métier dans internal/ du backend Sport Challenge (handler, service, repository, modèle, tests, câblage). À utiliser quand on dit « ajoute un module », « crée le module X », « nouveau domaine ».
+description: Crée un nouveau module métier dans internal/ du backend Olympish (handler, service, repository, modèle, tests, câblage). À utiliser quand on dit « ajoute un module », « crée le module X », « nouveau domaine ».
 ---
 
 # Créer un module `internal/<nom>`

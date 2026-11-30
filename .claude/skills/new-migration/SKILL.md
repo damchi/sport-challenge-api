@@ -1,6 +1,6 @@
 ---
 name: new-migration
-description: Crée ou modifie le schéma PostgreSQL du backend Sport Challenge avec golang-migrate. À utiliser quand on dit « ajoute une table », « ajoute une colonne », « crée une migration », « change le schéma », « ajoute un index ».
+description: Crée ou modifie le schéma PostgreSQL du backend Olympish avec golang-migrate. À utiliser quand on dit « ajoute une table », « ajoute une colonne », « crée une migration », « change le schéma », « ajoute un index ».
 ---
 
 # Migrations avec golang-migrate

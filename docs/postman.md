@@ -5,7 +5,7 @@ La collection `postman/sport-challenge.postman_collection.json` appelle l'API lo
 ## Préparer
 
 1. Lancer la base et l'API locales : `make docker-up`, `make migrate-up`, puis `make run`.
-2. Dans Postman, importer `postman/sport-challenge.postman_collection.json` et `postman/local.postman_environment.json`, puis choisir l'environnement « Sport Challenge local ».
+2. Dans Postman, importer `postman/sport-challenge.postman_collection.json` et `postman/local.postman_environment.json`, puis choisir l'environnement « Olympish local ».
 3. Vérifier `baseUrl` : `http://localhost:8080`, ou le `PORT` du `.env`.
 
 ## Les jetons

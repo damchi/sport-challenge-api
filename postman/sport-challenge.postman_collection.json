@@ -1,6 +1,6 @@
 {
   "info": {
-    "name": "Sport Challenge API",
+    "name": "Olympish API",
     "description": "Collection de l'API locale, avec ses tests : voir docs/postman.md.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
