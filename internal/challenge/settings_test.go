@@ -55,8 +55,9 @@ func TestServiceAdminUpdate(t *testing.T) {
 	weeks := func(n int) *int { return &n }
 	text := func(s string) *string { return &s }
 	tests := []struct {
-		name    string
-		changes SettingsChanges
+		name     string
+		crossfit bool // stored with crossfit as reference, before SC-API-245
+		changes  SettingsChanges
 		// check looks at what was written and the change returned.
 		check func(t *testing.T, written Challenge, change SettingsChange)
 	}{
@@ -210,6 +211,16 @@ func TestServiceAdminUpdate(t *testing.T) {
 			},
 		},
 		{
+			// The way out of crossfit, refused as reference (SC-API-245).
+			name: "a crossfit challenge moved to strength", crossfit: true,
+			changes: SettingsChanges{ReferenceSport: text("strength"), Categories: &CategoryChoice{}},
+			check: func(t *testing.T, written Challenge, _ SettingsChange) {
+				if written.ReferenceSport != "strength" || len(written.Categories) != 1 {
+					t.Fatalf("reference %q, categories %+v, want strength with the cumulative time only", written.ReferenceSport, written.Categories)
+				}
+			},
+		},
+		{
 			name:    "nothing changed: nothing in the journal values",
 			changes: SettingsChanges{Weeks: weeks(4)},
 			check: func(t *testing.T, _ Challenge, change SettingsChange) {
@@ -222,6 +233,9 @@ func TestServiceAdminUpdate(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			repo := &fakeRepository{challenge: finished(t)}
+			if tt.crossfit {
+				repo.challenge.ReferenceSport = "crossfit"
+			}
 			svc := NewService(repo, fakeProfiles{}, fakeCatalogue{factors: suggested()}, fakeStandings{}, clock.NewFake(now))
 			change, err := svc.AdminUpdate(t.Context(), adminActor(), "c1", tt.changes)
 			if err != nil {
