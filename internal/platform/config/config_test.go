@@ -459,3 +459,46 @@ func TestLoadClockOffset(t *testing.T) {
 		})
 	}
 }
+
+// TestLoadAuth0PreviousDomain: a second token issuer is accepted only while
+// the frontend moves to a new Auth0 domain; it must be another host name.
+func TestLoadAuth0PreviousDomain(t *testing.T) {
+	tests := []struct {
+		name    string
+		raw     string
+		want    string
+		wantErr string
+	}{
+		{name: "absent", raw: "", want: ""},
+		{name: "blank", raw: "  ", want: ""},
+		{name: "tenant domain", raw: "tenant.ca.auth0.com", want: "tenant.ca.auth0.com"},
+		{name: "lowercased and trimmed", raw: " Tenant.CA.Auth0.com ", want: "tenant.ca.auth0.com"},
+		{name: "same as AUTH0_DOMAIN", raw: "Login.Example.com", wantErr: "AUTH0_PREVIOUS_DOMAIN must differ from AUTH0_DOMAIN"},
+		{name: "with a scheme", raw: "https://tenant.ca.auth0.com", wantErr: "AUTH0_PREVIOUS_DOMAIN must be a host name"},
+		{name: "with a path", raw: "tenant.ca.auth0.com/x", wantErr: "AUTH0_PREVIOUS_DOMAIN must be a host name"},
+		{name: "with a port", raw: "tenant.ca.auth0.com:443", wantErr: "AUTH0_PREVIOUS_DOMAIN must be a host name"},
+		{name: "with credentials", raw: "x@evil.com", wantErr: "AUTH0_PREVIOUS_DOMAIN must be a host name"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := Load(envFrom(map[string]string{
+				"ENV": "local", "PORT": "8080", "LOG_LEVEL": "info", "DATABASE_URL": "postgres://localhost/x",
+				"AUTH0_DOMAIN": "login.example.com", "AUTH0_AUDIENCE": "https://api.test",
+				"AUTH0_MGMT_CLIENT_ID": "mgmt-id", "AUTH0_MGMT_CLIENT_SECRET": "mgmt-secret",
+				"AUTH0_PREVIOUS_DOMAIN": tt.raw,
+			}))
+			if tt.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+					t.Fatalf("Load() error = %v, want %q", err, tt.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("Load() error = %v", err)
+			}
+			if got.Auth0PreviousDomain != tt.want {
+				t.Fatalf("Auth0PreviousDomain = %q, want %q", got.Auth0PreviousDomain, tt.want)
+			}
+		})
+	}
+}

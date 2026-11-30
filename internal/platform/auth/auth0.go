@@ -38,41 +38,50 @@ const (
 )
 
 // Auth0Verifier verifies Auth0 access tokens: RS256 signature checked against
-// the tenant's cached JWKS, issuer, audience, exp and nbf. ID tokens fail the
-// audience check (their audience is the client ID) and machine-to-machine
-// tokens are rejected: only users call the API.
+// the cached JWKS of the accepted domains, issuer (one of these domains),
+// audience, exp and nbf. ID tokens fail the audience check (their audience is
+// the client ID) and machine-to-machine tokens are rejected: only users call
+// the API.
 type Auth0Verifier struct {
-	keys   keyfunc.Keyfunc
-	parser *jwt.Parser
+	keys    keyfunc.Keyfunc
+	parser  *jwt.Parser
+	issuers []string
 }
 
-// NewAuth0Verifier returns a verifier for the tenant domain (host name only)
-// and the API audience. ctx ends the background JWKS refresh. The JWKS is
-// fetched in the background: an unreachable tenant does not fail startup.
-func NewAuth0Verifier(ctx context.Context, domain, audience string) (*Auth0Verifier, error) {
-	return newVerifier(ctx, tenantOptions(domain, audience))
-}
-
-// tenantOptions builds the JWKS URL and the issuer Auth0 uses for domain. The
-// issuer ends with a slash: Auth0 puts it in every token's "iss".
-func tenantOptions(domain, audience string) verifierOptions {
-	return verifierOptions{
-		jwksURL:                "https://" + domain + "/.well-known/jwks.json",
-		issuer:                 "https://" + domain + "/",
-		audience:               audience,
-		unknownKeyRefreshEvery: unknownKeyRefreshEvery,
+// NewAuth0Verifier returns a verifier for the API audience and the Auth0
+// domains whose tokens are accepted (host names only): the token issuer
+// domain, then, while the frontend moves to a new domain, the previous one.
+// The keys of all the JWKS are pooled: a token may be signed by a key of
+// another accepted domain, which is fine since they all belong to the same
+// Auth0 tenant. ctx ends the background JWKS refresh. The JWKS are fetched in
+// the background: an unreachable domain does not fail startup.
+func NewAuth0Verifier(ctx context.Context, audience string, domains ...string) (*Auth0Verifier, error) {
+	if len(domains) == 0 {
+		return nil, errors.New("create verifier: no Auth0 domain")
 	}
+	return newVerifier(ctx, tenantOptions(audience, domains))
+}
+
+// tenantOptions builds the JWKS URL and the issuer Auth0 uses for each
+// domain. An issuer ends with a slash: Auth0 puts it in every token's "iss".
+func tenantOptions(audience string, domains []string) verifierOptions {
+	opts := verifierOptions{audience: audience, unknownKeyRefreshEvery: unknownKeyRefreshEvery}
+	for _, d := range domains {
+		opts.jwksURLs = append(opts.jwksURLs, "https://"+d+"/.well-known/jwks.json")
+		opts.issuers = append(opts.issuers, "https://"+d+"/")
+	}
+	return opts
 }
 
 type verifierOptions struct {
-	jwksURL                string
-	issuer                 string
+	jwksURLs               []string
+	issuers                []string
 	audience               string
 	unknownKeyRefreshEvery time.Duration
 }
 
 func newVerifier(ctx context.Context, opts verifierOptions) (*Auth0Verifier, error) {
-	keys, err := keyfunc.NewDefaultOverrideCtx(ctx, []string{opts.jwksURL}, keyfunc.Override{
+	keys, err := keyfunc.NewDefaultOverrideCtx(ctx, opts.jwksURLs, keyfunc.Override{
 		Client:            jwksClient(),
 		HTTPTimeout:       jwksHTTPTimeout,
 		RateLimitWaitMax:  jwksHTTPTimeout,
@@ -83,10 +92,12 @@ func newVerifier(ctx context.Context, opts verifierOptions) (*Auth0Verifier, err
 		return nil, fmt.Errorf("create JWKS client: %w", err)
 	}
 	return &Auth0Verifier{
-		keys: keys,
+		keys:    keys,
+		issuers: opts.issuers,
+		// The parser takes a single issuer: Verify checks "iss" against all
+		// the accepted ones.
 		parser: jwt.NewParser(
 			jwt.WithValidMethods([]string{jwt.SigningMethodRS256.Alg()}),
-			jwt.WithIssuer(opts.issuer),
 			jwt.WithAudience(opts.audience),
 			jwt.WithLeeway(leeway),
 			jwt.WithExpirationRequired(),
@@ -171,6 +182,8 @@ func (v *Auth0Verifier) Verify(ctx context.Context, rawToken string) (Claims, er
 		return Claims{}, fmt.Errorf("%w: %w", ErrTokenExpired, err)
 	case err != nil:
 		return Claims{}, fmt.Errorf("%w: %w", ErrInvalidToken, err)
+	case !slices.Contains(v.issuers, c.Issuer):
+		return Claims{}, fmt.Errorf("%w: unexpected issuer", ErrInvalidToken)
 	case c.Subject == "":
 		return Claims{}, fmt.Errorf("%w: missing subject", ErrInvalidToken)
 	case c.GrantType == machineGrantType || strings.HasSuffix(c.Subject, machineSubSuffix):

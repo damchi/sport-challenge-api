@@ -140,6 +140,12 @@ Raison : les jetons sont gardés en mémoire (étape 3.8), donc perdus à chaque
 
 Réglage de l'API : ce changement modifie l'émetteur des jetons, et `AUTH0_DOMAIN` doit alors être le domaine personnalisé. L'API de gestion, elle, reste sur le domaine du tenant : régler en même temps `AUTH0_MGMT_DOMAIN` sur le domaine du tenant (`sport-challenge-prod.ca.auth0.com`), dans la configuration de l'API et des jobs du worker (Cloud Run). Sans elle, `AUTH0_MGMT_DOMAIN` vaut `AUTH0_DOMAIN`, et la suppression de compte chez Auth0 échouerait. Voir « Domaine personnalisé » ci-dessous.
 
+Domaine personnalisé de production : `auth.olympish.com`. Bascule, dans cet ordre :
+
+1. API et jobs du worker (Cloud Run) : `AUTH0_DOMAIN=auth.olympish.com` et `AUTH0_MGMT_DOMAIN=sport-challenge-prod.ca.auth0.com`. Sur l'API seulement, ajouter `AUTH0_PREVIOUS_DOMAIN=sport-challenge-prod.ca.auth0.com`. L'API accepte alors les jetons des deux émetteurs, vérifiés avec les clés des deux JWKS (même tenant, mêmes clés). Déployer.
+2. Frontend : `VITE_AUTH0_DOMAIN=auth.olympish.com`, puis déployer (dépôt du frontend). Si le frontend change avant l'API, tous les appels répondent 401.
+3. 20 minutes après le déploiement du frontend (15 minutes de durée de vie d'un access token, étape 2.3, plus la minute de tolérance de l'API et une marge), retirer `AUTH0_PREVIOUS_DOMAIN` de l'API. C'est un réglage : aucun code à changer.
+
 En développement local, le frontend et l'API gardent le domaine du tenant (les jetons y ont l'émetteur du tenant) : on accepte de repasser par la page Auth0 à chaque rechargement.
 
 ## 8. Ajouter l'e-mail à l'access token (Action)
@@ -213,6 +219,7 @@ Pour le tenant, une fois la procédure terminée :
 |---|---|---|
 | `AUTH0_DOMAIN` | non | configuration de l'API (Cloud Run) et du frontend |
 | `AUTH0_AUDIENCE` | non | configuration de l'API (Cloud Run) et du frontend : `https://api.sport-challenge` ; en local (`.env`, configuration locale du frontend) : `https://api.local.sport-challenge` |
+| `AUTH0_PREVIOUS_DOMAIN` | non | configuration de l'API (Cloud Run), seulement pendant la bascule vers un domaine personnalisé : l'ancien domaine (`sport-challenge-prod.ca.auth0.com`), émetteur encore accepté (étape 7). Absente, seul `AUTH0_DOMAIN` est accepté |
 | `AUTH0_MGMT_DOMAIN` | non | configuration de l'API et des jobs (Cloud Run), seulement avec un domaine personnalisé : le domaine du tenant, `sport-challenge-prod.ca.auth0.com` (étape 7). Absente, elle vaut `AUTH0_DOMAIN` |
 | Client ID de la SPA | non | configuration du frontend : Olympish Web en production, Olympish Web (local) en local |
 | Client ID de l'application machine à machine | non (seul, il ne donne aucun accès) | configuration de l'API et des jobs (Cloud Run), variable `AUTH0_MGMT_CLIENT_ID` (Olympish API (management)) ; `.env` local avec celui de Olympish API (local) |
