@@ -20,7 +20,6 @@ import (
 	"github.com/damchi/sport-challenge-api/internal/activity"
 	"github.com/damchi/sport-challenge-api/internal/admin"
 	"github.com/damchi/sport-challenge-api/internal/challenge"
-	"github.com/damchi/sport-challenge-api/internal/closure"
 	"github.com/damchi/sport-challenge-api/internal/health"
 	"github.com/damchi/sport-challenge-api/internal/invitation"
 	"github.com/damchi/sport-challenge-api/internal/leaderboard"
@@ -104,60 +103,18 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	// Each needs the other: deleting an account locks its challenges and
-	// erases its rows in the other modules, which read the profiles; the
-	// challenge list reads the standings from the leaderboard, which reads
-	// the challenges. The closures resolve the services once set.
-	var (
-		challenges   *challenge.Service
-		activities   *activity.Service
-		invitations  *invitation.Service
-		leaderboards *leaderboard.Service
-	)
-	standings := challengeStandings{
-		standings: func(ctx context.Context, actorID string, cs []leaderboard.Challenge, now time.Time) (map[string]leaderboard.Standing, error) {
-			return leaderboards.Standings(ctx, actorID, cs, now)
-		},
-		results: func(ctx context.Context, actorID string, cs []leaderboard.Challenge) (map[string][]leaderboard.Place, error) {
-			return leaderboards.Results(ctx, actorID, cs)
-		},
-	}
-	deletionLock := lockForDeletionFunc(func(ctx context.Context, userID string) error {
-		return challenges.LockForDeletion(ctx, userID)
-	})
-	// The deletion of an account erases its profile and the values of its
-	// activities from the admin journal too, whoever deletes it: the journal
-	// first, as it finds the lines of the activities by them.
-	adminRepo := admin.NewRepository(gdb)
-	journal := admin.NewJournal(adminRepo, clk)
-	erasers := accountErasers(journal, &invitations, &activities, &challenges)
 	management := auth.NewAuth0Management(cfg.Auth0MgmtDomain, cfg.Auth0MgmtClientID, cfg.Auth0MgmtClientSecret)
-	users := user.NewService(user.NewRepository(gdb), deletionLock, erasers, management, clk, logger)
-
-	gin.SetMode(gin.ReleaseMode)
-	sports := sport.NewService(sport.NewRepository(gdb))
-	challenges = challenge.NewService(challenge.NewRepository(gdb), challengeProfiles{users}, sports, standings, clk)
-	activities = activity.NewService(activity.NewRepository(gdb), activityProfiles{users}, activityCatalogue{sports}, participations{challenges}, activityScopes{challenges}, clk)
-	leaderboards = leaderboard.NewService(leaderboardChallenges{challenges}, leaderboardProfiles{users}, leaderboard.NewRepository(gdb), clk, cfg.AtRiskThreshold)
-	invitations = invitation.NewService(invitationChallenges{challenges}, invitation.NewRepository(gdb), clk)
-	challengeHandler := challenge.NewHandler(challenges)
-	// The admin changes judge a challenge again with the code of the worker
-	// (cmd/worker), from the same data as the rankings.
-	recompute := closure.NewService(closure.NewRepository(gdb), leaderboard.NewRepository(gdb), clk, logger)
-	corrections := admin.NewCorrections(adminRepo, journal, recompute, leaderboards)
-	challengeCorrections := admin.NewChallengeCorrections(corrections, challenges, invitations)
-	memberCorrections := admin.NewMemberCorrections(corrections, challenges)
-	activityCorrections := admin.NewActivityCorrections(corrections, activities)
-	accountCorrections := admin.NewAccountCorrections(corrections, users)
+	svc := wire(gdb, clk, logger, management, cfg.AtRiskThreshold, build)
+	challengeHandler := challenge.NewHandler(svc.challenges)
 	handlers := server{
 		Handler:            health.NewHandler(pool, logger, build),
-		userHandler:        user.NewHandler(users),
-		sportHandler:       sport.NewHandler(sports),
+		userHandler:        user.NewHandler(svc.users),
+		sportHandler:       sport.NewHandler(svc.sports),
 		challengeHandler:   challengeHandler,
-		activityHandler:    activity.NewHandler(activities),
-		leaderboardHandler: leaderboard.NewHandler(leaderboards),
-		invitationHandler:  invitation.NewHandler(invitations, challengeHandler),
-		adminHandler:       admin.NewHandler(admin.NewService(adminRepo, activities, clk, build), challengeCorrections, memberCorrections, activityCorrections, accountCorrections),
+		activityHandler:    activity.NewHandler(svc.activities),
+		leaderboardHandler: leaderboard.NewHandler(svc.leaderboards),
+		invitationHandler:  invitation.NewHandler(svc.invitations, challengeHandler),
+		adminHandler:       admin.NewHandler(svc.admin, svc.challengeCorrections, svc.memberCorrections, svc.activityCorrections, svc.accountCorrections),
 	}
 	opts := routerOptions{
 		allowedOrigins: cfg.CORSAllowedOrigins,
@@ -165,7 +122,8 @@ func run() error {
 		ipLimiter:      httpx.NewRateLimiter(cfg.RateLimitIP.RPS, cfg.RateLimitIP.Burst, clock.Real{}),
 		userLimiter:    httpx.NewRateLimiter(cfg.RateLimitUser.RPS, cfg.RateLimitUser.Burst, clock.Real{}),
 	}
-	router, err := newRouter(logger, opts, handlers, verifier, resolveUser(users))
+	gin.SetMode(gin.ReleaseMode)
+	router, err := newRouter(logger, opts, handlers, verifier, resolveUser(svc.users))
 	if err != nil {
 		return err
 	}
