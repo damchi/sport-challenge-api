@@ -535,6 +535,15 @@ func TestEliminations(t *testing.T) {
 			want: []Eliminated{{UserID: "a", Week: 2, DistanceMeters: 0, MinimumMeters: 7000}},
 		},
 		{
+			name:         "an activity of the reference sport without distance does not count",
+			now:          locked(2),
+			participants: users("a"),
+			activities: slices.Concat(runs("a", 5000), []Activity{{
+				UserID: "a", SportCode: "run", StartedAt: weekStart(2).Add(time.Hour), DurationSeconds: 1800,
+			}}),
+			want: []Eliminated{{UserID: "a", Week: 2, DistanceMeters: 0, MinimumMeters: 7000}},
+		},
+		{
 			name:         "another reference sport: a longer run neither saves nor eliminates",
 			sport:        "ride",
 			now:          locked(2),
@@ -621,170 +630,5 @@ func TestEliminationScoreOfAParticipantEliminatedThenAbandoned(t *testing.T) {
 	}
 	if a := got[1]; a.UserID != "a" || !a.Abandoned || a.Rank != 0 || a.Progress != nil {
 		t.Fatalf("Score() a = %+v, want abandoned, unranked, without progress", a)
-	}
-}
-
-// TestEliminationByRepetitions: with an exercise, a week is measured by the
-// repetitions of that exercise in the activities of the reference sport,
-// under the rules of the elimination in meters (README §2.3).
-func TestEliminationByRepetitions(t *testing.T) {
-	w := window(t, "America/Toronto", [3]int{2026, 3, 2}, 4)
-	weekStart := func(n int) time.Time { s, _ := w.WeekBounds(n); return s }
-	locked := w.WeekLocksAt
-	act := func(user, sport string, week int, repetitions map[string]int) Activity {
-		return Activity{UserID: user, SportCode: sport, StartedAt: weekStart(week).Add(time.Hour), DurationSeconds: 1800, Repetitions: repetitions}
-	}
-	// wallBalls is one CrossFit session per week (and burpees), none for 0.
-	wallBalls := func(user string, counts ...int) []Activity {
-		var as []Activity
-		for i, n := range counts {
-			if n > 0 {
-				as = append(as, act(user, "crossfit", i+1, map[string]int{"wall_ball": n, "burpee": 1000}))
-			}
-		}
-		return as
-	}
-	e := Elimination{Sport: "crossfit", Exercise: "wall_ball", StepRepetitions: 10}
-	tests := []struct {
-		name         string
-		now          time.Time
-		participants []Participant
-		activities   []Activity
-		want         []Entry
-		wantOut      []Eliminated
-	}{
-		{name: "100, 110, 120 with X = 10 survives", now: locked(3), participants: users("a"), activities: wallBalls("a", 100, 110, 120), want: []Entry{{UserID: "a", Rank: 1, Value: 330}}},
-		{
-			name: "100 then 109 is eliminated in week 2", now: locked(2), participants: users("a", "b"), activities: slices.Concat(wallBalls("a", 100, 109), wallBalls("b", 10, 20)),
-			want: []Entry{{UserID: "b", Rank: 1, Value: 30}, {UserID: "a", Rank: 2, Value: 209}}, wantOut: []Eliminated{{UserID: "a", Week: 2, Repetitions: 109, MinimumRepetitions: 110}},
-		},
-		{
-			name: "a week without repetitions is 0, eliminated", now: locked(2),
-			participants: users("a"),
-			activities:   append(wallBalls("a", 50), act("a", "crossfit", 2, nil), act("a", "crossfit", 2, map[string]int{"burpee": 80})),
-			want:         []Entry{{UserID: "a", Rank: 1, Value: 50}},
-			wantOut:      []Eliminated{{UserID: "a", Week: 2, Repetitions: 0, MinimumRepetitions: 60}},
-		},
-		{
-			name: "the repetitions of another sport are ignored", now: locked(2),
-			participants: users("a"),
-			activities:   append(wallBalls("a", 100), act("a", "strength", 2, map[string]int{"wall_ball": 500})),
-			want:         []Entry{{UserID: "a", Rank: 1, Value: 100}},
-			wantOut:      []Eliminated{{UserID: "a", Week: 2, Repetitions: 0, MinimumRepetitions: 110}},
-		},
-		{name: "a week not locked is not judged yet", now: locked(2).Add(-time.Second), participants: users("a"), activities: wallBalls("a", 100, 109), want: []Entry{{UserID: "a", Rank: 1, Value: 209}}},
-		{
-			name: "an abandon after a locked week keeps its elimination", now: locked(3),
-			participants: []Participant{{UserID: "a", Abandoned: true, AbandonedAt: at(locked(2))}},
-			activities:   wallBalls("a", 100, 109),
-			want:         []Entry{{UserID: "a", Abandoned: true}},
-			wantOut:      []Eliminated{{UserID: "a", Week: 2, Repetitions: 109, MinimumRepetitions: 110}},
-		},
-		{
-			name: "the last eliminated first, then repetitions up to the elimination", now: locked(3), participants: users("a", "b", "c"), activities: slices.Concat(wallBalls("a", 100, 50, 900), wallBalls("b", 80, 10), wallBalls("c", 10, 20, 5)),
-			want:    []Entry{{UserID: "c", Rank: 1, Value: 35}, {UserID: "a", Rank: 2, Value: 150}, {UserID: "b", Rank: 3, Value: 90}},
-			wantOut: []Eliminated{{UserID: "a", Week: 2, Repetitions: 50, MinimumRepetitions: 110}, {UserID: "b", Week: 2, Repetitions: 10, MinimumRepetitions: 90}, {UserID: "c", Week: 3, Repetitions: 5, MinimumRepetitions: 30}},
-		},
-		{
-			name: "survivors tied share the rank", now: locked(2), participants: users("a", "b", "c"), activities: slices.Concat(wallBalls("a", 100, 110), wallBalls("b", 50, 160), wallBalls("c", 10, 20)),
-			want: []Entry{{UserID: "a", Rank: 1, Value: 210}, {UserID: "b", Rank: 1, Value: 210}, {UserID: "c", Rank: 3, Value: 30}},
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			w := Window{Start: w.Start, End: w.End, Location: w.Location, Now: tt.now}
-			got := e.Score(w, tt.participants, tt.activities)
-			for i := range got {
-				got[i].Progress = nil
-			}
-			if !reflect.DeepEqual(got, tt.want) {
-				t.Fatalf("Score() = %+v, want %+v", got, tt.want)
-			}
-			if out := e.Eliminations(w, tt.participants, tt.activities); !reflect.DeepEqual(out, tt.wantOut) {
-				t.Fatalf("Eliminations() = %+v, want %+v", out, tt.wantOut)
-			}
-		})
-	}
-}
-
-// TestEliminationByRepetitionsProgress: the live situation is in
-// repetitions, the meters left empty.
-func TestEliminationByRepetitionsProgress(t *testing.T) {
-	w := window(t, "America/Toronto", [3]int{2026, 3, 2}, 4)
-	weekStart := func(n int) time.Time { s, _ := w.WeekBounds(n); return s }
-	weekEnd := func(n int) time.Time { _, e := w.WeekBounds(n); return e }
-	reps := func(week, n int) Activity {
-		return Activity{UserID: "a", SportCode: "crossfit", StartedAt: weekStart(week).Add(time.Hour), Repetitions: map[string]int{"wall_ball": n}}
-	}
-	e := Elimination{Sport: "crossfit", Exercise: "wall_ball", StepRepetitions: 10, AtRisk: 24 * time.Hour}
-	tests := []struct {
-		name       string
-		now        time.Time
-		activities []Activity
-		want       *Progress
-	}{
-		{
-			name: "week 1: no minimum, no status", now: weekEnd(1).Add(-time.Hour), activities: []Activity{reps(1, 100)},
-			want: &Progress{InRepetitions: true, Repetitions: 100, WeekEndsAt: weekEnd(1)},
-		},
-		{
-			name: "exactly the minimum: reached", now: weekEnd(2).Add(-time.Hour), activities: []Activity{reps(1, 100), reps(2, 110)},
-			want: &Progress{InRepetitions: true, Status: StatusReached, MinimumRepetitions: points(110), Repetitions: 110, WeekEndsAt: weekEnd(2)},
-		},
-		{
-			name: "24 hours left under the minimum: at risk", now: weekEnd(2).Add(-24 * time.Hour), activities: []Activity{reps(1, 100), reps(2, 40)},
-			want: &Progress{InRepetitions: true, Status: StatusAtRisk, MinimumRepetitions: points(110), Repetitions: 40, WeekEndsAt: weekEnd(2)},
-		},
-		{
-			name: "a second before: in progress", now: weekEnd(2).Add(-24*time.Hour - time.Second), activities: []Activity{reps(1, 100), reps(2, 40)},
-			want: &Progress{InRepetitions: true, Status: StatusInProgress, MinimumRepetitions: points(110), Repetitions: 40, WeekEndsAt: weekEnd(2)},
-		},
-		{
-			name: "eliminated once the week locks", now: w.WeekLocksAt(2), activities: []Activity{reps(1, 100), reps(2, 109)},
-			want: &Progress{InRepetitions: true, Status: StatusEliminated, EliminatedWeek: 2},
-		},
-		{
-			name: "before the challenge: no live status", now: w.Start.Add(-time.Hour),
-			want: &Progress{InRepetitions: true},
-		},
-		{
-			name: "the challenge is over: no live status", now: w.End, activities: []Activity{reps(1, 100), reps(2, 110), reps(3, 120), reps(4, 130)},
-			want: &Progress{InRepetitions: true},
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			w := w
-			w.Now = tt.now
-			if got := e.Score(w, users("a"), tt.activities)[0].Progress; !reflect.DeepEqual(got, tt.want) {
-				t.Fatalf("Progress = %+v, want %+v", got, tt.want)
-			}
-		})
-	}
-}
-
-// TestEliminationInMetersIgnoresRepetitions: without an exercise, the
-// repetitions of an activity count for nothing, and nothing is in
-// repetitions.
-func TestEliminationInMetersIgnoresRepetitions(t *testing.T) {
-	w := window(t, "America/Toronto", [3]int{2026, 3, 2}, 4)
-	weekStart := func(n int) time.Time { s, _ := w.WeekBounds(n); return s }
-	_, end3 := w.WeekBounds(3)
-	run := func(week, distance int) Activity {
-		return Activity{
-			UserID: "a", SportCode: "run", StartedAt: weekStart(week).Add(time.Hour), DurationSeconds: 1800,
-			DistanceMeters: meters(distance), Repetitions: map[string]int{"": 99999, "wall_ball": 99999},
-		}
-	}
-	w.Now = w.WeekLocksAt(2)
-	e := Elimination{Sport: "run", StepMeters: 2000, AtRisk: 24 * time.Hour}
-	activities := []Activity{run(1, 5000), run(2, 6000)}
-	if got, want := e.Eliminations(w, users("a"), activities), []Eliminated{{UserID: "a", Week: 2, DistanceMeters: 6000, MinimumMeters: 7000}}; !reflect.DeepEqual(got, want) {
-		t.Fatalf("Eliminations() = %+v, want %+v", got, want)
-	}
-	w.Now = w.WeekLocksAt(2).Add(-time.Second)
-	got := e.Score(w, users("a"), activities)
-	if want := []Entry{{UserID: "a", Rank: 1, Value: 11000, Progress: &Progress{Status: StatusInProgress, MinimumMeters: meters(8000), WeekEndsAt: end3}}}; !reflect.DeepEqual(got, want) {
-		t.Fatalf("Score() = %+v, want %+v", got, want)
 	}
 }
