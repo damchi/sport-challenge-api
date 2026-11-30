@@ -9,7 +9,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/damchi/sport-challenge-api/internal/platform/apperr"
 	"github.com/damchi/sport-challenge-api/internal/platform/auth"
 	"github.com/damchi/sport-challenge-api/internal/scoring"
 )
@@ -82,11 +81,8 @@ func (s *Service) AdminUpdate(ctx context.Context, actor auth.Actor, id string, 
 		return SettingsChange{}, err
 	}
 	current, _, err := s.repo.Get(ctx, id, actor.ID, s.clock.Now())
-	if errors.Is(err, errChallengeNotFound) {
-		return SettingsChange{}, apperr.New(apperr.CodeChallengeNotFound, nil)
-	}
 	if err != nil {
-		return SettingsChange{}, fmt.Errorf("update settings: %w", err)
+		return SettingsChange{}, fmt.Errorf("update settings: %w", challengeErr(err))
 	}
 	reference := current.ReferenceSport
 	if changes.ReferenceSport != nil {
@@ -168,11 +164,8 @@ func (s *Service) AdminUpdate(ctx context.Context, actor auth.Actor, id string, 
 		}
 		return next, nil
 	})
-	if errors.Is(err, errChallengeNotFound) {
-		return SettingsChange{}, apperr.New(apperr.CodeChallengeNotFound, nil)
-	}
 	if err != nil {
-		return SettingsChange{}, err
+		return SettingsChange{}, challengeErr(err)
 	}
 	return out, nil
 }
