@@ -198,7 +198,7 @@ func TestWorkerRunsEachChallengeUnderTheSharedWeekLock(t *testing.T) {
 	t.Run("close-weeks of a challenge deleted since the listing", func(t *testing.T) {
 		repo := newFakeRepo()
 		repo.challenges = nil
-		listed := listedOnly{fakeRepo: repo, listed: []Challenge{c}}
+		listed := listedOnly{fakeRepo: repo, listed: []string{c.ID}}
 		got, err := NewService(listed, &fakeData{}, clock.NewFake(w.WeekLocksAt(2)), discard()).CloseWeeks(t.Context())
 		if err != nil || got != (Result{}) || len(repo.closed["c1"]) != 0 {
 			t.Fatalf("result %+v, err %v, closed %v, want nothing closed", got, err, repo.closed["c1"])
@@ -220,7 +220,7 @@ func TestWorkerRunsEachChallengeUnderTheSharedWeekLock(t *testing.T) {
 		repo := newFakeRepo()
 		extended := EndedChallenge{ID: "c1", Timezone: c.Timezone, StartsAt: c.StartsAt, EndsAt: c.EndsAt.AddDate(0, 0, 7), Categories: []Category{{ID: "cat1", Type: categoryCumulativeTime}}}
 		repo.ended = []EndedChallenge{extended}
-		listed := listedOnly{fakeRepo: repo, ended: []EndedChallenge{{ID: "c1", Timezone: c.Timezone, StartsAt: c.StartsAt, EndsAt: c.EndsAt, Categories: extended.Categories}}}
+		listed := listedOnly{fakeRepo: repo, ended: []string{extended.ID}}
 		got, err := NewService(listed, &fakeData{}, clock.NewFake(w.WeekLocksAt(4)), discard()).FinalizeChallenges(t.Context())
 		if err != nil || got != (FinalizeResult{}) || len(repo.snapshots["c1"]) != 0 {
 			t.Fatalf("result %+v, err %v, snapshots %v, want nothing frozen: the challenge is no longer over", got, err, repo.snapshots["c1"])
@@ -232,14 +232,14 @@ func TestWorkerRunsEachChallengeUnderTheSharedWeekLock(t *testing.T) {
 // read again under the lock, they are those of fakeRepo.
 type listedOnly struct {
 	*fakeRepo
-	listed []Challenge
-	ended  []EndedChallenge
+	listed []string
+	ended  []string
 }
 
-func (l listedOnly) ClosableChallenges(context.Context, time.Time) ([]Challenge, error) {
+func (l listedOnly) ClosableChallenges(context.Context, time.Time) ([]string, error) {
 	return l.listed, nil
 }
 
-func (l listedOnly) EndedChallenges(context.Context, time.Time) ([]EndedChallenge, error) {
+func (l listedOnly) EndedChallenges(context.Context, time.Time) ([]string, error) {
 	return l.ended, nil
 }

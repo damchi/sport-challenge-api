@@ -30,47 +30,31 @@ func (r *Repository) AwaitActivityWrites(ctx context.Context) error {
 	return db.AwaitWeekWrites(ctx, r.db)
 }
 
-// ClosableChallenges lists the challenges not deleted and started at now,
-// over or not, that still have a week to close before the last one (which is
-// left to the finalization of the challenge), each with its elimination
-// category (the frozen settings are in categories.params). A window holds a
-// whole number of weeks; rounding the number of weeks absorbs a time change.
-// Only the closures of the weeks before the last one count: the finalization
-// may have closed the last week while an earlier one is still open.
-func (r *Repository) ClosableChallenges(ctx context.Context, now time.Time) ([]Challenge, error) {
-	var rows []struct {
-		ID         string
-		Timezone   string
-		StartsAt   time.Time
-		EndsAt     time.Time
-		CategoryID string
-		Sport      string
-		StepMeters int
-	}
+// ClosableChallenges lists the ids of the challenges not deleted and started
+// at now, over or not, with an elimination category, that still have a week
+// to close before the last one (which is left to the finalization of the
+// challenge). A window holds a whole number of weeks; rounding the number of
+// weeks absorbs a time change. Only the closures of the weeks before the
+// last one count: the finalization may have closed the last week while an
+// earlier one is still open. The service reads each one again under the
+// lock of the weeks.
+func (r *Repository) ClosableChallenges(ctx context.Context, now time.Time) ([]string, error) {
+	var ids []string
 	err := db.Conn(ctx, r.db).Raw(
-		`SELECT c.id, c.timezone, c.starts_at, c.ends_at, cat.id AS category_id,
-			COALESCE(cat.params->>'sport', '') AS sport,
-			COALESCE((cat.params->>'step_meters')::int, 0) AS step_meters
+		`SELECT c.id
 		FROM challenges c
-		JOIN categories cat ON cat.challenge_id = c.id AND cat.type = 'elimination'
 		WHERE c.deleted_at IS NULL AND c.starts_at <= @now
+			AND EXISTS (SELECT 1 FROM categories cat WHERE cat.challenge_id = c.id AND cat.type = 'elimination')
 			AND (SELECT count(*) FROM week_closure wc WHERE wc.challenge_id = c.id
 					AND wc.week_number < round(extract(epoch FROM c.ends_at - c.starts_at) / 604800))
 				< round(extract(epoch FROM c.ends_at - c.starts_at) / 604800) - 1
 		ORDER BY c.starts_at, c.id`,
 		map[string]any{"now": now},
-	).Scan(&rows).Error
+	).Scan(&ids).Error
 	if err != nil {
 		return nil, fmt.Errorf("read closable challenges: %w", err)
 	}
-	out := make([]Challenge, len(rows))
-	for i, row := range rows {
-		out[i] = Challenge{
-			ID: row.ID, Timezone: row.Timezone, StartsAt: row.StartsAt.UTC(), EndsAt: row.EndsAt.UTC(),
-			CategoryID: row.CategoryID, Sport: row.Sport, StepMeters: row.StepMeters,
-		}
-	}
-	return out, nil
+	return ids, nil
 }
 
 // ClosedWeeks gives the numbers of the weeks of the challenge already closed.
@@ -139,17 +123,26 @@ func insertEliminations(tx *gorm.DB, challengeID, categoryID string, eliminated 
 	return nil
 }
 
-// EndedChallenges lists the challenges not deleted whose end is reached at
-// now and that have no result snapshot, each with its categories. Their last
-// week may not be locked yet: the service checks it, in the time zone. The
-// snapshots of a challenge are written together, so none means none.
-func (r *Repository) EndedChallenges(ctx context.Context, now time.Time) ([]EndedChallenge, error) {
-	out, err := r.readChallenges(ctx, `c.ends_at <= @now
-		AND NOT EXISTS (SELECT 1 FROM result_snapshot rs WHERE rs.challenge_id = c.id)`, map[string]any{"now": now})
+// EndedChallenges lists the ids of the challenges not deleted, with a
+// category, whose end is reached at now and that have no result snapshot.
+// Their last week may not be locked yet: the service reads each one again
+// under the lock of the weeks and checks it, in the time zone. The snapshots
+// of a challenge are written together, so none means none.
+func (r *Repository) EndedChallenges(ctx context.Context, now time.Time) ([]string, error) {
+	var ids []string
+	err := db.Conn(ctx, r.db).Raw(
+		`SELECT c.id
+		FROM challenges c
+		WHERE c.deleted_at IS NULL AND c.ends_at <= @now
+			AND EXISTS (SELECT 1 FROM categories cat WHERE cat.challenge_id = c.id)
+			AND NOT EXISTS (SELECT 1 FROM result_snapshot rs WHERE rs.challenge_id = c.id)
+		ORDER BY c.ends_at, c.id`,
+		map[string]any{"now": now},
+	).Scan(&ids).Error
 	if err != nil {
 		return nil, fmt.Errorf("read ended challenges: %w", err)
 	}
-	return out, nil
+	return ids, nil
 }
 
 // Challenge reads challenge id, not deleted, with its categories, whatever
