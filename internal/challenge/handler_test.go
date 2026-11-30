@@ -250,21 +250,6 @@ func TestCreateChallengeWithAReferenceSport(t *testing.T) {
 	}
 }
 
-func TestCreateChallengeEliminationByRepetitions(t *testing.T) {
-	svc, repo := newTestService(true)
-	rec, out := post(t, svc, `{"title":"Strength spring","visibility":"public","timezone":"America/Toronto","start_date":"2026-03-04","weeks":6,`+
-		`"reference_sport":"strength","categories":{"elimination":{"exercise":"squat","step_repetitions":10}}}`)
-	if rec.Code != http.StatusCreated {
-		t.Fatalf("status %d, want 201: %s", rec.Code, rec.Body)
-	}
-	cats, _ := out["categories"].([]any)
-	params, _ := cats[1].(map[string]any)["params"].(map[string]any)
-	want := map[string]any{"sport": "strength", "exercise": "squat", "step_repetitions": 10.0}
-	if !reflect.DeepEqual(params, want) || repo.created.Categories[1].Params.Exercise != "squat" {
-		t.Fatalf("elimination params %v, want %v", params, want)
-	}
-}
-
 func TestCreateChallengeRefusals(t *testing.T) {
 	tests := []struct {
 		name       string
@@ -290,8 +275,13 @@ func TestCreateChallengeRefusals(t *testing.T) {
 		{name: "elimination step of 0", complete: true, body: strings.Replace(validBody, `"step_meters":2000`, `"step_meters":0`, 1), wantStatus: 400, wantCode: "validation_failed", wantFields: "categories.elimination.step_meters"},
 		{name: "elimination step over 100 km", complete: true, body: strings.Replace(validBody, `"step_meters":2000`, `"step_meters":100001`, 1), wantStatus: 400, wantCode: "validation_failed", wantFields: "categories.elimination.step_meters"},
 		{
-			name: "elimination in meters without distance", complete: true, body: `{"title":"Strength spring","visibility":"public","timezone":"America/Toronto","start_date":"2026-03-04","weeks":6,"reference_sport":"strength","categories":{"elimination":{"step_meters":2000}}}`,
-			wantStatus: 400, wantCode: "validation_failed", wantFields: "categories.elimination.exercise,categories.elimination.step_meters,categories.elimination.step_repetitions",
+			name: "elimination without distance", complete: true, body: `{"title":"Yoga spring","visibility":"public","timezone":"America/Toronto","start_date":"2026-03-04","weeks":6,"reference_sport":"yoga","categories":{"elimination":{"step_meters":2000}}}`,
+			wantStatus: 400, wantCode: "validation_failed", wantFields: "categories.elimination",
+		},
+		{
+			name: "elimination by repetitions", complete: true, body: `{"title":"Yoga spring","visibility":"public","timezone":"America/Toronto","start_date":"2026-03-04","weeks":6,"reference_sport":"yoga","categories":{"elimination":{"exercise":"squat","step_repetitions":10}}}`,
+			// Refused by the contract: unknown settings, no step_meters.
+			wantStatus: 400, wantCode: "validation_failed", wantFields: "categories.elimination,categories.elimination.step_meters",
 		},
 		{
 			// Refused until its own challenge ships (README §2.1, SC-API-245).
@@ -386,27 +376,6 @@ func TestListChallenges(t *testing.T) {
 	}
 	if after := repo.listed.After; after == nil || after.ID != "11111111-1111-1111-1111-111111111111" || !after.StartsAt.Equal(now) {
 		t.Fatalf("after %+v, want the position of the first item", after)
-	}
-}
-
-// The exercise of an elimination by repetitions; null otherwise
-// (SC-API-224).
-func TestListChallengesExercise(t *testing.T) {
-	burpee := "burpee"
-	repo := &fakeRepository{summaries: []Summary{
-		{ID: "11111111-1111-1111-1111-111111111111", Title: "Burpees", Visibility: "public", Timezone: "UTC", ReferenceSport: "crossfit", Exercise: &burpee, StartsAt: now, EndsAt: now.AddDate(0, 0, 14)},
-		{ID: "22222222-2222-2222-2222-222222222222", Title: "Run", Visibility: "public", Timezone: "UTC", ReferenceSport: "run", StartsAt: now, EndsAt: now.AddDate(0, 0, 14)},
-	}}
-	svc := NewService(repo, fakeProfiles{}, fakeCatalogue{}, fakeStandings{}, clock.NewFake(now))
-	rec, out := serve(t, svc, http.MethodGet, "/api/v1/challenges?scope=public", "")
-	items, _ := out["items"].([]any)
-	if rec.Code != http.StatusOK || len(items) != 2 {
-		t.Fatalf("status %d, items %v, want 200 and two items", rec.Code, out["items"])
-	}
-	first, _ := items[0].(map[string]any)
-	second, _ := items[1].(map[string]any)
-	if v, ok := second["exercise"]; first["exercise"] != "burpee" || !ok || v != nil {
-		t.Fatalf("exercises %v and %v, want burpee then null", first["exercise"], second["exercise"])
 	}
 }
 

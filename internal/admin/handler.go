@@ -838,7 +838,6 @@ func (h *Handler) ListAdminUserChallenges(ctx context.Context, req api.ListAdmin
 			Visibility:     api.AdminUserChallengeVisibility(c.Visibility),
 			Timezone:       c.Timezone,
 			ReferenceSport: c.ReferenceSport,
-			Exercise:       c.Exercise,
 			Status:         api.AdminUserChallengeStatus(c.Status),
 			StartsAt:       c.StartsAt.UTC(),
 			EndsAt:         c.EndsAt.UTC(),

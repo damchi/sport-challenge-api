@@ -326,10 +326,9 @@ paths:
       operationId: getSports
       summary: List the sports
       description: |
-        Catalogue of sports, sorted by code, with the exercises of each. The
-        apps translate the codes and prefill the distance factors of the
-        challenge creation form with the suggested ones; the creator may
-        change them.
+        Catalogue of sports, sorted by code. The apps translate the codes and
+        prefill the distance factors of the challenge creation form with the
+        suggested ones; the creator may change them.
       tags: [sports]
       responses:
         "200":
@@ -3761,7 +3760,7 @@ components:
           description: Pass it as `cursor` for the next page; null on the last page.
     AdminUserChallenge:
       type: object
-      required: [id, title, visibility, timezone, reference_sport, exercise, status, starts_at, ends_at, created_at, deleted_at, is_creator, participant_status, joined_at, abandoned_at]
+      required: [id, title, visibility, timezone, reference_sport, status, starts_at, ends_at, created_at, deleted_at, is_creator, participant_status, joined_at, abandoned_at]
       additionalProperties: false
       description: A challenge of an account, with its role there.
       properties:
@@ -3780,14 +3779,6 @@ components:
           type: string
           description: Code of the sport the distances are brought back to and the elimination is run in, as `ChallengeSummary.reference_sport`.
           example: ride
-        exercise:
-          type: string
-          nullable: true
-          description: |
-            Code of the exercise of the elimination when it is by repetitions
-            (`Sport.exercises`), as `ChallengeSummary.exercise`; null otherwise
-            (elimination in meters, or none). Whatever the status, deleted or not.
-          example: burpee
         status:
           type: string
           enum: [upcoming, ongoing, finished]
@@ -4117,7 +4108,7 @@ components:
             $ref: "#/components/schemas/Sport"
     Sport:
       type: object
-      required: [code, distance_mode, suggested_factor, elevation_allowed, exercises]
+      required: [code, distance_mode, suggested_factor, elevation_allowed]
       additionalProperties: false
       properties:
         code:
@@ -4142,15 +4133,6 @@ components:
             Whether an activity of this sport may have an elevation gain
             (`elevation_gain_meters`), with a distance; always false for a
             sport without distance.
-        exercises:
-          type: array
-          description: |
-            Codes of the exercises of the sport (elimination by repetitions,
-            README §2.3 and §2.5), in display order, translated by the apps;
-            empty for a sport without exercises.
-          items:
-            type: string
-            example: wall_ball
     ChallengeCreate:
       type: object
       required: [title, visibility, timezone, start_date, weeks]
@@ -4267,32 +4249,15 @@ components:
         activity without is 0 m); no settings.
     EliminationCreate:
       type: object
+      required: [step_meters]
       additionalProperties: false
-      description: |
-        Elimination, run in the reference sport: `step_meters` with a
-        reference sport that has a distance; `exercise` and
-        `step_repetitions` with a reference sport without distance (the
-        weekly sum of the repetitions of that exercise). The other form is
-        refused (400 `validation_failed` on its field), and so is the
-        elimination under a reference sport without exercises.
+      description: Elimination, run in the reference sport.
       properties:
         step_meters:
           type: integer
           minimum: 1
           maximum: 100000
-          description: Increment X, in meters; reference sport with a distance only.
-        exercise:
-          type: string
-          minLength: 1
-          description: |
-            Code of an exercise of the reference sport (`Sport.exercises`);
-            reference sport without distance only.
-          example: wall_ball
-        step_repetitions:
-          type: integer
-          minimum: 1
-          maximum: 1000
-          description: Increment X, in repetitions; reference sport without distance only.
+          description: Increment X, in meters.
     PointsCreate:
       type: object
       required: [criteria, podium]
@@ -4399,12 +4364,6 @@ components:
         step_meters:
           type: integer
           description: Elimination category only, increment X in meters.
-        exercise:
-          type: string
-          description: Elimination category under a reference sport without distance only, the exercise whose repetitions count.
-        step_repetitions:
-          type: integer
-          description: Elimination category under a reference sport without distance only, increment X in repetitions.
         criteria:
           type: array
           description: Points category only, its criteria in the order chosen.
@@ -4774,7 +4733,7 @@ components:
           description: The end of the current week; null when eliminated or outside the weeks.
     ChallengeSummary:
       type: object
-      required: [id, title, visibility, timezone, reference_sport, exercise, starts_at, ends_at, participant_count, my_role, my_status, status, current_week, week_ends_at, week_count, my_week, best_result]
+      required: [id, title, visibility, timezone, reference_sport, starts_at, ends_at, participant_count, my_role, my_status, status, current_week, week_ends_at, week_count, my_week, best_result]
       additionalProperties: false
       properties:
         id:
@@ -4791,14 +4750,6 @@ components:
           type: string
           description: Code of the sport the distances are brought back to and the elimination is run in.
           example: ride
-        exercise:
-          type: string
-          nullable: true
-          description: |
-            Code of the exercise of the elimination when it is by repetitions
-            (`Sport.exercises`); null otherwise
-            (elimination in meters, or none). Whatever the scope and status.
-          example: burpee
         starts_at:
           type: string
           format: date-time
