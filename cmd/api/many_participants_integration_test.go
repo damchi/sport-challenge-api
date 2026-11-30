@@ -6,14 +6,12 @@ import (
 	"io"
 	"log/slog"
 	"testing"
+	"time"
 
-	"github.com/damchi/sport-challenge-api/internal/activity"
-	"github.com/damchi/sport-challenge-api/internal/challenge"
 	"github.com/damchi/sport-challenge-api/internal/platform/auth"
+	"github.com/damchi/sport-challenge-api/internal/platform/buildinfo"
 	"github.com/damchi/sport-challenge-api/internal/platform/clock"
 	"github.com/damchi/sport-challenge-api/internal/platform/db"
-	"github.com/damchi/sport-challenge-api/internal/sport"
-	"github.com/damchi/sport-challenge-api/internal/user"
 )
 
 // crowd is more participants than the 65,535 parameters PostgreSQL takes
@@ -62,10 +60,7 @@ func TestAChallengeOfMoreParticipantsThanQueryParameters(t *testing.T) {
 		t.Fatal(err)
 	}
 	clk := clock.NewFake(recordNow)
-	users := user.NewService(user.NewRepository(gdb), nil, nil, nil, nil, logger)
-	sports := sport.NewService(sport.NewRepository(gdb))
-	challenges := challenge.NewService(challenge.NewRepository(gdb), challengeProfiles{users}, sports, challengeStandings{}, clk)
-	activities := activity.NewService(activity.NewRepository(gdb), activityProfiles{users}, activityCatalogue{sports}, participations{challenges}, activityScopes{challenges}, clk)
+	activities := wire(gdb, clk, logger, deletedAtAuth0{}, 24*time.Hour, buildinfo.Get()).activities
 
 	feed, err := activities.OfChallenge(t.Context(), auth.Actor{ID: f.runner}, f.public, 10, nil)
 	if err != nil {

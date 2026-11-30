@@ -3,7 +3,6 @@
 package main
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -19,12 +18,11 @@ import (
 	"github.com/damchi/sport-challenge-api/internal/leaderboard"
 	"github.com/damchi/sport-challenge-api/internal/platform/apperr"
 	"github.com/damchi/sport-challenge-api/internal/platform/auth"
+	"github.com/damchi/sport-challenge-api/internal/platform/buildinfo"
 	"github.com/damchi/sport-challenge-api/internal/platform/clock"
 	"github.com/damchi/sport-challenge-api/internal/platform/db"
 	"github.com/damchi/sport-challenge-api/internal/platform/db/testdb"
 	"github.com/damchi/sport-challenge-api/internal/scoring"
-	"github.com/damchi/sport-challenge-api/internal/sport"
-	"github.com/damchi/sport-challenge-api/internal/user"
 )
 
 // leaderboardFixture wires the modules as run does, at recordNow (week 2 of
@@ -53,20 +51,8 @@ func newLeaderboardFixture(t *testing.T) leaderboardFixture {
 		t.Fatal(err)
 	}
 	clk := clock.NewFake(recordNow)
-	users := user.NewService(user.NewRepository(gdb), nil, nil, nil, nil, logger)
-	var svc *leaderboard.Service
-	standings := challengeStandings{
-		standings: func(ctx context.Context, actorID string, cs []leaderboard.Challenge, now time.Time) (map[string]leaderboard.Standing, error) {
-			return svc.Standings(ctx, actorID, cs, now)
-		},
-		results: func(ctx context.Context, actorID string, cs []leaderboard.Challenge) (map[string][]leaderboard.Place, error) {
-			return svc.Results(ctx, actorID, cs)
-		},
-	}
-	challenges := challenge.NewService(challenge.NewRepository(gdb), challengeProfiles{users}, sport.NewService(sport.NewRepository(gdb)), standings, clk)
-	svc = leaderboard.NewService(leaderboardChallenges{challenges}, leaderboardProfiles{users}, leaderboard.NewRepository(gdb), clk, 24*time.Hour)
-
-	f := leaderboardFixture{t: t, pool: pool, svc: svc, challenges: challenges}
+	services := wire(gdb, clk, logger, deletedAtAuth0{}, 24*time.Hour, buildinfo.Get())
+	f := leaderboardFixture{t: t, pool: pool, svc: services.leaderboards, challenges: services.challenges}
 	insertUser := func(subject string) string {
 		var id string
 		if err := pool.QueryRow(t.Context(), "INSERT INTO users (auth_subject, pseudo, first_name, last_name) VALUES ($1, $1, 'Test', 'User') RETURNING id", subject).Scan(&id); err != nil {

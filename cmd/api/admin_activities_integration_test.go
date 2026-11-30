@@ -3,7 +3,6 @@
 package main
 
 import (
-	"context"
 	"errors"
 	"io"
 	"log/slog"
@@ -14,17 +13,14 @@ import (
 
 	"github.com/damchi/sport-challenge-api/internal/activity"
 	"github.com/damchi/sport-challenge-api/internal/admin"
-	"github.com/damchi/sport-challenge-api/internal/challenge"
 	"github.com/damchi/sport-challenge-api/internal/closure"
-	"github.com/damchi/sport-challenge-api/internal/invitation"
 	"github.com/damchi/sport-challenge-api/internal/leaderboard"
 	"github.com/damchi/sport-challenge-api/internal/platform/apperr"
 	"github.com/damchi/sport-challenge-api/internal/platform/auth"
+	"github.com/damchi/sport-challenge-api/internal/platform/buildinfo"
 	"github.com/damchi/sport-challenge-api/internal/platform/clock"
 	"github.com/damchi/sport-challenge-api/internal/platform/db"
 	"github.com/damchi/sport-challenge-api/internal/platform/db/testdb"
-	"github.com/damchi/sport-challenge-api/internal/sport"
-	"github.com/damchi/sport-challenge-api/internal/user"
 )
 
 // TestAdminActivityCorrections: an admin changes, in weeks locked and in
@@ -44,24 +40,12 @@ func TestAdminActivityCorrections(t *testing.T) {
 	// frozen at now.
 	now := toronto(t, 2026, 5, 20, 12)
 	clk := clock.NewFake(now)
-	var (
-		challenges  *challenge.Service
-		activities  *activity.Service
-		invitations *invitation.Service
-	)
+	svc := wire(gdb, clk, logger, deletedAtAuth0{}, 24*time.Hour, buildinfo.Get())
+	users, activities, corrections := svc.users, svc.activities, svc.activityCorrections
+	// The admin journal and the weeks are read and judged as the worker
+	// (cmd/worker) does, beside the services.
 	adminRepo := admin.NewRepository(gdb)
-	adminJournal := admin.NewJournal(adminRepo, clk)
-	erasers := accountErasers(adminJournal, &invitations, &activities, &challenges)
-	users := user.NewService(user.NewRepository(gdb), lockForDeletionFunc(func(ctx context.Context, userID string) error {
-		return challenges.LockForDeletion(ctx, userID)
-	}), erasers, deletedAtAuth0{}, clk, logger)
-	sports := sport.NewService(sport.NewRepository(gdb))
-	challenges = challenge.NewService(challenge.NewRepository(gdb), challengeProfiles{users}, sports, challengeStandings{}, clk)
-	invitations = invitation.NewService(invitationChallenges{challenges}, invitation.NewRepository(gdb), clk)
-	activities = activity.NewService(activity.NewRepository(gdb), activityProfiles{users}, activityCatalogue{sports}, participations{challenges}, activityScopes{challenges}, clk)
-	leaderboards := leaderboard.NewService(leaderboardChallenges{challenges}, leaderboardProfiles{users}, leaderboard.NewRepository(gdb), clk, 24*time.Hour)
 	worker := closure.NewService(closure.NewRepository(gdb), leaderboard.NewRepository(gdb), clk, logger)
-	corrections := admin.NewActivityCorrections(admin.NewCorrections(adminRepo, adminJournal, worker, leaderboards), activities)
 
 	exec := func(sql string, args ...any) {
 		t.Helper()

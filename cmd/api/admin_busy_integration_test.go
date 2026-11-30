@@ -13,17 +13,11 @@ import (
 	"time"
 
 	"github.com/damchi/sport-challenge-api/internal/admin"
-	"github.com/damchi/sport-challenge-api/internal/challenge"
-	"github.com/damchi/sport-challenge-api/internal/closure"
-	"github.com/damchi/sport-challenge-api/internal/invitation"
-	"github.com/damchi/sport-challenge-api/internal/leaderboard"
 	"github.com/damchi/sport-challenge-api/internal/platform/auth"
 	"github.com/damchi/sport-challenge-api/internal/platform/buildinfo"
 	"github.com/damchi/sport-challenge-api/internal/platform/clock"
 	"github.com/damchi/sport-challenge-api/internal/platform/db"
 	"github.com/damchi/sport-challenge-api/internal/platform/db/testdb"
-	"github.com/damchi/sport-challenge-api/internal/sport"
-	"github.com/damchi/sport-challenge-api/internal/user"
 )
 
 // adminVerifier accepts any token, with the admin permission.
@@ -46,14 +40,7 @@ func TestAdminChangeAnswersBusyBeforeTheRequestDeadline(t *testing.T) {
 		t.Fatal(err)
 	}
 	clk := clock.NewFake(recordNow)
-	users := user.NewService(user.NewRepository(gdb), nil, nil, deletedAtAuth0{}, clk, logger)
-	sports := sport.NewService(sport.NewRepository(gdb))
-	challenges := challenge.NewService(challenge.NewRepository(gdb), challengeProfiles{users}, sports, challengeStandings{}, clk)
-	invitations := invitation.NewService(invitationChallenges{challenges}, invitation.NewRepository(gdb), clk)
-	leaderboards := leaderboard.NewService(leaderboardChallenges{challenges}, leaderboardProfiles{users}, leaderboard.NewRepository(gdb), clk, 24*time.Hour)
-	adminRepo := admin.NewRepository(gdb)
-	recompute := closure.NewService(closure.NewRepository(gdb), leaderboard.NewRepository(gdb), clk, logger)
-	corrections := admin.NewCorrections(adminRepo, admin.NewJournal(adminRepo, clk), recompute, leaderboards)
+	svc := wire(gdb, clk, logger, deletedAtAuth0{}, 24*time.Hour, buildinfo.Get())
 
 	var alice, id string
 	if err := pool.QueryRow(t.Context(), "INSERT INTO users (auth_subject, first_name, last_name) VALUES ('alice', 'Test', 'User') RETURNING id").Scan(&alice); err != nil {
@@ -69,11 +56,7 @@ func TestAdminChangeAnswersBusyBeforeTheRequestDeadline(t *testing.T) {
 	}
 
 	handlers := testHandlers()
-	handlers.adminHandler = admin.NewHandler(admin.NewService(adminRepo, nil, clk, buildinfo.Get()),
-		admin.NewChallengeCorrections(corrections, challenges, invitations),
-		admin.NewMemberCorrections(corrections, challenges),
-		admin.NewActivityCorrections(corrections, nil),
-		admin.NewAccountCorrections(corrections, nil))
+	handlers.adminHandler = admin.NewHandler(svc.admin, svc.challengeCorrections, svc.memberCorrections, svc.activityCorrections, svc.accountCorrections)
 	opts := routerOptions{allowedOrigins: []string{webOrigin}, ipLimiter: testLimiter(1000), userLimiter: testLimiter(1000)}
 	r := newTestRouterWith(t, opts, handlers, adminVerifier{}, func(context.Context, auth.Claims, string) (string, error) {
 		return alice, nil

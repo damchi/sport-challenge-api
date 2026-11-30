@@ -15,16 +15,15 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/damchi/sport-challenge-api/internal/activity"
+	"github.com/damchi/sport-challenge-api/internal/admin"
 	"github.com/damchi/sport-challenge-api/internal/challenge"
 	"github.com/damchi/sport-challenge-api/internal/closure"
-	"github.com/damchi/sport-challenge-api/internal/invitation"
 	"github.com/damchi/sport-challenge-api/internal/leaderboard"
 	"github.com/damchi/sport-challenge-api/internal/platform/auth"
+	"github.com/damchi/sport-challenge-api/internal/platform/buildinfo"
 	"github.com/damchi/sport-challenge-api/internal/platform/clock"
 	"github.com/damchi/sport-challenge-api/internal/platform/db"
 	"github.com/damchi/sport-challenge-api/internal/platform/db/testdb"
-	"github.com/damchi/sport-challenge-api/internal/sport"
 	"github.com/damchi/sport-challenge-api/internal/user"
 )
 
@@ -51,8 +50,8 @@ type erasureFixture struct {
 	// leaderboards gives a leaderboard service without any ranking kept:
 	// each read is computed, as past the cache.
 	leaderboards func() *leaderboard.Service
-	erasers      []user.Eraser
-	deletionLock user.DeletionLock
+	// svc are the services as wire builds them.
+	svc services
 
 	gone, alice, bob, carol, dave, erin string
 	finished, ongoing, other            string
@@ -68,27 +67,10 @@ func newErasureFixture(t *testing.T) erasureFixture {
 		t.Fatal(err)
 	}
 	clk := clock.NewFake(recordNow)
-	var (
-		challenges  *challenge.Service
-		activities  *activity.Service
-		invitations *invitation.Service
-	)
-	f := erasureFixture{t: t, pool: pool}
-	f.deletionLock = lockForDeletionFunc(func(ctx context.Context, userID string) error {
-		return challenges.LockForDeletion(ctx, userID)
-	})
-	f.erasers = []user.Eraser{
-		eraseUserFunc(func(ctx context.Context, userID string) error { return invitations.EraseUser(ctx, userID) }),
-		eraseUserFunc(func(ctx context.Context, userID string) error { return activities.EraseUser(ctx, userID) }),
-		eraseUserFunc(func(ctx context.Context, userID string) error { return challenges.EraseUser(ctx, userID) }),
-	}
-	f.users = user.NewService(user.NewRepository(gdb), f.deletionLock, f.erasers, deletedAtAuth0{}, clk, logger)
-	sports := sport.NewService(sport.NewRepository(gdb))
-	challenges = challenge.NewService(challenge.NewRepository(gdb), challengeProfiles{f.users}, sports, challengeStandings{}, clk)
-	activities = activity.NewService(activity.NewRepository(gdb), activityProfiles{f.users}, activityCatalogue{sports}, participations{challenges}, activityScopes{challenges}, clk)
-	invitations = invitation.NewService(invitationChallenges{challenges}, invitation.NewRepository(gdb), clk)
+	f := erasureFixture{t: t, pool: pool, svc: wire(gdb, clk, logger, deletedAtAuth0{}, 24*time.Hour, buildinfo.Get())}
+	f.users = f.svc.users
 	f.leaderboards = func() *leaderboard.Service {
-		return leaderboard.NewService(leaderboardChallenges{challenges}, leaderboardProfiles{f.users}, leaderboard.NewRepository(gdb), clk, 24*time.Hour)
+		return leaderboard.NewService(leaderboardChallenges{f.svc.challenges}, leaderboardProfiles{f.users}, leaderboard.NewRepository(gdb), clk, 24*time.Hour)
 	}
 
 	insertUser := func(subject string) string {
@@ -375,14 +357,19 @@ func TestAccountDeletionErasesEveryRow(t *testing.T) {
 func TestAccountDeletionErasesNothingOnFailure(t *testing.T) {
 	f := newErasureFixture(t)
 	failure := errors.New("erasure failed")
-	// The failure comes after every eraser ran in the transaction.
-	erasers := append(f.erasers, eraseUserFunc(func(context.Context, string) error { return failure }))
 	logger := slog.New(slog.NewJSONHandler(io.Discard, nil))
 	gdb, err := db.NewGorm(f.pool, logger)
 	if err != nil {
 		t.Fatal(err)
 	}
-	users := user.NewService(user.NewRepository(gdb), f.deletionLock, erasers, deletedAtAuth0{}, clock.NewFake(recordNow), logger)
+	// Wired by hand, not by wire: the erasers of wire, then one that fails
+	// after every other ran in the transaction.
+	clk := clock.NewFake(recordNow)
+	erasers := append(accountErasers(admin.NewJournal(admin.NewRepository(gdb), clk), &f.svc.invitations, &f.svc.activities, &f.svc.challenges),
+		eraseUserFunc(func(context.Context, string) error { return failure }))
+	users := user.NewService(user.NewRepository(gdb), lockForDeletionFunc(func(ctx context.Context, userID string) error {
+		return f.svc.challenges.LockForDeletion(ctx, userID)
+	}), erasers, deletedAtAuth0{}, clk, logger)
 	before, snapshotBefore := f.rowsOf(f.gone), f.snapshotEntries()
 
 	if err := users.Delete(t.Context(), f.gone); !errors.Is(err, failure) {
