@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"maps"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/damchi/sport-challenge-api/internal/platform/apperr"
@@ -86,12 +85,10 @@ func NewService(repo repository, profiles Profiles, catalogue Catalogue, partici
 // (Validate), an unknown sport giving 400 validation_failed on sport_code.
 // The activity is refused with 422 week_locked when its week is locked in a
 // challenge where it counts, or was when the actor left one (IsLocked),
-// checked in the transaction of the write, and its repetitions with 422
-// unknown_exercise for an exercise none of those challenges offers
-// (UnknownExerciseRefusal); it is recorded even if it counts nowhere (ADR
-// 0001). With idempotencyKey, an
-// activity of the actor recorded before with the same key is returned
-// instead, nothing being written, or 404 activity_not_found once deleted.
+// checked in the transaction of the write; it is recorded even if it counts
+// nowhere (ADR 0001). With idempotencyKey, an activity of the actor recorded
+// before with the same key is returned instead, nothing being written, or 404
+// activity_not_found once deleted.
 func (s *Service) Record(ctx context.Context, actorID string, idempotencyKey *string, draft Draft) (Recorded, error) {
 	complete, err := s.profiles.ProfileComplete(ctx, actorID)
 	if err != nil {
@@ -117,9 +114,6 @@ func (s *Service) Record(ctx context.Context, actorID string, idempotencyKey *st
 		if IsLocked(s.clock.Now(), a.StartedAt, ps) {
 			return apperr.New(apperr.CodeWeekLocked, nil)
 		}
-		if err := UnknownExerciseRefusal(a.SportCode, a.StartedAt, a.Repetitions, nil, ps); err != nil {
-			return err
-		}
 		challenges = ps
 		return nil
 	})
@@ -142,9 +136,7 @@ func (s *Service) Record(ctx context.Context, actorID string, idempotencyKey *st
 }
 
 // Update replaces activity id of actorID with draft, validated as at the
-// creation (Record): the body replaces every field entered, repetitions
-// included, those of an exercise already on the activity being kept (no
-// challenge offering it any more: UnknownExerciseRefusal). The activity of
+// creation (Record): the body replaces every field entered. The activity of
 // someone else, a deleted or a missing one gives 404 activity_not_found. It
 // is refused with 422 week_locked when the week of its current start, or of
 // the new one, is locked (IsLocked), checked in the
@@ -156,8 +148,8 @@ func (s *Service) Update(ctx context.Context, actorID, id string, draft Draft) (
 	if err != nil {
 		return Recorded{}, err
 	}
-	// Left out of the body, the elevation gain and the repetitions are
-	// removed: the body replaces every field entered.
+	// Left out of the body, the elevation gain is removed: the body replaces
+	// every field entered.
 	a := draftActivity(draft)
 	var challenges []Participation
 	stored, err := s.repo.Update(ctx, actorID, id, a, func(ctx context.Context, current Activity) error {
@@ -169,9 +161,6 @@ func (s *Service) Update(ctx context.Context, actorID, id string, draft Draft) (
 		}
 		if IsLocked(s.clock.Now(), a.StartedAt, ps) {
 			return apperr.New(apperr.CodeWeekLocked, nil)
-		}
-		if err := UnknownExerciseRefusal(a.SportCode, a.StartedAt, a.Repetitions, current.Repetitions, ps); err != nil {
-			return err
 		}
 		challenges = ps
 		return nil
@@ -195,13 +184,7 @@ func draftActivity(d Draft) Activity {
 		DurationSeconds:     d.DurationSeconds,
 		DistanceMeters:      d.DistanceMeters,
 		ElevationGainMeters: d.ElevationGainMeters,
-		Repetitions:         sortedRepetitions(d.Repetitions),
 	}
-}
-
-// sortedRepetitions is reps sorted by exercise, as they are read back.
-func sortedRepetitions(reps []Repetitions) []Repetitions {
-	return slices.SortedFunc(slices.Values(reps), func(a, b Repetitions) int { return strings.Compare(a.Exercise, b.Exercise) })
 }
 
 // EraseUser deletes every activity of userID, for the deletion of their
