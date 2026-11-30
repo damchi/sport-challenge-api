@@ -12,18 +12,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/damchi/sport-challenge-api/internal/activity"
 	"github.com/damchi/sport-challenge-api/internal/admin"
-	"github.com/damchi/sport-challenge-api/internal/challenge"
-	"github.com/damchi/sport-challenge-api/internal/closure"
-	"github.com/damchi/sport-challenge-api/internal/invitation"
-	"github.com/damchi/sport-challenge-api/internal/leaderboard"
 	"github.com/damchi/sport-challenge-api/internal/platform/apperr"
 	"github.com/damchi/sport-challenge-api/internal/platform/auth"
+	"github.com/damchi/sport-challenge-api/internal/platform/buildinfo"
 	"github.com/damchi/sport-challenge-api/internal/platform/clock"
 	"github.com/damchi/sport-challenge-api/internal/platform/db"
 	"github.com/damchi/sport-challenge-api/internal/platform/db/testdb"
-	"github.com/damchi/sport-challenge-api/internal/sport"
 	"github.com/damchi/sport-challenge-api/internal/user"
 )
 
@@ -45,24 +40,8 @@ func TestAdminAccountCorrections(t *testing.T) {
 		t.Fatal(err)
 	}
 	clk := clock.NewFake(recordNow)
-	var (
-		challenges  *challenge.Service
-		activities  *activity.Service
-		invitations *invitation.Service
-	)
-	adminRepo := admin.NewRepository(gdb)
-	journal := admin.NewJournal(adminRepo, clk)
-	erasers := accountErasers(journal, &invitations, &activities, &challenges)
-	users := user.NewService(user.NewRepository(gdb), lockForDeletionFunc(func(ctx context.Context, userID string) error {
-		return challenges.LockForDeletion(ctx, userID)
-	}), erasers, deletedAtAuth0{}, clk, logger)
-	sports := sport.NewService(sport.NewRepository(gdb))
-	challenges = challenge.NewService(challenge.NewRepository(gdb), challengeProfiles{users}, sports, challengeStandings{}, clk)
-	activities = activity.NewService(activity.NewRepository(gdb), activityProfiles{users}, activityCatalogue{sports}, participations{challenges}, activityScopes{challenges}, clk)
-	invitations = invitation.NewService(invitationChallenges{challenges}, invitation.NewRepository(gdb), clk)
-	leaderboards := leaderboard.NewService(leaderboardChallenges{challenges}, leaderboardProfiles{users}, leaderboard.NewRepository(gdb), clk, 24*time.Hour)
-	recompute := closure.NewService(closure.NewRepository(gdb), leaderboard.NewRepository(gdb), clk, logger)
-	accounts := admin.NewAccountCorrections(admin.NewCorrections(adminRepo, journal, recompute, leaderboards), users)
+	svc := wire(gdb, clk, logger, deletedAtAuth0{}, 24*time.Hour, buildinfo.Get())
+	users, accounts := svc.users, svc.accountCorrections
 
 	exec := func(sql string, args ...any) {
 		t.Helper()

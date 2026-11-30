@@ -16,11 +16,10 @@ import (
 	"github.com/damchi/sport-challenge-api/internal/invitation"
 	"github.com/damchi/sport-challenge-api/internal/platform/apperr"
 	"github.com/damchi/sport-challenge-api/internal/platform/auth"
+	"github.com/damchi/sport-challenge-api/internal/platform/buildinfo"
 	"github.com/damchi/sport-challenge-api/internal/platform/clock"
 	"github.com/damchi/sport-challenge-api/internal/platform/db"
 	"github.com/damchi/sport-challenge-api/internal/platform/db/testdb"
-	"github.com/damchi/sport-challenge-api/internal/sport"
-	"github.com/damchi/sport-challenge-api/internal/user"
 )
 
 // TestInvitationValidityAgreesAcrossModules: the rule "an invitation counts
@@ -57,9 +56,8 @@ func TestInvitationValidityAgreesAcrossModules(t *testing.T) {
 				t.Fatal(err)
 			}
 			clk := clock.NewFake(recordNow)
-			users := user.NewService(user.NewRepository(gdb), nil, nil, nil, nil, logger)
-			challenges := challenge.NewService(challenge.NewRepository(gdb), challengeProfiles{users}, sport.NewService(sport.NewRepository(gdb)), challengeStandings{}, clk)
-			invitations := invitation.NewService(invitationChallenges{challenges}, invitation.NewRepository(gdb), clk)
+			svc := wire(gdb, clk, logger, deletedAtAuth0{}, 24*time.Hour, buildinfo.Get())
+			challenges, invitations := svc.challenges, svc.invitations
 
 			insertUser := func(subject string) string {
 				var id string
@@ -129,9 +127,8 @@ func TestAcceptInvitation(t *testing.T) {
 	start := toronto(t, 2026, 6, 1, 0)
 	deadline := start.AddDate(0, 0, 7)
 	clk := clock.NewFake(start.Add(24 * time.Hour))
-	users := user.NewService(user.NewRepository(gdb), nil, nil, nil, nil, logger)
-	challenges := challenge.NewService(challenge.NewRepository(gdb), challengeProfiles{users}, sport.NewService(sport.NewRepository(gdb)), challengeStandings{}, clk)
-	invitations := invitation.NewService(invitationChallenges{challenges}, invitation.NewRepository(gdb), clk)
+	svc := wire(gdb, clk, logger, deletedAtAuth0{}, 24*time.Hour, buildinfo.Get())
+	challenges, invitations := svc.challenges, svc.invitations
 
 	insertUser := func(subject string) string {
 		t.Helper()

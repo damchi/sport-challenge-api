@@ -20,11 +20,10 @@ import (
 	"github.com/damchi/sport-challenge-api/internal/leaderboard"
 	"github.com/damchi/sport-challenge-api/internal/platform/apperr"
 	"github.com/damchi/sport-challenge-api/internal/platform/auth"
+	"github.com/damchi/sport-challenge-api/internal/platform/buildinfo"
 	"github.com/damchi/sport-challenge-api/internal/platform/clock"
 	"github.com/damchi/sport-challenge-api/internal/platform/db"
 	"github.com/damchi/sport-challenge-api/internal/platform/db/testdb"
-	"github.com/damchi/sport-challenge-api/internal/sport"
-	"github.com/damchi/sport-challenge-api/internal/user"
 )
 
 // recordNow is a Thursday: week 2 of a challenge started on Monday
@@ -51,10 +50,7 @@ func newRecording(t *testing.T) recording {
 		t.Fatal(err)
 	}
 	clk := clock.NewFake(recordNow)
-	users := user.NewService(user.NewRepository(gdb), nil, nil, nil, nil, logger)
-	sports := sport.NewService(sport.NewRepository(gdb))
-	challenges := challenge.NewService(challenge.NewRepository(gdb), challengeProfiles{users}, sports, challengeStandings{}, clk)
-	activities := activity.NewService(activity.NewRepository(gdb), activityProfiles{users}, activityCatalogue{sports}, participations{challenges}, activityScopes{challenges}, clk)
+	activities := wire(gdb, clk, logger, deletedAtAuth0{}, 24*time.Hour, buildinfo.Get()).activities
 
 	var id string
 	if err := pool.QueryRow(t.Context(), "INSERT INTO users (auth_subject, pseudo, first_name, last_name) VALUES ('email|runner', 'runner', 'Rose', 'Runner') RETURNING id").Scan(&id); err != nil {

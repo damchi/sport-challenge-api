@@ -90,6 +90,10 @@ func TestAdminMemberChangeAndAccountDeletionInParallel(t *testing.T) {
 	// Two weeks from Monday 2026-05-04, over and frozen at recordNow.
 	start := toronto(t, 2026, 5, 4, 0)
 	clk := clock.NewFake(recordNow)
+	// Wired by hand, not by wire: the test pauses the recompute and the
+	// erasure of an account, which wire builds without a hook. Unlike run,
+	// the hook stands for the eraser of the admin journal and the challenge
+	// list reads no standings: neither takes part in the race tested.
 	var (
 		challenges  *challenge.Service
 		activities  *activity.Service
