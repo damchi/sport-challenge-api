@@ -81,18 +81,6 @@ func TestServiceAdminUpdate(t *testing.T) {
 			},
 		},
 		{
-			name: "strength with an elimination by repetitions of squats",
-			changes: SettingsChanges{ReferenceSport: text("strength"), Categories: &CategoryChoice{
-				Elimination: &EliminationDraft{Exercise: "squat", StepRepetitions: 10},
-			}},
-			check: func(t *testing.T, written Challenge, _ SettingsChange) {
-				want := Params{Sport: "strength", Exercise: "squat", StepRepetitions: 10}
-				if len(written.Categories) != 2 || !reflect.DeepEqual(written.Categories[1].Params, want) {
-					t.Fatalf("categories %+v, want the time and the elimination %+v", written.Categories, want)
-				}
-			},
-		},
-		{
 			name:    "the first day moved into the past moves the end of week 1",
 			changes: SettingsChanges{StartDate: text("2026-01-26")},
 			check: func(t *testing.T, written Challenge, change SettingsChange) {
@@ -296,14 +284,15 @@ func TestServiceAdminUpdateRefusals(t *testing.T) {
 		{
 			name: "run to strength keeping the categories", actor: adminActor(),
 			changes:  SettingsChanges{ReferenceSport: text("strength")},
-			wantCode: apperr.CodeValidationFailed, wantStatus: http.StatusBadRequest, wantFields: "categories.cumulative_distance,categories.elimination.exercise,categories.elimination.step_meters,categories.elimination.step_repetitions",
+			wantCode: apperr.CodeValidationFailed, wantStatus: http.StatusBadRequest, wantFields: "categories.cumulative_distance,categories.elimination",
 		},
 		{
-			name: "strength with an exercise of another sport", actor: adminActor(),
-			changes: SettingsChanges{ReferenceSport: text("strength"), Categories: &CategoryChoice{
-				Elimination: &EliminationDraft{Exercise: "wall_ball", StepRepetitions: 10},
+			// No elimination without a distance (README §2.1, SC-API-246).
+			name: "run to yoga with an elimination", actor: adminActor(),
+			changes: SettingsChanges{ReferenceSport: text("yoga"), Categories: &CategoryChoice{
+				Elimination: &EliminationDraft{StepMeters: 2000},
 			}},
-			wantCode: apperr.CodeValidationFailed, wantStatus: http.StatusBadRequest, wantFields: "categories.elimination.exercise",
+			wantCode: apperr.CodeValidationFailed, wantStatus: http.StatusBadRequest, wantFields: "categories.elimination",
 		},
 		{
 			// Refused until its own challenge ships (README §2.1, SC-API-245).

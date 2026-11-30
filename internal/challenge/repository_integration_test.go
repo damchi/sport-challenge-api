@@ -9,7 +9,6 @@ import (
 	"io"
 	"log/slog"
 	"maps"
-	"reflect"
 	"slices"
 	"testing"
 	"time"
@@ -79,12 +78,6 @@ func (c sqlCatalogue) SuggestedFactors(ctx context.Context) (map[string]float64,
 		factors[code] = f
 	}
 	return factors, rows.Err()
-}
-
-func (c sqlCatalogue) HasExercise(ctx context.Context, sportCode, code string) (bool, error) {
-	var found bool
-	err := c.pool.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM exercises WHERE sport_code = $1 AND code = $2)", sportCode, code).Scan(&found)
-	return found, err
 }
 
 func (c sqlCatalogue) DistanceMode(ctx context.Context, code string) (string, bool, error) {
@@ -488,62 +481,4 @@ func sameInstant(a, b *time.Time) bool {
 		return a == b
 	}
 	return a.Equal(*b)
-}
-
-// strengthExercises gives strength two exercises: only CrossFit has some in
-// the catalogue of the migrations, and it is refused as reference sport until
-// its own challenge ships (README §2.1, SC-API-245).
-func strengthExercises(t *testing.T, pool *pgxpool.Pool) {
-	t.Helper()
-	if _, err := pool.Exec(t.Context(), `INSERT INTO exercises (code, sport_code, position) VALUES ('deadlift', 'strength', 1), ('bench_press', 'strength', 2)`); err != nil {
-		t.Fatal(err)
-	}
-}
-
-// TestCreateStoresAnEliminationByRepetitions: strength with deadlifts, X =
-// 10, read back with its exercise; an admin then changes the exercise,
-// checked against the catalogue.
-func TestCreateStoresAnEliminationByRepetitions(t *testing.T) {
-	pseudo := "marie_92"
-	svc, pool, userID := setup(t, &pseudo)
-	strengthExercises(t, pool)
-	c, err := svc.Create(t.Context(), userID, noDistance("strength", repetitions("deadlift", 10)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	eliminationOf := func() Params {
-		t.Helper()
-		d, err := svc.Get(t.Context(), auth.Actor{ID: userID}, c.ID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if len(d.Categories) != 2 || d.Categories[1].Type != CategoryElimination {
-			t.Fatalf("categories %+v, want the cumulative time and the elimination", d.Categories)
-		}
-		return d.Categories[1].Params
-	}
-	if got, want := eliminationOf(), (Params{Sport: "strength", Exercise: "deadlift", StepRepetitions: 10}); !reflect.DeepEqual(got, want) {
-		t.Fatalf("elimination read back %+v, want %+v", got, want)
-	}
-
-	admin := auth.Actor{ID: userID, Admin: true}
-	choice := func(exercise string) SettingsChanges {
-		return SettingsChanges{Categories: &CategoryChoice{Elimination: &EliminationDraft{Exercise: exercise, StepRepetitions: 20}}}
-	}
-	_, err = svc.AdminUpdate(t.Context(), admin, c.ID, choice("wall_ball"))
-	var appErr *apperr.Error
-	if !errors.As(err, &appErr) || appErr.Params[apperr.FieldsParam] != "categories.elimination.exercise" {
-		t.Fatalf("AdminUpdate(wall_ball, an exercise of crossfit) = %v, want 400 on categories.elimination.exercise", err)
-	}
-	if _, err := svc.AdminUpdate(t.Context(), admin, c.ID, choice("bench_press")); err != nil {
-		t.Fatal(err)
-	}
-	if got, want := eliminationOf(), (Params{Sport: "strength", Exercise: "bench_press", StepRepetitions: 20}); !reflect.DeepEqual(got, want) {
-		t.Fatalf("elimination after the admin change %+v, want %+v", got, want)
-	}
-	// Back to run, the categories kept: repetitions are refused with a distance.
-	_, err = svc.AdminUpdate(t.Context(), admin, c.ID, SettingsChanges{ReferenceSport: sportCode("run")})
-	if !errors.As(err, &appErr) || appErr.Params[apperr.FieldsParam] != "categories.elimination.exercise,categories.elimination.step_meters,categories.elimination.step_repetitions" {
-		t.Fatalf("AdminUpdate(run) = %v, want 400 on the three elimination fields", err)
-	}
 }

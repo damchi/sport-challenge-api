@@ -416,15 +416,6 @@ func (f fakeCatalogue) DistanceMode(_ context.Context, code string) (string, boo
 	return mode, ok, f.err
 }
 
-// catalogueExercises are the exercises of the fake catalogue, by sport;
-// strength has one here, unlike the real catalogue, for the elimination by
-// repetitions while crossfit is refused as reference (SC-API-245).
-var catalogueExercises = map[string][]string{"crossfit": {"burpee", "wall_ball"}, "strength": {"squat"}}
-
-func (f fakeCatalogue) HasExercise(_ context.Context, sportCode, code string) (bool, error) {
-	return slices.Contains(catalogueExercises[sportCode], code), f.err
-}
-
 func suggested() map[string]float64 {
 	return map[string]float64{"run": 1, "walk": 1, "ride": 0.3, "other": 1}
 }
