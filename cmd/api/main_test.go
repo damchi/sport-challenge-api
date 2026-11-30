@@ -684,6 +684,47 @@ func TestParticipationsUnknownZoneAndFailure(t *testing.T) {
 	}
 }
 
+// allScopesFunc is a scopes that serves AllActivitiesScope alone.
+type allScopesFunc func(ctx context.Context, actor auth.Actor, id string) (challenge.UserChallenge, map[string]challenge.Membership, error)
+
+func (f allScopesFunc) ActivitiesScope(context.Context, auth.Actor, string, string) (challenge.UserChallenge, error) {
+	return challenge.UserChallenge{}, errors.New("not used")
+}
+
+func (f allScopesFunc) AllActivitiesScope(ctx context.Context, actor auth.Actor, id string) (challenge.UserChallenge, map[string]challenge.Membership, error) {
+	return f(ctx, actor, id)
+}
+
+// TestAllActivitiesScopeSharesTheChallenge: every member gets the challenge
+// of the reader, its time zone loaded once, with their own Active and
+// AbandonedAt.
+func TestAllActivitiesScopeSharesTheChallenge(t *testing.T) {
+	start := time.Date(2026, 6, 1, 4, 0, 0, 0, time.UTC)
+	left := start.AddDate(0, 0, 9)
+	members := map[string]challenge.Membership{
+		"active":  {Participant: challenge.ParticipantActive},
+		"left":    {Participant: challenge.ParticipantAbandoned, AbandonedAt: &left},
+		"creator": {Creator: true, Participant: challenge.ParticipantAbandoned, AbandonedAt: &left},
+	}
+	a := activityScopes{allScopesFunc(func(context.Context, auth.Actor, string) (challenge.UserChallenge, map[string]challenge.Membership, error) {
+		return challenge.UserChallenge{ID: "c1", Timezone: "America/Toronto", StartsAt: start, EndsAt: start.AddDate(0, 0, 21), Membership: members["active"]}, members, nil
+	})}
+	out, byUser, err := a.AllActivitiesScope(t.Context(), auth.Actor{}, "c1")
+	if err != nil || len(byUser) != len(members) {
+		t.Fatalf("AllActivitiesScope() = %+v, %v", byUser, err)
+	}
+	for id, m := range members {
+		got := byUser[id]
+		// One time.LoadLocation: every member shares the location of the challenge.
+		if got.Location != out.Location || got.ChallengeID != "c1" || !got.StartsAt.Equal(start) || got.AbandonedAt != m.AbandonedAt {
+			t.Errorf("member %s = %+v, want the challenge of %+v abandoned at %v", id, got, out, m.AbandonedAt)
+		}
+	}
+	if !byUser["active"].Active || byUser["left"].Active || byUser["creator"].Active {
+		t.Errorf("Active = %v %v %v, want true false false", byUser["active"].Active, byUser["left"].Active, byUser["creator"].Active)
+	}
+}
+
 // detailsFunc is a details.
 type detailsFunc func(ctx context.Context, actor auth.Actor, id string) (challenge.Detail, error)
 

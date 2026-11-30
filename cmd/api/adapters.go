@@ -97,29 +97,34 @@ func (a activityScopes) AllActivitiesScope(ctx context.Context, actor auth.Actor
 	if err != nil {
 		return activity.Participation{}, nil, err
 	}
+	// The challenge is the same for every member: its time zone is loaded
+	// once, only the membership changes.
 	byUser := make(map[string]activity.Participation, len(members))
 	for id, m := range members {
-		c.Membership = m
-		part, err := toParticipation(c)
-		if err != nil {
-			return activity.Participation{}, nil, err
-		}
-		byUser[id] = part
+		byUser[id] = withMembership(out, m)
 	}
 	return out, byUser, nil
 }
 
-// toParticipation turns a challenge of a user into an activity.Participation:
-// Active comes from the status of the participation, never the role (a
-// creator who abandoned no longer competes, ADR 0001); AbandonedAt keeps the
-// weeks locked before the abandon locked.
+// withMembership gives p the participation of m: Active comes from the
+// status of the participation, never the role (a creator who abandoned no
+// longer competes, ADR 0001); AbandonedAt keeps the weeks locked before the
+// abandon locked.
+func withMembership(p activity.Participation, m challenge.Membership) activity.Participation {
+	p.Active = m.Participant == challenge.ParticipantActive
+	p.AbandonedAt = m.AbandonedAt
+	return p
+}
+
+// toParticipation turns a challenge of a user into an activity.Participation,
+// the membership of the user applied by withMembership.
 func toParticipation(m challenge.UserChallenge) (activity.Participation, error) {
 	// Validated at creation: an unknown time zone is broken data.
 	loc, err := time.LoadLocation(m.Timezone)
 	if err != nil {
 		return activity.Participation{}, fmt.Errorf("time zone of challenge %s: %w", m.ID, err)
 	}
-	return activity.Participation{
+	return withMembership(activity.Participation{
 		ChallengeID: m.ID,
 		Title:       m.Title,
 		StartsAt:    m.StartsAt,
@@ -128,9 +133,7 @@ func toParticipation(m challenge.UserChallenge) (activity.Participation, error) 
 		Factors:     m.Factors,
 		Reference:   m.Reference,
 		Exercise:    m.Exercise,
-		Active:      m.Participant == challenge.ParticipantActive,
-		AbandonedAt: m.AbandonedAt,
-	}, nil
+	}, m.Membership), nil
 }
 
 // profiles is what challengeProfiles and leaderboardProfiles read from module
