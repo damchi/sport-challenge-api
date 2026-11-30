@@ -1,4 +1,4 @@
-# Sport Challenge — API (backend)
+# Olympish — API (backend)
 
 API Go d'une application de challenges sportifs entre amis : catégories avec podiums, élimination hebdomadaire, badges. Le frontend (web + mobile) est un autre dépôt.
 

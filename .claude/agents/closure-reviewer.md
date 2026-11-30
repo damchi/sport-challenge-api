@@ -1,6 +1,6 @@
 ---
 name: closure-reviewer
-description: Relecteur de la clôture des semaines du backend Sport Challenge (internal/closure, tâches du worker, internal/workerrun, result_snapshot, verrou des semaines de platform/db). À lancer avant le commit dès qu'un ticket touche au jugement des semaines, à la finalisation, au recalcul admin, au worker ou au verrou des semaines.
+description: Relecteur de la clôture des semaines du backend Olympish (internal/closure, tâches du worker, internal/workerrun, result_snapshot, verrou des semaines de platform/db). À lancer avant le commit dès qu'un ticket touche au jugement des semaines, à la finalisation, au recalcul admin, au worker ou au verrou des semaines.
 tools: Read, Grep, Glob, Bash
 model: sonnet
 ---

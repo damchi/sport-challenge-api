@@ -1,4 +1,4 @@
-# Backlog backend — Sport Challenge API
+# Backlog backend — Olympish API
 
 Tickets de développement du backend, rédigés comme des tickets Jira. Ils servent de feuille de route détaillée dans Claude Code : **un ticket = un commit** (deux au maximum si une migration et son code se séparent proprement).
 
@@ -16,7 +16,7 @@ Mise en place, une seule fois, par toi, depuis la racine du dépôt :
 
 1. `gh auth login`, puis `gh auth refresh -s project` (droit d'écrire dans les GitHub Projects).
 2. `ticket import --dry-run` (commande du plugin `dev-workflow`) : liste ce qui serait créé, sans rien créer.
-3. `ticket import --done 075` (remplace par les numéros des tickets déjà faits à la main) : crée les étiquettes, une issue par ticket et le GitHub Project « Sport Challenge », partagé avec l'autre dépôt (il est retrouvé par son titre). Sûr à relancer : un ticket déjà présent n'est jamais recréé.
+3. `ticket import --done 075` (remplace par les numéros des tickets déjà faits à la main) : crée les étiquettes, une issue par ticket et le GitHub Project « Olympish », partagé avec l'autre dépôt (il est retrouvé par son titre). Sûr à relancer : un ticket déjà présent n'est jamais recréé.
 
 Correspondance avec les anciens statuts :
 

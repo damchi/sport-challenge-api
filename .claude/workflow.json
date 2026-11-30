@@ -1,6 +1,6 @@
 {
   "ticket_prefix": "SC-API",
-  "project": "Sport Challenge",
+  "project": "Olympish",
   "auto_pr": true,
   "checks": [
     { "run": "make fmt && make lint && make test" },

@@ -1,6 +1,6 @@
 ---
 name: new-endpoint
-description: Ajoute une route à l'API du backend Sport Challenge en partant du contrat OpenAPI (spec-first), avec handler fin, autorisation, erreurs à code stable et tests. À utiliser quand on dit « ajoute une route », « nouvel endpoint », « expose X dans l'API ».
+description: Ajoute une route à l'API du backend Olympish en partant du contrat OpenAPI (spec-first), avec handler fin, autorisation, erreurs à code stable et tests. À utiliser quand on dit « ajoute une route », « nouvel endpoint », « expose X dans l'API ».
 ---
 
 # Ajouter une route (spec-first)

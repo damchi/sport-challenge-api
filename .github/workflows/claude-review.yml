@@ -42,7 +42,7 @@ jobs:
             REPO: ${{ github.repository }}
             PR NUMBER: ${{ github.event.pull_request.number }}
 
-            You review a pull request of the Sport Challenge backend (Go API).
+            You review a pull request of the Olympish backend (Go API).
             Write every comment in French.
 
             Scope: review only the changes of this pull request. Get them with

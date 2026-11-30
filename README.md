@@ -1,4 +1,4 @@
-# Sport Challenge — API (backend)
+# Olympish — API (backend)
 
 Projet **backend** de l'application de challenges sportifs entre amis : API Go, base PostgreSQL, tâches planifiées.
 
