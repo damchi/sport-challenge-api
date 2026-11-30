@@ -20,14 +20,9 @@ import (
 // Value is the cumulative distance of a survivor, and of an eliminated
 // participant up to the week of the elimination: later activities change
 // nothing.
-// With an Exercise, a week is the repetitions of it in the activities of the
-// sport instead (0 without), the step StepRepetitions, under the same rules,
-// Value, Progress and Eliminated in repetitions (README §2.3).
 type Elimination struct {
-	Sport           string
-	StepMeters      int
-	Exercise        string
-	StepRepetitions int
+	Sport      string
+	StepMeters int
 	// AtRisk is how long before the end of the week a participant under the
 	// minimum is at risk (a setting of the service, not of the challenge).
 	AtRisk time.Duration
@@ -35,12 +30,12 @@ type Elimination struct {
 
 var _ Scorer = Elimination{}
 
-// Score ranks the survivors first, by cumulative distance (or repetitions),
-// whatever their base; then the eliminated, the last one eliminated first,
-// then by cumulative distance up to their elimination.
+// Score ranks the survivors first, by cumulative distance, whatever their
+// base; then the eliminated, the last one eliminated first, then by
+// cumulative distance up to their elimination.
 func (e Elimination) Score(w Window, participants []Participant, activities []Activity) []Entry {
 	weeks := w.Weeks()
-	weekly := e.weeklyMeasures(w, participants, activities)
+	weekly := e.weeklyDistances(w, participants, activities)
 	judged := w.LockedWeeks()
 
 	week, weekEnd := w.CurrentWeek()
@@ -50,7 +45,7 @@ func (e Elimination) Score(w Window, participants []Participant, activities []Ac
 	tiers := make(map[string]int, len(participants))
 	for user, distances := range weekly {
 		last, tier, eliminatedWeek := weeks, weeks+1, 0
-		if n := firstEliminatedWeek(distances, judged, e.step()); n > 0 {
+		if n := firstEliminatedWeek(distances, judged, e.StepMeters); n > 0 {
 			last, tier, eliminatedWeek = n, n, n
 		}
 		progress[user] = e.progress(distances, eliminatedWeek, week, weekEnd, w.Now)
@@ -69,23 +64,12 @@ func (e Elimination) Score(w Window, participants []Participant, activities []Ac
 }
 
 // Eliminated is a participant eliminated from the category: the first week
-// judged under the minimum, the distance covered that week and the minimum,
-// or with an exercise the repetitions and their minimum.
+// judged under the minimum, the distance covered that week and the minimum.
 type Eliminated struct {
-	UserID             string
-	Week               int
-	DistanceMeters     int
-	MinimumMeters      int
-	Repetitions        int
-	MinimumRepetitions int
-}
-
-// step is the increment of the category, in its unit.
-func (e Elimination) step() int {
-	if e.Exercise != "" {
-		return e.StepRepetitions
-	}
-	return e.StepMeters
+	UserID         string
+	Week           int
+	DistanceMeters int
+	MinimumMeters  int
 }
 
 // Eliminations lists the participants eliminated in the weeks locked at the
@@ -98,7 +82,7 @@ func (e Elimination) step() int {
 // since included: running it later, or again after an admin change (README
 // §2.12), only adds the weeks that locked since.
 func (e Elimination) Eliminations(w Window, participants []Participant, activities []Activity) []Eliminated {
-	weekly := e.weeklyMeasures(w, participants, activities)
+	weekly := e.weeklyDistances(w, participants, activities)
 	judged := w.LockedWeeks()
 	var out []Eliminated
 	for _, p := range participants {
@@ -107,11 +91,10 @@ func (e Elimination) Eliminations(w Window, participants []Participant, activiti
 			upTo = lockedWhenLeft(w, p.AbandonedAt, judged)
 		}
 		distances := weekly[p.UserID]
-		if n := firstEliminatedWeek(distances, upTo, e.step()); n > 0 {
-			el := Eliminated{UserID: p.UserID, Week: n}
-			*inUnit(e, &el.DistanceMeters, &el.Repetitions) = distances[n]
-			*inUnit(e, &el.MinimumMeters, &el.MinimumRepetitions) = minimumMeters(distances[n-1], e.step())
-			out = append(out, el)
+		if n := firstEliminatedWeek(distances, upTo, e.StepMeters); n > 0 {
+			out = append(out, Eliminated{
+				UserID: p.UserID, Week: n, DistanceMeters: distances[n], MinimumMeters: minimumMeters(distances[n-1], e.StepMeters),
+			})
 		}
 	}
 	slices.SortFunc(out, func(a, b Eliminated) int {
@@ -133,10 +116,9 @@ func lockedWhenLeft(w Window, left *time.Time, judged int) int {
 	return n
 }
 
-// weeklyMeasures is the distance covered in the sport, or the repetitions
-// of the exercise, by each participant in each week: weekly[user][n] for
-// week n, index 0 unused.
-func (e Elimination) weeklyMeasures(w Window, participants []Participant, activities []Activity) map[string][]int {
+// weeklyDistances is the distance covered in the sport by each participant
+// in each week: weekly[user][n] for week n, index 0 unused.
+func (e Elimination) weeklyDistances(w Window, participants []Participant, activities []Activity) map[string][]int {
 	weeks := w.Weeks()
 	weekly := make(map[string][]int, len(participants))
 	for _, p := range participants {
@@ -144,18 +126,11 @@ func (e Elimination) weeklyMeasures(w Window, participants []Participant, activi
 	}
 	for _, a := range activities {
 		n := w.WeekOf(a.StartedAt)
-		if a.SportCode != e.Sport || n == 0 {
+		if a.SportCode != e.Sport || a.DistanceMeters == nil || n == 0 {
 			continue
 		}
-		measure := a.Repetitions[e.Exercise]
-		if e.Exercise == "" {
-			if a.DistanceMeters == nil {
-				continue
-			}
-			measure = *a.DistanceMeters
-		}
 		if distances, ok := weekly[a.UserID]; ok {
-			distances[n] += measure
+			distances[n] += *a.DistanceMeters
 		}
 	}
 	return weekly
@@ -174,25 +149,20 @@ func firstEliminatedWeek(distances []int, judged, step int) int {
 
 // progress is the live situation of a participant eliminated in
 // eliminatedWeek (0 if not) while week, ending at weekEnd, is running (0 if
-// none), in repetitions with an exercise.
+// none).
 func (e Elimination) progress(distances []int, eliminatedWeek, week int, weekEnd, now time.Time) *Progress {
-	p := &Progress{InRepetitions: e.Exercise != ""}
 	switch {
 	case eliminatedWeek > 0:
-		p.Status, p.EliminatedWeek = StatusEliminated, eliminatedWeek
-		return p
+		return &Progress{Status: StatusEliminated, EliminatedWeek: eliminatedWeek}
 	case week == 0:
-		return p
+		return &Progress{}
+	case week == 1:
+		return &Progress{DistanceMeters: distances[1], WeekEndsAt: weekEnd}
 	}
-	p.WeekEndsAt = weekEnd
-	*inUnit(e, &p.DistanceMeters, &p.Repetitions) = distances[week]
-	if week == 1 {
-		return p
-	}
-	minimum := minimumMeters(distances[week-1], e.step())
-	*inUnit(e, &p.MinimumMeters, &p.MinimumRepetitions) = &minimum
+	minimum := minimumMeters(distances[week-1], e.StepMeters)
+	p := &Progress{MinimumMeters: &minimum, DistanceMeters: distances[week], WeekEndsAt: weekEnd}
 	switch {
-	case distances[week] >= minimum:
+	case p.DistanceMeters >= minimum:
 		p.Status = StatusReached
 	case weekEnd.Sub(now) <= e.AtRisk:
 		p.Status = StatusAtRisk
@@ -200,16 +170,6 @@ func (e Elimination) progress(distances []int, eliminatedWeek, week int, weekEnd
 		p.Status = StatusInProgress
 	}
 	return p
-}
-
-// inUnit returns, out of a pair, the field of the category's unit: meters,
-// or repetitions with an exercise. It is the only place an elimination
-// picks its field.
-func inUnit[T any](e Elimination, meters, repetitions *T) *T {
-	if e.Exercise != "" {
-		return repetitions
-	}
-	return meters
 }
 
 // minimumMeters is the rule of the minimum, the only place it lives: the
