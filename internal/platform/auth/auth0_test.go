@@ -10,6 +10,7 @@ import (
 	"math/big"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -83,8 +84,8 @@ func (s *jwksServer) publish(keys ...signingKey) {
 func newTestVerifier(t *testing.T, s *jwksServer, unknownKeyRefreshEvery time.Duration) *Auth0Verifier {
 	t.Helper()
 	v, err := newVerifier(t.Context(), verifierOptions{
-		jwksURL:                s.srv.URL,
-		issuer:                 testIssuer,
+		jwksURLs:               []string{s.srv.URL},
+		issuers:                []string{testIssuer},
 		audience:               testAudience,
 		unknownKeyRefreshEvery: unknownKeyRefreshEvery,
 	})
@@ -322,22 +323,66 @@ func TestVerifyLimitsRefreshesOnUnknownKeys(t *testing.T) {
 }
 
 func TestTenantOptions(t *testing.T) {
-	got := tenantOptions("sport-challenge-prod.ca.auth0.com", "https://api.sport-challenge")
+	got := tenantOptions("https://api.test", []string{"auth.example.com", "tenant.ca.auth0.com"})
 	want := verifierOptions{
-		jwksURL:                "https://sport-challenge-prod.ca.auth0.com/.well-known/jwks.json",
-		issuer:                 "https://sport-challenge-prod.ca.auth0.com/",
-		audience:               "https://api.sport-challenge",
+		jwksURLs:               []string{"https://auth.example.com/.well-known/jwks.json", "https://tenant.ca.auth0.com/.well-known/jwks.json"},
+		issuers:                []string{"https://auth.example.com/", "https://tenant.ca.auth0.com/"},
+		audience:               "https://api.test",
 		unknownKeyRefreshEvery: unknownKeyRefreshEvery,
 	}
-	if got != want {
+	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("tenantOptions() = %+v, want %+v", got, want)
+	}
+}
+
+// TestVerifyAcceptsEachDomain: while the frontend moves to a new Auth0
+// domain, tokens of both issuers pass, checked against the keys of both JWKS
+// (same tenant, same keys); any other issuer fails, whatever key signed it.
+func TestVerifyAcceptsEachDomain(t *testing.T) {
+	const previousIssuer = "https://previous.test/"
+	key, previousKey := newSigningKey(t, "key-1"), newSigningKey(t, "key-2")
+	current, previous := newJWKSServer(t, key), newJWKSServer(t, previousKey)
+	v, err := newVerifier(t.Context(), verifierOptions{
+		jwksURLs:               []string{current.srv.URL, previous.srv.URL},
+		issuers:                []string{testIssuer, previousIssuer},
+		audience:               testAudience,
+		unknownKeyRefreshEvery: time.Hour,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		name    string
+		raw     string
+		wantErr error
+	}{
+		{name: "current issuer", raw: sign(t, key, validClaims())},
+		{name: "previous issuer", raw: sign(t, previousKey, with(map[string]any{"iss": previousIssuer}))},
+		{name: "previous issuer, current key", raw: sign(t, key, with(map[string]any{"iss": previousIssuer}))},
+		{name: "unknown issuer, current key", raw: sign(t, key, with(map[string]any{"iss": "https://evil.test/"})), wantErr: ErrInvalidToken},
+		{name: "unknown issuer, previous key", raw: sign(t, previousKey, with(map[string]any{"iss": "https://evil.test/"})), wantErr: ErrInvalidToken},
+		{name: "no issuer", raw: sign(t, key, with(map[string]any{"iss": nil})), wantErr: ErrInvalidToken},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := v.Verify(t.Context(), tt.raw)
+			if !errors.Is(err, tt.wantErr) {
+				t.Fatalf("Verify() error = %v, want %v", err, tt.wantErr)
+			}
+		})
+	}
+}
+
+func TestNewAuth0VerifierNeedsADomain(t *testing.T) {
+	if _, err := NewAuth0Verifier(t.Context(), testAudience); err == nil {
+		t.Fatal("NewAuth0Verifier() without domain: error = nil")
 	}
 }
 
 func TestNewAuth0VerifierDoesNotFailOnUnreachableTenant(t *testing.T) {
 	// The JWKS is fetched in the background: creation must not fail or block
 	// even though this domain is unreachable from the test.
-	v, err := NewAuth0Verifier(t.Context(), "tenant.invalid", testAudience)
+	v, err := NewAuth0Verifier(t.Context(), testAudience, "tenant.invalid")
 	if err != nil {
 		t.Fatalf("NewAuth0Verifier() error = %v", err)
 	}

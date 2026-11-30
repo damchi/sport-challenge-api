@@ -36,6 +36,10 @@ type Config struct {
 	// keeps it with a custom domain (then in Auth0Domain, the token issuer).
 	// AUTH0_DOMAIN unless AUTH0_MGMT_DOMAIN says otherwise.
 	Auth0MgmtDomain string
+	// Auth0PreviousDomain is a second accepted token issuer while the frontend
+	// moves to a new Auth0 domain (AUTH0_PREVIOUS_DOMAIN, optional; empty
+	// otherwise). It is removed once the old tokens have expired.
+	Auth0PreviousDomain string
 	// Auth0MgmtClientID and Auth0MgmtClientSecret identify the machine to
 	// machine application that deletes users at Auth0 (Management API,
 	// delete:users only). Secrets: never log them.
@@ -141,6 +145,17 @@ func Load(getenv func(string) string) (Config, error) {
 			problems = append(problems, "AUTH0_MGMT_DOMAIN must be a host name (letters, digits, hyphens and dots), without scheme, port or path")
 		} else {
 			cfg.Auth0MgmtDomain = raw
+		}
+	}
+
+	if raw := strings.ToLower(get("AUTH0_PREVIOUS_DOMAIN")); raw != "" {
+		switch {
+		case !hostName.MatchString(raw):
+			problems = append(problems, "AUTH0_PREVIOUS_DOMAIN must be a host name (letters, digits, hyphens and dots), without scheme, port or path")
+		case raw == cfg.Auth0Domain:
+			problems = append(problems, "AUTH0_PREVIOUS_DOMAIN must differ from AUTH0_DOMAIN")
+		default:
+			cfg.Auth0PreviousDomain = raw
 		}
 	}
 

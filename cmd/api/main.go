@@ -94,7 +94,11 @@ func run() error {
 	pingDatabase(ctx, logger, pool.Ping)
 
 	// ctx stops the background JWKS refresh when the API shuts down.
-	verifier, err := auth.NewAuth0Verifier(ctx, cfg.Auth0Domain, cfg.Auth0Audience)
+	domains := []string{cfg.Auth0Domain}
+	if cfg.Auth0PreviousDomain != "" {
+		domains = append(domains, cfg.Auth0PreviousDomain)
+	}
+	verifier, err := auth.NewAuth0Verifier(ctx, cfg.Auth0Audience, domains...)
 	if err != nil {
 		return err
 	}
