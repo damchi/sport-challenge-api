@@ -3309,6 +3309,9 @@ components:
           type: string
           description: |
             As at creation; a new one starts again from the suggested factors.
+            `crossfit` is refused (400 `validation_failed` on `reference_sport`)
+            until its own challenge ships, and so is any change to a challenge
+            that has it, the challenge being checked again in full.
             Moving to a sport without distance is refused while the challenge
             keeps a category or a criterion that needs one (send `categories`
             without them).
@@ -4243,8 +4246,9 @@ components:
             Code of the sport the distances are brought back to and the
             elimination is run in: a sport of the catalogue whose distance is
             required or none (`distance_mode` `required` or `none`), otherwise
-            400 `validation_failed` on `reference_sport`. Without distance, 400
-            `validation_failed` names each choice that needs one:
+            400 `validation_failed` on `reference_sport`; `crossfit` is refused
+            the same way until its own challenge ships (README §2.1). Without
+            distance, 400 `validation_failed` names each choice that needs one:
             `categories.cumulative_distance`, `categories.cumulative_elevation`,
             `categories.elimination`, `categories.points.criteria` (with
             `longest_distance`, `weekly_elevation` or `fastest_run`) and

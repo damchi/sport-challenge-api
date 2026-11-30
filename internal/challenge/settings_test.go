@@ -80,12 +80,12 @@ func TestServiceAdminUpdate(t *testing.T) {
 			},
 		},
 		{
-			name: "crossfit with an elimination by repetitions of wall balls",
-			changes: SettingsChanges{ReferenceSport: text("crossfit"), Categories: &CategoryChoice{
-				Elimination: &EliminationDraft{Exercise: "wall_ball", StepRepetitions: 10},
+			name: "strength with an elimination by repetitions of squats",
+			changes: SettingsChanges{ReferenceSport: text("strength"), Categories: &CategoryChoice{
+				Elimination: &EliminationDraft{Exercise: "squat", StepRepetitions: 10},
 			}},
 			check: func(t *testing.T, written Challenge, _ SettingsChange) {
-				want := Params{Sport: "crossfit", Exercise: "wall_ball", StepRepetitions: 10}
+				want := Params{Sport: "strength", Exercise: "squat", StepRepetitions: 10}
 				if len(written.Categories) != 2 || !reflect.DeepEqual(written.Categories[1].Params, want) {
 					t.Fatalf("categories %+v, want the time and the elimination %+v", written.Categories, want)
 				}
@@ -133,11 +133,11 @@ func TestServiceAdminUpdate(t *testing.T) {
 			},
 		},
 		{
-			name:    "run to crossfit without the categories that need a distance",
-			changes: SettingsChanges{ReferenceSport: text("crossfit"), Categories: &CategoryChoice{}},
+			name:    "run to strength without the categories that need a distance",
+			changes: SettingsChanges{ReferenceSport: text("strength"), Categories: &CategoryChoice{}},
 			check: func(t *testing.T, written Challenge, _ SettingsChange) {
-				if written.ReferenceSport != "crossfit" || len(written.Categories) != 1 || written.Categories[0].Params.Factors != nil {
-					t.Fatalf("reference %q, categories %+v, want crossfit with the cumulative time only, no factor", written.ReferenceSport, written.Categories)
+				if written.ReferenceSport != "strength" || len(written.Categories) != 1 || written.Categories[0].Params.Factors != nil {
+					t.Fatalf("reference %q, categories %+v, want strength with the cumulative time only, no factor", written.ReferenceSport, written.Categories)
 				}
 			},
 		},
@@ -260,6 +260,7 @@ func TestServiceAdminUpdateRefusals(t *testing.T) {
 		name       string
 		actor      auth.Actor
 		missing    bool
+		crossfit   bool // stored with crossfit as reference, before SC-API-245
 		changes    SettingsChanges
 		wantCode   apperr.Code
 		wantStatus int
@@ -274,21 +275,27 @@ func TestServiceAdminUpdateRefusals(t *testing.T) {
 		{name: "reference with an optional distance", actor: adminActor(), changes: SettingsChanges{ReferenceSport: text("other")}, wantCode: apperr.CodeValidationFailed, wantStatus: http.StatusBadRequest, wantFields: "reference_sport"},
 		// SC-API-212: the categories kept must still be allowed without distance.
 		{
-			name: "run to crossfit with the cumulative distance", actor: adminActor(),
-			changes:  SettingsChanges{ReferenceSport: text("crossfit"), Categories: &CategoryChoice{Distance: true}},
+			name: "run to strength with the cumulative distance", actor: adminActor(),
+			changes:  SettingsChanges{ReferenceSport: text("strength"), Categories: &CategoryChoice{Distance: true}},
 			wantCode: apperr.CodeValidationFailed, wantStatus: http.StatusBadRequest, wantFields: "categories.cumulative_distance",
 		},
 		{
-			name: "run to crossfit keeping the categories", actor: adminActor(),
-			changes:  SettingsChanges{ReferenceSport: text("crossfit")},
+			name: "run to strength keeping the categories", actor: adminActor(),
+			changes:  SettingsChanges{ReferenceSport: text("strength")},
 			wantCode: apperr.CodeValidationFailed, wantStatus: http.StatusBadRequest, wantFields: "categories.cumulative_distance,categories.elimination.exercise,categories.elimination.step_meters,categories.elimination.step_repetitions",
 		},
 		{
-			name: "crossfit with an exercise of another sport", actor: adminActor(),
-			changes: SettingsChanges{ReferenceSport: text("crossfit"), Categories: &CategoryChoice{
-				Elimination: &EliminationDraft{Exercise: "squat", StepRepetitions: 10},
+			name: "strength with an exercise of another sport", actor: adminActor(),
+			changes: SettingsChanges{ReferenceSport: text("strength"), Categories: &CategoryChoice{
+				Elimination: &EliminationDraft{Exercise: "wall_ball", StepRepetitions: 10},
 			}},
 			wantCode: apperr.CodeValidationFailed, wantStatus: http.StatusBadRequest, wantFields: "categories.elimination.exercise",
+		},
+		{
+			// Refused until its own challenge ships (README §2.1, SC-API-245).
+			name: "run to crossfit without the categories that need a distance", actor: adminActor(),
+			changes:  SettingsChanges{ReferenceSport: text("crossfit"), Categories: &CategoryChoice{}},
+			wantCode: apperr.CodeValidationFailed, wantStatus: http.StatusBadRequest, wantFields: "reference_sport",
 		},
 		{name: "factor of the reference", actor: adminActor(), changes: SettingsChanges{DistanceFactors: map[string]float64{"run": 1}}, wantCode: apperr.CodeValidationFailed, wantStatus: http.StatusBadRequest, wantFields: "distance_factors.run"},
 		{name: "factor of the new reference", actor: adminActor(), changes: SettingsChanges{ReferenceSport: text("ride"), DistanceFactors: map[string]float64{"ride": 0.5}}, wantCode: apperr.CodeValidationFailed, wantStatus: http.StatusBadRequest, wantFields: "distance_factors.ride"},
@@ -308,6 +315,9 @@ func TestServiceAdminUpdateRefusals(t *testing.T) {
 			changes:  SettingsChanges{Categories: &CategoryChoice{Points: &PointsDraft{Podium: 5}}},
 			wantCode: apperr.CodeValidationFailed, wantStatus: http.StatusBadRequest, wantFields: "categories.points.criteria",
 		},
+		// Checked again in full: a challenge already crossfit no longer
+		// changes while it keeps that sport (README §2.1, SC-API-245).
+		{name: "a crossfit challenge, the sport kept", actor: adminActor(), crossfit: true, changes: SettingsChanges{Title: text("WOD"), Categories: &CategoryChoice{}}, wantCode: apperr.CodeValidationFailed, wantStatus: http.StatusBadRequest, wantFields: "reference_sport"},
 		{name: "title too short", actor: adminActor(), changes: SettingsChanges{Title: text("ab")}, wantCode: apperr.CodeValidationFailed, wantStatus: http.StatusBadRequest, wantFields: "title"},
 		{name: "unknown visibility", actor: adminActor(), changes: SettingsChanges{Visibility: text("unlisted")}, wantCode: apperr.CodeValidationFailed, wantStatus: http.StatusBadRequest, wantFields: "visibility"},
 	}
@@ -316,6 +326,9 @@ func TestServiceAdminUpdateRefusals(t *testing.T) {
 			repo := &fakeRepository{challenge: finished(t)}
 			if tt.missing {
 				repo.challenge = nil
+			}
+			if tt.crossfit {
+				repo.challenge.ReferenceSport = "crossfit"
 			}
 			svc := NewService(repo, fakeProfiles{}, fakeCatalogue{factors: suggested()}, fakeStandings{}, clock.NewFake(now))
 			_, err := svc.AdminUpdate(t.Context(), tt.actor, "c1", tt.changes)

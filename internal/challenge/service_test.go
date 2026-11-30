@@ -409,7 +409,7 @@ func (f fakeCatalogue) SuggestedFactors(context.Context) (map[string]float64, er
 }
 
 // catalogueModes are the distance modes of the fake catalogue.
-var catalogueModes = map[string]string{"run": "required", "walk": "required", "ride": "required", "rowing": "required", "yoga": "none", "crossfit": "none", "other": "optional"}
+var catalogueModes = map[string]string{"run": "required", "walk": "required", "ride": "required", "rowing": "required", "yoga": "none", "strength": "none", "crossfit": "none", "other": "optional"}
 
 func (f fakeCatalogue) DistanceMode(_ context.Context, code string) (string, bool, error) {
 	mode, ok := catalogueModes[code]
@@ -417,8 +417,8 @@ func (f fakeCatalogue) DistanceMode(_ context.Context, code string) (string, boo
 }
 
 // catalogueExercises are the exercises of the fake catalogue, by sport;
-// strength has one here, unlike the real catalogue, to test an exercise of
-// another sport.
+// strength has one here, unlike the real catalogue, for the elimination by
+// repetitions while crossfit is refused as reference (SC-API-245).
 var catalogueExercises = map[string][]string{"crossfit": {"burpee", "wall_ball"}, "strength": {"squat"}}
 
 func (f fakeCatalogue) HasExercise(_ context.Context, sportCode, code string) (bool, error) {

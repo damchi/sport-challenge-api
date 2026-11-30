@@ -221,12 +221,12 @@ func TestCreateStoresTheReferenceSport(t *testing.T) {
 }
 
 // TestCreateStoresAReferenceWithoutDistance: with the catalogue of the
-// migrations, a crossfit challenge (no distance, SC-API-212) is created and
+// migrations, a yoga challenge (no distance, SC-API-212) is created and
 // read back with points but no factor frozen anywhere.
 func TestCreateStoresAReferenceWithoutDistance(t *testing.T) {
 	pseudo := "marie_92"
 	svc, pool, userID := setup(t, &pseudo)
-	c, err := svc.Create(t.Context(), userID, noDistance("crossfit", func(d *Draft) {
+	c, err := svc.Create(t.Context(), userID, noDistance("yoga", func(d *Draft) {
 		d.Points = points(scoring.CriterionLongestDuration, scoring.CriterionSessionCount)
 	}))
 	if err != nil {
@@ -236,8 +236,8 @@ func TestCreateStoresAReferenceWithoutDistance(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if d.ReferenceSport != "crossfit" {
-		t.Fatalf("reference read back %q, want crossfit", d.ReferenceSport)
+	if d.ReferenceSport != "yoga" {
+		t.Fatalf("reference read back %q, want yoga", d.ReferenceSport)
 	}
 	if n := count(t, pool, "SELECT count(*) FROM categories WHERE challenge_id = $1", c.ID); n != 2 {
 		t.Fatalf("%d categories, want the cumulative time and the points", n)
@@ -490,13 +490,24 @@ func sameInstant(a, b *time.Time) bool {
 	return a.Equal(*b)
 }
 
-// TestCreateStoresAnEliminationByRepetitions: CrossFit with wall balls, X =
+// strengthExercises gives strength two exercises: only CrossFit has some in
+// the catalogue of the migrations, and it is refused as reference sport until
+// its own challenge ships (README §2.1, SC-API-245).
+func strengthExercises(t *testing.T, pool *pgxpool.Pool) {
+	t.Helper()
+	if _, err := pool.Exec(t.Context(), `INSERT INTO exercises (code, sport_code, position) VALUES ('deadlift', 'strength', 1), ('bench_press', 'strength', 2)`); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestCreateStoresAnEliminationByRepetitions: strength with deadlifts, X =
 // 10, read back with its exercise; an admin then changes the exercise,
-// checked against the catalogue of the migrations.
+// checked against the catalogue.
 func TestCreateStoresAnEliminationByRepetitions(t *testing.T) {
 	pseudo := "marie_92"
-	svc, _, userID := setup(t, &pseudo)
-	c, err := svc.Create(t.Context(), userID, noDistance("crossfit", repetitions("wall_ball", 10)))
+	svc, pool, userID := setup(t, &pseudo)
+	strengthExercises(t, pool)
+	c, err := svc.Create(t.Context(), userID, noDistance("strength", repetitions("deadlift", 10)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -511,7 +522,7 @@ func TestCreateStoresAnEliminationByRepetitions(t *testing.T) {
 		}
 		return d.Categories[1].Params
 	}
-	if got, want := eliminationOf(), (Params{Sport: "crossfit", Exercise: "wall_ball", StepRepetitions: 10}); !reflect.DeepEqual(got, want) {
+	if got, want := eliminationOf(), (Params{Sport: "strength", Exercise: "deadlift", StepRepetitions: 10}); !reflect.DeepEqual(got, want) {
 		t.Fatalf("elimination read back %+v, want %+v", got, want)
 	}
 
@@ -519,15 +530,15 @@ func TestCreateStoresAnEliminationByRepetitions(t *testing.T) {
 	choice := func(exercise string) SettingsChanges {
 		return SettingsChanges{Categories: &CategoryChoice{Elimination: &EliminationDraft{Exercise: exercise, StepRepetitions: 20}}}
 	}
-	_, err = svc.AdminUpdate(t.Context(), admin, c.ID, choice("squat"))
+	_, err = svc.AdminUpdate(t.Context(), admin, c.ID, choice("wall_ball"))
 	var appErr *apperr.Error
 	if !errors.As(err, &appErr) || appErr.Params[apperr.FieldsParam] != "categories.elimination.exercise" {
-		t.Fatalf("AdminUpdate(squat, no exercise of the catalogue) = %v, want 400 on categories.elimination.exercise", err)
+		t.Fatalf("AdminUpdate(wall_ball, an exercise of crossfit) = %v, want 400 on categories.elimination.exercise", err)
 	}
-	if _, err := svc.AdminUpdate(t.Context(), admin, c.ID, choice("burpee")); err != nil {
+	if _, err := svc.AdminUpdate(t.Context(), admin, c.ID, choice("bench_press")); err != nil {
 		t.Fatal(err)
 	}
-	if got, want := eliminationOf(), (Params{Sport: "crossfit", Exercise: "burpee", StepRepetitions: 20}); !reflect.DeepEqual(got, want) {
+	if got, want := eliminationOf(), (Params{Sport: "strength", Exercise: "bench_press", StepRepetitions: 20}); !reflect.DeepEqual(got, want) {
 		t.Fatalf("elimination after the admin change %+v, want %+v", got, want)
 	}
 	// Back to run, the categories kept: repetitions are refused with a distance.
@@ -542,9 +553,10 @@ func TestCreateStoresAnEliminationByRepetitions(t *testing.T) {
 // one row per challenge.
 func TestMembershipsGiveTheExercise(t *testing.T) {
 	pseudo := "marie_92"
-	svc, _, userID := setup(t, &pseudo)
+	svc, pool, userID := setup(t, &pseudo)
+	strengthExercises(t, pool)
 	want := map[string][2]string{}
-	for _, d := range []Draft{noDistance("crossfit", repetitions("wall_ball", 10)), valid(), noDistance("crossfit", nil)} {
+	for _, d := range []Draft{noDistance("strength", repetitions("deadlift", 10)), valid(), noDistance("strength", nil)} {
 		c, err := svc.Create(t.Context(), userID, d)
 		if err != nil {
 			t.Fatal(err)
