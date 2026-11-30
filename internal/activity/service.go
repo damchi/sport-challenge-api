@@ -106,18 +106,8 @@ func (s *Service) Record(ctx context.Context, actorID string, idempotencyKey *st
 		return Recorded{}, err
 	}
 
-	a := Activity{
-		UserID:              actorID,
-		SportCode:           draft.SportCode,
-		SportLabel:          draft.SportLabel,
-		StartedAt:           draft.StartedAt.UTC(),
-		DurationSeconds:     draft.DurationSeconds,
-		DistanceMeters:      draft.DistanceMeters,
-		ElevationGainMeters: draft.ElevationGainMeters,
-		Repetitions:         sortedRepetitions(draft.Repetitions),
-		Source:              SourceManual,
-		IdempotencyKey:      idempotencyKey,
-	}
+	a := draftActivity(draft)
+	a.UserID, a.Source, a.IdempotencyKey = actorID, SourceManual, idempotencyKey
 	var challenges []Participation
 	stored, created, err := s.repo.Record(ctx, a, func(ctx context.Context) error {
 		ps, err := s.participations.Participations(ctx, actorID)
@@ -166,17 +156,9 @@ func (s *Service) Update(ctx context.Context, actorID, id string, draft Draft) (
 	if err != nil {
 		return Recorded{}, err
 	}
-	a := Activity{
-		SportCode:       draft.SportCode,
-		SportLabel:      draft.SportLabel,
-		StartedAt:       draft.StartedAt.UTC(),
-		DurationSeconds: draft.DurationSeconds,
-		DistanceMeters:  draft.DistanceMeters,
-		// Left out of the body, the elevation gain and the repetitions are
-		// removed: the body replaces every field entered.
-		ElevationGainMeters: draft.ElevationGainMeters,
-		Repetitions:         sortedRepetitions(draft.Repetitions),
-	}
+	// Left out of the body, the elevation gain and the repetitions are
+	// removed: the body replaces every field entered.
+	a := draftActivity(draft)
 	var challenges []Participation
 	stored, err := s.repo.Update(ctx, actorID, id, a, func(ctx context.Context, current Activity) error {
 		// The current start is checked by changeable, the new one here,
@@ -202,6 +184,19 @@ func (s *Service) Update(ctx context.Context, actorID, id string, draft Draft) (
 		Contributions: Contributions(stored, challenges),
 		Locked:        IsLocked(s.clock.Now(), stored.StartedAt, challenges),
 	}, nil
+}
+
+// draftActivity is the activity of draft, its fields entered only.
+func draftActivity(d Draft) Activity {
+	return Activity{
+		SportCode:           d.SportCode,
+		SportLabel:          d.SportLabel,
+		StartedAt:           d.StartedAt.UTC(),
+		DurationSeconds:     d.DurationSeconds,
+		DistanceMeters:      d.DistanceMeters,
+		ElevationGainMeters: d.ElevationGainMeters,
+		Repetitions:         sortedRepetitions(d.Repetitions),
+	}
 }
 
 // sortedRepetitions is reps sorted by exercise, as they are read back.
