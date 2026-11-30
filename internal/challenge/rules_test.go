@@ -272,54 +272,59 @@ func TestValidate(t *testing.T) {
 		// Reference sport: a sport of the catalogue whose distance is
 		// required or none (SC-API-212), run when none is given.
 		{name: "ride as the reference", draft: with(func(d *Draft) { d.ReferenceSport = sportCode("ride") })},
-		{name: "crossfit as the reference", draft: noDistance("crossfit", nil), referenceMode: "none"},
+		// CrossFit is refused until its own challenge ships (README §2.1,
+		// SC-API-245), at creation as in the admin settings; the other
+		// sports without distance stay.
+		{name: "crossfit as the reference", draft: noDistance("crossfit", nil), referenceMode: "none", wantFields: "reference_sport"},
+		{name: "crossfit with an elimination by repetitions", draft: noDistance("crossfit", repetitions("wall_ball", 10)), referenceMode: "none", wantFields: "reference_sport"},
+		{name: "strength as the reference", draft: noDistance("strength", nil), referenceMode: "none"},
 		{name: "yoga as the reference, with points", draft: noDistance("yoga", func(d *Draft) {
 			d.Points = points(scoring.CriterionLongestDuration, scoring.CriterionSessionCount)
 		}), referenceMode: "none"},
 		// Without distance, the choices that need one are refused, one by
 		// one (README §2.1), and so are the factors (§2.4).
-		{name: "no distance: cumulative distance", draft: noDistance("crossfit", func(d *Draft) { d.Distance = true }), referenceMode: "none", wantFields: "categories.cumulative_distance"},
-		{name: "no distance: cumulative elevation", draft: noDistance("crossfit", func(d *Draft) { d.Elevation = true }), referenceMode: "none", wantFields: "categories.cumulative_elevation"},
+		{name: "no distance: cumulative distance", draft: noDistance("strength", func(d *Draft) { d.Distance = true }), referenceMode: "none", wantFields: "categories.cumulative_distance"},
+		{name: "no distance: cumulative elevation", draft: noDistance("strength", func(d *Draft) { d.Elevation = true }), referenceMode: "none", wantFields: "categories.cumulative_elevation"},
 		// Without distance, the elimination is by repetitions of an
 		// exercise of the reference sport (README §2.3, SC-API-214).
-		{name: "no distance: wall ball, X = 10", draft: noDistance("crossfit", repetitions("wall_ball", 10)), referenceMode: "none"},
-		{name: "no distance: X = 1", draft: noDistance("crossfit", repetitions("burpee", 1)), referenceMode: "none"},
-		{name: "no distance: X = 1000", draft: noDistance("crossfit", repetitions("wall_ball", 1000)), referenceMode: "none"},
-		{name: "no distance: X = 0", draft: noDistance("crossfit", repetitions("wall_ball", 0)), referenceMode: "none", wantFields: "categories.elimination.step_repetitions"},
-		{name: "no distance: X = 1001", draft: noDistance("crossfit", repetitions("wall_ball", 1001)), referenceMode: "none", wantFields: "categories.elimination.step_repetitions"},
-		{name: "no distance: X negative", draft: noDistance("crossfit", repetitions("wall_ball", -1)), referenceMode: "none", wantFields: "categories.elimination.step_repetitions"},
-		{name: "no distance: exercise of another sport", draft: noDistance("crossfit", repetitions("squat", 10)), referenceMode: "none", wantFields: "categories.elimination.exercise"},
-		{name: "no distance: unknown exercise", draft: noDistance("crossfit", repetitions("quidditch", 10)), referenceMode: "none", wantFields: "categories.elimination.exercise"},
-		{name: "no distance: no exercise", draft: noDistance("crossfit", repetitions("", 10)), referenceMode: "none", wantFields: "categories.elimination.exercise"},
-		{name: "no distance: no settings", draft: noDistance("crossfit", func(d *Draft) { d.Elimination = &EliminationDraft{} }), referenceMode: "none", wantFields: "categories.elimination.exercise,categories.elimination.step_repetitions"},
-		{name: "no distance: meters", draft: noDistance("crossfit", func(d *Draft) { d.Elimination = &EliminationDraft{StepMeters: 2000} }), referenceMode: "none", wantFields: "categories.elimination.exercise,categories.elimination.step_meters,categories.elimination.step_repetitions"},
-		{name: "no distance: meters and repetitions", draft: noDistance("crossfit", func(d *Draft) {
-			d.Elimination = &EliminationDraft{StepMeters: 2000, Exercise: "wall_ball", StepRepetitions: 10}
+		{name: "no distance: squat, X = 10", draft: noDistance("strength", repetitions("squat", 10)), referenceMode: "none"},
+		{name: "no distance: X = 1", draft: noDistance("strength", repetitions("squat", 1)), referenceMode: "none"},
+		{name: "no distance: X = 1000", draft: noDistance("strength", repetitions("squat", 1000)), referenceMode: "none"},
+		{name: "no distance: X = 0", draft: noDistance("strength", repetitions("squat", 0)), referenceMode: "none", wantFields: "categories.elimination.step_repetitions"},
+		{name: "no distance: X = 1001", draft: noDistance("strength", repetitions("squat", 1001)), referenceMode: "none", wantFields: "categories.elimination.step_repetitions"},
+		{name: "no distance: X negative", draft: noDistance("strength", repetitions("squat", -1)), referenceMode: "none", wantFields: "categories.elimination.step_repetitions"},
+		{name: "no distance: exercise of another sport", draft: noDistance("strength", repetitions("wall_ball", 10)), referenceMode: "none", wantFields: "categories.elimination.exercise"},
+		{name: "no distance: unknown exercise", draft: noDistance("strength", repetitions("quidditch", 10)), referenceMode: "none", wantFields: "categories.elimination.exercise"},
+		{name: "no distance: no exercise", draft: noDistance("strength", repetitions("", 10)), referenceMode: "none", wantFields: "categories.elimination.exercise"},
+		{name: "no distance: no settings", draft: noDistance("strength", func(d *Draft) { d.Elimination = &EliminationDraft{} }), referenceMode: "none", wantFields: "categories.elimination.exercise,categories.elimination.step_repetitions"},
+		{name: "no distance: meters", draft: noDistance("strength", func(d *Draft) { d.Elimination = &EliminationDraft{StepMeters: 2000} }), referenceMode: "none", wantFields: "categories.elimination.exercise,categories.elimination.step_meters,categories.elimination.step_repetitions"},
+		{name: "no distance: meters and repetitions", draft: noDistance("strength", func(d *Draft) {
+			d.Elimination = &EliminationDraft{StepMeters: 2000, Exercise: "squat", StepRepetitions: 10}
 		}), referenceMode: "none", wantFields: "categories.elimination.step_meters"},
 		{name: "no distance, no exercise in the catalogue: yoga", draft: noDistance("yoga", repetitions("wall_ball", 10)), referenceMode: "none", wantFields: "categories.elimination.exercise"},
 		{name: "distance: repetitions", draft: with(repetitions("wall_ball", 10)), wantFields: "categories.elimination.exercise,categories.elimination.step_meters,categories.elimination.step_repetitions"},
 		{name: "distance: meters and repetitions", draft: with(func(d *Draft) {
 			d.Elimination = &EliminationDraft{StepMeters: 2000, Exercise: "wall_ball", StepRepetitions: 10}
 		}), wantFields: "categories.elimination.exercise,categories.elimination.step_repetitions"},
-		{name: "no distance: longest distance", draft: noDistance("crossfit", func(d *Draft) {
+		{name: "no distance: longest distance", draft: noDistance("strength", func(d *Draft) {
 			d.Points = points(scoring.CriterionLongestDuration, scoring.CriterionLongestDistance)
 		}), referenceMode: "none", wantFields: "categories.points.criteria"},
-		{name: "no distance: weekly elevation", draft: noDistance("crossfit", func(d *Draft) {
+		{name: "no distance: weekly elevation", draft: noDistance("strength", func(d *Draft) {
 			d.Points = points(scoring.CriterionSessionCount, scoring.CriterionWeeklyElevation)
 		}), referenceMode: "none", wantFields: "categories.points.criteria"},
-		{name: "no distance: fastest run", draft: noDistance("crossfit", func(d *Draft) { d.Points = points(scoring.CriterionFastestRun) }), referenceMode: "none", wantFields: "categories.points.criteria"},
-		{name: "no distance: factors", draft: noDistance("crossfit", func(d *Draft) { d.DistanceFactors = map[string]float64{"ride": 0.25} }), referenceMode: "none", wantFields: "distance_factors"},
-		{name: "no distance: factors with the cumulative distance", draft: noDistance("crossfit", func(d *Draft) {
+		{name: "no distance: fastest run", draft: noDistance("strength", func(d *Draft) { d.Points = points(scoring.CriterionFastestRun) }), referenceMode: "none", wantFields: "categories.points.criteria"},
+		{name: "no distance: factors", draft: noDistance("strength", func(d *Draft) { d.DistanceFactors = map[string]float64{"ride": 0.25} }), referenceMode: "none", wantFields: "distance_factors"},
+		{name: "no distance: factors with the cumulative distance", draft: noDistance("strength", func(d *Draft) {
 			d.Distance = true
 			d.DistanceFactors = map[string]float64{"ride": 0.25}
 		}), referenceMode: "none", wantFields: "categories.cumulative_distance,distance_factors"},
-		{name: "no distance: empty factors", draft: noDistance("crossfit", func(d *Draft) { d.DistanceFactors = map[string]float64{} }), referenceMode: "none", wantFields: "distance_factors"},
-		{name: "no distance: every refused choice, sorted", draft: noDistance("crossfit", func(d *Draft) {
+		{name: "no distance: empty factors", draft: noDistance("strength", func(d *Draft) { d.DistanceFactors = map[string]float64{} }), referenceMode: "none", wantFields: "distance_factors"},
+		{name: "no distance: every refused choice, sorted", draft: noDistance("strength", func(d *Draft) {
 			d.Distance, d.Elevation = true, true
 			d.Points = points(scoring.CriterionLongestDistance)
 			d.DistanceFactors = map[string]float64{"ride": 0.25}
 		}), referenceMode: "none", wantFields: "categories.cumulative_distance,categories.cumulative_elevation,categories.points.criteria,distance_factors"},
-		{name: "no distance: two refused criteria and a duplicate, the field once", draft: noDistance("crossfit", func(d *Draft) {
+		{name: "no distance: two refused criteria and a duplicate, the field once", draft: noDistance("strength", func(d *Draft) {
 			d.Points = points(scoring.CriterionLongestDistance, scoring.CriterionFastestRun, scoring.CriterionFastestRun)
 		}), referenceMode: "none", wantFields: "categories.points.criteria"},
 		{name: "reference with an optional distance", draft: with(func(d *Draft) { d.ReferenceSport = sportCode("other") }), referenceMode: "optional", wantFields: "reference_sport"},

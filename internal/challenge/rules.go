@@ -31,6 +31,9 @@ const (
 	// defaultReferenceSport is the reference sport of a challenge whose
 	// creator chose none.
 	defaultReferenceSport = "run"
+	// withheldReferenceSport is refused as reference sport until its own
+	// challenge ships (README §2.1, decision of 2026-11-30).
+	withheldReferenceSport = "crossfit"
 	// distanceRequired and distanceNone are the distance modes a reference
 	// sport may have (README §2.1).
 	distanceRequired     = "required"
@@ -204,6 +207,8 @@ func validate(draft Draft, now time.Time, distanceSports map[string]bool, refere
 		fields = append(fields, invalidPoints(*p)...)
 	}
 	if referenceMode != distanceRequired && referenceMode != distanceNone {
+		fields = append(fields, "reference_sport")
+	} else if draft.reference() == withheldReferenceSport {
 		fields = append(fields, "reference_sport")
 	}
 	noDistance := referenceMode == distanceNone
