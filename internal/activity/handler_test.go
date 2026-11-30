@@ -568,7 +568,9 @@ func TestListChallengeActivities(t *testing.T) {
 	c1 := challengeOf(t, "8a0c2f4e-1b3d-4e5f-9a7b-6c8d0e2f4a6b")
 	run := storedRun(t)
 	run.UserID = participant
-	repo := &fakeRepository{listing: []Activity{run, run}}
+	older := run
+	older.ID = "5f1e7c1a-0000-4000-8000-000000000003"
+	repo := &fakeRepository{listing: []Activity{run, older}}
 	pseudo := "lea"
 	profiles := fakeProfiles{names: map[string]Name{participant: {Pseudo: &pseudo}}}
 	var asked scopeCall
