@@ -172,12 +172,3 @@ func (s *Service) lockAccount(ctx context.Context, actor auth.Actor, userID stri
 	}
 	return err
 }
-
-// challengeErr turns errChallengeNotFound into 404 challenge_not_found;
-// any other error, nil included, is returned as is.
-func challengeErr(err error) error {
-	if errors.Is(err, errChallengeNotFound) {
-		return apperr.New(apperr.CodeChallengeNotFound, nil)
-	}
-	return err
-}

@@ -335,11 +335,8 @@ func (s *Service) Participants(ctx context.Context, actor auth.Actor, id string,
 		return ParticipantPage{}, apperr.InvalidFields(nil, "limit")
 	}
 	c, m, err := s.repo.Get(ctx, id, actor.ID, s.clock.Now())
-	if errors.Is(err, errChallengeNotFound) {
-		return ParticipantPage{}, apperr.New(apperr.CodeChallengeNotFound, nil)
-	}
 	if err != nil {
-		return ParticipantPage{}, fmt.Errorf("list participants: %w", err)
+		return ParticipantPage{}, fmt.Errorf("list participants: %w", challengeErr(err))
 	}
 	if err := ParticipantsRefusal(m, actor.Admin, c.Visibility); err != nil {
 		return ParticipantPage{}, err
@@ -377,11 +374,8 @@ func (s *Service) Participants(ctx context.Context, actor auth.Actor, id string,
 func (s *Service) Get(ctx context.Context, actor auth.Actor, id string) (Detail, error) {
 	now := s.clock.Now()
 	c, m, err := s.repo.Get(ctx, id, actor.ID, now)
-	if errors.Is(err, errChallengeNotFound) {
-		return Detail{}, apperr.New(apperr.CodeChallengeNotFound, nil)
-	}
 	if err != nil {
-		return Detail{}, fmt.Errorf("get challenge: %w", err)
+		return Detail{}, fmt.Errorf("get challenge: %w", challengeErr(err))
 	}
 	// The admin permission only opens the reading (ReaderRole): the role
 	// shown, and the rights derived from it, stay those of the membership.
@@ -429,11 +423,8 @@ func (s *Service) Get(ctx context.Context, actor auth.Actor, id string) (Detail,
 // challenge after the change, as the actor sees it.
 func (s *Service) UpdateText(ctx context.Context, actorID, id string, frozen []string, changes TextChanges) (Detail, error) {
 	c, m, err := s.repo.Get(ctx, id, actorID, s.clock.Now())
-	if errors.Is(err, errChallengeNotFound) {
-		return Detail{}, apperr.New(apperr.CodeChallengeNotFound, nil)
-	}
 	if err != nil {
-		return Detail{}, fmt.Errorf("update challenge: %w", err)
+		return Detail{}, fmt.Errorf("update challenge: %w", challengeErr(err))
 	}
 	role := RoleOf(m)
 	if err := RequireView(role, c.Visibility); err != nil {
@@ -453,12 +444,9 @@ func (s *Service) UpdateText(ctx context.Context, actorID, id string, frozen []s
 		return Detail{}, err
 	}
 	err = s.repo.UpdateText(ctx, id, changes)
-	if errors.Is(err, errChallengeNotFound) {
-		// Deleted meanwhile: gone for everyone.
-		return Detail{}, apperr.New(apperr.CodeChallengeNotFound, nil)
-	}
 	if err != nil {
-		return Detail{}, fmt.Errorf("update challenge: %w", err)
+		// Deleted meanwhile: gone for everyone.
+		return Detail{}, fmt.Errorf("update challenge: %w", challengeErr(err))
 	}
 	return s.Get(ctx, auth.Actor{ID: actorID}, id)
 }
@@ -518,11 +506,8 @@ func (s *Service) Join(ctx context.Context, actorID, id string) (Detail, error) 
 // writes nothing: module invitation stores the invitation.
 func (s *Service) InvitationDeadline(ctx context.Context, actorID, id string, now time.Time) (time.Time, error) {
 	c, m, err := s.repo.Get(ctx, id, actorID, now)
-	if errors.Is(err, errChallengeNotFound) {
-		return time.Time{}, apperr.New(apperr.CodeChallengeNotFound, nil)
-	}
 	if err != nil {
-		return time.Time{}, fmt.Errorf("invitation deadline: %w", err)
+		return time.Time{}, fmt.Errorf("invitation deadline: %w", challengeErr(err))
 	}
 	// Checked before the time zone, like every rule: a hidden challenge
 	// reveals nothing.
@@ -553,11 +538,8 @@ func (s *Service) Abandon(ctx context.Context, actorID, id string) (Detail, erro
 		noop, err := AbandonRefusal(m, c.Visibility, now, c.EndsAt)
 		return noop, AbandonInstant(m, now), err
 	})
-	if errors.Is(err, errChallengeNotFound) {
-		return Detail{}, apperr.New(apperr.CodeChallengeNotFound, nil)
-	}
 	if err != nil {
-		return Detail{}, err
+		return Detail{}, challengeErr(err)
 	}
 	return s.Get(ctx, auth.Actor{ID: actorID}, id)
 }
@@ -614,11 +596,8 @@ func (s *Service) ActivitiesScope(ctx context.Context, actor auth.Actor, id, use
 	if err == nil && userID != actor.ID {
 		_, target, err = s.repo.Get(ctx, id, userID, now)
 	}
-	if errors.Is(err, errChallengeNotFound) {
-		return UserChallenge{}, apperr.New(apperr.CodeChallengeNotFound, nil)
-	}
 	if err != nil {
-		return UserChallenge{}, fmt.Errorf("activities scope: %w", err)
+		return UserChallenge{}, fmt.Errorf("activities scope: %w", challengeErr(err))
 	}
 	if err := ActivitiesRefusal(m, actor.Admin, target, c.Visibility); err != nil {
 		return UserChallenge{}, err
@@ -639,11 +618,8 @@ func (s *Service) ActivitiesScope(ctx context.Context, actor auth.Actor, id, use
 // 404 challenge_not_found.
 func (s *Service) AllActivitiesScope(ctx context.Context, actor auth.Actor, id string) (UserChallenge, map[string]Membership, error) {
 	c, m, err := s.repo.Get(ctx, id, actor.ID, s.clock.Now())
-	if errors.Is(err, errChallengeNotFound) {
-		return UserChallenge{}, nil, apperr.New(apperr.CodeChallengeNotFound, nil)
-	}
 	if err != nil {
-		return UserChallenge{}, nil, fmt.Errorf("all activities scope: %w", err)
+		return UserChallenge{}, nil, fmt.Errorf("all activities scope: %w", challengeErr(err))
 	}
 	if err := AllActivitiesRefusal(m, actor.Admin, c.Visibility); err != nil {
 		return UserChallenge{}, nil, err
@@ -688,10 +664,7 @@ func (s *Service) Exclude(ctx context.Context, actorID, id, targetID string) err
 		noop, err := ExcludeRefusal(actor, target, c.Visibility, now, c.EndsAt)
 		return noop, AbandonInstant(target, now), err
 	})
-	if errors.Is(err, errChallengeNotFound) {
-		return apperr.New(apperr.CodeChallengeNotFound, nil)
-	}
-	return err
+	return challengeErr(err)
 }
 
 // AddCreator makes targetID a creator of challenge id on behalf of actorID,
@@ -704,11 +677,8 @@ func (s *Service) AddCreator(ctx context.Context, actorID, id, targetID string) 
 	err := s.repo.AddCreator(ctx, id, actorID, targetID, s.clock.Now(), func(c Challenge, actor, target Membership) (bool, error) {
 		return AddCreatorRefusal(actor, target, c.Visibility, s.clock.Now(), c.EndsAt)
 	})
-	if errors.Is(err, errChallengeNotFound) {
-		return Detail{}, apperr.New(apperr.CodeChallengeNotFound, nil)
-	}
 	if err != nil {
-		return Detail{}, err
+		return Detail{}, challengeErr(err)
 	}
 	return s.Get(ctx, auth.Actor{ID: actorID}, id)
 }
@@ -726,6 +696,12 @@ func (s *Service) Delete(ctx context.Context, actorID, id string) error {
 		}
 		return s.clock.Now(), nil
 	})
+	return challengeErr(err)
+}
+
+// challengeErr turns errChallengeNotFound into 404 challenge_not_found;
+// any other error, nil included, is returned as is.
+func challengeErr(err error) error {
 	if errors.Is(err, errChallengeNotFound) {
 		return apperr.New(apperr.CodeChallengeNotFound, nil)
 	}
