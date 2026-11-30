@@ -216,19 +216,6 @@ func (s *Service) lockAccount(ctx context.Context, userID string, missing apperr
 // anyActivity decides an admin change: no week lock applies.
 func anyActivity(context.Context, Activity) error { return nil }
 
-// draftActivity is the activity of draft, its fields entered only.
-func draftActivity(d Draft) Activity {
-	return Activity{
-		SportCode:           d.SportCode,
-		SportLabel:          d.SportLabel,
-		StartedAt:           d.StartedAt.UTC(),
-		DurationSeconds:     d.DurationSeconds,
-		DistanceMeters:      d.DistanceMeters,
-		ElevationGainMeters: d.ElevationGainMeters,
-		Repetitions:         sortedRepetitions(d.Repetitions),
-	}
-}
-
 // journalFields are the fields entered of a, as the journal keeps them: a
 // field not entered is nil.
 func journalFields(a Activity) map[string]any {
