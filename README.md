@@ -629,15 +629,15 @@ flowchart TD
   LB --> AC[activity]
   LB --> SC
   CL[closure] --> LB
-  LB -.->|défi CrossFit, cible| WD[wod]
-  AC -.->|défi CrossFit, cible| WD
+  LB -.->|interface, cible| WD[wod]
+  AC -.->|interface, cible| WD
   CL -.->|V1.1| BG[badge]
   PL[platform] -.-> H & S & R
 ```
 
 - Un `handler` ne contient aucune règle métier : il lit la requête, appelle le `service`, renvoie la réponse.
 - Seul le `repository` parle à la base. Un module n'importe jamais le `repository` d'un autre module.
-- Les modules se parlent par de petites **interfaces définies côté consommateur** (ex. `leaderboard` déclare ce dont il a besoin de `activity`).
+- Les modules se parlent par de petites **interfaces définies côté consommateur** (ex. `leaderboard` déclare ce dont il a besoin de `activity`). Les liens vers `wod` du défi CrossFit (cible) suivent la même règle : `activity` et `leaderboard` déclarent chacun l'interface dont ils ont besoin, que `wod` satisfait au câblage de `cmd/api` ; aucun module n'en importe un autre, donc aucun cycle, même si `wod` a besoin de savoir qu'une partie a des scores.
 - `scoring` n'importe rien d'autre que la bibliothèque standard.
 - `platform` peut être importé par tous ; il n'importe aucun module métier.
 - Les tests unitaires sont à côté du code ; les tests d'intégration utilisent PostgreSQL en conteneur.
