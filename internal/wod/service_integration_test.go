@@ -95,16 +95,22 @@ func TestCreate(t *testing.T) {
 func TestCreateRefused(t *testing.T) {
 	svc, pool, users, ids := setup(t, "crossfit", "run", "crossfit")
 	for _, tt := range []struct {
-		name, actor, challenge string
-		want                   apperr.Code
+		name, actor, challenge, day string
+		want                        apperr.Code
 	}{
-		{"a participant", "participant", ids[0], apperr.CodeForbidden},
-		{"an outsider of a private challenge", "outsider", ids[0], apperr.CodeChallengeNotFound},
-		{"a deleted challenge", "creator", ids[2], apperr.CodeChallengeNotFound},
-		{"a missing challenge", "creator", "00000000-0000-0000-0000-000000000000", apperr.CodeChallengeNotFound},
-		{"a challenge not CrossFit", "creator", ids[1], apperr.CodeNotCrossFitChallenge},
+		{"a participant", "participant", ids[0], "", apperr.CodeForbidden},
+		{"an outsider of a private challenge", "outsider", ids[0], "", apperr.CodeChallengeNotFound},
+		{"a deleted challenge", "creator", ids[2], "", apperr.CodeChallengeNotFound},
+		{"a missing challenge", "creator", "00000000-0000-0000-0000-000000000000", "", apperr.CodeChallengeNotFound},
+		{"a challenge not CrossFit", "creator", ids[1], "", apperr.CodeNotCrossFitChallenge},
+		// Midnight in Toronto ends it, 4 am UTC: the window is the challenge's.
+		{"the day after the challenge", "creator", ids[0], "2026-03-23", apperr.CodeValidationFailed},
 	} {
-		if _, err := svc.Create(t.Context(), users[tt.actor], tt.challenge, valid()); code(err) != tt.want {
+		draft := valid()
+		if tt.day != "" {
+			draft.Day = tt.day
+		}
+		if _, err := svc.Create(t.Context(), users[tt.actor], tt.challenge, draft); code(err) != tt.want {
 			t.Errorf("%s: Create() = %v, want %s", tt.name, err, tt.want)
 		}
 	}
