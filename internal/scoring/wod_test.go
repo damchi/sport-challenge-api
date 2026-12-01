@@ -338,3 +338,71 @@ func TestWODPartMatchesBreakdown(t *testing.T) {
 		}
 	}
 }
+
+// TestWODWeek: a week ranks the participants ranked in it by its points,
+// those of Breakdown, 0 included; a departure before its lock leaves it.
+func TestWODWeek(t *testing.T) {
+	w, c, lock := wodFixture(t)
+	for _, tt := range []struct {
+		name                string
+		now                 time.Time
+		abandon             *time.Time
+		week                int
+		men, women, scratch string
+	}{
+		{"week 1 locked", lock(2), nil, 1, "m1:1:50 m2:2:43", "w1:1:50", "w1:1:50 m2:2:40 m1:3:36 n1:4:12"},
+		{"week 2, n1 at 0", lock(2), nil, 2, "m2:1:25 m1:2:18", "w1:1:25", "w1:1:25 m2:2:18 m1:3:15 n1:4:0"},
+		{"week 2 at its first instant", StartOfDay(2026, 1, 12, w.Location), nil, 2, "m2:1:25 m1:2:18", "w1:1:25", "w1:1:25 m2:2:18 m1:3:15 n1:4:0"},
+		{"left after the lock of week 1: kept in it", lock(2), at(lock(1).Add(time.Hour)), 1, "m1:1:50 m2:2:43", "w1:1:50", "w1:1:50 m2:2:40 m1:3:36 n1:4:12"},
+		{"left after the lock of week 1: out of week 2", lock(2), at(lock(1).Add(time.Hour)), 2, "m1:1:25", "w1:1:25", "w1:1:25 m1:2:18 n1:3:0"},
+		{"left exactly at the lock of week 1: kept in it", lock(2), at(lock(1)), 1, "m1:1:50 m2:2:43", "w1:1:50", "w1:1:50 m2:2:40 m1:3:36 n1:4:12"},
+		{"left exactly at the lock of week 1: out of week 2", lock(2), at(lock(1)), 2, "m1:1:25", "w1:1:25", "w1:1:25 m1:2:18 n1:3:0"},
+		{"week 1 listed before its lock, same points", lock(1).Add(-time.Second), nil, 1, "m1:1:50 m2:2:43", "w1:1:50", "w1:1:50 m2:2:40 m1:3:36 n1:4:12"},
+		{"last week long after the end of the window", lock(2).Add(90 * 24 * time.Hour), nil, 2, "m2:1:25 m1:2:18", "w1:1:25", "w1:1:25 m2:2:18 m1:3:15 n1:4:0"},
+		{"left before the lock of week 1: out of it", lock(2), at(lock(1).Add(-time.Hour)), 1, "m1:1:50", "w1:1:50", "w1:1:50 m1:2:36 n1:3:15"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			w.Now = tt.now
+			ps := wodParticipants()
+			if tt.abandon != nil {
+				ps[1].Abandoned, ps[1].AbandonedAt = true, tt.abandon
+			}
+			got, ok := c.Week(w, ps, tt.week)
+			if !ok {
+				t.Fatal("week not found")
+			}
+			for _, r := range []struct{ name, got, want string }{
+				{"men", wodEntries(got[DivisionMen]), tt.men},
+				{"women", wodEntries(got[DivisionWomen]), tt.women},
+				{"scratch", wodEntries(got[RankingScratch]), tt.scratch},
+			} {
+				if r.got != r.want {
+					t.Errorf("%s = %q, want %q", r.name, r.got, r.want)
+				}
+			}
+		})
+	}
+	for _, m := range []struct {
+		name string
+		now  time.Time
+		week int
+	}{
+		{"week 0", lock(2), 0},
+		{"after the last week", lock(2), 3},
+		{"week 2 not started", StartOfDay(2026, 1, 12, w.Location).Add(-time.Nanosecond), 2},
+		{"before the window", w.Start.Add(-time.Nanosecond), 1},
+	} {
+		t.Run(m.name, func(t *testing.T) {
+			w.Now = m.now
+			if _, ok := c.Week(w, wodParticipants(), m.week); ok {
+				t.Error("found")
+			}
+		})
+	}
+	// n2, without a division nor a score, ties with n1 at 0.
+	w.Now = lock(2)
+	got, _ := c.Week(w, append(wodParticipants(), Participant{UserID: "n2"}), 2)
+	if s := wodEntries(got[RankingScratch]); s != "w1:1:25 m2:2:18 m1:3:15 n1:4:0 n2:4:0" {
+		t.Errorf("scratch with a tie = %q", s)
+	}
+}
