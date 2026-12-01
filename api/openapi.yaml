@@ -1186,6 +1186,50 @@ paths:
         "500":
           $ref: "#/components/responses/InternalError"
   /api/v1/challenges/{challengeId}/wods:
+    get:
+      operationId: listWods
+      summary: List the WODs of a challenge
+      description: |
+        The program of a CrossFit challenge, by day, each WOD with its parts
+        in order (README §2.5, Q8). Its members (participants, abandoned
+        ones included, and creators) and the admins see the WODs of the
+        current and past weeks, none before it starts; those of the next
+        weeks only its creators and the admins. A challenge that is not a
+        CrossFit one has none. Not paginated: one WOD per day at most, 364 at
+        most.
+      tags: [wods]
+      parameters:
+        - name: challengeId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The WODs the user may see, by day.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WODList"
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: |
+            No such challenge, a deleted one, or a private one the user may
+            not see (`challenge_not_found`); a challenge the user sees
+            without being a member, an invited user or a reader of a public
+            challenge (`not_found`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
     post:
       operationId: createWod
       summary: Publish a WOD
@@ -4288,9 +4332,18 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/WODPart"
+    WODList:
+      type: object
+      required: [wods]
+      additionalProperties: false
+      properties:
+        wods:
+          type: array
+          items:
+            $ref: "#/components/schemas/WOD"
     WODPart:
       type: object
-      required: [id, position, description, score_type, time_cap_seconds, load_unit]
+      required: [id, position, description, score_type, time_cap_seconds, load_unit, editable]
       additionalProperties: false
       properties:
         id:
@@ -4311,6 +4364,12 @@ components:
           nullable: true
           allOf:
             - $ref: "#/components/schemas/LoadUnit"
+        editable:
+          type: boolean
+          description: |
+            Whether its creators may still change its score type, time cap
+            and unit: false once it has a score or once the week of its WOD
+            is locked (Q9, Q10).
     ChallengeCreate:
       type: object
       required: [title, visibility, timezone, start_date, weeks]

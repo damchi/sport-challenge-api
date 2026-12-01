@@ -2,6 +2,7 @@ package wod
 
 import (
 	"slices"
+	"time"
 
 	"github.com/damchi/sport-challenge-api/internal/challenge"
 	"github.com/damchi/sport-challenge-api/internal/platform/apperr"
@@ -26,6 +27,45 @@ func WriteRefusal(m challenge.Membership, visibility string, crossFit bool) erro
 		return apperr.New(apperr.CodeNotCrossFitChallenge, nil)
 	}
 	return nil
+}
+
+// ReadRefusal is the rule to list the WODs of a challenge of that
+// visibility (README §2.5, §5.7, Q8) for a user with membership m, admin
+// telling whether their token carries the admin permission. A challenge
+// the user may not see is not found (404 challenge_not_found); one they see
+// without being a member (an invited user, a reader of a public challenge)
+// shows no WOD (404 not_found). ahead tells whether the user also sees the
+// WODs of the next weeks: its creators, even after abandoning, and the
+// admins, who read as a creator does.
+func ReadRefusal(m challenge.Membership, admin bool, visibility string) (ahead bool, err error) {
+	role := challenge.ReaderRole(m, admin)
+	if err := challenge.RequireView(role, visibility); err != nil {
+		return false, err
+	}
+	// An allowlist: a role this switch does not know sees no WOD.
+	switch role {
+	case challenge.RoleCreator, challenge.RoleAdmin:
+		return true, nil
+	case challenge.RoleParticipant, challenge.RoleAbandoned:
+		return false, nil
+	default:
+		return false, apperr.New(apperr.CodeNotFound, nil)
+	}
+}
+
+// visibleBefore is the first day, YYYY-MM-DD, whose WOD a member who does
+// not see ahead (ReadRefusal) may not see yet in the challenge of window w at
+// w.Now: the first day of the next week, that of the challenge before it
+// starts; "" once it ended, every WOD being visible then (Q8).
+func visibleBefore(w scoring.Window) string {
+	if !w.Now.Before(w.End) {
+		return ""
+	}
+	next := w.Start
+	if n, end := w.CurrentWeek(); n > 0 {
+		next = end
+	}
+	return next.In(w.Location).Format(time.DateOnly)
 }
 
 // StoredPart is a part of a WOD as stored, in its order, and whether it

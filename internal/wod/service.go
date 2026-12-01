@@ -8,6 +8,7 @@ import (
 
 	"github.com/damchi/sport-challenge-api/internal/challenge"
 	"github.com/damchi/sport-challenge-api/internal/platform/apperr"
+	"github.com/damchi/sport-challenge-api/internal/platform/auth"
 	"github.com/damchi/sport-challenge-api/internal/platform/clock"
 	"github.com/damchi/sport-challenge-api/internal/scoring"
 )
@@ -15,6 +16,7 @@ import (
 // repository is what the service needs from the storage (Repository).
 type repository interface {
 	Create(ctx context.Context, w WOD) (WOD, error)
+	List(ctx context.Context, challengeID, before string) ([]WOD, error)
 }
 
 // Challenges reads a challenge and the membership of a user in it (module
@@ -48,24 +50,73 @@ func (s *Service) Create(ctx context.Context, actorID, challengeID string, draft
 	if err := WriteRefusal(m, c.Visibility, c.ReferenceSport == scoring.CrossFitSport); err != nil {
 		return WOD{}, err
 	}
-	loc, err := time.LoadLocation(c.Timezone)
-	if err != nil {
-		return WOD{}, fmt.Errorf("challenge time zone %q: %w", c.Timezone, err)
-	}
-	draft, err = Validate(draft, scoring.Window{Start: c.StartsAt, End: c.EndsAt, Location: loc, Now: s.clock.Now()})
+	w, err := s.window(c)
 	if err != nil {
 		return WOD{}, err
 	}
-	w := WOD{ChallengeID: c.ID, Day: draft.Day, Title: draft.Title, Description: draft.Description, CreatedBy: actorID}
-	for i, p := range draft.Parts {
-		w.Parts = append(w.Parts, Part{Position: i + 1, Description: p.Description, ScoreType: p.ScoreType, TimeCapSeconds: p.TimeCapSeconds, LoadUnit: p.LoadUnit})
+	draft, err = Validate(draft, w)
+	if err != nil {
+		return WOD{}, err
 	}
-	w, err = s.repo.Create(ctx, w)
+	wod := WOD{ChallengeID: c.ID, Day: draft.Day, Title: draft.Title, Description: draft.Description, CreatedBy: actorID}
+	for i, p := range draft.Parts {
+		// A new part has no score, in a week Validate found not locked.
+		wod.Parts = append(wod.Parts, Part{Position: i + 1, Description: p.Description, ScoreType: p.ScoreType, TimeCapSeconds: p.TimeCapSeconds, LoadUnit: p.LoadUnit, Editable: true})
+	}
+	wod, err = s.repo.Create(ctx, wod)
 	if errors.Is(err, errDayTaken) {
 		return WOD{}, apperr.New(apperr.CodeWODDayTaken, err)
 	}
 	if err != nil {
 		return WOD{}, fmt.Errorf("create wod: %w", err)
 	}
-	return w, nil
+	return wod, nil
+}
+
+// List returns the WODs of challenge challengeID that actor sees
+// (ReadRefusal: 404), by day, each part telling whether it is Editable at
+// the clock's now: those of the next weeks to its creators and the admins
+// only (visibleBefore); none for a challenge that is not a CrossFit one.
+func (s *Service) List(ctx context.Context, actor auth.Actor, challengeID string) ([]WOD, error) {
+	c, m, err := s.challenges.WithMembership(ctx, actor.ID, challengeID)
+	if err != nil {
+		return nil, fmt.Errorf("list wods: %w", err)
+	}
+	ahead, err := ReadRefusal(m, actor.Admin, c.Visibility)
+	if err != nil {
+		return nil, err
+	}
+	// Not a CrossFit challenge: no WOD, even those of a challenge an admin
+	// took out of CrossFit (decision of 2026-12-01, SC-API-261).
+	if c.ReferenceSport != scoring.CrossFitSport {
+		return nil, nil
+	}
+	w, err := s.window(c)
+	if err != nil {
+		return nil, err
+	}
+	before := ""
+	if !ahead {
+		before = visibleBefore(w)
+	}
+	wods, err := s.repo.List(ctx, c.ID, before)
+	if err != nil {
+		return nil, fmt.Errorf("list wods: %w", err)
+	}
+	for i := range wods {
+		locked := weekLocked(w, wods[i].Day)
+		for j := range wods[i].Parts {
+			wods[i].Parts[j].Editable = !locked && !wods[i].Parts[j].Scored
+		}
+	}
+	return wods, nil
+}
+
+// window is the window of challenge c at the clock's now.
+func (s *Service) window(c challenge.Challenge) (scoring.Window, error) {
+	loc, err := time.LoadLocation(c.Timezone)
+	if err != nil {
+		return scoring.Window{}, fmt.Errorf("challenge time zone %q: %w", c.Timezone, err)
+	}
+	return scoring.Window{Start: c.StartsAt, End: c.EndsAt, Location: loc, Now: s.clock.Now()}, nil
 }
