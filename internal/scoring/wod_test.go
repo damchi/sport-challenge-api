@@ -100,6 +100,97 @@ func wodParticipants() []Participant {
 	return []Participant{{UserID: "m1", Division: DivisionMen}, {UserID: "m2", Division: DivisionMen}, {UserID: "w1", Division: DivisionWomen}, {UserID: "n1"}}
 }
 
+// wodEntries writes entries as "user:rank:value", "+provisional" when
+// there are provisional points, "user:abandoned" for an abandoned one
+// without rank, total nor provisional points.
+func wodEntries(entries []Entry) string {
+	s := make([]string, len(entries))
+	for i, e := range entries {
+		switch {
+		case e.Abandoned && e.Rank == 0 && e.Value == 0 && e.Provisional == nil:
+			s[i] = e.UserID + ":abandoned"
+		case e.Provisional != nil:
+			s[i] = fmt.Sprintf("%s:%d:%d+%d", e.UserID, e.Rank, e.Value, *e.Provisional)
+		default:
+			s[i] = fmt.Sprintf("%s:%d:%d", e.UserID, e.Rank, e.Value)
+		}
+	}
+	return strings.Join(s, " ")
+}
+
+func TestWODScore(t *testing.T) {
+	w, c, lock := wodFixture(t)
+	tests := []struct {
+		name                string
+		now                 time.Time
+		abandon             *time.Time
+		men, women, scratch string
+	}{
+		{
+			name: "week 2 started, week 1 not locked yet: everything provisional",
+			now:  lock(1).Add(-time.Second),
+			men:  "m1:1:0+68 m2:1:0+68", women: "w1:1:0+75", scratch: "m1:1:0+51 m2:1:0+58 n1:1:0+12 w1:1:0+75",
+		},
+		{
+			name: "at the lock of week 1: acquired, week 2 provisional",
+			now:  lock(1),
+			men:  "m1:1:50+18 m2:2:43+25", women: "w1:1:50+25", scratch: "w1:1:50+25 m2:2:40+18 m1:3:36+15 n1:4:12+0",
+		},
+		{
+			name: "every week locked: a tie at the general",
+			now:  lock(2),
+			men:  "m1:1:68 m2:1:68", women: "w1:1:75", scratch: "w1:1:75 m2:2:58 m1:3:51 n1:4:12",
+		},
+		{
+			name:    "abandoned in week 2, still provisional: no provisional points",
+			now:     lock(1).Add(2 * time.Hour),
+			abandon: at(lock(1).Add(time.Hour)),
+			men:     "m1:1:50+25 m2:abandoned", women: "w1:1:50+25", scratch: "w1:1:50+25 m1:2:36+18 n1:3:12+0 m2:abandoned",
+		},
+		{
+			name:    "abandoned after the lock of week 1: kept in week 1, out of week 2",
+			now:     lock(2),
+			abandon: at(lock(1).Add(time.Hour)),
+			men:     "m1:1:75 m2:abandoned", women: "w1:1:75", scratch: "w1:1:75 m1:2:54 n1:3:12 m2:abandoned",
+		},
+		{
+			name: "before the window: no week started, no points, a tie at the scratch",
+			now:  w.Start.Add(-time.Second),
+			men:  "m1:1:0 m2:1:0", women: "w1:1:0", scratch: "m1:1:0 m2:1:0 n1:1:0 w1:1:0",
+		},
+		{
+			name: "after the end, before the lock of the last week: week 2 still provisional",
+			now:  w.End.Add(time.Second),
+			men:  "m1:1:50+18 m2:2:43+25", women: "w1:1:50+25", scratch: "w1:1:50+25 m2:2:40+18 m1:3:36+15 n1:4:12+0",
+		},
+		{
+			name:    "abandoned before the lock of week 1: no points at all",
+			now:     lock(1),
+			abandon: at(lock(1).Add(-time.Hour)),
+			men:     "m1:1:50+25 m2:abandoned", women: "w1:1:50+25", scratch: "w1:1:50+25 m1:2:36+18 n1:3:15+0 m2:abandoned",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w.Now = tt.now
+			participants := wodParticipants()
+			if tt.abandon != nil {
+				participants[1].Abandoned, participants[1].AbandonedAt = true, tt.abandon
+			}
+			got := c.Score(w, participants)
+			for _, r := range []struct{ name, got, want string }{
+				{"men", wodEntries(got[DivisionMen]), tt.men},
+				{"women", wodEntries(got[DivisionWomen]), tt.women},
+				{"scratch", wodEntries(got[RankingScratch]), tt.scratch},
+			} {
+				if r.got != r.want {
+					t.Errorf("%s = %q, want %q", r.name, r.got, r.want)
+				}
+			}
+		})
+	}
+}
+
 // wodWeeks writes weeks as "week:points[part:rank:points ...]", "part:-"
 // for a part without a score.
 func wodWeeks(weeks []WODWeek) string {

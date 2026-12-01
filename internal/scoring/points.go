@@ -61,8 +61,15 @@ func (p Points) Score(w Window, participants []Participant, activities []Activit
 			}
 		}
 	}
+	return rankAcquired(w, participants, acquired, provisional)
+}
+
+// rankAcquired ranks the participants by their acquired points, with the
+// provisional points of those not abandoned while a started week is not
+// locked yet.
+func rankAcquired(w Window, participants []Participant, acquired, provisional map[string]int) []Entry {
 	entries := Rank(participants, acquired)
-	if startedWeeks(w) > locked {
+	if startedWeeks(w) > w.LockedWeeks() {
 		for i := range entries {
 			if !entries[i].Abandoned {
 				v := provisional[entries[i].UserID]
