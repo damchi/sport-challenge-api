@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -996,8 +997,8 @@ func TestStandingsReadsEveryChallengeAtOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if repo.calls != 2 {
-		t.Fatalf("%d reads, want 2 whatever the number of challenges", repo.calls)
+	if repo.calls != 2 || repo.wodsCalls != 0 {
+		t.Fatalf("%d reads, %d of the WODs; want 2 whatever the number of challenges, no WOD without a CrossFit one", repo.calls, repo.wodsCalls)
 	}
 	// Neither the abandoned challenge nor the ended one has its activities read.
 	if len(repo.scopes) != 2 || repo.scopes[0].ChallengeID != "c1" || repo.scopes[1].ChallengeID != "c2" {
@@ -1051,6 +1052,66 @@ func TestStandingsWithoutChallengeInItsWeeks(t *testing.T) {
 	}
 	if len(got) != 0 || repo.calls != 0 {
 		t.Fatalf("Standings() = %+v after %d reads, want nothing read", got, repo.calls)
+	}
+}
+
+// TestStandingsCrossFit: in a CrossFit challenge, the actor's places are
+// those of the leaderboard at the same instant: the attendance, then the WOD
+// in their division and at the scratch, at the scratch alone without a
+// division; the WODs read in one more query (README §2.3).
+func TestStandingsCrossFit(t *testing.T) {
+	c, repo, now := crossFit(t)
+	// A WOD of week 2, not locked at now: provisional points.
+	repo.workouts = append(repo.workouts, scoring.Workout{ID: "w2", Day: scoring.StartOfDay(2026, 6, 9, toronto(t)), Parts: []scoring.WODPart{
+		{ID: "p2", ScoreType: scoring.ScoreReps, Scores: []scoring.PartScore{{UserID: "a", Reps: 10}, {UserID: "b", Reps: 20}, {UserID: "c", Reps: 5}}},
+	}})
+	// e, of the men, has no score: ranked at 0.
+	repo.participants = append(repo.participants, scoring.Participant{UserID: "e", Division: scoring.DivisionMen})
+	running := threeWeeks(t)
+	running.ID = "c2"
+	svc := NewService(&fakeChallenges{c: c}, pseudos, repo, clock.NewFake(now), 24*time.Hour)
+	board, err := svc.Get(t.Context(), auth.Actor{ID: "a"}, "c1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct {
+		actor, divisions string
+		reads, wods      int
+		provisional      bool
+	}{
+		{"a", "attendance: wod:men wod:scratch", 3, 1, true},
+		{"b", "attendance: wod:women wod:scratch", 3, 1, true},
+		{"c", "attendance: wod:scratch", 3, 1, true},
+		{"e", "attendance: wod:men wod:scratch", 3, 1, false},
+		{"d", "", 1, 0, false}, // left: neither challenge, nothing more read
+	} {
+		repo.calls, repo.wodsCalls = 0, 0
+		got, err := svc.Standings(t.Context(), tt.actor, []Challenge{c, running}, now)
+		if err != nil || repo.calls != tt.reads || repo.wodsCalls != tt.wods {
+			t.Fatalf("%s: %v after %d reads, %d of the WODs; want %d, %d", tt.actor, err, repo.calls, repo.wodsCalls, tt.reads, tt.wods)
+		}
+		var divisions []string
+		compared := 0
+		for _, p := range got["c1"].Categories {
+			divisions = append(divisions, p.Type+":"+p.Division)
+			for _, cat := range board.Categories {
+				for _, e := range cat.Entries {
+					if cat.Type != p.Type || cat.Division != p.Division || e.UserID != tt.actor {
+						continue
+					}
+					compared++
+					if p.Type == CategoryWOD && (p.Entry.Provisional == nil || (*p.Entry.Provisional > 0) != tt.provisional) {
+						t.Errorf("%s %s: provisional %v, want the points of week 2 (%t)", tt.actor, p.Division, p.Entry.Provisional, tt.provisional)
+					}
+					if !reflect.DeepEqual(e.Entry, p.Entry) || cat.RankedCount != p.RankedCount {
+						t.Errorf("%s %s:%s = %+v of %d, want %+v of %d", tt.actor, p.Type, p.Division, p.Entry, p.RankedCount, e.Entry, cat.RankedCount)
+					}
+				}
+			}
+		}
+		if s := strings.Join(divisions, " "); s != tt.divisions || compared != len(divisions) {
+			t.Errorf("%s places %q (%d in the leaderboard), want %q", tt.actor, s, compared, tt.divisions)
+		}
 	}
 }
 
@@ -1211,11 +1272,6 @@ func TestWODChallenge(t *testing.T) {
 		t.Errorf("rankings %v, want %v, with points", users, wantUsers)
 	}
 
-	// My challenges places the actor without reading the WODs (SC-API-273).
-	standings, err := svc.Standings(t.Context(), "a", []Challenge{c}, now)
-	if err != nil || repo.wodsCalls != 1 || !reflect.DeepEqual(standings["c1"].Categories[1], Place{Type: CategoryWOD}) {
-		t.Errorf("Standings() = %+v, %v, %d reads of the WODs", standings, err, repo.wodsCalls)
-	}
 	// A challenge without a WOD category does not read them.
 	other := &fakeRepo{}
 	if _, err := NewService(&fakeChallenges{c: twoWeeks(t)}, pseudos, other, clock.NewFake(now), 24*time.Hour).Get(t.Context(), auth.Actor{ID: "a"}, "c1"); err != nil || other.wodsCalls != 0 {
