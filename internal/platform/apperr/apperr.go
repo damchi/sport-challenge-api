@@ -60,7 +60,7 @@ const (
 	CodeElevationNotAllowed Code = "elevation_not_allowed"
 	// CodeWeekLocked refuses writing an activity whose week is locked (7 am
 	// on the first day of the next week) in a challenge where it counts, or
-	// was when its author left one (ADR 0001).
+	// was when its author left one (ADR 0001), or a WOD on a day of one.
 	CodeWeekLocked Code = "week_locked"
 	// CodeActivityOverlap refuses an activity that overlaps another of its
 	// author (README §2.5).
