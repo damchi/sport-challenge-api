@@ -180,7 +180,7 @@ func (s *Service) compute(ctx context.Context, c Challenge, w scoring.Window, sc
 		entries := scorers[i].Score(w, participants, activities)
 		board.Categories = append(board.Categories, CategoryRanking{Type: cat.Type, RankedCount: rankedCount(entries), Entries: named(entries, names)})
 	}
-	return computed{window: w, participants: participants, activities: activities, board: board}, nil
+	return computed{window: w, participants: participants, activities: activities, workouts: workouts, names: names, board: board}, nil
 }
 
 // named gives each line of entries the public name of its participant.

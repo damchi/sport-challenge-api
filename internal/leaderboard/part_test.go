@@ -1,0 +1,114 @@
+package leaderboard
+
+import (
+	"fmt"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/damchi/sport-challenge-api/internal/platform/apperr"
+	"github.com/damchi/sport-challenge-api/internal/platform/auth"
+	"github.com/damchi/sport-challenge-api/internal/platform/clock"
+	"github.com/damchi/sport-challenge-api/internal/scoring"
+)
+
+// partLines writes lines as "user:rank:points:seconds", "-" for a hidden score.
+func partLines(lines []Ranked) string {
+	s := make([]string, len(lines))
+	for i, l := range lines {
+		score := "-"
+		if l.Score != nil {
+			score = fmt.Sprint(l.Score.TimeSeconds)
+		}
+		s[i] = fmt.Sprintf("%s:%d:%d:%s", l.UserID, l.Rank, l.Value, score)
+	}
+	return strings.Join(s, " ")
+}
+
+// TestPartPage: a part of a WOD is ranked as the leaderboard ranks it, at
+// the same instant, men, women and scratch, equal scores sharing the rank
+// and the points; the values go to the members alone (README §2.3, Q15).
+func TestPartPage(t *testing.T) {
+	c, repo, now := crossFit(t)
+	// e, of the men, ties with a; d left after the lock of week 1: kept.
+	repo.participants = append(repo.participants, scoring.Participant{UserID: "e", Division: scoring.DivisionMen})
+	repo.workouts[0].Parts[0].Scores = append(repo.workouts[0].Parts[0].Scores, scoring.PartScore{UserID: "e", Rx: true, TimeSeconds: 300})
+	c.ReadsActivities = true
+	challenges := &fakeChallenges{c: c}
+	svc := NewService(challenges, pseudos, repo, clock.NewFake(now), 24*time.Hour)
+	board, err := svc.Get(t.Context(), auth.Actor{ID: "a"}, "c1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := svc.PartPage(t.Context(), auth.Actor{ID: "a"}, "c1", "w1", "p1", PageRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if repo.calls != 3 || !got.ComputedAt.Equal(board.ComputedAt) {
+		t.Errorf("%d reads, computed at %v; want the leaderboard kept, at %v", repo.calls, got.ComputedAt, board.ComputedAt)
+	}
+	want := []string{"men d:1:25:100 a:2:18:300 e:2:18:300", "women b:1:25:200", "scratch d:1:25:100 b:2:18:200 c:3:15:250 a:4:12:300 e:4:12:300"}
+	if len(got.Categories) != len(want) {
+		t.Fatalf("%d rankings, want %d", len(got.Categories), len(want))
+	}
+	for i, cat := range got.Categories {
+		line := cat.Division + " " + partLines(cat.Entries)
+		if cat.Type != CategoryWOD || line != want[i] || cat.RankedCount != len(cat.Entries) || (cat.Me == nil) != (cat.Division == scoring.DivisionWomen) {
+			t.Errorf("ranking %d = %q (%d ranked, me %+v), want %q, a's line but in the women's", i, line, cat.RankedCount, cat.Me, want[i])
+		}
+	}
+	if l := got.Categories[0].Entries[1]; !reflect.DeepEqual(l.Name, annName) || !l.Score.Rx {
+		t.Errorf("a's line %+v, want their name and Rx", l)
+	}
+
+	// Pages: the podium holds the ties at rank 3, then the lines after it.
+	first, err := svc.PartPage(t.Context(), auth.Actor{ID: "a"}, "c1", "w1", "p1", PageRequest{Division: scoring.RankingScratch, Limit: 1})
+	if err != nil || len(first.Categories) != 1 || partLines(first.Categories[0].Podium) != "d:1:25:100 b:2:18:200 c:3:15:250" ||
+		partLines(first.Categories[0].Entries) != "a:4:12:300" || first.Categories[0].Next == nil {
+		t.Fatalf("first page %+v, %v", first, err)
+	}
+	next, err := svc.PartPage(t.Context(), auth.Actor{ID: "a"}, "c1", "w1", "p1", PageRequest{Division: scoring.RankingScratch, Limit: 1, After: first.Categories[0].Next})
+	if err != nil || partLines(next.Categories[0].Entries) != "e:4:12:300" || next.Categories[0].Next != nil {
+		t.Fatalf("next page %+v, %v", next, err)
+	}
+
+	// A reader who is not a member, from the same ranking kept: the ranks and the points alone.
+	challenges.c.ReadsActivities = false
+	hidden, err := svc.PartPage(t.Context(), auth.Actor{ID: "x"}, "c1", "w1", "p1", PageRequest{Division: scoring.RankingScratch})
+	if err != nil || partLines(hidden.Categories[0].Entries) != "d:1:25:- b:2:18:- c:3:15:- a:4:12:- e:4:12:-" || hidden.Categories[0].Me != nil || repo.calls != 3 {
+		t.Errorf("non member: %+v, %v; want no score", hidden, err)
+	}
+}
+
+func TestPartPageRefusals(t *testing.T) {
+	c, repo, now := crossFit(t)
+	loc := toronto(t)
+	// w2, of week 2: started at now, not on the last day of week 1 (early).
+	repo.workouts = append(repo.workouts, scoring.Workout{ID: "w2", Day: scoring.StartOfDay(2026, 6, 9, loc), Parts: []scoring.WODPart{{ID: "p2", ScoreType: scoring.ScoreReps}}})
+	svc := NewService(&fakeChallenges{c: c}, pseudos, repo, clock.NewFake(now), 24*time.Hour)
+	early := NewService(&fakeChallenges{c: c}, pseudos, repo, clock.NewFake(time.Date(2026, 6, 7, 12, 0, 0, 0, loc)), 24*time.Hour)
+	actor := auth.Actor{ID: "a"}
+	notCrossFit := NewService(&fakeChallenges{c: twoWeeks(t)}, pseudos, &fakeRepo{}, clock.NewFake(now), 24*time.Hour)
+	invisible := NewService(&fakeChallenges{err: apperr.New(apperr.CodeChallengeNotFound, nil)}, pseudos, &fakeRepo{}, clock.NewFake(now), 24*time.Hour)
+	men := &Position{Category: CategoryWOD, Division: scoring.DivisionMen, Offset: 1, Version: "x"}
+	for _, tt := range []struct {
+		name, wodID, partID, fields string
+		svc                         *Service
+		req                         PageRequest
+		code                        apperr.Code
+	}{
+		{"an unknown WOD, or one of another challenge", "nope", "p1", "", svc, PageRequest{}, apperr.CodeNotFound},
+		{"a part of another WOD", "w1", "p2", "", svc, PageRequest{}, apperr.CodeNotFound},
+		{"a WOD of a week not started", "w2", "p2", "", early, PageRequest{}, apperr.CodeNotFound},
+		{"a challenge without a WOD", "w1", "p1", "", notCrossFit, PageRequest{}, apperr.CodeNotFound},
+		{"a challenge the actor may not read", "w1", "p1", "", invisible, PageRequest{}, apperr.CodeChallengeNotFound},
+		{"an unknown division", "w1", "p1", "division", svc, PageRequest{Division: "kids"}, apperr.CodeValidationFailed},
+		{"a negative limit", "w1", "p1", "limit", svc, PageRequest{Limit: -1}, apperr.CodeValidationFailed},
+		{"a cursor of another division", "w1", "p1", "cursor", svc, PageRequest{Division: scoring.DivisionWomen, Limit: 1, After: men}, apperr.CodeValidationFailed},
+	} {
+		if _, err := tt.svc.PartPage(t.Context(), actor, "c1", tt.wodID, tt.partID, tt.req); !isCode(err, tt.code, tt.fields) {
+			t.Errorf("%s: err = %v, want %s %s", tt.name, err, tt.code, tt.fields)
+		}
+	}
+}

@@ -1165,7 +1165,7 @@ func crossFit(t *testing.T) (Challenge, *fakeRepo, time.Time) {
 			{UserID: "c"},
 			{UserID: "d", Division: scoring.DivisionMen, Abandoned: true, AbandonedAt: &left},
 		},
-		workouts: []scoring.Workout{{Day: scoring.StartOfDay(2026, 6, 2, loc), Parts: []scoring.WODPart{
+		workouts: []scoring.Workout{{ID: "w1", Day: scoring.StartOfDay(2026, 6, 2, loc), Parts: []scoring.WODPart{
 			{ID: "p1", ScoreType: scoring.ScoreTime, Scores: []scoring.PartScore{timed("a", 300), timed("b", 200), timed("c", 250), timed("d", 100)}},
 		}}},
 	}, time.Date(2026, 6, 10, 12, 0, 0, 0, loc).UTC()
