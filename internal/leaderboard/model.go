@@ -51,6 +51,10 @@ type Category struct {
 type Ranked struct {
 	scoring.Entry
 	Name Name
+	// Score is, in the ranking of a part of a WOD only (PartPage, where
+	// Value is the points), the score ranked; nil for a reader who may not
+	// see the values.
+	Score *scoring.PartScore
 }
 
 // Name is what a user shows the others: never the e-mail. Each field is nil

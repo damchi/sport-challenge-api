@@ -32,6 +32,8 @@ type computed struct {
 	window       scoring.Window
 	participants []scoring.Participant
 	activities   []scoring.Activity
+	workouts     []scoring.Workout
+	names        map[string]Name
 	// board is read only: every reader shares it.
 	board Leaderboard
 }
