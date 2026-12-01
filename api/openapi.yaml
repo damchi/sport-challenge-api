@@ -1281,6 +1281,56 @@ paths:
           $ref: "#/components/responses/RateLimited"
         "500":
           $ref: "#/components/responses/InternalError"
+  /api/v1/challenges/{challengeId}/wods/{wodId}:
+    delete:
+      operationId: deleteWod
+      summary: Delete a WOD
+      description: |
+        Deletes a WOD of a CrossFit challenge and its parts (README §2.5).
+        Creators only, even after abandoning; never once a part is scored
+        (Q9), nor once its week is locked, with or without a score.
+      tags: [wods]
+      parameters:
+        - name: challengeId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: wodId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Deleted.
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          description: |
+            No such challenge, a deleted one, or a private one the user may
+            not see (`challenge_not_found`); no such WOD in this challenge,
+            one of another challenge included (`wod_not_found`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "422":
+          description: Not a CrossFit challenge (`not_crossfit_challenge`), a part is scored (`wod_scored`), or the week of the WOD is locked (`week_locked`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
   /api/v1/invitations/open:
     post:
       operationId: openInvitation
@@ -2998,6 +3048,8 @@ components:
         - activity_overlap
         - not_crossfit_challenge
         - wod_day_taken
+        - wod_scored
+        - wod_not_found
         - cursor_invalid
         - rate_limited
         - not_found

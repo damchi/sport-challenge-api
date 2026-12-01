@@ -18,6 +18,9 @@ const dayKey = "wods_challenge_day_key"
 // errDayTaken reports that the challenge already has a WOD that day.
 var errDayTaken = errors.New("wod day taken")
 
+// errWODNotFound reports that the challenge has no such WOD.
+var errWODNotFound = errors.New("wod not found")
+
 // Repository stores the WODs.
 type Repository struct {
 	db *gorm.DB
@@ -95,4 +98,47 @@ func (r *Repository) List(ctx context.Context, challengeID, before string) ([]WO
 		})
 	}
 	return wods, nil
+}
+
+// Delete deletes WOD id of challenge challengeID, and its parts, if decide
+// allows it, in one transaction: the week lock taken shared first, as an
+// activity write does (db.ShareWeekLock), then the row of the WOD FOR
+// UPDATE, so that a score written at the same time, which locks it too,
+// is either seen by decide or written after the deletion, never deleted
+// by its cascade. decide gets its day, YYYY-MM-DD, and its parts in order,
+// each telling only whether it is Scored. A WOD of another challenge gives
+// errWODNotFound, as a missing one does.
+func (r *Repository) Delete(ctx context.Context, challengeID, id string, decide func(day string, parts []StoredPart) error) error {
+	return db.InTx(ctx, r.db, func(ctx context.Context) error {
+		tx := db.Conn(ctx, r.db)
+		if err := db.ShareWeekLock(tx); err != nil {
+			return err
+		}
+		var days []string
+		err := tx.Raw("SELECT to_char(day, 'YYYY-MM-DD') FROM wods WHERE id = ? AND challenge_id = ? FOR UPDATE", id, challengeID).Scan(&days).Error
+		if err != nil {
+			return fmt.Errorf("lock wod: %w", err)
+		}
+		if len(days) == 0 {
+			return errWODNotFound
+		}
+		var scored []bool
+		err = tx.Raw(`SELECT EXISTS (SELECT 1 FROM wod_scores s WHERE s.wod_part_id = p.id)
+			FROM wod_parts p WHERE p.wod_id = ? ORDER BY p.position`, id).Scan(&scored).Error
+		if err != nil {
+			return fmt.Errorf("read wod scores: %w", err)
+		}
+		parts := make([]StoredPart, len(scored))
+		for i, s := range scored {
+			parts[i].Scored = s
+		}
+		if err := decide(days[0], parts); err != nil {
+			return err
+		}
+		// The parts go with it (ON DELETE CASCADE).
+		if err := tx.Exec("DELETE FROM wods WHERE id = ? AND challenge_id = ?", id, challengeID).Error; err != nil {
+			return fmt.Errorf("delete wod row: %w", err)
+		}
+		return nil
+	})
 }

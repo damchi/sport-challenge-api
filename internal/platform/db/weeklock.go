@@ -17,7 +17,8 @@ const (
 )
 
 // ShareWeekLock takes the week lock shared until the end of tx. An activity
-// write takes it before reading the clock to check the lock of its weeks, so
+// write, or the deletion of a WOD, takes it before reading the clock to
+// check the lock of its weeks, so
 // that AwaitWeekWrites waits for it; the worker takes it for each challenge
 // it judges, so that no admin change (LockWeeks) runs in between. Those who
 // hold it shared do not wait for each other.
@@ -29,8 +30,8 @@ func ShareWeekLock(tx *gorm.DB) error {
 }
 
 // LockWeeks takes the week lock alone until the end of tx: it waits for
-// every transaction holding it shared (activity writes, runs of the worker
-// on a challenge) and holds back the next ones until tx ends. An admin
+// every transaction holding it shared (activity writes, WOD deletions, runs
+// of the worker on a challenge) and holds back the next ones until tx ends. An admin
 // change takes it first in its transaction, before any row, as the activity
 // writes do (ShareWeekLock, then the author's row), so that none waits for
 // the other; it is taken again by the recompute, which changes nothing.
@@ -43,7 +44,7 @@ func LockWeeks(tx *gorm.DB) error {
 
 // AwaitWeekWrites waits for every transaction holding the week lock shared
 // to end. Called after reading the clock, it returns once every activity
-// write that checked the lock of its weeks before that instant is committed
+// write or WOD deletion that checked the lock of its weeks before that instant is committed
 // or rolled back: a week locked at that instant can then be judged. It takes
 // the lock alone for an instant, in a transaction of its own, even when ctx
 // carries one of InTx (the lock would last as long as it).

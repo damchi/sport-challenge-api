@@ -17,6 +17,7 @@ import (
 type repository interface {
 	Create(ctx context.Context, w WOD) (WOD, error)
 	List(ctx context.Context, challengeID, before string) ([]WOD, error)
+	Delete(ctx context.Context, challengeID, id string, decide func(day string, parts []StoredPart) error) error
 }
 
 // Challenges reads a challenge and the membership of a user in it (module
@@ -71,6 +72,36 @@ func (s *Service) Create(ctx context.Context, actorID, challengeID string, draft
 		return WOD{}, fmt.Errorf("create wod: %w", err)
 	}
 	return wod, nil
+}
+
+// Delete deletes WOD wodID of challenge challengeID on behalf of actorID.
+// Checks, in this order: the rights (WriteRefusal: 404, 403, 422
+// not_crossfit_challenge), the WOD itself (404 wod_not_found, one of another
+// challenge included), then DeleteRefusal (422 week_locked, wod_scored) on
+// its scores read under the lock of its row and the clock read once the week
+// lock is held.
+func (s *Service) Delete(ctx context.Context, actorID, challengeID, wodID string) error {
+	c, m, err := s.challenges.WithMembership(ctx, actorID, challengeID)
+	if err != nil {
+		return fmt.Errorf("delete wod: %w", err)
+	}
+	if err := WriteRefusal(m, c.Visibility, c.ReferenceSport == scoring.CrossFitSport); err != nil {
+		return err
+	}
+	err = s.repo.Delete(ctx, c.ID, wodID, func(day string, parts []StoredPart) error {
+		w, err := s.window(c)
+		if err != nil {
+			return err
+		}
+		return DeleteRefusal(w, day, parts)
+	})
+	if errors.Is(err, errWODNotFound) {
+		return apperr.New(apperr.CodeWODNotFound, err)
+	}
+	if err != nil {
+		return fmt.Errorf("delete wod: %w", err)
+	}
+	return nil
 }
 
 // List returns the WODs of challenge challengeID that actor sees

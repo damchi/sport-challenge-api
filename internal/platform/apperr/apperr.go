@@ -81,6 +81,8 @@ const (
 	// CodeChallengeNotFound also answers a private challenge the user may
 	// not see: its existence is never revealed.
 	CodeChallengeNotFound Code = "challenge_not_found"
+	// CodeWODNotFound also answers a WOD of another challenge.
+	CodeWODNotFound Code = "wod_not_found"
 	// CodeActivityNotFound also answers an activity of another user.
 	CodeActivityNotFound Code = "activity_not_found"
 	// CodeUserNotFound answers an admin read of an unknown account.
@@ -163,6 +165,8 @@ func definitionOf(code Code) (definition, bool) {
 		return definition{http.StatusUnprocessableEntity, "Field not editable"}, true
 	case CodeChallengeNotFound:
 		return definition{http.StatusNotFound, "Challenge not found"}, true
+	case CodeWODNotFound:
+		return definition{http.StatusNotFound, "WOD not found"}, true
 	case CodeActivityNotFound:
 		return definition{http.StatusNotFound, "Activity not found"}, true
 	case CodeUserNotFound:
