@@ -193,6 +193,7 @@ func TestGetLeaderboardAnswersTheCategoriesOfTheChallenge(t *testing.T) {
 			"cumulative_time", "cumulative_distance", "elimination", "points",
 		}},
 		{"with the elevation", []Category{all[0], {Type: CategoryElevation}}, []string{"cumulative_time", "cumulative_elevation"}},
+		{"a crossfit challenge", []Category{{Type: CategoryAttendance}}, []string{"attendance"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -210,6 +211,10 @@ func TestGetLeaderboardAnswersTheCategoriesOfTheChallenge(t *testing.T) {
 			}
 			if !slices.Equal(got, tt.want) {
 				t.Fatalf("categories %v, want %v", got, tt.want)
+			}
+			last := tt.want[len(tt.want)-1]
+			if rec, _ := get(t, svc, "/api/v1/challenges/"+challengeID+"/leaderboard?category="+last+"&limit=1", true); rec.Code != http.StatusOK {
+				t.Fatalf("%s alone: status %d (%s), want 200", last, rec.Code, rec.Body)
 			}
 		})
 	}

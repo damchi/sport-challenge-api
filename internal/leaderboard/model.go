@@ -13,6 +13,7 @@ const (
 	CategoryElimination        = "elimination"
 	CategoryPoints             = "points"
 	CategoryElevation          = "cumulative_elevation"
+	CategoryAttendance         = "attendance"
 )
 
 // Challenge is a challenge as the leaderboard needs it: its window and its

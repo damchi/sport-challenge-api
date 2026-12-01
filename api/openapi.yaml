@@ -794,7 +794,7 @@ paths:
             `cursor`, and the category of the cursor.
           schema:
             type: string
-            enum: [cumulative_time, cumulative_distance, elimination, points, cumulative_elevation]
+            enum: [cumulative_time, cumulative_distance, elimination, points, cumulative_elevation, attendance]
         - name: limit
           in: query
           description: How many lines after the podium; without, every line. Required with `cursor`.
@@ -4512,7 +4512,7 @@ components:
       properties:
         type:
           type: string
-          enum: [cumulative_time, cumulative_distance, elimination, points, cumulative_elevation]
+          enum: [cumulative_time, cumulative_distance, elimination, points, cumulative_elevation, attendance]
         ranked_count:
           type: integer
           minimum: 0
@@ -4537,7 +4537,8 @@ components:
             best first; abandoned ones last. `value` is in seconds for
             `cumulative_time`, in meters for `cumulative_distance`,
             `elimination` and `cumulative_elevation`, in points acquired for
-            `points`.
+            `points`, in CrossFit sessions for `attendance` (a CrossFit
+            challenge: one mixed ranking, every session counted).
           items:
             $ref: "#/components/schemas/LeaderboardEntry"
         me:
