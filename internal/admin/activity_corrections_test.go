@@ -285,7 +285,7 @@ func TestAdminActivityRoutes(t *testing.T) {
 			if r.method != http.MethodDelete {
 				got = call{}
 				rec, body = serveWith(t, h, adminToken, r.method, r.target, r.body+`"repetitions": [{"exercise": "burpee", "repetitions": 30}], "reason": "Montre mal réglée"}`, io.Discard)
-				if e, _ := body["error"].(map[string]any); rec.Code != http.StatusBadRequest || e["code"] != "validation_failed" || got != (call{}) {
+				if e, _ := body["error"].(map[string]any); rec.Code != http.StatusBadRequest || e["code"] != "validation_failed" || !reflect.DeepEqual(got, call{}) {
 					t.Fatalf("repetitions: got %d %v, asked %+v; want 400 validation_failed, nothing asked", rec.Code, body, got)
 				}
 			}

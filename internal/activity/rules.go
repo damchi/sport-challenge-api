@@ -55,6 +55,9 @@ type Draft struct {
 	// cumulative elevation category and the weekly elevation criterion of the
 	// Points category count it, no badge (README §2.5).
 	ElevationGainMeters *int
+	// Scores are the WOD scores the activity carries, one per part (README
+	// §2.5); module wod checks their values.
+	Scores []Score
 }
 
 // SportRules is what the catalogue says of a sport for its activities: its

@@ -79,7 +79,7 @@ func (s *Service) AdminRecord(ctx context.Context, actor auth.Actor, userID stri
 		Touched: Touched(ps, a.StartedAt),
 		Write: func(ctx context.Context) (AdminChange, error) {
 			// Nothing to decide: no week lock applies (anyActivity).
-			stored, created, err := s.repo.Record(ctx, a, func(context.Context) error { return nil })
+			stored, created, err := s.repo.Record(ctx, a, func(context.Context) error { return nil }, func(context.Context, Activity) error { return nil })
 			if err != nil {
 				return AdminChange{}, storageError(err)
 			}

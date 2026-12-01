@@ -44,12 +44,13 @@ func NewRepository(gdb *gorm.DB) *Repository {
 // (lockUser). An activity of the same author with the same idempotency key
 // is returned as is, with false, decide not being called;
 // errActivityNotFound once it is deleted. Otherwise decide refuses with an
-// error, nothing being written then, or a is inserted and returned with its
+// error, nothing being written then, or a is inserted, given to attach,
+// which writes what it carries or refuses, and returned with its
 // id and true. An anonymized account gives errAccountDeleted. The
 // participations decide reads are not locked: an abandon committed meanwhile
 // only changes where the activity counts, which leaderboards compute again
 // from the raw activities.
-func (r *Repository) Record(ctx context.Context, a Activity, decide func(ctx context.Context) error) (Activity, bool, error) {
+func (r *Repository) Record(ctx context.Context, a Activity, decide func(ctx context.Context) error, attach func(ctx context.Context, stored Activity) error) (Activity, bool, error) {
 	var out Activity
 	var created bool
 	err := db.InTx(ctx, r.db, func(ctx context.Context) error {
@@ -102,7 +103,7 @@ func (r *Repository) Record(ctx context.Context, a Activity, decide func(ctx con
 		}
 		out, created = a, true
 		out.ID = ids[0]
-		return nil
+		return attach(ctx, out)
 	})
 	if err != nil {
 		return Activity{}, false, fmt.Errorf("record activity: %w", err)

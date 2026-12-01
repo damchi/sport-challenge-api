@@ -15,7 +15,7 @@ import (
 
 // repository is what the service needs from the storage.
 type repository interface {
-	Record(ctx context.Context, a Activity, decide func(ctx context.Context) error) (Activity, bool, error)
+	Record(ctx context.Context, a Activity, decide func(ctx context.Context) error, attach func(ctx context.Context, stored Activity) error) (Activity, bool, error)
 	Update(ctx context.Context, actorID, id string, a Activity, decide func(ctx context.Context, current Activity) error) (Activity, error)
 	Delete(ctx context.Context, actorID, id string, at time.Time, decide func(ctx context.Context, current Activity) error) error
 	List(ctx context.Context, q ListQuery) ([]Activity, error)
@@ -64,6 +64,12 @@ type Challenges interface {
 	AllActivitiesScope(ctx context.Context, actor auth.Actor, challengeID string) (Participation, map[string]Participation, error)
 }
 
+// WODs records the scores of an activity in the transaction of ctx, judge
+// getting their parts, nil when not found (module wod, RecordScores).
+type WODs interface {
+	RecordScores(ctx context.Context, activityID, userID string, scores []Score, judge func(targets []*ScoreTarget) error) error
+}
+
 // Service holds the use cases of the activities.
 type Service struct {
 	repo           repository
@@ -71,12 +77,13 @@ type Service struct {
 	catalogue      Catalogue
 	participations Participations
 	challenges     Challenges
+	wods           WODs
 	clock          clock.Clock
 }
 
 // NewService returns a Service.
-func NewService(repo repository, profiles Profiles, catalogue Catalogue, participations Participations, challenges Challenges, c clock.Clock) *Service {
-	return &Service{repo: repo, profiles: profiles, catalogue: catalogue, participations: participations, challenges: challenges, clock: c}
+func NewService(repo repository, profiles Profiles, catalogue Catalogue, participations Participations, challenges Challenges, wods WODs, c clock.Clock) *Service {
+	return &Service{repo: repo, profiles: profiles, catalogue: catalogue, participations: participations, challenges: challenges, wods: wods, clock: c}
 }
 
 // Record records draft for actorID, always for themselves: the single entry
@@ -88,7 +95,9 @@ func NewService(repo repository, profiles Profiles, catalogue Catalogue, partici
 // checked in the transaction of the write; it is recorded even if it counts
 // nowhere (ADR 0001). With idempotencyKey, an activity of the actor recorded
 // before with the same key is returned instead, nothing being written, or 404
-// activity_not_found once deleted.
+// activity_not_found once deleted. Its WOD scores, if any, are recorded once
+// it is, in the same transaction (WODs), judged by ScoresRefusal on the
+// participations read there: a refusal writes neither.
 func (s *Service) Record(ctx context.Context, actorID string, idempotencyKey *string, draft Draft) (Recorded, error) {
 	complete, err := s.profiles.ProfileComplete(ctx, actorID)
 	if err != nil {
@@ -116,6 +125,13 @@ func (s *Service) Record(ctx context.Context, actorID string, idempotencyKey *st
 		}
 		challenges = ps
 		return nil
+	}, func(ctx context.Context, stored Activity) error {
+		if len(draft.Scores) == 0 {
+			return nil
+		}
+		return s.wods.RecordScores(ctx, stored.ID, actorID, draft.Scores, func(targets []*ScoreTarget) error {
+			return ScoresRefusal(stored, targets, challenges)
+		})
 	})
 	if err != nil {
 		return Recorded{}, storageError(err)

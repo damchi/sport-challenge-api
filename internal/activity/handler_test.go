@@ -267,7 +267,7 @@ func TestCreateActivityRefusals(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			repo := &fakeRepository{}
-			svc := NewService(repo, fakeProfiles{complete: true}, catalogue, fakeParticipations{t: t, challenges: locked}, nil, clock.NewFake(recordNow))
+			svc := NewService(repo, fakeProfiles{complete: true}, catalogue, fakeParticipations{t: t, challenges: locked}, nil, nil, clock.NewFake(recordNow))
 			rec, body := postActivity(t, svc, tt.body, tt.headers)
 			if rec.Code != tt.status || errorCode(body) != tt.code {
 				t.Fatalf("got %d %v, want %d %s", rec.Code, body, tt.status, tt.code)
@@ -341,7 +341,7 @@ func TestDeleteActivityDeletes(t *testing.T) {
 // and PATCH, as the contract describes it.
 func TestActivityOverlap(t *testing.T) {
 	overlap := fmt.Errorf("record activity: %w", errActivityOverlap)
-	svc := NewService(&fakeRepository{err: overlap}, fakeProfiles{complete: true}, catalogue, fakeParticipations{t: t}, nil, clock.NewFake(recordNow))
+	svc := NewService(&fakeRepository{err: overlap}, fakeProfiles{complete: true}, catalogue, fakeParticipations{t: t}, nil, nil, clock.NewFake(recordNow))
 	rec, body := postActivity(t, svc, runBody, nil)
 	if rec.Code != http.StatusUnprocessableEntity || errorCode(body) != "activity_overlap" {
 		t.Fatalf("POST: got %d %v, want 422 activity_overlap", rec.Code, body)
@@ -496,7 +496,7 @@ func TestListParticipantActivities(t *testing.T) {
 	repo := &fakeRepository{listing: []Activity{run}}
 	var asked scopeCall
 	ps := fakeParticipations{t: t, user: participant, challenges: []Participation{c1, other}}
-	svc := NewService(repo, fakeProfiles{}, catalogue, ps, fakeChallenges{scope: c1, asked: &asked}, clock.NewFake(recordNow))
+	svc := NewService(repo, fakeProfiles{}, catalogue, ps, fakeChallenges{scope: c1, asked: &asked}, nil, clock.NewFake(recordNow))
 	rec, body := serve(t, svc, http.MethodGet, participantActivities, "", nil)
 	if rec.Code != http.StatusOK || body["next_cursor"] != nil {
 		t.Fatalf("status %d (%s), want 200 and a single page", rec.Code, rec.Body)
@@ -520,7 +520,7 @@ func TestListActivitiesPassTheAdminPermission(t *testing.T) {
 	for _, target := range []string{participantActivities, challengeActivities} {
 		var asked scopeCall
 		scope := fakeChallenges{scope: c1, members: map[string]Participation{}, asked: &asked}
-		svc := NewService(&fakeRepository{}, fakeProfiles{}, catalogue, fakeParticipations{t: t, user: participant}, scope, clock.NewFake(recordNow))
+		svc := NewService(&fakeRepository{}, fakeProfiles{}, catalogue, fakeParticipations{t: t, user: participant}, scope, nil, clock.NewFake(recordNow))
 		rec, _ := serve(t, svc, http.MethodGet, target, "", admin)
 		if rec.Code != http.StatusOK || asked.actor != (auth.Actor{ID: actor, Admin: true}) {
 			t.Fatalf("%s: status %d (%s), actor %+v, want 200 and the admin permission", target, rec.Code, rec.Body, asked.actor)
@@ -550,7 +550,7 @@ func TestListParticipantActivitiesRefusals(t *testing.T) {
 				target = participantActivities
 			}
 			repo := &fakeRepository{}
-			svc := NewService(repo, fakeProfiles{}, catalogue, fakeParticipations{t: t, user: participant}, fakeChallenges{err: tt.scopeErr}, clock.NewFake(recordNow))
+			svc := NewService(repo, fakeProfiles{}, catalogue, fakeParticipations{t: t, user: participant}, fakeChallenges{err: tt.scopeErr}, nil, clock.NewFake(recordNow))
 			rec, body := serve(t, svc, http.MethodGet, target, "", tt.headers)
 			if rec.Code != tt.status || errorCode(body) != tt.code {
 				t.Fatalf("got %d %v, want %d %s", rec.Code, body, tt.status, tt.code)
@@ -575,7 +575,7 @@ func TestListChallengeActivities(t *testing.T) {
 	profiles := fakeProfiles{names: map[string]Name{participant: {Pseudo: &pseudo}}}
 	var asked scopeCall
 	scope := fakeChallenges{scope: c1, members: map[string]Participation{participant: c1}, asked: &asked}
-	svc := NewService(repo, profiles, catalogue, fakeParticipations{t: t, user: "nobody"}, scope, clock.NewFake(recordNow))
+	svc := NewService(repo, profiles, catalogue, fakeParticipations{t: t, user: "nobody"}, scope, nil, clock.NewFake(recordNow))
 	rec, body := serve(t, svc, http.MethodGet, challengeActivities+"?limit=1", "", nil)
 	if rec.Code != http.StatusOK || body["next_cursor"] == nil {
 		t.Fatalf("status %d (%s), want 200 and a next page", rec.Code, rec.Body)
@@ -618,7 +618,7 @@ func TestListChallengeActivitiesRefusals(t *testing.T) {
 			}
 			repo := &fakeRepository{}
 			scope := fakeChallenges{members: map[string]Participation{participant: challengeOf(t, "c1")}, err: tt.scopeErr}
-			svc := NewService(repo, fakeProfiles{}, catalogue, fakeParticipations{}, scope, clock.NewFake(recordNow))
+			svc := NewService(repo, fakeProfiles{}, catalogue, fakeParticipations{}, scope, nil, clock.NewFake(recordNow))
 			rec, body := serve(t, svc, http.MethodGet, target, "", tt.headers)
 			if rec.Code != tt.status || errorCode(body) != tt.code {
 				t.Fatalf("got %d %v, want %d %s", rec.Code, body, tt.status, tt.code)

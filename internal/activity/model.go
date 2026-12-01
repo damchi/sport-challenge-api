@@ -24,6 +24,15 @@ type Activity struct {
 	IdempotencyKey *string
 }
 
+// Score is a score entered for part PartID of a WOD, as wod.ScoreDraft: each
+// value nil when not entered, the load in the unit of the part.
+type Score struct {
+	PartID                              string
+	Rx                                  bool
+	TimeSeconds, Rounds, Reps, Calories *int
+	Load, HeightDistance                *float64
+}
+
 // Recorded is an activity once recorded, with what it brings now to each
 // challenge where it counts (possibly none).
 type Recorded struct {

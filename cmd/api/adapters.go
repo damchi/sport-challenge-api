@@ -12,6 +12,7 @@ import (
 	"github.com/damchi/sport-challenge-api/internal/platform/auth"
 	"github.com/damchi/sport-challenge-api/internal/sport"
 	"github.com/damchi/sport-challenge-api/internal/user"
+	"github.com/damchi/sport-challenge-api/internal/wod"
 )
 
 // lockForDeletionFunc is a function as a user.DeletionLock.
@@ -168,6 +169,25 @@ type activityCatalogue struct{ sports *sport.Service }
 func (c activityCatalogue) SportRules(ctx context.Context, code string) (activity.SportRules, bool, error) {
 	sp, found, err := c.sports.Find(ctx, code)
 	return activity.SportRules{DistanceMode: sp.DistanceMode, ElevationAllowed: sp.ElevationAllowed}, found, err
+}
+
+// activityWODs gives module activity the WOD scores, as activity.WODs.
+type activityWODs struct{ wods *wod.Service }
+
+func (a activityWODs) RecordScores(ctx context.Context, activityID, userID string, scores []activity.Score, judge func([]*activity.ScoreTarget) error) error {
+	entries := make([]wod.ScoreEntry, len(scores))
+	for i, s := range scores {
+		entries[i] = wod.ScoreEntry{PartID: s.PartID, ScoreDraft: wod.ScoreDraft{Rx: s.Rx, TimeSeconds: s.TimeSeconds, Rounds: s.Rounds, Reps: s.Reps, Calories: s.Calories, Load: s.Load, HeightDistance: s.HeightDistance}}
+	}
+	return a.wods.RecordScores(ctx, activityID, userID, entries, func(targets []*wod.Target) error {
+		out := make([]*activity.ScoreTarget, len(targets))
+		for i, t := range targets {
+			if t != nil {
+				out[i] = &activity.ScoreTarget{ChallengeID: t.ChallengeID, Day: t.Day}
+			}
+		}
+		return judge(out)
+	})
 }
 
 // activityProfiles gives module activity the profiles, as
