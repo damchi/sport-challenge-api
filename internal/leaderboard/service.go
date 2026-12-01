@@ -29,6 +29,9 @@ type repository interface {
 	// participants included; with an attendance category, each with its
 	// count of sessions.
 	ActivitiesOf(ctx context.Context, scopes []Scope) (map[string][]scoring.Activity, error)
+	// WODsOf gives, in one query, the WODs of each challenge with their
+	// parts and the scores that count.
+	WODsOf(ctx context.Context, scopes []Scope) (map[string][]scoring.Workout, error)
 	// Snapshots gives the frozen results of the challenge by category type,
 	// and when they were frozen; none until the worker has finalized it.
 	Snapshots(ctx context.Context, challengeID string) (map[string]json.RawMessage, time.Time, error)
@@ -154,17 +157,39 @@ func (s *Service) compute(ctx context.Context, c Challenge, w scoring.Window, sc
 		return computed{}, fmt.Errorf("read names: %w", err)
 	}
 
+	// The WODs are read only for a WOD category, in one more query.
+	var workouts []scoring.Workout
+	if slices.ContainsFunc(c.Categories, func(cat Category) bool { return cat.Type == CategoryWOD }) {
+		wods, err := s.repo.WODsOf(ctx, []Scope{{ChallengeID: c.ID, Window: w}})
+		if err != nil {
+			return computed{}, err
+		}
+		workouts = wods[c.ID]
+	}
+
 	board := Leaderboard{ComputedAt: w.Now, Categories: make([]CategoryRanking, len(c.Categories))}
 	for i, cat := range c.Categories {
-		entries := scorers[i].Score(w, participants, activities)
-		ranked := make([]Ranked, len(entries))
-		for j, e := range entries {
-			ranked[j] = Ranked{Entry: e}
-			ranked[j].Name = names[e.UserID]
+		if cat.Type == CategoryWOD {
+			rankings := scoring.WOD{Workouts: workouts}.Score(w, participants)
+			board.Categories[i] = CategoryRanking{Type: cat.Type, WOD: make(map[string]WODRanking, len(rankings))}
+			for r, entries := range rankings {
+				board.Categories[i].WOD[r] = WODRanking{RankedCount: rankedCount(entries), Entries: named(entries, names)}
+			}
+			continue
 		}
-		board.Categories[i] = CategoryRanking{Type: cat.Type, RankedCount: rankedCount(entries), Entries: ranked}
+		entries := scorers[i].Score(w, participants, activities)
+		board.Categories[i] = CategoryRanking{Type: cat.Type, RankedCount: rankedCount(entries), Entries: named(entries, names)}
 	}
 	return computed{window: w, participants: participants, activities: activities, board: board}, nil
+}
+
+// named gives each line of entries the public name of its participant.
+func named(entries []scoring.Entry, names map[string]Name) []Ranked {
+	ranked := make([]Ranked, len(entries))
+	for i, e := range entries {
+		ranked[i] = Ranked{Entry: e, Name: names[e.UserID]}
+	}
+	return ranked
 }
 
 // Standings returns where actorID stands in each of challenges that is in
@@ -221,6 +246,11 @@ func (s *Service) Standings(ctx context.Context, actorID string, challenges []Ch
 		week, ends := r.w.CurrentWeek()
 		st := Standing{Week: week, WeekEndsAt: ends, Categories: make([]Place, len(r.c.Categories))}
 		for i, cat := range r.c.Categories {
+			// The lines of the WOD category come with SC-API-273.
+			if cat.Type == CategoryWOD {
+				st.Categories[i] = Place{Type: cat.Type}
+				continue
+			}
 			st.Categories[i] = placeOf(cat.Type, r.scorers[i].Score(r.w, participants[r.c.ID], activities[r.c.ID]), actorID)
 		}
 		out[r.c.ID] = st
@@ -296,6 +326,9 @@ func (s *Service) scorerOf(cat Category) (scoring.Scorer, error) {
 		return scoring.Elevation{}, nil
 	case CategoryAttendance:
 		return scoring.Attendance{}, nil
+	case CategoryWOD:
+		// Ranked from its WODs, not from the activities (compute).
+		return nil, nil
 	default:
 		return nil, fmt.Errorf("unknown category type %q", cat.Type)
 	}

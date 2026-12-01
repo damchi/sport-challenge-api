@@ -57,6 +57,10 @@ type fakeRepo struct {
 	participantsOf map[string][]scoring.Participant
 	activitiesOf   map[string][]scoring.Activity
 	scopes         []Scope
+	// workouts are the WODs WODsOf gives each challenge; wodsCalls counts
+	// its calls, also counted in calls.
+	workouts  []scoring.Workout
+	wodsCalls int
 }
 
 func (f *fakeRepo) ParticipantsOf(_ context.Context, ids []string) (map[string][]scoring.Participant, error) {
@@ -81,6 +85,16 @@ func (f *fakeRepo) ActivitiesOf(_ context.Context, scopes []Scope) (map[string][
 		if a, ok := f.activitiesOf[sc.ChallengeID]; ok {
 			out[sc.ChallengeID] = a
 		}
+	}
+	return out, f.err
+}
+
+func (f *fakeRepo) WODsOf(_ context.Context, scopes []Scope) (map[string][]scoring.Workout, error) {
+	f.calls++
+	f.wodsCalls++
+	out := make(map[string][]scoring.Workout, len(scopes))
+	for _, sc := range scopes {
+		out[sc.ChallengeID] = f.workouts
 	}
 	return out, f.err
 }
@@ -1128,5 +1142,83 @@ func TestResultsFailures(t *testing.T) {
 				t.Fatal("Results() succeeded, want an error")
 			}
 		})
+	}
+}
+
+// crossFit is twoWeeks with the categories of a CrossFit challenge, at June
+// 10, noon (week 1 locked), and its fakes: the WOD of June 2 has a part for
+// time scored by a and d (men), b (women) and c (no division); d abandoned
+// on June 9, after week 1 locked.
+func crossFit(t *testing.T) (Challenge, *fakeRepo, time.Time) {
+	t.Helper()
+	c := twoWeeks(t)
+	c.Categories = []Category{{Type: CategoryAttendance}, {Type: CategoryWOD}}
+	loc := toronto(t)
+	left := time.Date(2026, 6, 9, 12, 0, 0, 0, loc)
+	timed := func(user string, seconds int) scoring.PartScore {
+		return scoring.PartScore{UserID: user, Rx: true, TimeSeconds: seconds}
+	}
+	return c, &fakeRepo{
+		participants: []scoring.Participant{
+			{UserID: "a", Division: scoring.DivisionMen},
+			{UserID: "b", Division: scoring.DivisionWomen},
+			{UserID: "c"},
+			{UserID: "d", Division: scoring.DivisionMen, Abandoned: true, AbandonedAt: &left},
+		},
+		workouts: []scoring.Workout{{Day: scoring.StartOfDay(2026, 6, 2, loc), Parts: []scoring.WODPart{
+			{ID: "p1", ScoreType: scoring.ScoreTime, Scores: []scoring.PartScore{timed("a", 300), timed("b", 200), timed("c", 250), timed("d", 100)}},
+		}}},
+	}, time.Date(2026, 6, 10, 12, 0, 0, 0, loc).UTC()
+}
+
+// TestWODChallenge: the WOD category of a CrossFit challenge has its three
+// rankings, computed by scoring.WOD from the WODs read in one more query,
+// with the division of each participation (README §2.3).
+func TestWODChallenge(t *testing.T) {
+	c, repo, now := crossFit(t)
+	svc := NewService(&fakeChallenges{c: c}, pseudos, repo, clock.NewFake(now), 24*time.Hour)
+	got, err := svc.Get(t.Context(), auth.Actor{ID: "a"}, "c1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if repo.calls != 3 || repo.wodsCalls != 1 {
+		t.Fatalf("%d reads, %d of the WODs; want the participants, the activities and the WODs", repo.calls, repo.wodsCalls)
+	}
+	w := scoring.Window{Start: c.StartsAt, End: c.EndsAt, Location: toronto(t), Now: now}
+	want := scoring.WOD{Workouts: repo.workouts}.Score(w, repo.participants)
+	cat := got.Categories[1]
+	if cat.Type != CategoryWOD || cat.Entries != nil || len(cat.WOD) != len(want) {
+		t.Fatalf("WOD category = %+v, want its %d rankings alone", cat, len(want))
+	}
+	users := map[string][]string{}
+	for r, entries := range want {
+		ranking := cat.WOD[r]
+		lines := make([]scoring.Entry, len(ranking.Entries))
+		for i, e := range ranking.Entries {
+			lines[i] = e.Entry
+			users[r] = append(users[r], e.UserID)
+			if !reflect.DeepEqual(e.Name, pseudos.names[e.UserID]) {
+				t.Errorf("%s: name of %s = %+v", r, e.UserID, e.Name)
+			}
+		}
+		if !reflect.DeepEqual(lines, entries) || ranking.RankedCount != rankedCount(entries) {
+			t.Errorf("%s = %+v, %d ranked; want %+v", r, lines, ranking.RankedCount, entries)
+		}
+	}
+	// c, without a division, is in the scratch only; d, abandoned, is listed.
+	wantUsers := map[string][]string{scoring.DivisionMen: {"a", "d"}, scoring.DivisionWomen: {"b"}, scoring.RankingScratch: {"b", "c", "a", "d"}}
+	if !reflect.DeepEqual(users, wantUsers) || cat.WOD[scoring.RankingScratch].Entries[0].Value == 0 {
+		t.Errorf("rankings %v, want %v, with points", users, wantUsers)
+	}
+
+	// My challenges places the actor without reading the WODs (SC-API-273).
+	standings, err := svc.Standings(t.Context(), "a", []Challenge{c}, now)
+	if err != nil || repo.wodsCalls != 1 || !reflect.DeepEqual(standings["c1"].Categories[1], Place{Type: CategoryWOD}) {
+		t.Errorf("Standings() = %+v, %v, %d reads of the WODs", standings, err, repo.wodsCalls)
+	}
+	// A challenge without a WOD category does not read them.
+	other := &fakeRepo{}
+	if _, err := NewService(&fakeChallenges{c: twoWeeks(t)}, pseudos, other, clock.NewFake(now), 24*time.Hour).Get(t.Context(), auth.Actor{ID: "a"}, "c1"); err != nil || other.wodsCalls != 0 {
+		t.Errorf("Get() without a WOD category: %v, %d reads of the WODs", err, other.wodsCalls)
 	}
 }

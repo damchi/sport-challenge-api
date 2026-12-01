@@ -498,6 +498,7 @@ func TestFinalizeChallengesFromTheDatabase(t *testing.T) {
 		board := func(repo interface {
 			ParticipantsOf(context.Context, []string) (map[string][]scoring.Participant, error)
 			ActivitiesOf(context.Context, []leaderboard.Scope) (map[string][]scoring.Activity, error)
+			WODsOf(context.Context, []leaderboard.Scope) (map[string][]scoring.Workout, error)
 			Snapshots(context.Context, string) (map[string]json.RawMessage, time.Time, error)
 			SnapshotsOf(context.Context, []string) (map[string]map[string]json.RawMessage, error)
 			DeletedAccounts(context.Context, []string) (map[string]bool, error)
@@ -849,6 +850,7 @@ func TestChallengeWithPoints(t *testing.T) {
 	points := func(repo interface {
 		ParticipantsOf(context.Context, []string) (map[string][]scoring.Participant, error)
 		ActivitiesOf(context.Context, []leaderboard.Scope) (map[string][]scoring.Activity, error)
+		WODsOf(context.Context, []leaderboard.Scope) (map[string][]scoring.Workout, error)
 		Snapshots(context.Context, string) (map[string]json.RawMessage, time.Time, error)
 		SnapshotsOf(context.Context, []string) (map[string]map[string]json.RawMessage, error)
 		DeletedAccounts(context.Context, []string) (map[string]bool, error)
@@ -880,6 +882,7 @@ func TestChallengeWithPoints(t *testing.T) {
 	breakdown := func(repo interface {
 		ParticipantsOf(context.Context, []string) (map[string][]scoring.Participant, error)
 		ActivitiesOf(context.Context, []leaderboard.Scope) (map[string][]scoring.Activity, error)
+		WODsOf(context.Context, []leaderboard.Scope) (map[string][]scoring.Workout, error)
 		Snapshots(context.Context, string) (map[string]json.RawMessage, time.Time, error)
 		SnapshotsOf(context.Context, []string) (map[string]map[string]json.RawMessage, error)
 		DeletedAccounts(context.Context, []string) (map[string]bool, error)
@@ -969,6 +972,7 @@ func TestChallengeWithElevation(t *testing.T) {
 	elevation := func(repo interface {
 		ParticipantsOf(context.Context, []string) (map[string][]scoring.Participant, error)
 		ActivitiesOf(context.Context, []leaderboard.Scope) (map[string][]scoring.Activity, error)
+		WODsOf(context.Context, []leaderboard.Scope) (map[string][]scoring.Workout, error)
 		Snapshots(context.Context, string) (map[string]json.RawMessage, time.Time, error)
 		SnapshotsOf(context.Context, []string) (map[string]map[string]json.RawMessage, error)
 		DeletedAccounts(context.Context, []string) (map[string]bool, error)

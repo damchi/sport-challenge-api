@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"reflect"
 	"strconv"
 	"sync"
 	"testing"
@@ -425,4 +426,31 @@ func TestARankingBeingComputedEndsWhenAWeekLocks(t *testing.T) {
 			t.Fatalf("%d computations, want 2", repo.reads)
 		}
 	})
+}
+
+// TestTheCacheKeepsTheWODCategory: a ranking kept serves the WOD category
+// too, until the next week locks.
+func TestTheCacheKeepsTheWODCategory(t *testing.T) {
+	c, repo, _ := crossFit(t)
+	lock := time.Date(2026, 6, 15, 7, 0, 0, 0, toronto(t)).UTC()
+	fake := clock.NewFake(lock.Add(-2 * time.Second))
+	svc := NewService(&fakeChallenges{c: c}, pseudos, repo, fake, 24*time.Hour)
+	get := func() CategoryRanking {
+		t.Helper()
+		board, err := svc.Get(t.Context(), auth.Actor{ID: "a"}, "c1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return board.Categories[1]
+	}
+	first := get()
+	repo.workouts = nil // the scores are gone: not seen while kept
+	fake.Set(lock.Add(-time.Second))
+	if kept := get(); repo.wodsCalls != 1 || !reflect.DeepEqual(kept, first) {
+		t.Fatalf("within the cache: %d reads of the WODs, %+v; want the ranking kept", repo.wodsCalls, kept)
+	}
+	fake.Set(lock)
+	if later := get(); repo.wodsCalls != 2 || later.WOD[scoring.RankingScratch].Entries[0].Value != 0 {
+		t.Fatalf("when week 2 locks: %d reads of the WODs, %+v; want it computed again", repo.wodsCalls, later)
+	}
 }

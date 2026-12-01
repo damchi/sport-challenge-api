@@ -14,6 +14,7 @@ const (
 	CategoryPoints             = "points"
 	CategoryElevation          = "cumulative_elevation"
 	CategoryAttendance         = "attendance"
+	CategoryWOD                = "wod"
 )
 
 // Challenge is a challenge as the leaderboard needs it: its window and its
@@ -66,6 +67,18 @@ type Name struct {
 // are not listed).
 type CategoryRanking struct {
 	Type        string
+	RankedCount int
+	Entries     []Ranked
+	// WOD holds the three rankings of a WOD category, each with its own
+	// points, by scoring.DivisionMen, scoring.DivisionWomen and
+	// scoring.RankingScratch (Entries and RankedCount stay empty); nil
+	// otherwise. Read only, as the rest of a kept leaderboard.
+	WOD map[string]WODRanking
+}
+
+// WODRanking is a ranking of the WOD category, with how many participants
+// are ranked in it.
+type WODRanking struct {
 	RankedCount int
 	Entries     []Ranked
 }
