@@ -40,12 +40,14 @@ type Scorer interface {
 
 // Participant is a member of a challenge as the scorers see it. An
 // abandoned participant (who left or was excluded) is listed but not ranked.
-// AbandonedAt is when they left (nil otherwise): the points category keeps
-// them in the weeks locked by then.
+// AbandonedAt is when they left (nil otherwise): the points and WOD
+// categories keep them in the weeks locked by then. Division is that of the
+// participation in a CrossFit challenge, empty without one.
 type Participant struct {
 	UserID      string
 	Abandoned   bool
 	AbandonedAt *time.Time
+	Division    string
 }
 
 // Entry is the line of a participant in the ranking of a category. Value is
