@@ -257,10 +257,10 @@ func TestActivitiesGiveTheRankingsOfTheRawActivities(t *testing.T) {
 	for i, u := range users {
 		for n := 1; n <= 4; n++ {
 			from, to := w.WeekBounds(n)
-			s.activity(u, "run", from, 1800+i, km(5000+1000*n+i), false)              // first instant of the week
-			s.activity(u, "run", to.Add(-time.Second), 1200, km(2000*(i+1)), false)   // last instant of the week
-			s.activity(u, "ride", from.Add(30*time.Hour), 3600, km(20000+i*n), false) // another sport
-			s.activity(u, "yoga", from.Add(50*time.Hour), 2700, nil, false)           // no distance
+			s.activity(u, "run", from, 1800+i, km(5000+1000*n+i), false)                   // first instant of the week
+			s.activity(u, "run", to.Add(-time.Second), 1200, km(2000*(i+1)), false)        // last instant of the week
+			s.activity(u, "ride", from.Add(30*time.Hour), 3600, km(20000+i*n), false)      // another sport
+			s.activity(u, scoring.CrossFitSport, from.Add(50*time.Hour), 2700, nil, false) // no distance
 			// Optional distance left empty (a sport typed by hand needs its label).
 			s.exec(`INSERT INTO activities (user_id, sport_code, sport_label, started_at, duration_seconds) VALUES ($1, 'other', 'Padel', $2, 600)`, u, from.Add(70*time.Hour))
 			s.activity(u, "run", from.Add(90*time.Hour), 900, km(7000), i == 2) // deleted for u3
@@ -329,6 +329,10 @@ func TestActivitiesGiveTheRankingsOfTheRawActivities(t *testing.T) {
 		t.Fatal(err)
 	}
 	groups := groupsOf[challengeID]
+	attendanceOf, err := repo.ActivitiesOf(t.Context(), []Scope{{ChallengeID: challengeID, Window: w, Attendance: true}})
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(groups) >= len(raw) || len(groups) <= len(totals) {
 		t.Fatalf("%d groups for %d raw activities and %d totals, want between", len(groups), len(raw), len(totals))
 	}
@@ -358,6 +362,7 @@ func TestActivitiesGiveTheRankingsOfTheRawActivities(t *testing.T) {
 		{"points, fastest run", fastestRun, groups},
 		{"elevation", scoring.Elevation{}, totals},
 		{"elevation, points category", scoring.Elevation{}, groups},
+		{"attendance", scoring.Attendance{}, attendanceOf[challengeID]},
 	}
 	instants := []time.Time{start.Add(-time.Hour), end, end.Add(24 * time.Hour)}
 	for n := 1; n <= 4; n++ {
@@ -785,6 +790,102 @@ func TestActivitiesOfSumsTheElevationGains(t *testing.T) {
 	entries := scoring.Elevation{}.Score(w, []scoring.Participant{{UserID: climber}}, got[withElevation])
 	if len(entries) != 1 || entries[0].Value != 1000 {
 		t.Fatalf("elevation ranking %+v, want 1000 m", entries)
+	}
+}
+
+// TestAttendanceFromTheDatabase: the attendance category counts every
+// CrossFit session of the window, without minimum, from the totals query;
+// an abandoned participant is listed unranked, a deleted account not at all,
+// the other sports do not count, and a value of 0 stays off the podium. Read
+// with a points challenge, the minimum of its sessions stays its own.
+func TestAttendanceFromTheDatabase(t *testing.T) {
+	pool := testdb.New(t)
+	gdb, err := db.NewGorm(pool, slog.New(slog.NewJSONHandler(io.Discard, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := seed{t: t, pool: pool}
+	loc := toronto(t)
+	start := time.Date(2026, 6, 1, 0, 0, 0, 0, loc)
+	end := start.AddDate(0, 0, 14)
+	at := func(day, hour int) time.Time { return time.Date(2026, 6, day, hour, 0, 0, 0, loc) }
+	athlete, runner, quitter, gone := s.user("athlete"), s.user("runner"), s.user("quitter"), s.user("gone")
+	var crossfit, points string
+	for _, id := range []*string{&crossfit, &points} {
+		if err := pool.QueryRow(t.Context(), `INSERT INTO challenges (title, visibility, timezone, starts_at, ends_at, created_by)
+			VALUES ('C', 'public', 'America/Toronto', $1, $2, $3) RETURNING id`, start, end, athlete).Scan(id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.exec("INSERT INTO participants (challenge_id, user_id, joined_at) VALUES ($1, $2, $3), ($1, $4, $3), ($1, $5, $3)", crossfit, athlete, start, runner, gone)
+	s.exec("INSERT INTO participants (challenge_id, user_id, status, joined_at, abandoned_at) VALUES ($1, $2, 'abandoned', $3, $4)", crossfit, quitter, start, at(5, 0))
+	s.exec("INSERT INTO participants (challenge_id, user_id, joined_at) VALUES ($1, $2, $3)", points, athlete, start)
+
+	s.activity(athlete, scoring.CrossFitSport, at(2, 7), 600, nil, false)
+	s.activity(athlete, scoring.CrossFitSport, at(2, 18), 3600, nil, false) // the same day: counts too
+	s.activity(athlete, scoring.CrossFitSport, at(9, 7), 300, nil, false)   // week 2, short: counts
+	s.activity(athlete, scoring.CrossFitSport, at(3, 7), 3600, nil, true)   // deleted
+	s.activity(athlete, scoring.CrossFitSport, start.Add(-time.Second), 3600, nil, false)
+	s.activity(athlete, "run", at(3, 7), 3600, nil, false)                 // another sport
+	s.activity(runner, "run", at(2, 7), 3600, nil, false)                  // no CrossFit: 0
+	s.activity(quitter, scoring.CrossFitSport, at(2, 9), 3600, nil, false) // abandoned: unranked
+	s.activity(gone, scoring.CrossFitSport, at(2, 9), 3600, nil, false)
+	s.exec("UPDATE users SET anonymized_at = now() WHERE id = $1", gone)
+
+	c := Challenge{
+		ID: crossfit, Timezone: "America/Toronto", StartsAt: start.UTC(), EndsAt: end.UTC(),
+		Categories: []Category{{Type: CategoryAttendance}},
+	}
+	svc := NewService(staticChallenge(c), fakeProfiles{}, NewRepository(gdb), clock.NewFake(at(10, 12)), 24*time.Hour)
+	board, err := svc.Get(t.Context(), auth.Actor{ID: runner}, crossfit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []scoring.Entry{{UserID: athlete, Rank: 1, Value: 3}, {UserID: runner, Rank: 2}, {UserID: quitter, Abandoned: true}}
+	var got []scoring.Entry
+	for _, r := range board.Categories[0].Entries {
+		got = append(got, r.Entry)
+	}
+	if board.Categories[0].Type != CategoryAttendance || !reflect.DeepEqual(got, want) {
+		t.Fatalf("Get() = %s %+v, want attendance %+v", board.Categories[0].Type, got, want)
+	}
+
+	first, err := svc.Page(t.Context(), auth.Actor{ID: runner}, crossfit, PageRequest{Category: CategoryAttendance, Limit: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := first.Categories[0]
+	if !reflect.DeepEqual(usersOf(page.Podium), []string{athlete}) || !reflect.DeepEqual(usersOf(page.Entries), []string{runner}) ||
+		page.Next == nil || page.Me == nil || page.Me.UserID != runner {
+		t.Fatalf("first page %+v, want the athlete alone on the podium, the runner after it and a next page", page)
+	}
+	last, err := svc.Page(t.Context(), auth.Actor{ID: runner}, crossfit, PageRequest{Category: CategoryAttendance, Limit: 1, After: page.Next})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if page := last.Categories[0]; !reflect.DeepEqual(usersOf(page.Entries), []string{quitter}) || page.Next != nil {
+		t.Fatalf("last page %+v, want the quitter alone", page)
+	}
+
+	w := scoring.Window{Start: start.UTC(), End: end.UTC(), Location: loc}
+	read, err := NewRepository(gdb).ActivitiesOf(t.Context(), []Scope{
+		{ChallengeID: crossfit, Window: w, Attendance: true},
+		{ChallengeID: points, Window: w, Points: &PointsRead{MinSessionSeconds: 1800}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sessions := func(id string) int {
+		n := 0
+		for _, a := range read[id] {
+			if a.UserID == athlete && a.SportCode == scoring.CrossFitSport {
+				n += a.Sessions
+			}
+		}
+		return n
+	}
+	if sessions(crossfit) != 3 || sessions(points) != 1 {
+		t.Fatalf("sessions = %d in the attendance challenge, %d in the points one, want 3 and 1", sessions(crossfit), sessions(points))
 	}
 }
 
