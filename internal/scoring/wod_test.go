@@ -2,6 +2,7 @@ package scoring
 
 import (
 	"fmt"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -86,13 +87,13 @@ func wodFixture(t *testing.T) (Window, WOD, func(int) time.Time) {
 	day := func(n int) time.Time { return StartOfDay(2026, 1, 5+n, w.Location) }
 	reps := func(user string, n int) PartScore { return PartScore{UserID: user, Reps: n} }
 	return w, WOD{Workouts: []Workout{
-		{Day: day(-1), Parts: []WODPart{{ID: "p0", ScoreType: ScoreReps, Scores: []PartScore{reps("n1", 99)}}}},
-		{Day: day(0), Parts: []WODPart{{ID: "p1", ScoreType: ScoreReps, Scores: []PartScore{reps("m1", 50), reps("m2", 40), reps("w1", 60), reps("n1", 30), reps("gone", 99)}}}},
-		{Day: day(6), Parts: []WODPart{
+		{ID: "d-1", Day: day(-1), Parts: []WODPart{{ID: "p0", ScoreType: ScoreReps, Scores: []PartScore{reps("n1", 99)}}}},
+		{ID: "d0", Day: day(0), Parts: []WODPart{{ID: "p1", ScoreType: ScoreReps, Scores: []PartScore{reps("m1", 50), reps("m2", 40), reps("w1", 60), reps("n1", 30), reps("gone", 99)}}}},
+		{ID: "d6", Day: day(6), Parts: []WODPart{
 			{ID: "p2", ScoreType: ScoreTime, Scores: []PartScore{{UserID: "m1", TimeSeconds: 300}, {UserID: "w1", TimeSeconds: 200}}},
 			{ID: "p3", ScoreType: ScoreLoad, Scores: []PartScore{{UserID: "m2", Value: 100}}},
 		}},
-		{Day: day(7), Parts: []WODPart{{ID: "p4", ScoreType: ScoreReps, Scores: []PartScore{reps("m2", 80), reps("m1", 70), reps("w1", 90)}}}},
+		{ID: "d7", Day: day(7), Parts: []WODPart{{ID: "p4", ScoreType: ScoreReps, Scores: []PartScore{reps("m2", 80), reps("m1", 70), reps("w1", 90)}}}},
 	}}, w.WeekLocksAt
 }
 
@@ -255,6 +256,85 @@ func TestWODBreakdownBounds(t *testing.T) {
 		ps[1].Abandoned, ps[1].AbandonedAt = true, at(a.at)
 		if got := wodWeeks(c.Breakdown(w, ps)[DivisionMen]["m2"]); got != a.want {
 			t.Errorf("%s: m2 = %q, want %q", a.name, got, a.want)
+		}
+	}
+}
+
+func TestWODPart(t *testing.T) {
+	w, c, lock := wodFixture(t)
+	w.Now = lock(2)
+	// m2 leaves an hour after the lock of week 1: in p1, not in p4.
+	ps := wodParticipants()
+	ps[1].Abandoned, ps[1].AbandonedAt = true, at(lock(1).Add(time.Hour))
+	p1, scores, ok := c.Part(w, ps, "d0", "p1")
+	p4, _, _ := c.Part(w, ps, "d7", "p4")
+	for _, b := range []struct{ name, got, want string }{
+		{"p1 men", partLines(p1.Men), "m1:1:25 m2:2:18"},
+		{"p1 women", partLines(p1.Women), "w1:1:25"},
+		{"p1 scratch, a non participant ignored", partLines(p1.Scratch), "w1:1:25 m1:2:18 m2:3:15 n1:4:12"},
+		{"p4 men, m2 abandoned", partLines(p4.Men), "m1:1:25"},
+		{"p1 score of m1", fmt.Sprintf("%t %d %s %d", ok, scores["m1"].Reps, scores["m1"].Division, len(scores)), "true 50 men 4"},
+	} {
+		if b.got != b.want {
+			t.Errorf("%s = %q, want %q", b.name, b.got, b.want)
+		}
+	}
+	notStarted, before := w, w
+	notStarted.Now = StartOfDay(2026, 1, 12, w.Location).Add(-time.Nanosecond)
+	before.Now = w.Start.Add(-time.Nanosecond)
+	for _, m := range []struct {
+		name          string
+		w             Window
+		wodID, partID string
+	}{
+		{"unknown part", w, "d0", "nope"},
+		{"part of another wod", w, "d6", "p1"},
+		{"wod before the window", w, "d-1", "p0"},
+		{"week not started", notStarted, "d7", "p4"},
+		{"before the window", before, "d0", "p1"},
+	} {
+		if _, _, ok := c.Part(m.w, ps, m.wodID, m.partID); ok {
+			t.Errorf("%s: found", m.name)
+		}
+	}
+	// A part without a score is found, with nobody ranked.
+	c.Workouts = append(c.Workouts, Workout{ID: "d8", Day: StartOfDay(2026, 1, 13, w.Location), Parts: []WODPart{{ID: "p5", ScoreType: ScoreReps}}})
+	if empty, scores, ok := c.Part(w, ps, "d8", "p5"); !ok || len(empty.Scratch)+len(empty.Men)+len(empty.Women)+len(scores) != 0 {
+		t.Errorf("part without a score: %+v, %v, %t", empty, scores, ok)
+	}
+}
+
+// TestWODPartMatchesBreakdown: every part of a started week ranks as in
+// Breakdown, Now at the lock of week 2 and exactly at its start.
+func TestWODPartMatchesBreakdown(t *testing.T) {
+	w, c, lock := wodFixture(t)
+	ps := wodParticipants()
+	ps[1].Abandoned, ps[1].AbandonedAt = true, at(lock(1).Add(time.Hour))
+	for _, now := range []time.Time{lock(2), StartOfDay(2026, 1, 12, w.Location)} {
+		w.Now = now
+		bd := c.Breakdown(w, ps)
+		for _, wo := range c.Workouts[1:] { // the first is before the window
+			for _, part := range wo.Parts {
+				got, _, ok := c.Part(w, ps, wo.ID, part.ID)
+				for r, lines := range map[string][]PartLine{DivisionMen: got.Men, DivisionWomen: got.Women, RankingScratch: got.Scratch} {
+					fromPart, fromBreakdown := map[string]PartLine{}, map[string]PartLine{}
+					for _, l := range lines {
+						fromPart[l.UserID] = l
+					}
+					for user, weeks := range bd[r] {
+						for _, wk := range weeks {
+							for _, pp := range wk.Parts {
+								if pp.PartID == part.ID && pp.Score != nil {
+									fromBreakdown[user] = PartLine{UserID: user, Rank: pp.Rank, Points: pp.Points}
+								}
+							}
+						}
+					}
+					if !ok || !reflect.DeepEqual(fromPart, fromBreakdown) {
+						t.Errorf("%v %s %s: Part %v (%t), Breakdown %v", now, r, part.ID, fromPart, ok, fromBreakdown)
+					}
+				}
+			}
 		}
 	}
 }

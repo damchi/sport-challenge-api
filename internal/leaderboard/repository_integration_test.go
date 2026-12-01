@@ -917,20 +917,19 @@ func TestWODsOfReadsTheScoresThatCount(t *testing.T) {
 	s.exec("INSERT INTO participants (challenge_id, user_id, status, joined_at, abandoned_at, division) VALUES ($1, $2, 'abandoned', $3, $4, 'men')",
 		crossfit, quitter, start, at(5, 0))
 	s.exec("INSERT INTO participants (challenge_id, user_id, joined_at, division) VALUES ($1, $2, $3, 'men'), ($1, $4, $3, NULL)", other, man, start, stranger)
-	part := func(challengeID string, day int, scoreTypes ...string) []string {
-		var wod string
+	part := func(challengeID string, day int, scoreTypes ...string) (wod string, ids []string) {
 		if err := pool.QueryRow(t.Context(), "INSERT INTO wods (challenge_id, day, description, created_by) VALUES ($1, $2, 'WOD', $3) RETURNING id",
 			challengeID, time.Date(2026, 6, day, 0, 0, 0, 0, time.UTC), man).Scan(&wod); err != nil {
 			t.Fatal(err)
 		}
-		ids := make([]string, len(scoreTypes))
+		ids = make([]string, len(scoreTypes))
 		for i, st := range scoreTypes {
 			if err := pool.QueryRow(t.Context(), `INSERT INTO wod_parts (wod_id, position, description, score_type, load_unit)
 				VALUES ($1, $2, 'P', $3::text, CASE WHEN $3::text = 'load' THEN 'kg' END) RETURNING id`, wod, i+1, st).Scan(&ids[i]); err != nil {
 				t.Fatal(err)
 			}
 		}
-		return ids
+		return wod, ids
 	}
 	score := func(user, part, scoreType string, started time.Time, seconds, reps, grams *int, rx bool) {
 		var activity string
@@ -942,9 +941,9 @@ func TestWODsOfReadsTheScoresThatCount(t *testing.T) {
 			VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`, activity, user, part, scoreType, seconds, reps, grams, rx)
 	}
 	n := func(v int) *int { return &v }
-	week1 := part(crossfit, 2, scoring.ScoreTime, scoring.ScoreLoad)
-	week2 := part(crossfit, 9, scoring.ScoreRoundsReps) // no score yet: still read
-	elsewhere := part(other, 2, scoring.ScoreReps)
+	wod1, week1 := part(crossfit, 2, scoring.ScoreTime, scoring.ScoreLoad)
+	wod2, week2 := part(crossfit, 9, scoring.ScoreRoundsReps) // no score yet: still read
+	wodElsewhere, elsewhere := part(other, 2, scoring.ScoreReps)
 	score(man, week1[0], scoring.ScoreTime, at(2, 7), n(300), nil, nil, true)
 	score(woman, week1[0], scoring.ScoreTime, at(3, 7), nil, n(50), nil, false) // stopped at the cap
 	score(plain, week1[0], scoring.ScoreTime, at(2, 8), n(400), nil, nil, true)
@@ -971,7 +970,7 @@ func TestWODsOfReadsTheScoresThatCount(t *testing.T) {
 	}
 	want := map[string][]scoring.Workout{
 		crossfit: {
-			{Day: at(2, 0).UTC(), Parts: []scoring.WODPart{
+			{ID: wod1, Day: at(2, 0).UTC(), Parts: []scoring.WODPart{
 				{ID: week1[0], ScoreType: scoring.ScoreTime, Scores: byUser(
 					scoring.PartScore{UserID: man, Rx: true, TimeSeconds: 300},
 					scoring.PartScore{UserID: woman, Reps: 50},
@@ -980,9 +979,9 @@ func TestWODsOfReadsTheScoresThatCount(t *testing.T) {
 				)},
 				{ID: week1[1], ScoreType: scoring.ScoreLoad, Scores: []scoring.PartScore{{UserID: woman, Rx: true, Value: 60000}}},
 			}},
-			{Day: at(9, 0).UTC(), Parts: []scoring.WODPart{{ID: week2[0], ScoreType: scoring.ScoreRoundsReps}}},
+			{ID: wod2, Day: at(9, 0).UTC(), Parts: []scoring.WODPart{{ID: week2[0], ScoreType: scoring.ScoreRoundsReps}}},
 		},
-		other: {{Day: at(2, 0).UTC(), Parts: []scoring.WODPart{
+		other: {{ID: wodElsewhere, Day: at(2, 0).UTC(), Parts: []scoring.WODPart{
 			{ID: elsewhere[0], ScoreType: scoring.ScoreReps, Scores: []scoring.PartScore{{UserID: man, Rx: true, Reps: 30}}},
 		}}},
 	}
