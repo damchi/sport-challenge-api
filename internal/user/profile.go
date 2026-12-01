@@ -27,10 +27,16 @@ const maxEmailLength = 254
 // languages are the languages of the apps (README §2.8).
 var languages = map[string]bool{"fr": true, "en": true}
 
+// divisions are the divisions of a profile (README §2.8).
+var divisions = map[string]bool{"men": true, "women": true}
+
 // invalidProfileFields returns the fields of changes that break the profile
 // rules, in alphabetical order.
 func invalidProfileFields(changes ProfileChanges) []string {
 	var fields []string
+	if changes.Division != nil && !divisions[*changes.Division] {
+		fields = append(fields, "division")
+	}
 	if changes.FirstName != nil && !validName(*changes.FirstName) {
 		fields = append(fields, "first_name")
 	}

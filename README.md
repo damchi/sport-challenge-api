@@ -646,7 +646,7 @@ flowchart TD
 
 | Module | Routes (`/api/v1`) |
 |---|---|
-| `user` | `GET /me`, `PATCH /me`, `DELETE /me` (division comprise : cible, SC-API-252) |
+| `user` | `GET /me`, `PATCH /me`, `DELETE /me` (division comprise, SC-API-252) |
 | `challenge` | `POST /challenges`, `GET /challenges` (publics et les miens), `GET /challenges/{id}`, `PATCH /challenges/{id}` (titre, description), `POST /challenges/{id}/join`, `POST /challenges/{id}/abandon`, `GET /challenges/{id}/participants`, `DELETE /challenges/{id}/participants/{userId}` (exclure), `POST /challenges/{id}/creators`, `DELETE /challenges/{id}` (créateurs : supprimer le challenge) |
 | `invitation` | `POST /challenges/{id}/invitations`, `POST /invitations/open`, `POST /invitations/accept` (le jeton dans le corps, jamais dans l'URL) |
 | `leaderboard` | `GET /challenges/{id}/leaderboard` (toutes les catégories du challenge ensemble ; une catégorie seule et une pagination après le podium au choix, SC-API-171), `GET /challenges/{id}/participants/{userId}/points` (détail des points, SC-API-173) ; défi CrossFit (cible, SC-API-271, SC-API-272) : classement d'une partie de WOD (🟡 `GET /challenges/{id}/wods/{wodId}/parts/{partId}/leaderboard`) et d'une semaine du WOD (route ou paramètre `week`, à choisir par SC-API-272) |
@@ -670,7 +670,7 @@ flowchart TD
 
 | Module | Responsabilité |
 |---|---|
-| `user` | Crée la ligne locale au premier login, gère pseudo, prénom, nom, e-mail (copié du jeton), avatar, langue, division (cible, §2.8) |
+| `user` | Crée la ligne locale au premier login, gère pseudo, prénom, nom, e-mail (copié du jeton), avatar, langue, division (§2.8) |
 | `challenge` | Création, modification limitée (titre, description ; tous les réglages pour un admin, §2.12), fuseau, durée, visibilité, règle d'invitation, co-créateurs |
 | `invitation` | Liens et invitations pour les challenges privés, selon la règle « les participants peuvent inviter » |
 | `sport` | Catalogue des sports (§2.5), coefficients de distance, figés par challenge à sa création |
@@ -688,7 +688,7 @@ flowchart TD
 
 | Entité | Champs clés |
 |---|---|
-| `users` | id, identifiant du fournisseur d'auth, pseudo, prénom, nom, e-mail, avatar, langue, date de blocage par un admin (`blocked_at`, §2.12) ; jamais le rôle admin, lu dans l'access token ; division (cible, `division` : hommes ou femmes, nulle tant que non choisie, jamais retirée ensuite ; 🟡 `division_required`, faux pour les comptes existants, SC-API-252) |
+| `users` | id, identifiant du fournisseur d'auth, pseudo, prénom, nom, e-mail, avatar, langue, date de blocage par un admin (`blocked_at`, §2.12) ; jamais le rôle admin, lu dans l'access token ; division (`division` : `men` ou `women`, nulle tant que non choisie, jamais retirée ensuite, SC-API-252 ; 🟡 `division_required`, faux pour les comptes existants, SC-API-285) |
 | `challenges` | id, titre, description, visibilité, participants peuvent inviter (`members_can_invite`), fuseau, sport de référence (`reference_sport`, course par défaut), début et fin (UTC), créé par, suppression logique (`deleted_at`) ; le statut (à venir, en cours, terminé) se déduit des dates |
 | `challenge_creators` | challenge, utilisateur |
 | `categories` | challenge, type (`cumulative_time`, `cumulative_distance`, `elimination`, `points`, `cumulative_elevation`, `attendance`, `wod`), position (fixe par type, de 1 à 7 : le D+ cumulé est en 5), paramètres figés (`params` : coefficients, sport et incrément X de l'élimination, critères des Points (`longest_duration`, `longest_distance`, `session_count`, `weekly_elevation`, `fastest_run`), barème et durée minimale des Points ; le D+ cumulé n'a pas de paramètre) ; le nom est traduit par le frontend ; un défi CrossFit a (cible) `attendance` (position 6) et `wod` (position 7), sans paramètre de catégorie, et rien d'autre (SC-API-254) |

@@ -103,9 +103,10 @@ func TestServiceAdminUpdateProfile(t *testing.T) {
 			changes := ProfileChanges{Pseudo: ptr("not-called")}
 			after := tt.after
 			repo := fakeRepository{user: before, updated: &after, lockErr: tt.lockErr, err: tt.repoErr, changes: &changes}
-			// A language in the request is the user's: never written by an admin.
+			// A language in the request is the user's, and the division waits
+			// for SC-API-281: never written by an admin.
 			input := tt.changes
-			input.Language = ptr("en")
+			input.Language, input.Division = ptr("en"), ptr("men")
 
 			got, err := NewService(repo, nil, nil, nil, clock.NewFake(adminNow), discard).AdminUpdateProfile(t.Context(), tt.actor, "u-1", input)
 
@@ -115,8 +116,8 @@ func TestServiceAdminUpdateProfile(t *testing.T) {
 			if (written != nil) != tt.wantWritten {
 				t.Fatalf("repository written = %v, want %v", written != nil, tt.wantWritten)
 			}
-			if written != nil && written.Language != nil {
-				t.Fatalf("language written %q, want it left to the user", *written.Language)
+			if written != nil && (written.Language != nil || written.Division != nil) {
+				t.Fatalf("language %v or division %v written, want both left to the user", written.Language, written.Division)
 			}
 			if tt.wantCode != "" {
 				wantCode(t, err, tt.wantCode, tt.wantStatus)

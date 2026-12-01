@@ -83,6 +83,10 @@ func TestConstraints(t *testing.T) {
 		sql        string
 		constraint string
 	}{
+		// users division (000027)
+		{name: "divisions", sql: `UPDATE users SET division = 'men' WHERE id = '` + userID + `'; UPDATE users SET division = 'women' WHERE id = '` + userID + `'`},
+		{name: "other division", sql: `UPDATE users SET division = 'mixed' WHERE id = '` + userID + `'`, constraint: "users_division_check"},
+
 		// sports (000003)
 		{name: "factor for a sport without distance", sql: `INSERT INTO sports VALUES ('dance', 'none', 1)`, constraint: "sports_suggested_factor_by_mode"},
 		{name: "no factor for a sport with distance", sql: `INSERT INTO sports VALUES ('canoe', 'required', NULL)`, constraint: "sports_suggested_factor_by_mode"},

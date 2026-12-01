@@ -72,6 +72,10 @@ func (h *Handler) PatchMe(ctx context.Context, req api.PatchMeRequestObject) (ap
 			lang := string(*req.Body.Language)
 			changes.Language = &lang
 		}
+		if req.Body.Division != nil {
+			division := string(*req.Body.Division)
+			changes.Division = &division
+		}
 	}
 	u, err := h.service.UpdateProfile(ctx, actorID, changes)
 	if err != nil {
@@ -118,6 +122,10 @@ func toMe(u User, admin bool) (api.Me, error) {
 	if u.Language != nil {
 		lang := api.Language(*u.Language)
 		me.Language = &lang
+	}
+	if u.Division != nil {
+		division := api.Division(*u.Division)
+		me.Division = &division
 	}
 	// Avatar stays null in V1: the avatar upload comes with SC-API-023.
 	return me, nil

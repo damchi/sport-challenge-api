@@ -34,10 +34,10 @@
           "request": {
             "method": "PATCH", "url": "{{baseUrl}}/api/v1/me",
             "header": [{"key": "Content-Type", "value": "application/json"}],
-            "body": {"mode": "raw", "raw": "{\"first_name\": \"Test\", \"last_name\": \"Postman\"}"}
+            "body": {"mode": "raw", "raw": "{\"first_name\": \"Test\", \"last_name\": \"Postman\", \"division\": \"women\"}"}
           },
           "event": [{"listen": "test", "script": {"exec": [
-            "pm.test('200, the profile complete', () => { pm.response.to.have.status(200); const b = pm.response.json(); pm.expect(b.first_name).to.eql('Test'); pm.expect(b.last_name).to.eql('Postman'); pm.expect(b.profile_complete).to.eql(true); });",
+            "pm.test('200, the profile complete', () => { pm.response.to.have.status(200); const b = pm.response.json(); pm.expect(b.first_name).to.eql('Test'); pm.expect(b.last_name).to.eql('Postman'); pm.expect(b.division).to.eql('women'); pm.expect(b.profile_complete).to.eql(true); });",
             "pm.collectionVariables.set('userId', pm.response.json().id);"
           ]}}]
         },
@@ -45,7 +45,18 @@
           "name": "GET /api/v1/me",
           "request": {"method": "GET", "url": "{{baseUrl}}/api/v1/me"},
           "event": [{"listen": "test", "script": {"exec": [
-            "pm.test('200, my profile', () => { pm.response.to.have.status(200); const b = pm.response.json(); pm.expect(b.id).to.eql(pm.collectionVariables.get('userId')); pm.expect(b).to.include.keys('pseudo', 'email', 'language', 'is_admin'); });"
+            "pm.test('200, my profile', () => { pm.response.to.have.status(200); const b = pm.response.json(); pm.expect(b.id).to.eql(pm.collectionVariables.get('userId')); pm.expect(b).to.include.keys('pseudo', 'email', 'language', 'division', 'is_admin'); });"
+          ]}}]
+        },
+        {
+          "name": "PATCH /api/v1/me unknown division: 400",
+          "request": {
+            "method": "PATCH", "url": "{{baseUrl}}/api/v1/me",
+            "header": [{"key": "Content-Type", "value": "application/json"}],
+            "body": {"mode": "raw", "raw": "{\"division\": \"mixed\"}"}
+          },
+          "event": [{"listen": "test", "script": {"exec": [
+            "pm.test('400 validation_failed on division', () => { pm.response.to.have.status(400); const e = pm.response.json().error; pm.expect(e.code).to.eql('validation_failed'); pm.expect(e.params.fields).to.eql(['division']); });"
           ]}}]
         },
         {
@@ -74,7 +85,7 @@
       "name": "Défis",
       "event": [{"listen": "prerequest", "script": {"exec": ["pm.collectionVariables.set('today', new Date().toISOString().slice(0, 10));"]}}],
       "item": [
-        {"name": "PATCH /api/v1/me (B, profile completed)", "request": {"method": "PATCH", "url": "{{baseUrl}}/api/v1/me", "header": [{"key": "Content-Type", "value": "application/json"}], "body": {"mode": "raw", "raw": "{\"first_name\": \"Test\", \"last_name\": \"Postman B\"}"}, "auth": {"type": "bearer", "bearer": [{"key": "token", "value": "{{otherToken}}", "type": "string"}]}},
+        {"name": "PATCH /api/v1/me (B, profile completed)", "request": {"method": "PATCH", "url": "{{baseUrl}}/api/v1/me", "header": [{"key": "Content-Type", "value": "application/json"}], "body": {"mode": "raw", "raw": "{\"first_name\": \"Test\", \"last_name\": \"Postman B\", \"division\": \"men\"}"}, "auth": {"type": "bearer", "bearer": [{"key": "token", "value": "{{otherToken}}", "type": "string"}]}},
           "event": [{"listen": "test", "script": {"exec": ["pm.test('200, profile of B complete', () => pm.response.to.have.status(200));", "pm.collectionVariables.set('otherUserId', pm.response.json().id);"]}}]},
         {"name": "POST /challenges (main, run elimination)", "request": {"method": "POST", "url": "{{baseUrl}}/api/v1/challenges", "header": [{"key": "Content-Type", "value": "application/json"}], "body": {"mode": "raw", "raw": "{\"title\": \"Postman main\", \"visibility\": \"public\", \"timezone\": \"UTC\", \"start_date\": \"{{today}}\", \"weeks\": 4, \"reference_sport\": \"run\", \"categories\": {\"elimination\": {\"step_meters\": 2000}}}"}},
           "event": [{"listen": "test", "script": {"exec": ["pm.test('201, the challenge created', () => { pm.response.to.have.status(201); const b = pm.response.json(); pm.expect(b.reference_sport).to.eql('run'); const el = b.categories.find(c => c.type === 'elimination'); pm.expect(el.params.step_meters).to.eql(2000); pm.expect(el.params).to.not.have.property('exercise'); });", "pm.collectionVariables.set('challengeId', pm.response.json().id);"]}}]},

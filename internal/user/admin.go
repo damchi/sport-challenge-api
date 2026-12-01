@@ -52,12 +52,14 @@ type Deletion struct {
 // AdminUpdateProfile changes the pseudo (or removes it) and the names of
 // account id, with the rules of UpdateProfile: 400 validation_failed for an
 // invalid field, 409 validation_failed for a pseudo already taken. The
-// language stays the user's: changes.Language is ignored.
+// language stays the user's: changes.Language is ignored; so is
+// changes.Division, which the admin changes, with its journal, from
+// SC-API-281 on.
 func (s *Service) AdminUpdateProfile(ctx context.Context, actor auth.Actor, id string, changes ProfileChanges) (AccountChange, error) {
 	if err := adminRefusal(actor); err != nil {
 		return AccountChange{}, err
 	}
-	changes.Language = nil
+	changes.Language, changes.Division = nil, nil
 	if fields := invalidProfileFields(changes); len(fields) > 0 {
 		return AccountChange{}, apperr.InvalidFields(nil, fields...)
 	}
