@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/damchi/sport-challenge-api/internal/challenge"
@@ -19,6 +21,8 @@ type repository interface {
 	List(ctx context.Context, challengeID, before string) ([]WOD, error)
 	Delete(ctx context.Context, challengeID, id string, decide func(day string, parts []StoredPart) error) error
 	Update(ctx context.Context, w WOD, decide func(day string, parts []StoredPart) error) (WOD, error)
+	Targets(ctx context.Context, ids []string) ([]Target, error)
+	InsertScores(ctx context.Context, scores []StoredScore) error
 }
 
 // Challenges reads a challenge and the membership of a user in it (module
@@ -200,4 +204,71 @@ func (s *Service) window(c challenge.Challenge) (scoring.Window, error) {
 		return scoring.Window{}, fmt.Errorf("challenge time zone %q: %w", c.Timezone, err)
 	}
 	return scoring.Window{Start: c.StartsAt, End: c.EndsAt, Location: loc, Now: s.clock.Now()}, nil
+}
+
+// RecordScores stores scores, entered for activity activityID of userID, in
+// the transaction of ctx (README §2.5), which already holds the week lock,
+// shared, and the activity; scores is never empty. A part targeted twice gives 400
+// validation_failed on scores.<i>.part_id, the second. Then, in this order:
+// the parts are read with their WODs FOR SHARE (Repository.Targets), so that
+// none is deleted nor changed until the transaction ends; judge gets them,
+// one per score in its order, nil for a part not found, and may refuse; each
+// score is checked against its part (ValidateScore: 400 validation_failed on
+// scores.<i>.<field>); then they are inserted, a part userID already scored
+// giving 409 score_already_entered. It checks no actor: only
+// activity.Service.Record calls it, for the author of the activity.
+func (s *Service) RecordScores(ctx context.Context, activityID, userID string, scores []ScoreEntry, judge func(targets []*Target) error) error {
+	ids := make([]string, len(scores))
+	for i, e := range scores {
+		if slices.Contains(ids[:i], e.PartID) {
+			return apperr.InvalidFields(nil, fmt.Sprintf("scores.%d.part_id", i))
+		}
+		ids[i] = e.PartID
+	}
+	found, err := s.repo.Targets(ctx, ids)
+	if err != nil {
+		return fmt.Errorf("record scores: %w", err)
+	}
+	targets := make([]*Target, len(scores))
+	for i, id := range ids {
+		if j := slices.IndexFunc(found, func(t Target) bool { return t.ID == id }); j >= 0 {
+			targets[i] = &found[j]
+		}
+	}
+	if err := judge(targets); err != nil {
+		return err
+	}
+	rows := make([]StoredScore, len(scores))
+	for i, e := range scores {
+		if targets[i] == nil {
+			return fmt.Errorf("record scores: part %d not found, yet not refused", i)
+		}
+		score, err := ValidateScore(targets[i].Part, e.ScoreDraft)
+		if err != nil {
+			return scoreFields(err, i)
+		}
+		rows[i] = StoredScore{ActivityID: activityID, UserID: userID, WODPartID: e.PartID, ScoreType: targets[i].ScoreType, Score: score}
+	}
+	err = s.repo.InsertScores(ctx, rows)
+	if errors.Is(err, errScoreEntered) {
+		return apperr.New(apperr.CodeScoreAlreadyEntered, err)
+	}
+	if err != nil {
+		return fmt.Errorf("record scores: %w", err)
+	}
+	return nil
+}
+
+// scoreFields names the fields of validation_failed err, as ValidateScore
+// names them, scores.<i>.<field>; any other error is returned as is.
+func scoreFields(err error, i int) error {
+	var e *apperr.Error
+	if !errors.As(err, &e) || e.Code != apperr.CodeValidationFailed {
+		return err
+	}
+	fields := strings.Split(e.Params[apperr.FieldsParam], ",")
+	for j, f := range fields {
+		fields[j] = fmt.Sprintf("scores.%d.%s", i, f)
+	}
+	return apperr.InvalidFields(err, fields...)
 }

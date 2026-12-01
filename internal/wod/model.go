@@ -37,8 +37,27 @@ type Target struct {
 	Day         string
 }
 
+// ScoreEntry is a score a participant enters for part PartID.
+type ScoreEntry struct {
+	PartID string
+	ScoreDraft
+}
+
+// StoredScore is a row of the wod_scores table: a valid score of a part,
+// with the score type of the part, carried by an activity of its user.
+type StoredScore struct {
+	ActivityID string
+	UserID     string
+	WODPartID  string `gorm:"column:wod_part_id"`
+	ScoreType  string
+	Score      `gorm:"embedded"`
+}
+
 // TableName maps WOD to its table: GORM would name it w_o_ds.
 func (WOD) TableName() string { return "wods" }
 
 // TableName maps Part to its table.
 func (Part) TableName() string { return "wod_parts" }
+
+// TableName maps StoredScore to its table.
+func (StoredScore) TableName() string { return "wod_scores" }
