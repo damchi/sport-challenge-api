@@ -269,8 +269,8 @@ func (s *Service) Standings(ctx context.Context, actorID string, challenges []Ch
 			rankings := scoring.WOD{Workouts: workouts[r.c.ID]}.Score(r.w, ps)
 			divisions := []string{scoring.RankingScratch}
 			// Kept, the actor is an active participant: always found.
-			if i := slices.IndexFunc(ps, func(p scoring.Participant) bool { return p.UserID == actorID }); ps[i].Division != "" {
-				divisions = []string{ps[i].Division, scoring.RankingScratch}
+			if me := slices.IndexFunc(ps, func(p scoring.Participant) bool { return p.UserID == actorID }); ps[me].Division != "" {
+				divisions = []string{ps[me].Division, scoring.RankingScratch}
 			}
 			for _, d := range divisions {
 				place := placeOf(cat.Type, rankings[d], actorID)

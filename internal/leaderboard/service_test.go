@@ -997,8 +997,8 @@ func TestStandingsReadsEveryChallengeAtOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if repo.calls != 2 {
-		t.Fatalf("%d reads, want 2 whatever the number of challenges", repo.calls)
+	if repo.calls != 2 || repo.wodsCalls != 0 {
+		t.Fatalf("%d reads, %d of the WODs; want 2 whatever the number of challenges, no WOD without a CrossFit one", repo.calls, repo.wodsCalls)
 	}
 	// Neither the abandoned challenge nor the ended one has its activities read.
 	if len(repo.scopes) != 2 || repo.scopes[0].ChallengeID != "c1" || repo.scopes[1].ChallengeID != "c2" {
