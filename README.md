@@ -452,7 +452,7 @@ flowchart LR
 
 ### 5.2 Structure détaillée du dépôt backend
 
-> Cette arborescence décrit le **dépôt actuel** (V1), sauf les exercices et les répétitions (migrations 000024 et 000025, modules `sport`, `activity`, `challenge`, `closure` et `leaderboard`), retirés de la spécification par SC-API-246 et encore dans le code jusqu'à SC-API-251. Les entrées marquées *(cible, défi CrossFit)*, *(cible, SC-API-…)* ou *(cible)* décrivent le défi CrossFit de SC-API-247, à venir (SC-API-252 à SC-API-283). Les entrées marquées *(cible, V1.1)* ou *(cible, V2+)* n'existent pas encore : chaque dossier et chaque fichier sont créés par le premier ticket qui les utilise (pas de squelette vide ni de code écrit d'avance), voir `TASKS.md`. Les tests (`*_test.go`, unitaires et `*_integration_test.go`) sont à côté du code et ne sont pas listés.
+> Cette arborescence décrit le **dépôt actuel** (V1). Les entrées marquées *(cible, défi CrossFit)*, *(cible, SC-API-…)* ou *(cible)* décrivent le défi CrossFit de SC-API-247, à venir (SC-API-252 à SC-API-283). Les entrées marquées *(cible, V1.1)* ou *(cible, V2+)* n'existent pas encore : chaque dossier et chaque fichier sont créés par le premier ticket qui les utilise (pas de squelette vide ni de code écrit d'avance), voir `TASKS.md`. Les tests (`*_test.go`, unitaires et `*_integration_test.go`) sont à côté du code et ne sont pas listés.
 
 ```
 sport-challenge-api/

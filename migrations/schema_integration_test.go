@@ -45,16 +45,6 @@ const eliminationFixture = `
 INSERT INTO categories (id, challenge_id, type, position) VALUES ('` + categoryID + `', '` + challengeID + `', 'elimination', 3);
 INSERT INTO participants VALUES ('` + challengeID + `', '` + userID + `', 'active', '2026-12-02Z', NULL);`
 
-// activityFixture is a crossfit session of the fixture user.
-const activityFixture = `
-INSERT INTO activities (id, user_id, sport_code, started_at, duration_seconds) VALUES ('` + activityID + `', '` + userID + `', 'crossfit', '2026-12-02Z', 3600);`
-
-// repetitionsRow is the insertion of the repetitions of exercise in the
-// fixture activity, with an SQL expression for their number.
-func repetitionsRow(exercise, repetitions string) string {
-	return activityFixture + `INSERT INTO activity_repetitions VALUES ('` + activityID + `', '` + exercise + `', ` + repetitions + `);`
-}
-
 // otherChallengeFixture is a second challenge of the same creator.
 const otherChallengeFixture = `
 INSERT INTO challenges (id, title, visibility, timezone, starts_at, ends_at, created_by)
@@ -102,14 +92,6 @@ func TestConstraints(t *testing.T) {
 		{name: "uppercase code", sql: `INSERT INTO sports VALUES ('Canoe', 'required', 1)`, constraint: "sports_code_check"},
 		{name: "elevation gain for a sport without distance", sql: `INSERT INTO sports (code, distance_mode, suggested_factor, elevation_allowed) VALUES ('dance', 'none', NULL, true)`, constraint: "sports_elevation_allowed_by_mode"},
 		{name: "factor bounds included", sql: `INSERT INTO sports VALUES ('canoe', 'required', 0.1), ('kayak', 'optional', 2)`},
-
-		// exercises (000024)
-		{name: "exercise of a sport", sql: `INSERT INTO exercises VALUES ('rope_climb', 'crossfit', 11)`},
-		{name: "uppercase exercise code", sql: `INSERT INTO exercises VALUES ('Rope_climb', 'crossfit', 11)`, constraint: "exercises_code_check"},
-		{name: "exercise of an unknown sport", sql: `INSERT INTO exercises VALUES ('rope_climb', 'curling', 1)`, constraint: "exercises_sport_code_fkey"},
-		{name: "exercise position 0", sql: `INSERT INTO exercises VALUES ('rope_climb', 'crossfit', 0)`, constraint: "exercises_position_check"},
-		{name: "same exercise position twice", sql: `INSERT INTO exercises VALUES ('rope_climb', 'crossfit', 1)`, constraint: "exercises_sport_position_key"},
-		{name: "same exercise code twice", sql: `INSERT INTO exercises VALUES ('burpee', 'yoga', 1)`, constraint: "exercises_pkey"},
 
 		// challenges (000004)
 		{name: "valid challenge", sql: `INSERT INTO challenges (title, visibility, timezone, starts_at, ends_at, created_by) VALUES ('T', 'private', 'UTC', '2026-12-01Z', '2026-12-15Z', '` + userID + `')`},
@@ -166,16 +148,6 @@ func TestConstraints(t *testing.T) {
 		{name: "pending deletion blocked by Auth0", sql: `INSERT INTO pending_auth0_deletions (auth_subject, attempts, last_error_code, blocked) VALUES ('email|1', 3, 'auth0_status_400', true)`},
 		{name: "pending deletion blocked without an error", sql: `INSERT INTO pending_auth0_deletions (auth_subject, attempts, blocked) VALUES ('email|1', 1, true)`, constraint: "pending_auth0_deletions_blocked_check"},
 		{name: "negative attempts", sql: `INSERT INTO pending_auth0_deletions (auth_subject, attempts) VALUES ('email|1', -1)`, constraint: "pending_auth0_deletions_attempts_check"},
-
-		// activity_repetitions (000025)
-		{name: "repetitions bounds included", sql: repetitionsRow("burpee", "0") + `INSERT INTO activity_repetitions VALUES ('` + activityID + `', 'wall_ball', 10000)`},
-		{name: "negative repetitions", sql: repetitionsRow("burpee", "-1"), constraint: "activity_repetitions_repetitions_check"},
-		{name: "repetitions over 10000", sql: repetitionsRow("burpee", "10001"), constraint: "activity_repetitions_repetitions_check"},
-		{name: "repetitions of an unknown exercise", sql: repetitionsRow("deadlift", "10"), constraint: "activity_repetitions_exercise_code_fkey"},
-		{name: "repetitions of an unknown activity", sql: `INSERT INTO activity_repetitions VALUES ('` + deadID + `', 'burpee', 10)`, constraint: "activity_repetitions_activity_id_fkey"},
-		{name: "same exercise twice in an activity", sql: repetitionsRow("burpee", "10") + `INSERT INTO activity_repetitions VALUES ('` + activityID + `', 'burpee', 20)`, constraint: "activity_repetitions_pkey"},
-		// Without the cascade, this DELETE fails on activity_repetitions_activity_id_fkey.
-		{name: "erased activity takes its repetitions", sql: repetitionsRow("burpee", "10") + `DELETE FROM activities WHERE id = '` + activityID + `'`},
 
 		// activities (000006)
 		{name: "valid run", sql: `INSERT INTO activities (user_id, sport_code, started_at, duration_seconds, distance_meters) VALUES ('` + userID + `', 'run', '2026-12-02Z', 1800, 5000)`},
@@ -323,9 +295,6 @@ func TestQueryIndexes(t *testing.T) {
 		{name: "eliminations of a challenge (ClearResults)", query: "DELETE FROM elimination WHERE challenge_id = '" + challengeID + "'", index: "elimination_challenge_id_idx"},
 		{name: "invitations of a challenge (Reschedule)", query: "UPDATE invitations SET expires_at = now() WHERE challenge_id = '" + challengeID + "' AND revoked_at IS NULL", index: "invitations_challenge_id_idx"},
 		{name: "admin list of challenges", query: "SELECT id FROM challenges ORDER BY created_at DESC, id DESC LIMIT 51", index: "challenges_created_at_id_idx"},
-		// The repetitions of an exercise in an activity (weekly totals,
-		// SC-API-217), and the cascade from activities.
-		{name: "repetitions of an activity", query: "SELECT repetitions FROM activity_repetitions WHERE activity_id = '" + activityID + "' AND exercise_code = 'burpee'", index: "activity_repetitions_pkey"},
 		{name: "admin list of accounts", query: "SELECT id FROM users ORDER BY created_at DESC, id DESC LIMIT 51", index: "users_created_at_id_idx"},
 	}
 	for _, tt := range tests {
@@ -385,6 +354,86 @@ func TestRenameElimination(t *testing.T) {
 	run(t, pool, []string{"000012_rename_elimination_category.down.sql"}, false)
 	if got, want := types(), []string{"run_elimination", "run_elimination", "run_elimination"}; !slices.Equal(got, want) {
 		t.Fatalf("types after down = %v, want %v", got, want)
+	}
+}
+
+// TestDropRepetitionsRefusesData applies 000026 on the schema of 000025:
+// remaining repetitions, or a category of a repetitions elimination (of a deleted
+// challenge too), make it fail without changing anything; with neither, it
+// drops both tables.
+func TestDropRepetitionsRefusesData(t *testing.T) {
+	const drop = "000026_drop_repetitions_and_exercises.up.sql"
+	eliminationCategory := func(params string) string {
+		return `INSERT INTO categories (id, challenge_id, type, position, params) VALUES ('` + categoryID + `', '` + challengeID + `', 'elimination', 3, '` + params + `');`
+	}
+	tests := []struct {
+		name string
+		data string
+		err  string // in the error of the migration; empty: applied
+	}{
+		{name: "no data"},
+		{name: "unrelated category", data: eliminationCategory(`{"factors": {"run": 1}}`)},
+		{
+			name: "repetitions of an activity",
+			data: `INSERT INTO activities (id, user_id, sport_code, started_at, duration_seconds) VALUES ('` + activityID + `', '` + userID + `', 'crossfit', '2026-12-02Z', 3600);
+				INSERT INTO activity_repetitions VALUES ('` + activityID + `', 'burpee', 10);`,
+			err: "activity_repetitions is not empty",
+		},
+		{name: "exercise of an elimination", data: eliminationCategory(`{"exercise": "burpee"}`), err: "exercise or step_repetitions"},
+		{
+			name: "repetitions step of a deleted challenge",
+			data: eliminationCategory(`{"step_repetitions": 10}`) + `UPDATE challenges SET deleted_at = '2026-12-03Z';`,
+			err:  "exercise or step_repetitions",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			pool, _ := testdb.NewEmpty(t)
+			ups := migrationFiles(t, "up")
+			i := slices.Index(ups, drop)
+			if i < 0 {
+				t.Fatal("no 000026 up migration")
+			}
+			run(t, pool, ups[:i], false)
+			if _, err := pool.Exec(t.Context(), fixture+tt.data); err != nil {
+				t.Fatal(err)
+			}
+			const counts = `SELECT (SELECT count(*) FROM activity_repetitions)::text || ' ' || (SELECT count(*) FROM exercises)::text`
+			var before string
+			if err := pool.QueryRow(t.Context(), counts).Scan(&before); err != nil {
+				t.Fatal(err)
+			}
+
+			sql, err := os.ReadFile(drop)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = pool.Exec(t.Context(), string(sql))
+
+			if tt.err == "" {
+				if err != nil {
+					t.Fatalf("apply %s: %v", drop, err)
+				}
+				var left int
+				if err := pool.QueryRow(t.Context(), `SELECT count(*) FROM pg_tables WHERE schemaname = 'public' AND tablename IN ('activity_repetitions', 'exercises')`).Scan(&left); err != nil {
+					t.Fatal(err)
+				}
+				if left != 0 {
+					t.Fatalf("%d of the two tables left, want both dropped", left)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), tt.err) {
+				t.Fatalf("apply %s: error %v, want one with %q", drop, err, tt.err)
+			}
+			var after string
+			if err := pool.QueryRow(t.Context(), counts).Scan(&after); err != nil {
+				t.Fatalf("repetitions or exercises table gone after the refusal: %v", err)
+			}
+			if after != before {
+				t.Fatalf("repetitions and exercises = %s after the refusal, want %s", after, before)
+			}
+		})
 	}
 }
 
@@ -484,10 +533,10 @@ func TestAddSportsDownKeepsTheSportsInUse(t *testing.T) {
 	}
 	seeded := []string{"crossfit none - false", "hyrox required 1.00 false", "paragliding required 0.30 false"}
 
-	// The rollback goes through the repetitions (000025) and the exercises
-	// (000024), which name crossfit, first, as golang-migrate would.
-	down := []string{"000025_create_activity_repetitions.down.sql", "000024_create_exercises.down.sql", "000020_add_crossfit_hyrox_paragliding.down.sql"}
-	up := []string{"000020_add_crossfit_hyrox_paragliding.up.sql", "000024_create_exercises.up.sql", "000025_create_activity_repetitions.up.sql"}
+	// 000026 already dropped the exercises that named crossfit, so 000020
+	// is rolled back alone.
+	down := []string{"000020_add_crossfit_hyrox_paragliding.down.sql"}
+	up := []string{"000020_add_crossfit_hyrox_paragliding.up.sql"}
 	run(t, pool, down, false)
 	if got := rows(); !slices.Equal(got, seeded) {
 		t.Fatalf("sports after down = %v, want every one in use kept: %v", got, seeded)
