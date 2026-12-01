@@ -324,6 +324,7 @@ func TestUpdate(t *testing.T) {
 		{"a day taken", "creator", free.ID, draft("2026-03-05", same), apperr.CodeWODDayTaken},
 		{"a scored wod moved", "creator", scored.ID, draft("2026-03-06", same), apperr.CodeWODScored},
 		{"a part added to a scored wod", "creator", scored.ID, draft("2026-03-05", func(d *Draft) { d.Parts = append(d.Parts, d.Parts[1]) }), apperr.CodeWODScored},
+		{"a part removed from a scored wod", "creator", scored.ID, draft("2026-03-05", func(d *Draft) { d.Parts = d.Parts[:1] }), apperr.CodeWODScored},
 		{"a scored part capped otherwise", "creator", scored.ID, draft("2026-03-05", func(d *Draft) { d.Parts[0].TimeCapSeconds = nil }), apperr.CodeWODPartScored},
 		{"a scored part of another type", "creator", scored.ID, draft("2026-03-05", func(d *Draft) { d.Parts[0] = d.Parts[1] }), apperr.CodeWODPartScored},
 	} {
