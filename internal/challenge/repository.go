@@ -1,6 +1,7 @@
 package challenge
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -40,9 +41,8 @@ func (r *Repository) Create(ctx context.Context, c Challenge, joinedAt time.Time
 		if err := tx.Create(&creator{ChallengeID: c.ID, UserID: c.CreatedBy}).Error; err != nil {
 			return fmt.Errorf("insert creator: %w", err)
 		}
-		p := participant{ChallengeID: c.ID, UserID: c.CreatedBy, Status: ParticipantActive, JoinedAt: joinedAt}
-		if err := tx.Create(&p).Error; err != nil {
-			return fmt.Errorf("insert participant: %w", err)
+		if inserted, err := insertParticipant(tx, c, c.CreatedBy, joinedAt); err != nil || !inserted {
+			return cmp.Or(err, errors.New("insert participant: no row"))
 		}
 		for i := range c.Categories {
 			c.Categories[i].ChallengeID = c.ID
@@ -431,16 +431,31 @@ func (r *Repository) joinLocked(ctx context.Context, id, actorID string, now tim
 		if err != nil {
 			return err
 		}
-		p := participant{ChallengeID: id, UserID: actorID, Status: ParticipantActive, JoinedAt: joinedAt}
-		res := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&p)
-		if res.Error != nil {
-			return fmt.Errorf("insert participant: %w", res.Error)
+		inserted, err := insertParticipant(tx, c, actorID, joinedAt)
+		if err != nil {
+			return err
 		}
-		if res.RowsAffected == 0 {
+		if !inserted {
 			return errAlreadyParticipant
 		}
 		return nil
 	})
+}
+
+// insertParticipant adds userID, whose account the transaction holds
+// locked (lockUser), as an active participant of challenge c, joined at
+// joinedAt. In a CrossFit challenge the participation copies the division
+// of the account as it is now (README §2.2), null when it has none; a
+// later change of the profile leaves it as it is. Other challenges copy
+// none. It answers false when the participation already exists.
+func insertParticipant(tx *gorm.DB, c Challenge, userID string, joinedAt time.Time) (bool, error) {
+	res := tx.Exec(`INSERT INTO participants (challenge_id, user_id, status, joined_at, division)
+SELECT ?, u.id, ?, ?, CASE WHEN ? THEN u.division END FROM users u WHERE u.id = ?
+ON CONFLICT DO NOTHING`, c.ID, ParticipantActive, joinedAt, copiesDivision(c), userID)
+	if res.Error != nil {
+		return false, fmt.Errorf("insert participant: %w", res.Error)
+	}
+	return res.RowsAffected == 1, nil
 }
 
 // Abandon marks the active participation of actorID in challenge id as

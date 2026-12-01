@@ -31,9 +31,12 @@ const (
 	// defaultReferenceSport is the reference sport of a challenge whose
 	// creator chose none.
 	defaultReferenceSport = "run"
+	// crossFitSport is the reference sport of a CrossFit challenge (README
+	// §2.1).
+	crossFitSport = "crossfit"
 	// withheldReferenceSport is refused as reference sport until its own
 	// challenge ships (README §2.1, decision of 2026-11-30).
-	withheldReferenceSport = "crossfit"
+	withheldReferenceSport = crossFitSport
 	// distanceRequired and distanceNone are the distance modes a reference
 	// sport may have (README §2.1).
 	distanceRequired     = "required"
@@ -417,4 +420,10 @@ func BestResult(rankings []Ranking) *Ranking {
 	}
 	out := *best
 	return &out
+}
+
+// copiesDivision tells whether joining c copies the division of the account
+// onto the participation: only in a CrossFit challenge (README §2.2).
+func copiesDivision(c Challenge) bool {
+	return c.ReferenceSport == crossFitSport
 }
