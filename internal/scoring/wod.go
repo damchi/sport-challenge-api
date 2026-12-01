@@ -255,6 +255,33 @@ func (c WOD) Breakdown(w Window, participants []Participant) map[string]map[stri
 	return out
 }
 
+// Week ranks, in each ranking (DivisionMen, DivisionWomen, RankingScratch),
+// the participants ranked in week n by the points of that week, those of
+// Breakdown: equal points share the rank (1, 1, 3), 0 included, and a
+// participant who left before the week locked is not listed. Whether the
+// points are acquired is the lock of the week (Window.LockedWeeks). It
+// reports false for a week outside the window or not started at Now.
+func (c WOD) Week(w Window, participants []Participant, n int) (map[string][]Entry, bool) {
+	if n < 1 || n > startedWeeks(w) {
+		return nil, false
+	}
+	breakdown := c.Breakdown(w, participants)
+	out := make(map[string][]Entry, len(breakdown))
+	for r, users := range breakdown {
+		members := make([]Participant, 0, len(users))
+		points := make(map[string]int, len(users))
+		for user, weeks := range users {
+			if i := slices.IndexFunc(weeks, func(wk WODWeek) bool { return wk.Week == n }); i >= 0 {
+				// Ranked in the week, even if they left after its lock.
+				members = append(members, Participant{UserID: user})
+				points[user] = weeks[i].Points
+			}
+		}
+		out[r] = Rank(members, points)
+	}
+	return out, true
+}
+
 // Part ranks part partID of workout wodID as Breakdown does in the week of
 // the workout: among the participants ranked in it, each in their division
 // and in the scratch, with the score of each user ranked. It reports false
