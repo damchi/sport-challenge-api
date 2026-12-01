@@ -144,6 +144,75 @@ func (r *Repository) Delete(ctx context.Context, challengeID, id string, decide 
 	})
 }
 
+// Update replaces WOD w.ID of challenge w.ChallengeID, its day, title,
+// description and parts matched by position, if decide allows it, locked as
+// Delete is: decide sees a score written at the same time. It returns w with
+// the ids of its parts and whether each is Scored. A WOD of another
+// challenge gives errWODNotFound, a day the challenge already has a WOD on
+// errDayTaken.
+func (r *Repository) Update(ctx context.Context, w WOD, decide func(day string, parts []StoredPart) error) (WOD, error) {
+	err := db.InTx(ctx, r.db, func(ctx context.Context) error {
+		tx := db.Conn(ctx, r.db)
+		if err := db.ShareWeekLock(tx); err != nil {
+			return err
+		}
+		var days []string
+		err := tx.Raw("SELECT to_char(day, 'YYYY-MM-DD') FROM wods WHERE id = ? AND challenge_id = ? FOR UPDATE", w.ID, w.ChallengeID).Scan(&days).Error
+		if err != nil {
+			return fmt.Errorf("lock wod: %w", err)
+		}
+		if len(days) == 0 {
+			return errWODNotFound
+		}
+		var stored []struct {
+			ID string
+			StoredPart
+		}
+		err = tx.Raw(`SELECT p.id, p.description, p.score_type, p.time_cap_seconds, p.load_unit,
+			EXISTS (SELECT 1 FROM wod_scores s WHERE s.wod_part_id = p.id) AS scored
+			FROM wod_parts p WHERE p.wod_id = ? ORDER BY p.position`, w.ID).Scan(&stored).Error
+		if err != nil {
+			return fmt.Errorf("read wod parts: %w", err)
+		}
+		parts := make([]StoredPart, len(stored))
+		for i, p := range stored {
+			parts[i] = p.StoredPart
+		}
+		if err := decide(days[0], parts); err != nil {
+			return err
+		}
+		err = tx.Model(&w).Where("challenge_id = ?", w.ChallengeID).Select("day", "title", "description").Updates(&w).Error
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.ConstraintName == dayKey {
+			return errDayTaken
+		}
+		if err != nil {
+			return fmt.Errorf("update wod: %w", err)
+		}
+		if err := tx.Where("wod_id = ? AND position > ?", w.ID, len(w.Parts)).Delete(&Part{}).Error; err != nil {
+			return fmt.Errorf("delete wod parts: %w", err)
+		}
+		for i := range w.Parts {
+			p := &w.Parts[i]
+			p.WODID = w.ID
+			if i < len(stored) {
+				p.ID, p.Scored = stored[i].ID, stored[i].Scored
+				err = tx.Model(p).Select("description", "score_type", "time_cap_seconds", "load_unit").Updates(p).Error
+			} else {
+				err = tx.Clauses(clause.Returning{Columns: []clause.Column{{Name: "id"}}}).Create(p).Error
+			}
+			if err != nil {
+				return fmt.Errorf("write wod part %d: %w", p.Position, err)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return WOD{}, fmt.Errorf("store wod change: %w", err)
+	}
+	return w, nil
+}
+
 // Targets returns the parts of ids a score targets, with their WODs, in
 // the transaction of ctx, the rows of those WODs and parts locked FOR SHARE
 // until it ends, by WOD id then position: they are locked in that order, so
