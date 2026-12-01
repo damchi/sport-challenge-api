@@ -126,8 +126,19 @@ func TestReadScores(t *testing.T) {
 	if err != nil || len(ofFirst.Items) != 1 || !slices.Equal(parts(ofFirst.Items[0].Scores), []string{first[0], first[1]}) {
 		t.Errorf("OfParticipant(first) = %+v, %v, want its parts only", ofFirst, err)
 	}
+	// Another member scored the same part later that day: each keeps theirs.
+	mate := r.newUser("mate")
+	r.join(challengeOf(second[0]), mate, "active")
+	if _, err := r.activities.Record(t.Context(), mate, nil, activity.Draft{SportCode: "crossfit", StartedAt: toronto(t, 2026, 6, 10, 8), DurationSeconds: 3600, Scores: []activity.Score{{PartID: second[0], TimeSeconds: &seconds}}}); err != nil {
+		t.Fatal(err)
+	}
 	ofSecond, err := r.activities.OfChallenge(t.Context(), auth.Actor{ID: r.user}, challengeOf(second[0]), 20, nil)
-	if err != nil || len(ofSecond.Items) != 1 || !slices.Equal(parts(ofSecond.Items[0].Scores), []string{second[0], second[1]}) {
-		t.Errorf("OfChallenge(second) = %+v, %v, want its parts only", ofSecond, err)
+	if err != nil || len(ofSecond.Items) != 2 || ofSecond.Items[0].UserID != mate || !slices.Equal(parts(ofSecond.Items[0].Scores), []string{second[0]}) ||
+		!slices.Equal(parts(ofSecond.Items[1].Scores), []string{second[0], second[1]}) {
+		t.Errorf("OfChallenge(second) = %+v, %v, want the part of the mate, then both parts of the user", ofSecond, err)
+	}
+	// Someone who never joined reads no score: the scope refuses first.
+	if _, err := r.activities.OfChallenge(t.Context(), auth.Actor{ID: r.newUser("outsider")}, challengeOf(second[0]), 20, nil); err == nil {
+		t.Error("OfChallenge(second) by an outsider: no error, want a refusal")
 	}
 }
