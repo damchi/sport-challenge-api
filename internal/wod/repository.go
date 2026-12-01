@@ -258,7 +258,8 @@ func (r *Repository) Targets(ctx context.Context, ids []string) ([]Target, error
 
 // EnteredElsewhere reports, in the transaction of ctx, whether userID scored
 // on another activity than activityID a part of one of the WODs of wodIDs
-// (Q3), even one marked deleted, whose scores its deletion removes; false
+// (Q3); an activity marked deleted keeps its scores, which count here as in
+// wod_scores_wod_part_user_key, until SC-API-300 deletes them with it. False
 // when one of partIDs is among those parts: InsertScores refuses it then,
 // 409 taking precedence. The caller locked those WODs (Targets) and
 // serializes the writes of the scores of userID, so that two of them never
