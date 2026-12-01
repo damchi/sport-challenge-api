@@ -3,6 +3,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"slices"
 	"testing"
@@ -75,6 +76,77 @@ func TestRecordScores(t *testing.T) {
 	if err := r.pool.QueryRow(t.Context(), `SELECT string_agg(concat_ws(' ', score_type, time_seconds, load_grams, rx), ', ' ORDER BY wod_part_id = $1, score_type)
 		FROM wod_scores`, second[0]).Scan(&scores); err != nil || scores != "load 100000 f, time 300 t, time 300 t" {
 		t.Errorf("wod_scores = %q, %v", scores, err)
+	}
+}
+
+// A WOD is entered once per participant, all its parts on one activity
+// (README §2.5, Q3), even by two records at the same time.
+func TestOneWODOneActivity(t *testing.T) {
+	r := newRecording(t)
+	parts := r.crossFit([3]int{2026, 6, 1}, 3, "active", "2026-06-09")
+	seconds, kg := 300, 100.0
+	record := func(user string, day, hour int, score activity.Score) (activity.Recorded, error) {
+		return r.activities.Record(t.Context(), user, nil, activity.Draft{SportCode: "crossfit", StartedAt: toronto(t, 2026, 6, day, hour), DurationSeconds: 3600, Scores: []activity.Score{score}})
+	}
+	first, err := record(r.user, 8, 6, activity.Score{PartID: parts[0], TimeSeconds: &seconds})
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := r.count()
+	var appErr *apperr.Error
+	if _, err := record(r.user, 9, 6, activity.Score{PartID: parts[1], Load: &kg}); !errors.As(err, &appErr) || appErr.Code != apperr.CodeWODAlreadyEntered || r.count() != before {
+		t.Errorf("another part on a second activity: %v, %d activities, want wod_already_entered and %d", err, r.count(), before)
+	}
+	if _, err := record(r.user, 11, 6, activity.Score{PartID: parts[0], TimeSeconds: &seconds}); !errors.As(err, &appErr) || appErr.Code != apperr.CodeScoreAlreadyEntered {
+		t.Errorf("the same part on a second activity: %v, want score_already_entered", err)
+	}
+	mate := r.newUser("mate")
+	var challengeID string
+	if err := r.pool.QueryRow(t.Context(), "SELECT w.challenge_id FROM wod_parts p JOIN wods w ON w.id = p.wod_id WHERE p.id = $1", parts[0]).Scan(&challengeID); err != nil {
+		t.Fatal(err)
+	}
+	r.join(challengeID, mate, "active")
+	if _, err := record(mate, 9, 6, activity.Score{PartID: parts[1], Load: &kg}); err != nil {
+		t.Errorf("the same WOD by another participant: %v", err)
+	}
+	if _, err := r.pool.Exec(t.Context(), "DELETE FROM wod_scores WHERE activity_id = $1", first.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := record(r.user, 10, 6, activity.Score{PartID: parts[1], Load: &kg}); err != nil {
+		t.Errorf("once the scores of the first activity are deleted: %v", err)
+	}
+
+	// Two records of a WOD at the same time, held at the lock of the
+	// activities of the user until both wait for it: one passes, the other
+	// is refused.
+	other := r.crossFit([3]int{2026, 6, 1}, 3, "active", "2026-06-10") // its WOD on 2026-06-10
+	hold, err := r.pool.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = hold.Rollback(context.Background()) }()
+	if _, err := hold.Exec(t.Context(), "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", "activities:"+r.user); err != nil {
+		t.Fatal(err)
+	}
+	errs := make(chan error, 2)
+	go func() {
+		_, err := record(r.user, 8, 8, activity.Score{PartID: other[0], TimeSeconds: &seconds})
+		errs <- err
+	}()
+	go func() { _, err := record(r.user, 9, 8, activity.Score{PartID: other[1], Load: &kg}); errs <- err }()
+	for deadline, waiting := time.Now().Add(10*time.Second), 0; waiting < 2; time.Sleep(10 * time.Millisecond) {
+		if err := r.pool.QueryRow(t.Context(), `SELECT count(*) FROM pg_stat_activity
+			WHERE datname = current_database() AND wait_event = 'advisory'`).Scan(&waiting); err != nil || time.Now().After(deadline) {
+			t.Fatalf("%d records wait for the lock, %v", waiting, err)
+		}
+	}
+	if err := hold.Commit(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	got := []error{<-errs, <-errs}
+	passed := slices.IndexFunc(got, func(err error) bool { return err == nil })
+	if passed < 0 || !errors.As(got[1-passed], &appErr) || appErr.Code != apperr.CodeWODAlreadyEntered {
+		t.Errorf("two records at the same time = %v, want one passed and one wod_already_entered", got)
 	}
 }
 

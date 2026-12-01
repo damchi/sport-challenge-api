@@ -1492,7 +1492,10 @@ paths:
             activity overlaps another of the user (`activity_overlap`), or
             the week of `started_at` is locked in a challenge where the
             activity counts, or was already locked when the user left a
-            challenge (`week_locked`).
+            challenge (`week_locked`), or a score is entered for a part of a
+            WOD the user already entered on another activity: a WOD is
+            entered once, all its parts on one activity
+            (`wod_already_entered`).
           content:
             application/json:
               schema:
@@ -3054,6 +3057,7 @@ components:
         - wod_day_taken
         - wod_scored
         - wod_not_found
+        - wod_already_entered
         - cursor_invalid
         - rate_limited
         - not_found
