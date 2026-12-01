@@ -195,6 +195,9 @@ func (f *fakeAccountUpdater) UpdateProfile(_ context.Context, actor auth.Actor, 
 	if c.LastName != nil {
 		fields = append(fields, "last_name="+*c.LastName)
 	}
+	if c.Division != nil {
+		fields = append(fields, "division="+*c.Division)
+	}
 	return f.ask("update "+strings.Join(fields, ","), actor, id, reason)
 }
 
@@ -225,6 +228,14 @@ func TestAdminUserChanges(t *testing.T) {
 			wantStatus: http.StatusOK, wantAsked: "update pseudo=null,first_name=Robert " + bobID + " Faute de frappe",
 		},
 		{
+			name: "update the division", method: http.MethodPatch, path: path, body: `{"reason": "Division manquante", "division": "women"}`,
+			wantStatus: http.StatusOK, wantAsked: "update division=women " + bobID + " Division manquante",
+		},
+		{
+			name: "update, an unknown division", method: http.MethodPatch, path: path, body: `{"reason": "Division manquante", "division": "mixed"}`,
+			wantStatus: http.StatusBadRequest,
+		},
+		{
 			name: "update, the language is the user's", method: http.MethodPatch, path: path, body: `{"reason": "Faute de frappe", "language": "en"}`,
 			wantStatus: http.StatusBadRequest,
 		},
@@ -237,14 +248,14 @@ func TestAdminUserChanges(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			accounts := &fakeAccountUpdater{}
-			repo := &fakeRepo{user: UserRow{ID: bobID, State: UserBlocked, CreatedAt: statsAt}}
+			repo := &fakeRepo{user: UserRow{ID: bobID, State: UserBlocked, CreatedAt: statsAt, Division: ptr("women")}}
 			h := NewHandler(NewService(repo, nil, clock.NewFake(statsAt), buildinfo.Info{}), nil, nil, nil, accounts)
 			rec, got := serveWith(t, h, adminToken, tt.method, tt.path, tt.body, io.Discard)
 			if rec.Code != tt.wantStatus || accounts.asked != tt.wantAsked {
 				t.Fatalf("got %d %v, asked %q, want %d and %q", rec.Code, got, accounts.asked, tt.wantStatus, tt.wantAsked)
 			}
 			// The account is answered as read after the change.
-			if tt.wantStatus == http.StatusOK && (got["id"] != bobID || got["state"] != "blocked" || repo.id != bobID) {
+			if tt.wantStatus == http.StatusOK && (got["id"] != bobID || got["state"] != "blocked" || got["division"] != "women" || repo.id != bobID) {
 				t.Fatalf("body %v, read %q, want the account read after the change", got, repo.id)
 			}
 		})

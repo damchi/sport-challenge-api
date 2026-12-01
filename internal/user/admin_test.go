@@ -85,11 +85,16 @@ func TestServiceAdminUpdateProfile(t *testing.T) {
 				New: map[string]any{"pseudo": nil, "first_name": "Maria"},
 			},
 		},
+		{
+			name: "division set on an account without one", actor: anAdmin, changes: ProfileChanges{Division: ptr("women")},
+			after: User{ID: "u-1", Pseudo: ptr("marie"), FirstName: ptr("Marie"), LastName: ptr("Curie"), Division: ptr("women")}, wantWritten: true,
+			want: AccountChange{Old: map[string]any{"division": nil}, New: map[string]any{"division": "women"}},
+		},
 		{name: "nothing changes", actor: anAdmin, after: before, wantWritten: true, want: noChange()},
 		{name: "not an admin", actor: notAnAdmin, changes: ProfileChanges{FirstName: ptr("Maria")}, wantCode: apperr.CodeNotFound, wantStatus: http.StatusNotFound},
 		{
-			name: "invalid names, the rules of PATCH /me", actor: anAdmin, changes: ProfileChanges{FirstName: ptr("M4rie"), Pseudo: ptr("é")},
-			wantCode: apperr.CodeValidationFailed, wantStatus: http.StatusBadRequest, wantFields: "first_name,pseudo",
+			name: "invalid fields, the rules of PATCH /me", actor: anAdmin, changes: ProfileChanges{FirstName: ptr("M4rie"), Pseudo: ptr("é"), Division: ptr("mixed")},
+			wantCode: apperr.CodeValidationFailed, wantStatus: http.StatusBadRequest, wantFields: "division,first_name,pseudo",
 		},
 		{
 			name: "pseudo taken", actor: anAdmin, changes: ProfileChanges{Pseudo: ptr("Pierre")}, repoErr: fmt.Errorf("update user: %w", errPseudoTaken),
@@ -103,10 +108,10 @@ func TestServiceAdminUpdateProfile(t *testing.T) {
 			changes := ProfileChanges{Pseudo: ptr("not-called")}
 			after := tt.after
 			repo := fakeRepository{user: before, updated: &after, lockErr: tt.lockErr, err: tt.repoErr, changes: &changes}
-			// A language in the request is the user's, and the division waits
-			// for SC-API-281: never written by an admin.
+			// A language in the request is the user's: never written by an
+			// admin.
 			input := tt.changes
-			input.Language, input.Division = ptr("en"), ptr("men")
+			input.Language = ptr("en")
 
 			got, err := NewService(repo, nil, nil, nil, clock.NewFake(adminNow), discard).AdminUpdateProfile(t.Context(), tt.actor, "u-1", input)
 
@@ -116,8 +121,11 @@ func TestServiceAdminUpdateProfile(t *testing.T) {
 			if (written != nil) != tt.wantWritten {
 				t.Fatalf("repository written = %v, want %v", written != nil, tt.wantWritten)
 			}
-			if written != nil && (written.Language != nil || written.Division != nil) {
-				t.Fatalf("language %v or division %v written, want both left to the user", written.Language, written.Division)
+			if written != nil && written.Language != nil {
+				t.Fatalf("language %v written, want it left to the user", *written.Language)
+			}
+			if written != nil && !reflect.DeepEqual(written.Division, tt.changes.Division) {
+				t.Fatalf("division %v written, want %v", written.Division, tt.changes.Division)
 			}
 			if tt.wantCode != "" {
 				wantCode(t, err, tt.wantCode, tt.wantStatus)

@@ -76,7 +76,7 @@ func TestAdminAccountCorrections(t *testing.T) {
 		exec(`INSERT INTO admin_actions (admin_id, created_at, action, target_type, target_id, old_value, new_value, reason)
 			VALUES ($1, $2, 'test.action', $3, $4, $5::jsonb, $6::jsonb, 'Earlier change')`, eve, recordNow.Add(-time.Hour), targetType, target, oldValue, newValue)
 	}
-	insertAction(bob, admin.TargetParticipant, `{"status": "abandoned", "email": "bob@example.com"}`, `{"status": "active"}`)
+	insertAction(bob, admin.TargetParticipant, `{"status": "abandoned", "email": "bob@example.com", "division": "men"}`, `{"status": "active"}`)
 	insertAction(carl, admin.TargetUser, `{"first_name": "Carl", "pseudo": "carl"}`, `{"first_name": "Carlos", "pseudo": null}`)
 	insertAction(dana, admin.TargetUser, `{"last_name": "Old"}`, `{"last_name": "New"}`)
 
@@ -128,15 +128,15 @@ func TestAdminAccountCorrections(t *testing.T) {
 
 	// The profile, with the rules of PATCH /me.
 	clk.Set(recordNow.Add(time.Minute))
-	robert := "Robert"
-	if err := accounts.UpdateProfile(ctx, adminActor, bob, user.ProfileChanges{FirstName: &robert, RemovePseudo: true}, "Typo in the name"); err != nil {
+	robert, women := "Robert", "women"
+	if err := accounts.UpdateProfile(ctx, adminActor, bob, user.ProfileChanges{FirstName: &robert, RemovePseudo: true, Division: &women}, "Typo in the name"); err != nil {
 		t.Fatal(err)
 	}
 	got := lines(bob)
 	if len(got) != 2 || got[1].Action != admin.ActionUserUpdate ||
-		!reflect.DeepEqual(got[1].OldValue, map[string]any{"first_name": "Test", "pseudo": "bob"}) ||
-		!reflect.DeepEqual(got[1].Values, map[string]any{"first_name": "Robert", "pseudo": nil}) {
-		t.Fatalf("journal of bob %+v, want the change of his names", got)
+		!reflect.DeepEqual(got[1].OldValue, map[string]any{"first_name": "Test", "pseudo": "bob", "division": nil}) ||
+		!reflect.DeepEqual(got[1].Values, map[string]any{"first_name": "Robert", "pseudo": nil, "division": "women"}) {
+		t.Fatalf("journal of bob %+v, want the change of his names and division", got)
 	}
 
 	// Blocked: his next login is refused; unblocked: served again.

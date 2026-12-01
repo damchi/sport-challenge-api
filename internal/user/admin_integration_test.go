@@ -45,6 +45,29 @@ func TestAdminAccountChangesFromTheDatabase(t *testing.T) {
 		t.Fatalf("profile %+v, %v, want the names changed, the pseudo kept", got, err)
 	}
 
+	// The division of an account without one: set on the account, never on
+	// its participations.
+	var challengeID, participation string
+	if err := pool.QueryRow(t.Context(), `INSERT INTO challenges (title, visibility, timezone, starts_at, ends_at, created_by)
+		VALUES ('C', 'public', 'UTC', $1, $2, $3) RETURNING id`, now, now.AddDate(0, 0, 14), bob.ID).Scan(&challengeID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(t.Context(), "INSERT INTO participants (challenge_id, user_id, joined_at, division) VALUES ($1, $2, $3, 'men')", challengeID, bob.ID, now); err != nil {
+		t.Fatal(err)
+	}
+	if err := inTx(func(ctx context.Context) (err error) {
+		change, err = s.AdminUpdateProfile(ctx, admin, bob.ID, ProfileChanges{Division: ptr("women")})
+		return err
+	}); err != nil || change.Old["division"] != nil || change.New["division"] != "women" || len(change.Old) != 1 {
+		t.Fatalf("change %+v, %v, want the division set", change, err)
+	}
+	if got, err := repo.GetByID(t.Context(), bob.ID); err != nil || got.Division == nil || *got.Division != "women" {
+		t.Fatalf("profile %+v, %v, want the division women", got, err)
+	}
+	if err := pool.QueryRow(t.Context(), "SELECT division FROM participants WHERE challenge_id = $1", challengeID).Scan(&participation); err != nil || participation != "men" {
+		t.Fatalf("participation division %q, %v, want men, as it was", participation, err)
+	}
+
 	// A pseudo taken, regardless of case: 409, nothing written.
 	err = inTx(func(ctx context.Context) error {
 		_, err := s.AdminUpdateProfile(ctx, admin, bob.ID, ProfileChanges{Pseudo: ptr("TAKEN"), FirstName: ptr("Bobby")})

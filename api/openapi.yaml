@@ -2170,10 +2170,11 @@ paths:
       summary: Change the profile of any account, for an admin
       description: |
         Admin only (404 `not_found` otherwise). Changes the pseudo, the first
-        name and the last name of an account with the rules of `PATCH /me`
-        (README §2.8, §2.12): an absent field is left unchanged, `pseudo:
-        null` removes the pseudo, a pseudo already taken, regardless of case,
-        answers 409. The language and the e-mail stay the user's. The change
+        name, the last name and the division of an account with the rules of
+        `PATCH /me` (README §2.8, §2.12): an absent field is left unchanged,
+        `pseudo: null` removes the pseudo, a pseudo already taken, regardless
+        of case, answers 409. The division of its participations stays as it
+        is. The language and the e-mail stay the user's. The change
         is recorded in the journal with its `reason` (the fields that
         change, before and after), in one transaction; its journal
         line names no challenge. The answer is the account after the change.
@@ -3365,6 +3366,8 @@ components:
           $ref: "#/components/schemas/PersonName"
         last_name:
           $ref: "#/components/schemas/PersonName"
+        division:
+          $ref: "#/components/schemas/Division"
     AdminChallengeRestore:
       type: object
       additionalProperties: false
@@ -3691,7 +3694,7 @@ components:
           description: Pass it as `cursor` for the next page; null on the last page.
     AdminUser:
       type: object
-      required: [id, pseudo, first_name, last_name, email, state, created_at, deleted_at, last_activity_at, challenge_count]
+      required: [id, pseudo, first_name, last_name, email, division, state, created_at, deleted_at, last_activity_at, challenge_count]
       additionalProperties: false
       description: An account as an admin sees it. A deleted account keeps only its identifier and dates.
       properties:
@@ -3718,6 +3721,14 @@ components:
             The e-mail of the access token, seen only by its owner and the
             admins (README §2.8); null when the token gave none, and once the
             account is deleted.
+        division:
+          type: string
+          nullable: true
+          allOf:
+            - $ref: "#/components/schemas/Division"
+          description: |
+            Null until the user or an admin chooses one, and once the account
+            is deleted; seen only by its owner and the admins (README §5.7).
         state:
           type: string
           enum: [active, blocked, deleted, auth0_deletion_pending]
