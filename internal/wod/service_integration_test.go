@@ -530,6 +530,7 @@ func TestRecordScores(t *testing.T) {
 	}
 	scored := create(t, svc, users["creator"], ids[0], "2026-03-06")
 	score(t, pool, users["participant"], scored.Parts[0].ID)
+	score(t, pool, users["creator"], w.Parts[0].ID) // scored by someone else: no conflict
 	timed := ScoreEntry{PartID: w.Parts[0].ID, ScoreDraft: ScoreDraft{Rx: true, TimeSeconds: ptr(300)}}
 	load := ScoreEntry{PartID: w.Parts[1].ID, ScoreDraft: ScoreDraft{Load: ptr(102.5)}}
 	refused := apperr.New(apperr.CodeWODPartUnavailable, nil)
@@ -587,10 +588,10 @@ func TestRecordScores(t *testing.T) {
 			}
 		})
 	}
-	// The valid scores only, as stored, beside the one scored before.
+	// The valid scores only, as stored, beside those scored before.
 	var rows string
 	if err := pool.QueryRow(t.Context(), `SELECT string_agg(concat_ws(' ', score_type, time_seconds, load_grams, rx), ', ' ORDER BY score_type)
-		FROM wod_scores WHERE wod_part_id <> $1`, scored.Parts[0].ID).Scan(&rows); err != nil || rows != "load 102500 f, time 300 t" {
+		FROM wod_scores WHERE wod_part_id <> $1`, scored.Parts[0].ID).Scan(&rows); err != nil || rows != "load 102500 f, time 300 t, time 300 t" {
 		t.Errorf("wod_scores = %q, %v", rows, err)
 	}
 }

@@ -41,8 +41,7 @@ func (f fakeChallenges) WithMembership(context.Context, string, string) (challen
 }
 
 type fakeRepository struct {
-	// repository gives the methods no route calls (the scores): unset, they
-	// panic.
+	// repository gives the score methods, no route calls them: unset, they panic.
 	repository
 	err  error
 	wods func() []WOD
