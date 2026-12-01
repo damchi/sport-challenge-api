@@ -273,6 +273,8 @@ func TestWeeks(t *testing.T) {
 		{name: "2 weeks", zone: "America/Toronto", start: [3]int{2026, 3, 2}, weeks: 2},
 		{name: "3 weeks across the fall back of November 1", zone: "America/Toronto", start: [3]int{2026, 10, 26}, weeks: 3},
 		{name: "52 weeks", zone: "America/Toronto", start: [3]int{2026, 3, 2}, weeks: 52},
+		{name: "1 week", zone: "America/Toronto", start: [3]int{2026, 3, 2}, weeks: 1},
+		{name: "1,000 weeks", zone: "America/Toronto", start: [3]int{2026, 3, 2}, weeks: 1000},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -314,6 +316,29 @@ func TestLockedWeeks(t *testing.T) {
 	}
 }
 
+// TestLockedWeeksOneWeek: a one-week challenge is judged once, at the lock
+// of its only week, never before.
+func TestLockedWeeksOneWeek(t *testing.T) {
+	w := window(t, "America/Toronto", [3]int{2026, 3, 2}, 1)
+	for _, tt := range []struct {
+		name string
+		now  time.Time
+		want int
+	}{
+		{name: "at the end: not locked yet", now: w.End},
+		{name: "just before the lock", now: w.WeekLocksAt(1).Add(-time.Nanosecond)},
+		{name: "at the lock", now: w.WeekLocksAt(1), want: 1},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			w := w
+			w.Now = tt.now
+			if got := w.LockedWeeks(); got != tt.want {
+				t.Fatalf("LockedWeeks() = %d, want %d", got, tt.want)
+			}
+		})
+	}
+}
+
 // TestWeekLocksAt checks that a week locks at 7 am, local time of the
 // challenge, on the first day of the next week (the day after the end for
 // the last one), whatever the time changes in between.
@@ -330,6 +355,7 @@ func TestWeekLocksAt(t *testing.T) {
 		{name: "Montreal, the week of the spring time change", zone: "America/Montreal", day: [3]int{2026, 3, 2}, weeks: 2, week: 1, want: "2026-03-09T11:00:00Z"},
 		{name: "Montreal, the week of the fall time change", zone: "America/Montreal", day: [3]int{2026, 10, 26}, weeks: 2, week: 1, want: "2026-11-02T12:00:00Z"},
 		{name: "the last week: the day after the end", zone: "America/Montreal", day: [3]int{2026, 1, 5}, weeks: 2, week: 2, want: "2026-01-19T12:00:00Z"},
+		{name: "a one-week challenge: week 1 is the last week", zone: "America/Montreal", day: [3]int{2026, 1, 5}, weeks: 1, week: 1, want: "2026-01-12T12:00:00Z"},
 		{name: "a week starting on a Thursday", zone: "Europe/Paris", day: [3]int{2026, 6, 4}, weeks: 3, week: 2, want: "2026-06-18T05:00:00Z"},
 		// Midnight is skipped on 2027-09-05 in Santiago: the week ends at
 		// 01:00, it still locks at 7 am that day.

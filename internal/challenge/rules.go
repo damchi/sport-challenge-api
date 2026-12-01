@@ -16,13 +16,15 @@ import (
 
 var errInvalidTimezone = errors.New("invalid time zone")
 
-// Limits of README §2.1 and of decisions D2 and D3.
+// Limits of README §2.1 and of decision D2.
 const (
-	minTitle            = 3
-	maxTitle            = 80
-	maxDescription      = 2000
-	minWeeks            = 2
-	maxWeeks            = 52
+	minTitle       = 3
+	maxTitle       = 80
+	maxDescription = 2000
+	minWeeks       = 1
+	// maxWeeks is a technical bound, not a product rule (README §2.1): the
+	// end stays within the dates of Go and PostgreSQL, the rankings bounded.
+	maxWeeks            = 1000
 	maxEliminationStep  = 100_000 // meters
 	minDistanceFactor   = 0.1
 	maxDistanceFactor   = 2
@@ -207,6 +209,9 @@ func validate(draft Draft, now time.Time, distanceSports map[string]bool, refere
 	noDistance := referenceMode == distanceNone
 	if noDistance {
 		fields = append(fields, withoutDistance(draft)...)
+	} else if draft.Elimination != nil && draft.Weeks == 1 {
+		// No week s+1 to compare week s with: no one could be eliminated.
+		fields = append(fields, "categories.elimination")
 	}
 	if (noDistance || !draft.usesFactors()) && draft.DistanceFactors != nil {
 		// No category uses them, or no distance at all: the field alone,

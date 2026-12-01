@@ -854,3 +854,20 @@ func withoutWeeks(t *testing.T, p payload, weeks int) payload {
 	}
 	return out
 }
+
+// A one-week challenge (README §2.1): its only week is its last, which the
+// finalization judges; close-weeks closes nothing, even once it is locked.
+func TestCloseWeeksOneWeek(t *testing.T) {
+	loc, err := time.LoadLocation("America/Toronto")
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := time.Date(2026, 3, 2, 0, 0, 0, 0, loc)
+	c := Challenge{ID: "c1", Timezone: "America/Toronto", StartsAt: start.UTC(), EndsAt: start.AddDate(0, 0, 7).UTC(), CategoryID: "cat1"}
+	lock := scoring.Window{Start: c.StartsAt, End: c.EndsAt, Location: loc}.WeekLocksAt(1)
+	repo := newFakeRepo(c)
+	got, err := NewService(repo, &fakeData{}, clock.NewFake(lock), discard()).CloseWeeks(t.Context())
+	if err != nil || got.Weeks != 0 || got.Eliminations != 0 || len(repo.closed["c1"]) != 0 {
+		t.Fatalf("CloseWeeks() = %+v, %v, closed %v; want nothing closed", got, err, repo.closed["c1"])
+	}
+}
