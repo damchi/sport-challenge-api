@@ -103,12 +103,15 @@ type Place struct {
 }
 
 // PageRequest is the part of the leaderboard asked for: Category alone when
-// set, the ranking Division of the WOD category alone when set too, and
-// with Limit > 0, the podium then Limit lines after it, from After
-// (nil for the first page). Limit 0 is every line, without podium.
+// set, the ranking Division of the WOD category alone when set too, the
+// rankings of Week of the WOD category instead of the general ones when set
+// (0 for the general ones), and with Limit > 0, the podium then Limit lines
+// after it, from After (nil for the first page). Limit 0 is every line,
+// without podium.
 type PageRequest struct {
 	Category string
 	Division string
+	Week     int
 	Limit    int
 	After    *Position
 }
@@ -119,15 +122,25 @@ type PageRequest struct {
 type Position struct {
 	Category string `json:"c"`
 	Division string `json:"d,omitempty"`
+	Week     int    `json:"w,omitempty"`
 	Offset   int    `json:"o"`
 	Version  string `json:"v"`
 }
 
 // Page is the part of a leaderboard asked for, in category order, computed
-// at ComputedAt.
+// at ComputedAt. Week is the week ranked, for the rankings of a week of the
+// WOD category (PageRequest.Week); nil for the general rankings.
 type Page struct {
 	ComputedAt time.Time
+	Week       *PageWeek
 	Categories []CategoryPage
+}
+
+// PageWeek is the week of the rankings of a Page: its number, and whether
+// it is locked; the points of a week not locked yet are provisional.
+type PageWeek struct {
+	Number int
+	Locked bool
 }
 
 // CategoryPage is a category of a Page: its podium (nil without a limit)
