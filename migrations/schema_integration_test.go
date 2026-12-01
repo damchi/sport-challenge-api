@@ -30,6 +30,8 @@ const (
 	otherInvitationID = "00000000-0000-0000-0000-0000000000a2"
 	// An activity of the fixture user.
 	activityID = "00000000-0000-0000-0000-0000000000ac"
+	// A WOD of the fixture challenge.
+	wodID = "00000000-0000-0000-0000-0000000000d1"
 )
 
 // fixture is a user and a two-week challenge the cases build on.
@@ -72,6 +74,21 @@ func invitationRow(id, tokenHash, expiresAt, revokedAt string) string {
 // recipientRow is the link of user to the invitation of invitationRow.
 func recipientRow(user string) string {
 	return `INSERT INTO invitation_recipients VALUES ('` + invitationID + `', '` + user + `', '2026-12-02Z');`
+}
+
+// wodRow is the insertion of a WOD of the fixture challenge, with SQL
+// expressions for its id, challenge, day, title, description and author.
+func wodRow(id, challenge, day, title, description, author string) string {
+	return `INSERT INTO wods (id, challenge_id, day, title, description, created_by) VALUES (` + id + `, '` + challenge + `', '` + day + `', ` + title + `, ` + description + `, '` + author + `');`
+}
+
+// wod is the WOD wodID of the fixture challenge, on its first day.
+const wod = `INSERT INTO wods (id, challenge_id, day, description, created_by) VALUES ('` + wodID + `', '` + challengeID + `', '2026-12-01', 'For time', '` + userID + `');`
+
+// partRow is the insertion of a part of the WOD wodID, with SQL expressions
+// for its position, description, score type, time cap and load unit.
+func partRow(position, description, scoreType, timeCap, loadUnit string) string {
+	return `INSERT INTO wod_parts (wod_id, position, description, score_type, time_cap_seconds, load_unit) VALUES ('` + wodID + `', ` + position + `, ` + description + `, ` + scoreType + `, ` + timeCap + `, ` + loadUnit + `);`
 }
 
 // TestConstraints runs each statement on the fixture, in a transaction rolled
@@ -129,7 +146,33 @@ func TestConstraints(t *testing.T) {
 
 		// cumulative elevation category (000017)
 		{name: "the 5 categories", sql: `INSERT INTO categories (challenge_id, type, position) VALUES ('` + challengeID + `', 'cumulative_time', 1), ('` + challengeID + `', 'cumulative_distance', 2), ('` + challengeID + `', 'elimination', 3), ('` + challengeID + `', 'points', 4), ('` + challengeID + `', 'cumulative_elevation', 5)`},
-		{name: "position 6", sql: `INSERT INTO categories (challenge_id, type, position) VALUES ('` + challengeID + `', 'cumulative_elevation', 6)`, constraint: "categories_position_check"},
+
+		// crossfit categories, wods and wod_parts (000029)
+		{name: "the crossfit categories", sql: `INSERT INTO categories (challenge_id, type, position) VALUES ('` + challengeID + `', 'attendance', 6), ('` + challengeID + `', 'wod', 7)`},
+		{name: "position 8", sql: `INSERT INTO categories (challenge_id, type, position) VALUES ('` + challengeID + `', 'wod', 8)`, constraint: "categories_position_check"},
+		{name: "wod with its bounds", sql: wodRow("DEFAULT", challengeID, "2026-12-01", "repeat('é', 80)", "repeat('é', 2000)", userID) + wodRow("DEFAULT", challengeID, "2026-12-02", "'A'", "'B'", userID)},
+		{name: "two wods the same day", sql: wod + wodRow("DEFAULT", challengeID, "2026-12-01", "NULL", "'Again'", userID), constraint: "wods_challenge_day_key"},
+		{name: "wods the same day in two challenges", sql: otherChallengeFixture + wod + wodRow("DEFAULT", otherChallengeID, "2026-12-01", "NULL", "'Again'", userID)},
+		{name: "empty wod title", sql: wodRow("DEFAULT", challengeID, "2026-12-01", "''", "'For time'", userID), constraint: "wods_title_check"},
+		{name: "wod title of 81 characters", sql: wodRow("DEFAULT", challengeID, "2026-12-01", "repeat('a', 81)", "'For time'", userID), constraint: "wods_title_check"},
+		{name: "empty wod description", sql: wodRow("DEFAULT", challengeID, "2026-12-01", "NULL", "''", userID), constraint: "wods_description_check"},
+		{name: "wod description of 2001 characters", sql: wodRow("DEFAULT", challengeID, "2026-12-01", "NULL", "repeat('a', 2001)", userID), constraint: "wods_description_check"},
+		{name: "wod of an unknown challenge", sql: wodRow("DEFAULT", deadID, "2026-12-01", "NULL", "'For time'", userID), constraint: "wods_challenge_id_fkey"},
+		{name: "wod by an unknown author", sql: wodRow("DEFAULT", challengeID, "2026-12-01", "NULL", "'For time'", deadID), constraint: "wods_created_by_fkey"},
+		{name: "parts of every score type", sql: wod + partRow("1", "'Fran'", "'time'", "14400", "NULL") + partRow("2", "'Cindy'", "'rounds_reps'", "NULL", "NULL") + partRow("3", "'Max'", "'reps'", "NULL", "NULL") + partRow("4", "'Row'", "'calories'", "NULL", "NULL") + partRow("5", "'Clean'", "'load'", "NULL", "'kg'") + partRow("6", "'Snatch'", "'load'", "NULL", "'lbs'") + partRow("7", "'Jump'", "'height_distance'", "NULL", "NULL") + partRow("10", "repeat('é', 2000)", "'time'", "1", "NULL")},
+		{name: "unknown score type", sql: wod + partRow("1", "'Run'", "'pace'", "NULL", "NULL"), constraint: "wod_parts_score_type_check"},
+		{name: "time cap on a part not for time", sql: wod + partRow("1", "'Max'", "'reps'", "600", "NULL"), constraint: "wod_parts_time_cap_by_score_type"},
+		{name: "time cap of 0", sql: wod + partRow("1", "'Fran'", "'time'", "0", "NULL"), constraint: "wod_parts_time_cap_seconds_check"},
+		{name: "time cap over 4 h", sql: wod + partRow("1", "'Fran'", "'time'", "14401", "NULL"), constraint: "wod_parts_time_cap_seconds_check"},
+		{name: "load without a unit", sql: wod + partRow("1", "'Clean'", "'load'", "NULL", "NULL"), constraint: "wod_parts_load_unit_by_score_type"},
+		{name: "unit on a part not for load", sql: wod + partRow("1", "'Max'", "'reps'", "NULL", "'kg'"), constraint: "wod_parts_load_unit_by_score_type"},
+		{name: "unknown load unit", sql: wod + partRow("1", "'Clean'", "'load'", "NULL", "'g'"), constraint: "wod_parts_load_unit_check"},
+		{name: "part 11", sql: wod + partRow("11", "'Max'", "'reps'", "NULL", "NULL"), constraint: "wod_parts_position_check"},
+		{name: "same part position twice", sql: wod + partRow("1", "'Max'", "'reps'", "NULL", "NULL") + partRow("1", "'Row'", "'calories'", "NULL", "NULL"), constraint: "wod_parts_wod_position_key"},
+		{name: "empty part description", sql: wod + partRow("1", "''", "'reps'", "NULL", "NULL"), constraint: "wod_parts_description_check"},
+		{name: "part description of 2001 characters", sql: wod + partRow("1", "repeat('a', 2001)", "'reps'", "NULL", "NULL"), constraint: "wod_parts_description_check"},
+		{name: "part of an unknown wod", sql: partRow("1", "'Max'", "'reps'", "NULL", "NULL"), constraint: "wod_parts_wod_id_fkey"},
+		{name: "deleting a wod with its parts", sql: wod + partRow("1", "'Max'", "'reps'", "NULL", "NULL") + `DELETE FROM wods WHERE id = '` + wodID + `'`},
 
 		// participants (000004)
 		{name: "active participant", sql: `INSERT INTO participants VALUES ('` + challengeID + `', '` + userID + `', 'active', '2026-12-02Z', NULL)`},
@@ -236,6 +279,8 @@ func TestConstraints(t *testing.T) {
 		// account are erased by the code, never by the database.
 		{name: "deleting a challenge with participants", sql: `INSERT INTO participants VALUES ('` + challengeID + `', '` + userID + `', 'active', '2026-12-02Z', NULL); DELETE FROM challenges WHERE id = '` + challengeID + `'`, constraint: "participants_challenge_id_fkey"},
 		{name: "deleting a user who created a challenge", sql: `DELETE FROM users WHERE id = '` + userID + `'`, constraint: "challenges_created_by_fkey"},
+		{name: "deleting a challenge with a wod", sql: wod + `DELETE FROM challenges WHERE id = '` + challengeID + `'`, constraint: "wods_challenge_id_fkey"},
+		{name: "deleting a user who published a wod", sql: `INSERT INTO users (id, auth_subject) VALUES ('` + otherUserID + `', 'schema|2');` + wodRow("DEFAULT", challengeID, "2026-12-01", "NULL", "'For time'", otherUserID) + `DELETE FROM users WHERE id = '` + otherUserID + `'`, constraint: "wods_created_by_fkey"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
