@@ -74,6 +74,8 @@ const (
 	// CodeWODPartScored refuses changing a scored part of a WOD but its
 	// description.
 	CodeWODPartScored Code = "wod_part_scored"
+	// CodeWODDayTaken refuses a second WOD on a day of a challenge.
+	CodeWODDayTaken Code = "wod_day_taken"
 	// CodeFieldNotEditable refuses a change to a field frozen at creation.
 	CodeFieldNotEditable Code = "field_not_editable"
 	// CodeChallengeNotFound also answers a private challenge the user may
@@ -155,6 +157,8 @@ func definitionOf(code Code) (definition, bool) {
 		return definition{http.StatusUnprocessableEntity, "WOD already scored"}, true
 	case CodeWODPartScored:
 		return definition{http.StatusUnprocessableEntity, "WOD part already scored"}, true
+	case CodeWODDayTaken:
+		return definition{http.StatusConflict, "A WOD already on this day"}, true
 	case CodeFieldNotEditable:
 		return definition{http.StatusUnprocessableEntity, "Field not editable"}, true
 	case CodeChallengeNotFound:
