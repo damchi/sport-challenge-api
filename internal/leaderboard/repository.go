@@ -365,7 +365,7 @@ func (r *Repository) WODsOf(ctx context.Context, scopes []Scope) (map[string][]s
 		if row.WodID != lastWOD {
 			// A date reads as its midnight in UTC: only its date counts.
 			day := row.Day.UTC()
-			workouts = append(workouts, scoring.Workout{Day: scoring.StartOfDay(day.Year(), day.Month(), day.Day(), locations[row.ChallengeID])})
+			workouts = append(workouts, scoring.Workout{ID: row.WodID, Day: scoring.StartOfDay(day.Year(), day.Month(), day.Day(), locations[row.ChallengeID])})
 			lastWOD = row.WodID
 		}
 		wo := &workouts[len(workouts)-1]

@@ -138,6 +138,7 @@ type WOD struct {
 // instant, and its parts with the scores that count, those of users who are
 // not participants ignored.
 type Workout struct {
+	ID    string
 	Day   time.Time
 	Parts []WODPart
 }
@@ -235,14 +236,10 @@ func (c WOD) Breakdown(w Window, participants []Participant) map[string]map[stri
 			}
 		}
 		for j, part := range parts[n] {
-			scores := make([]PartScore, 0, len(part.Scores))
-			index := make(map[string]int, len(part.Scores))
-			for _, s := range part.Scores {
-				if d, ok := division[s.UserID]; ok {
-					s.Division = d
-					index[s.UserID] = len(scores)
-					scores = append(scores, s)
-				}
+			scores := counted(part, division)
+			index := make(map[string]int, len(scores))
+			for i, s := range scores {
+				index[s.UserID] = i
 			}
 			pr := RankWODPart(part.ScoreType, scores)
 			for k, lines := range [...][]PartLine{pr.Men, pr.Women, pr.Scratch} {
@@ -256,4 +253,50 @@ func (c WOD) Breakdown(w Window, participants []Participant) map[string]map[stri
 		}
 	}
 	return out
+}
+
+// Part ranks part partID of workout wodID as Breakdown does in the week of
+// the workout: among the participants ranked in it, each in their division
+// and in the scratch, with the score of each user ranked. It reports false
+// for a part not in that workout, and for a workout outside the window or in
+// a week not started at Now, which ranks nobody yet.
+func (c WOD) Part(w Window, participants []Participant, wodID, partID string) (PartRankings, map[string]PartScore, bool) {
+	for _, wo := range c.Workouts {
+		if wo.ID != wodID {
+			continue
+		}
+		n := w.WeekOf(wo.Day)
+		if n <= 0 || n > startedWeeks(w) {
+			return PartRankings{}, nil, false
+		}
+		for _, part := range wo.Parts {
+			if part.ID != partID {
+				continue
+			}
+			division := make(map[string]string, len(participants))
+			for _, i := range rankedIn(w, n, participants, nil) {
+				division[participants[i].UserID] = participants[i].Division
+			}
+			scores := counted(part, division)
+			byUser := make(map[string]PartScore, len(scores))
+			for _, s := range scores {
+				byUser[s.UserID] = s
+			}
+			return RankWODPart(part.ScoreType, scores), byUser, true
+		}
+	}
+	return PartRankings{}, nil, false
+}
+
+// counted keeps the scores of part whose user is in division (the
+// participants ranked in its week), each with their division.
+func counted(part WODPart, division map[string]string) []PartScore {
+	scores := make([]PartScore, 0, len(part.Scores))
+	for _, s := range part.Scores {
+		if d, ok := division[s.UserID]; ok {
+			s.Division = d
+			scores = append(scores, s)
+		}
+	}
+	return scores
 }
