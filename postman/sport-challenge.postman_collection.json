@@ -134,7 +134,11 @@
         {"name": "DELETE /participants/{B}", "request": {"method": "DELETE", "url": "{{baseUrl}}/api/v1/challenges/{{thirdChallengeId}}/participants/{{otherUserId}}"},
           "event": [{"listen": "test", "script": {"exec": ["pm.test('204, B excluded', () => pm.response.to.have.status(204));"]}}]},
         {"name": "POST /join after exclusion (B): 422", "request": {"method": "POST", "url": "{{baseUrl}}/api/v1/challenges/{{thirdChallengeId}}/join", "auth": {"type": "bearer", "bearer": [{"key": "token", "value": "{{otherToken}}", "type": "string"}]}},
-          "event": [{"listen": "test", "script": {"exec": ["pm.test('422 participation_abandoned', () => { pm.response.to.have.status(422); const e = pm.response.json().error; pm.expect(e.code).to.eql('participation_abandoned'); pm.expect(e.message).to.be.a('string'); });"]}}]}
+          "event": [{"listen": "test", "script": {"exec": ["pm.test('422 participation_abandoned', () => { pm.response.to.have.status(422); const e = pm.response.json().error; pm.expect(e.code).to.eql('participation_abandoned'); pm.expect(e.message).to.be.a('string'); });"]}}]},
+        {"name": "POST /wods outside a CrossFit challenge: 422", "request": {"method": "POST", "url": "{{baseUrl}}/api/v1/challenges/{{challengeId}}/wods", "body": {"mode": "raw", "raw": "{\"day\": \"2026-12-07\", \"description\": \"Fran\", \"parts\": [{\"description\": \"21-15-9\", \"score_type\": \"time\"}]}"}, "header": [{"key": "Content-Type", "value": "application/json"}]},
+          "event": [{"listen": "test", "script": {"exec": ["pm.test('422 not_crossfit_challenge', () => { pm.response.to.have.status(422); pm.expect(pm.response.json().error.code).to.eql('not_crossfit_challenge'); });"]}}]},
+        {"name": "POST /wods by B (not a creator): 403", "request": {"method": "POST", "url": "{{baseUrl}}/api/v1/challenges/{{challengeId}}/wods", "body": {"mode": "raw", "raw": "{\"day\": \"2026-12-07\", \"description\": \"Fran\", \"parts\": [{\"description\": \"21-15-9\", \"score_type\": \"time\"}]}"}, "header": [{"key": "Content-Type", "value": "application/json"}], "auth": {"type": "bearer", "bearer": [{"key": "token", "value": "{{otherToken}}", "type": "string"}]}},
+          "event": [{"listen": "test", "script": {"exec": ["pm.test('403 forbidden', () => { pm.response.to.have.status(403); pm.expect(pm.response.json().error.code).to.eql('forbidden'); });"]}}]}
       ]
     },
     {

@@ -41,6 +41,8 @@ tags:
     description: Activities of the user, entered once and counted in every challenge where they belong.
   - name: invitations
     description: Invitation links to a challenge, reusable until the end of week 1.
+  - name: wods
+    description: WODs of a CrossFit challenge.
   - name: admin
     description: |
       Administration of the app (README §2.12), for the accounts with the
@@ -1175,6 +1177,58 @@ paths:
           $ref: "#/components/responses/ChallengeNotFound"
         "422":
           description: Registration closed after week 1 (`registration_closed`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /api/v1/challenges/{challengeId}/wods:
+    post:
+      operationId: createWod
+      summary: Publish a WOD
+      description: |
+        Adds a WOD to a CrossFit challenge (README §2.5). Creators only, even
+        after abandoning; one WOD per local day of the challenge.
+      tags: [wods]
+      parameters:
+        - name: challengeId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WODCreate"
+      responses:
+        "201":
+          description: The WOD, with its parts in order.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WOD"
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/ChallengeNotFound"
+        "409":
+          description: The challenge already has a WOD that day (`wod_day_taken`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "422":
+          description: Not a CrossFit challenge (`not_crossfit_challenge`), or the week of the day is locked (`week_locked`).
           content:
             application/json:
               schema:
@@ -2898,6 +2952,8 @@ components:
         - elevation_not_allowed
         - week_locked
         - activity_overlap
+        - not_crossfit_challenge
+        - wod_day_taken
         - cursor_invalid
         - rate_limited
         - not_found
@@ -4167,6 +4223,94 @@ components:
             Whether an activity of this sport may have an elevation gain
             (`elevation_gain_meters`), with a distance; always false for a
             sport without distance.
+    WODCreate:
+      type: object
+      required: [day, description, parts]
+      additionalProperties: false
+      properties:
+        day:
+          type: string
+          format: date
+          description: Local day of the challenge, before its start included.
+        title:
+          type: string
+          nullable: true
+          description: Optional, 80 characters at most once trimmed (checked by the service).
+        description:
+          $ref: "#/components/schemas/WODText"
+        parts:
+          type: array
+          minItems: 1
+          maxItems: 10
+          items:
+            $ref: "#/components/schemas/WODPartCreate"
+    WODPartCreate:
+      type: object
+      required: [description, score_type]
+      additionalProperties: false
+      properties:
+        description:
+          $ref: "#/components/schemas/WODText"
+        score_type:
+          $ref: "#/components/schemas/ScoreType"
+        time_cap_seconds:
+          type: integer
+          description: Optional, 1 to 14400, for a part scored for `time` only.
+        load_unit:
+          $ref: "#/components/schemas/LoadUnit"
+    WODText:
+      type: string
+      description: Something visible, 2000 characters at most, no hidden character but line breaks and tabs (checked by the service).
+    ScoreType:
+      type: string
+      enum: [time, rounds_reps, reps, calories, load, height_distance]
+    LoadUnit:
+      type: string
+      enum: [kg, lbs]
+      description: Required for a part scored for `load`, refused otherwise.
+    WOD:
+      type: object
+      required: [id, day, title, description, parts]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        day:
+          type: string
+          format: date
+        title:
+          type: string
+          nullable: true
+        description:
+          type: string
+        parts:
+          type: array
+          items:
+            $ref: "#/components/schemas/WODPart"
+    WODPart:
+      type: object
+      required: [id, position, description, score_type, time_cap_seconds, load_unit]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+        position:
+          type: integer
+          minimum: 1
+        description:
+          type: string
+        score_type:
+          $ref: "#/components/schemas/ScoreType"
+        time_cap_seconds:
+          type: integer
+          nullable: true
+        load_unit:
+          type: string
+          nullable: true
+          allOf:
+            - $ref: "#/components/schemas/LoadUnit"
     ChallengeCreate:
       type: object
       required: [title, visibility, timezone, start_date, weeks]

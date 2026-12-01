@@ -20,6 +20,7 @@ import (
 	"github.com/damchi/sport-challenge-api/internal/platform/httpx"
 	"github.com/damchi/sport-challenge-api/internal/sport"
 	"github.com/damchi/sport-challenge-api/internal/user"
+	"github.com/damchi/sport-challenge-api/internal/wod"
 )
 
 // server gathers the handlers of every operation of the contract.
@@ -31,6 +32,7 @@ type server struct {
 	activityHandler
 	leaderboardHandler
 	invitationHandler
+	wodHandler
 	adminHandler
 }
 
@@ -45,6 +47,7 @@ type (
 
 	leaderboardHandler = *leaderboard.Handler
 	invitationHandler  = *invitation.Handler
+	wodHandler         = *wod.Handler
 	adminHandler       = *admin.Handler
 )
 

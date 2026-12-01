@@ -1,0 +1,69 @@
+package wod
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"github.com/google/uuid"
+	openapi_types "github.com/oapi-codegen/runtime/types"
+
+	"github.com/damchi/sport-challenge-api/internal/api"
+	"github.com/damchi/sport-challenge-api/internal/platform/apperr"
+	"github.com/damchi/sport-challenge-api/internal/platform/auth"
+)
+
+// Handler implements the WOD operations of the API contract.
+type Handler struct {
+	service *Service
+}
+
+// NewHandler returns a Handler on service.
+func NewHandler(service *Service) *Handler {
+	return &Handler{service: service}
+}
+
+// CreateWod publishes a WOD in a challenge on behalf of the authenticated
+// user. The contract requires the body: the validator refuses a request
+// without one before this handler runs.
+func (h *Handler) CreateWod(ctx context.Context, req api.CreateWodRequestObject) (api.CreateWodResponseObject, error) {
+	actorID, ok := auth.UserID(ctx)
+	if !ok {
+		return nil, apperr.New(apperr.CodeUnauthenticated, nil)
+	}
+	b := req.Body
+	draft := Draft{Day: b.Day.String(), Title: b.Title, Description: b.Description}
+	for _, p := range b.Parts {
+		draft.Parts = append(draft.Parts, PartDraft{Description: p.Description, ScoreType: string(p.ScoreType), TimeCapSeconds: p.TimeCapSeconds, LoadUnit: (*string)(p.LoadUnit)})
+	}
+	w, err := h.service.Create(ctx, actorID, req.ChallengeId.String(), draft)
+	if err != nil {
+		return nil, err
+	}
+	out, err := toAPI(w)
+	if err != nil {
+		return nil, err
+	}
+	return api.CreateWod201JSONResponse(out), nil
+}
+
+// toAPI gives w in the shape of the contract.
+func toAPI(w WOD) (api.WOD, error) {
+	id, err := uuid.Parse(w.ID)
+	if err != nil {
+		return api.WOD{}, fmt.Errorf("wod id %q: %w", w.ID, err)
+	}
+	day, err := time.Parse(time.DateOnly, w.Day)
+	if err != nil {
+		return api.WOD{}, fmt.Errorf("wod day %q: %w", w.Day, err)
+	}
+	out := api.WOD{Id: id, Day: openapi_types.Date{Time: day}, Title: w.Title, Description: w.Description, Parts: []api.WODPart{}}
+	for _, p := range w.Parts {
+		partID, err := uuid.Parse(p.ID)
+		if err != nil {
+			return api.WOD{}, fmt.Errorf("wod part id %q: %w", p.ID, err)
+		}
+		out.Parts = append(out.Parts, api.WODPart{Id: partID, Position: p.Position, Description: p.Description, ScoreType: api.ScoreType(p.ScoreType), TimeCapSeconds: p.TimeCapSeconds, LoadUnit: (*api.LoadUnit)(p.LoadUnit)})
+	}
+	return out, nil
+}

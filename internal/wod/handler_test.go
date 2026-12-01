@@ -1,0 +1,150 @@
+package wod
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/damchi/sport-challenge-api/internal/api"
+	"github.com/damchi/sport-challenge-api/internal/api/apitest"
+	"github.com/damchi/sport-challenge-api/internal/challenge"
+	"github.com/damchi/sport-challenge-api/internal/platform/apperr"
+	"github.com/damchi/sport-challenge-api/internal/platform/auth"
+	"github.com/damchi/sport-challenge-api/internal/platform/clock"
+	"github.com/damchi/sport-challenge-api/internal/platform/httpx"
+)
+
+const challengeID = "8f14e45f-ceea-467a-9a36-dedd4bea2543"
+
+type acceptingVerifier struct{}
+
+func (acceptingVerifier) Verify(context.Context, string) (auth.Claims, error) {
+	return auth.Claims{Subject: "email|123"}, nil
+}
+
+type fakeChallenges struct {
+	c   challenge.Challenge
+	m   challenge.Membership
+	err error
+}
+
+func (f fakeChallenges) WithMembership(context.Context, string, string) (challenge.Challenge, challenge.Membership, error) {
+	return f.c, f.m, f.err
+}
+
+type fakeRepository struct{ err error }
+
+func (f fakeRepository) Create(_ context.Context, w WOD) (WOD, error) {
+	w.ID = "c4ca4238-a0b9-4382-8dcc-509a6f75849b"
+	for i := range w.Parts {
+		w.Parts[i].ID = fmt.Sprintf("c81e728d-9d4c-4f63-ae5b-0c0b6b9b6c0%d", i)
+	}
+	return w, f.err
+}
+
+type wodsOnly struct {
+	*Handler
+	apitest.Others
+}
+
+// serve serves a request as cmd/api does (authentication, contract
+// validation, handler) and checks the response against the contract.
+func serve(t *testing.T, svc *Service, body string, authenticated bool) (int, apperr.Code, string) {
+	t.Helper()
+	logger := slog.New(slog.NewJSONHandler(io.Discard, nil))
+	spec, err := api.GetSpec()
+	if err != nil {
+		t.Fatal(err)
+	}
+	validate, err := httpx.RequestValidator(spec, logger, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := httpx.NewRouter(logger)
+	r.Use(auth.Protect(nil, auth.Authenticate(acceptingVerifier{}, logger),
+		auth.CurrentUser(func(context.Context, auth.Claims, string) (string, error) { return "u-1", nil }, logger)))
+	api.RegisterHandlersWithOptions(r, api.NewStrictHandlerWithOptions(wodsOnly{Handler: NewHandler(svc)}, nil, api.StrictGinServerOptions{
+		RequestErrorHandlerFunc: httpx.BadRequestHandler(logger, nil), HandlerErrorFunc: httpx.ErrorHandler(logger), ResponseErrorHandlerFunc: httpx.ErrorHandler(logger),
+	}), api.GinServerOptions{ErrorHandler: httpx.InvalidParamHandler(logger, nil), Middlewares: []api.MiddlewareFunc{api.MiddlewareFunc(validate)}})
+
+	target := "/api/v1/challenges/" + challengeID + "/wods"
+	newRequest := func() *http.Request {
+		req := httptest.NewRequest(http.MethodPost, target, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		return req
+	}
+	req := newRequest()
+	if authenticated {
+		req.Header.Set("Authorization", "Bearer some.access.token")
+	}
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	apitest.ValidateResponse(t, newRequest(), rec)
+	var out struct {
+		Error struct{ Code apperr.Code } `json:"error"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatalf("body is not JSON: %s", rec.Body)
+	}
+	return rec.Code, out.Error.Code, rec.Body.String()
+}
+
+func TestCreateWod(t *testing.T) {
+	toronto, err := time.LoadLocation("America/Toronto")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A CrossFit challenge of 2 weeks from Monday 2026-06-08, read on the
+	// Wednesday of week 2: week 1 is locked.
+	start := time.Date(2026, 6, 8, 0, 0, 0, 0, toronto)
+	crossFit := challenge.Challenge{ID: challengeID, Visibility: challenge.VisibilityPrivate, ReferenceSport: "crossfit", Timezone: "America/Toronto", StartsAt: start, EndsAt: start.AddDate(0, 0, 14)}
+	running := crossFit
+	running.ReferenceSport = "run"
+	creator := challenge.Membership{Creator: true, Participant: challenge.ParticipantActive}
+	const valid = `{"day": "2026-06-17", "title": "Fran", "description": "21-15-9", "parts": [{"description": "Thrusters, pull-ups", "score_type": "time", "time_cap_seconds": 600}, {"description": "Max deadlift", "score_type": "load", "load_unit": "kg"}]}`
+	const created = `{"day":"2026-06-17","description":"21-15-9","id":"c4ca4238-a0b9-4382-8dcc-509a6f75849b","parts":[{"description":"Thrusters, pull-ups","id":"c81e728d-9d4c-4f63-ae5b-0c0b6b9b6c00","load_unit":null,"position":1,"score_type":"time","time_cap_seconds":600},{"description":"Max deadlift","id":"c81e728d-9d4c-4f63-ae5b-0c0b6b9b6c01","load_unit":"kg","position":2,"score_type":"load","time_cap_seconds":null}],"title":%s}`
+	tests := []struct {
+		name          string
+		challenges    fakeChallenges
+		repo          fakeRepository
+		body          string
+		unauthorized  bool
+		wantStatus    int
+		wantErrorCode apperr.Code
+		wantBody      string
+	}{
+		{name: "a creator", challenges: fakeChallenges{c: crossFit, m: creator}, body: valid, wantStatus: http.StatusCreated, wantBody: fmt.Sprintf(created, `"Fran"`)},
+		{name: "no title", challenges: fakeChallenges{c: crossFit, m: creator}, body: strings.Replace(valid, `"title": "Fran", `, "", 1), wantStatus: http.StatusCreated, wantBody: fmt.Sprintf(created, "null")},
+		{name: "time cap of a part for reps", challenges: fakeChallenges{c: crossFit, m: creator}, body: strings.Replace(valid, `"score_type": "time"`, `"score_type": "reps"`, 1), wantStatus: http.StatusBadRequest, wantErrorCode: apperr.CodeValidationFailed},
+		{name: "a creator who abandoned", challenges: fakeChallenges{c: crossFit, m: challenge.Membership{Creator: true, Participant: challenge.ParticipantAbandoned}}, body: valid, wantStatus: http.StatusCreated, wantBody: fmt.Sprintf(created, `"Fran"`)},
+		{name: "an outsider of a private challenge", challenges: fakeChallenges{c: crossFit}, body: valid, wantStatus: http.StatusNotFound, wantErrorCode: apperr.CodeChallengeNotFound},
+		{name: "storage error", challenges: fakeChallenges{c: crossFit, m: creator}, repo: fakeRepository{err: errors.New("connection reset")}, body: valid, wantStatus: http.StatusInternalServerError, wantErrorCode: apperr.CodeInternal},
+		{name: "a participant", challenges: fakeChallenges{c: crossFit, m: challenge.Membership{Participant: challenge.ParticipantActive}}, body: valid, wantStatus: http.StatusForbidden, wantErrorCode: apperr.CodeForbidden},
+		{name: "unknown challenge", challenges: fakeChallenges{err: apperr.New(apperr.CodeChallengeNotFound, nil)}, body: valid, wantStatus: http.StatusNotFound, wantErrorCode: apperr.CodeChallengeNotFound},
+		{name: "day taken", challenges: fakeChallenges{c: crossFit, m: creator}, repo: fakeRepository{err: errDayTaken}, body: valid, wantStatus: http.StatusConflict, wantErrorCode: apperr.CodeWODDayTaken},
+		{name: "not a crossfit challenge", challenges: fakeChallenges{c: running, m: creator}, body: valid, wantStatus: http.StatusUnprocessableEntity, wantErrorCode: apperr.CodeNotCrossFitChallenge},
+		{name: "week locked", challenges: fakeChallenges{c: crossFit, m: creator}, body: strings.Replace(valid, "2026-06-17", "2026-06-10", 1), wantStatus: http.StatusUnprocessableEntity, wantErrorCode: apperr.CodeWeekLocked},
+		{name: "no part", challenges: fakeChallenges{c: crossFit, m: creator}, body: `{"day": "2026-06-17", "description": "Rest", "parts": []}`, wantStatus: http.StatusBadRequest, wantErrorCode: apperr.CodeValidationFailed},
+		{name: "not authenticated", body: valid, unauthorized: true, wantStatus: http.StatusUnauthorized, wantErrorCode: apperr.CodeUnauthenticated},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			svc := NewService(tt.challenges, tt.repo, clock.NewFake(time.Date(2026, 6, 17, 16, 0, 0, 0, time.UTC)))
+			status, code, body := serve(t, svc, tt.body, !tt.unauthorized)
+			if status != tt.wantStatus || code != tt.wantErrorCode {
+				t.Fatalf("got %d %q, want %d %q", status, code, tt.wantStatus, tt.wantErrorCode)
+			}
+			if tt.wantBody != "" && strings.TrimSpace(body) != tt.wantBody {
+				t.Fatalf("body %s, want %s", body, tt.wantBody)
+			}
+		})
+	}
+}
