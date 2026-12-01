@@ -285,6 +285,8 @@ type UserRow struct {
 	FirstName *string
 	LastName  *string
 	Email     *string
+	// Division is men or women, nil until chosen (README §2.8).
+	Division  *string
 	State     string
 	CreatedAt time.Time
 	DeletedAt *time.Time

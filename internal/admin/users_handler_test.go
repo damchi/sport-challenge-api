@@ -73,7 +73,7 @@ func TestSearchAdminUsers(t *testing.T) {
 	lastActivity := listAt.Add(-2 * time.Hour)
 	repo := &fakeRepo{users: []UserRow{
 		{
-			ID: annID, Pseudo: ptr("ann_1"), FirstName: ptr("Ann"), LastName: ptr("Lee"), Email: ptr(annEmail),
+			ID: annID, Pseudo: ptr("ann_1"), FirstName: ptr("Ann"), LastName: ptr("Lee"), Email: ptr(annEmail), Division: ptr("women"),
 			State: UserActive, CreatedAt: listAt.Add(-time.Minute), LastActivityAt: &lastActivity, ChallengeCount: 2,
 		},
 		{ID: bobID, State: UserAuth0DeletionPending, CreatedAt: listAt.Add(-2 * time.Minute), DeletedAt: &deleted},
@@ -89,7 +89,7 @@ func TestSearchAdminUsers(t *testing.T) {
 	}
 	sameJSON(t, got, map[string]any{
 		"items": []any{map[string]any{
-			"id": annID, "pseudo": "ann_1", "first_name": "Ann", "last_name": "Lee", "email": annEmail,
+			"id": annID, "pseudo": "ann_1", "first_name": "Ann", "last_name": "Lee", "email": annEmail, "division": "women",
 			"state": "active", "created_at": "2026-11-23T15:29:00Z", "deleted_at": nil,
 			"last_activity_at": "2026-11-23T13:30:00Z", "challenge_count": 2.0,
 		}},
@@ -134,7 +134,7 @@ func TestGetAdminUser(t *testing.T) {
 		t.Fatalf("status = %d (asked %q), body %s", rec.Code, repo.id, rec.Body.String())
 	}
 	sameJSON(t, got, map[string]any{
-		"id": annID, "pseudo": nil, "first_name": nil, "last_name": nil, "email": nil,
+		"id": annID, "pseudo": nil, "first_name": nil, "last_name": nil, "email": nil, "division": nil,
 		"state": "deleted", "created_at": "2026-11-23T15:29:00Z", "deleted_at": "2026-11-23T14:30:00Z",
 		"last_activity_at": nil, "challenge_count": 0.0,
 	})

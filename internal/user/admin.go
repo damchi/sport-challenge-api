@@ -26,12 +26,14 @@ type AccountChange struct {
 	New map[string]any
 }
 
-// The journal fields of an account. The profile ones (pseudo and names)
-// are erased from the journal with the account (admin.Journal.EraseUser).
+// The journal fields of an account. The profile ones (pseudo, names and
+// division) are erased from the journal with the account
+// (admin.Journal.EraseUser).
 const (
 	journalPseudo    = "pseudo"
 	journalFirstName = "first_name"
 	journalLastName  = "last_name"
+	journalDivision  = "division"
 	journalBlockedAt = "blocked_at"
 )
 
@@ -49,17 +51,16 @@ type Deletion struct {
 	subject string
 }
 
-// AdminUpdateProfile changes the pseudo (or removes it) and the names of
-// account id, with the rules of UpdateProfile: 400 validation_failed for an
-// invalid field, 409 validation_failed for a pseudo already taken. The
-// language stays the user's: changes.Language is ignored; so is
-// changes.Division, which the admin changes, with its journal, from
-// SC-API-281 on.
+// AdminUpdateProfile changes the pseudo (or removes it), the names and the
+// division of account id, with the rules of UpdateProfile: 400
+// validation_failed for an invalid field, 409 validation_failed for a pseudo
+// already taken. The division of its participations stays as it is. The
+// language stays the user's: changes.Language is ignored.
 func (s *Service) AdminUpdateProfile(ctx context.Context, actor auth.Actor, id string, changes ProfileChanges) (AccountChange, error) {
 	if err := adminRefusal(actor); err != nil {
 		return AccountChange{}, err
 	}
-	changes.Language, changes.Division = nil, nil
+	changes.Language = nil
 	if fields := invalidProfileFields(changes); len(fields) > 0 {
 		return AccountChange{}, apperr.InvalidFields(nil, fields...)
 	}
@@ -90,6 +91,7 @@ func profileChange(before, after User) AccountChange {
 		{journalPseudo, before.Pseudo, after.Pseudo},
 		{journalFirstName, before.FirstName, after.FirstName},
 		{journalLastName, before.LastName, after.LastName},
+		{journalDivision, before.Division, after.Division},
 	} {
 		if value(f.before) != value(f.after) {
 			c.Old[f.name], c.New[f.name] = value(f.before), value(f.after)

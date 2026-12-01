@@ -273,7 +273,7 @@ func (r *Repository) Challenge(ctx context.Context, id string) (ChallengeData, e
 // pending_auth0_deletions holds its row (removed once Auth0 deleted the
 // identity), deleted after. Its challenges are those it joined or creates,
 // deleted ones included (ListUserChallenges).
-const userColumns = `u.id, u.pseudo, u.first_name, u.last_name, u.email, u.created_at, u.anonymized_at AS deleted_at,
+const userColumns = `u.id, u.pseudo, u.first_name, u.last_name, u.email, u.division, u.created_at, u.anonymized_at AS deleted_at,
 	CASE WHEN u.anonymized_at IS NULL AND u.blocked_at IS NOT NULL THEN 'blocked'
 		WHEN u.anonymized_at IS NULL THEN 'active'
 		WHEN EXISTS (SELECT 1 FROM pending_auth0_deletions d WHERE d.user_id = u.id) THEN 'auth0_deletion_pending'

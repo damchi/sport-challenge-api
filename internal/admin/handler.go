@@ -654,6 +654,15 @@ func utc(t *time.Time) *time.Time {
 	return &u
 }
 
+// division gives an optional division in the shape of the contract.
+func division(d *string) *api.Division {
+	if d == nil {
+		return nil
+	}
+	out := api.Division(*d)
+	return &out
+}
+
 // ListAdminUsers answers a page of every account, deleted ones included,
 // with their e-mail.
 func (h *Handler) ListAdminUsers(ctx context.Context, req api.ListAdminUsersRequestObject) (api.ListAdminUsersResponseObject, error) {
@@ -717,8 +726,8 @@ func (h *Handler) GetAdminUser(ctx context.Context, req api.GetAdminUserRequestO
 	return api.GetAdminUser200JSONResponse(out), nil
 }
 
-// UpdateAdminUser changes the pseudo and the names of any account, then
-// answers it.
+// UpdateAdminUser changes the pseudo, the names and the division of any
+// account, then answers it.
 func (h *Handler) UpdateAdminUser(ctx context.Context, req api.UpdateAdminUserRequestObject) (api.UpdateAdminUserResponseObject, error) {
 	actor, ok := auth.ActorFrom(ctx)
 	if !ok {
@@ -732,6 +741,10 @@ func (h *Handler) UpdateAdminUser(ctx context.Context, req api.UpdateAdminUserRe
 		b = &api.AdminUserUpdate{}
 	}
 	changes := user.ProfileChanges{FirstName: b.FirstName, LastName: b.LastName}
+	if b.Division != nil {
+		d := string(*b.Division)
+		changes.Division = &d
+	}
 	if b.Pseudo.IsSpecified() {
 		if b.Pseudo.IsNull() {
 			changes.RemovePseudo = true
@@ -927,6 +940,7 @@ func toAdminUser(u UserRow) (api.AdminUser, error) {
 		FirstName:      u.FirstName,
 		LastName:       u.LastName,
 		Email:          u.Email,
+		Division:       division(u.Division),
 		State:          api.AdminUserState(u.State),
 		CreatedAt:      u.CreatedAt.UTC(),
 		DeletedAt:      utc(u.DeletedAt),

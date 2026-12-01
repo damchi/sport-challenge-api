@@ -49,8 +49,8 @@ func NewAccountCorrections(corrections *Corrections, users AccountChanges) *Acco
 // AccountChange.
 type accountChange func(ctx context.Context, actor auth.Actor, id string) (user.AccountChange, error)
 
-// UpdateProfile changes the pseudo and the names of account id, with the
-// rules of PATCH /me.
+// UpdateProfile changes the pseudo, the names and the division of account
+// id, with the rules of PATCH /me; its participations keep theirs.
 func (s *AccountCorrections) UpdateProfile(ctx context.Context, actor auth.Actor, id string, changes user.ProfileChanges, reason string) error {
 	return s.run(ctx, actor, id, ActionUserUpdate, func(ctx context.Context, actor auth.Actor, id string) (user.AccountChange, error) {
 		return s.users.AdminUpdateProfile(ctx, actor, id, changes)

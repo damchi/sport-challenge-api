@@ -64,9 +64,9 @@ type ActionRecord struct {
 }
 
 // profileFields are the journal fields that hold the profile of an
-// account, erased with it (Journal.EraseUser): the pseudo, the names and the
-// e-mail.
-var profileFields = []string{"pseudo", "first_name", "last_name", "email"}
+// account, erased with it (Journal.EraseUser): the pseudo, the names, the
+// e-mail and the division.
+var profileFields = []string{"pseudo", "first_name", "last_name", "email", "division"}
 
 // journalStore writes the journal.
 type journalStore interface {

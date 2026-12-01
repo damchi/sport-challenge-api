@@ -105,6 +105,7 @@ func TestRepositoryUser(t *testing.T) {
 	created := time.Date(2026, 9, 1, 12, 0, 0, 0, time.UTC)
 	ann := insertUser(t, pool, "email|ann", created, false)
 	setProfile(t, pool, ann, "ann_1", "Ann", "Lee", "ann@example.com")
+	exec(t, pool, `UPDATE users SET division = 'women' WHERE id = $1`, ann)
 	bob := insertUser(t, pool, "email|bob", created, false)
 
 	// Her last activity is the last one recorded, not the last session; a
@@ -135,7 +136,7 @@ func TestRepositoryUser(t *testing.T) {
 	last := created.Add(2 * time.Hour)
 	want := UserRow{
 		ID: ann, Pseudo: ptr("ann_1"), FirstName: ptr("Ann"), LastName: ptr("Lee"), Email: ptr("ann@example.com"),
-		State: UserActive, CreatedAt: created, LastActivityAt: &last, ChallengeCount: 4,
+		Division: ptr("women"), State: UserActive, CreatedAt: created, LastActivityAt: &last, ChallengeCount: 4,
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("User() =\n%+v\nwant\n%+v", got, want)
@@ -144,8 +145,8 @@ func TestRepositoryUser(t *testing.T) {
 	t.Run("without activity nor challenge", func(t *testing.T) {
 		none := insertUser(t, pool, "email|none", created, false)
 		got, err := r.User(t.Context(), none)
-		if err != nil || got.LastActivityAt != nil || got.ChallengeCount != 0 {
-			t.Fatalf("User() = %+v, %v, want no last activity and no challenge", got, err)
+		if err != nil || got.LastActivityAt != nil || got.ChallengeCount != 0 || got.Division != nil {
+			t.Fatalf("User() = %+v, %v, want no last activity, no challenge and no division", got, err)
 		}
 	})
 
