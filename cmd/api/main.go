@@ -32,6 +32,7 @@ import (
 	"github.com/damchi/sport-challenge-api/internal/platform/logging"
 	"github.com/damchi/sport-challenge-api/internal/sport"
 	"github.com/damchi/sport-challenge-api/internal/user"
+	"github.com/damchi/sport-challenge-api/internal/wod"
 )
 
 // shutdownTimeout stays under the 10 seconds Cloud Run waits after SIGTERM.
@@ -114,6 +115,7 @@ func run() error {
 		activityHandler:    activity.NewHandler(svc.activities),
 		leaderboardHandler: leaderboard.NewHandler(svc.leaderboards),
 		invitationHandler:  invitation.NewHandler(svc.invitations, challengeHandler),
+		wodHandler:         wod.NewHandler(svc.wods),
 		adminHandler:       admin.NewHandler(svc.admin, svc.challengeCorrections, svc.memberCorrections, svc.activityCorrections, svc.accountCorrections),
 	}
 	opts := routerOptions{

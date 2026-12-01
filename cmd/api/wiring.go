@@ -17,6 +17,7 @@ import (
 	"github.com/damchi/sport-challenge-api/internal/platform/clock"
 	"github.com/damchi/sport-challenge-api/internal/sport"
 	"github.com/damchi/sport-challenge-api/internal/user"
+	"github.com/damchi/sport-challenge-api/internal/wod"
 )
 
 // services are the services of the API, wired together by wire.
@@ -27,6 +28,7 @@ type services struct {
 	activities           *activity.Service
 	leaderboards         *leaderboard.Service
 	invitations          *invitation.Service
+	wods                 *wod.Service
 	admin                *admin.Service
 	challengeCorrections *admin.ChallengeCorrections
 	memberCorrections    *admin.MemberCorrections
@@ -67,6 +69,7 @@ func wire(gdb *gorm.DB, clk clock.Clock, logger *slog.Logger, identities user.Id
 	s.activities = activity.NewService(activity.NewRepository(gdb), activityProfiles{s.users}, activityCatalogue{s.sports}, participations{s.challenges}, activityScopes{s.challenges}, clk)
 	s.leaderboards = leaderboard.NewService(leaderboardChallenges{s.challenges}, leaderboardProfiles{s.users}, leaderboard.NewRepository(gdb), clk, atRiskThreshold)
 	s.invitations = invitation.NewService(invitationChallenges{s.challenges}, invitation.NewRepository(gdb), clk)
+	s.wods = wod.NewService(s.challenges, wod.NewRepository(gdb), clk)
 	// The admin changes judge a challenge again with the code of the worker
 	// (cmd/worker), from the same data as the rankings.
 	recompute := closure.NewService(closure.NewRepository(gdb), leaderboard.NewRepository(gdb), clk, logger)
