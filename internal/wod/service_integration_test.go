@@ -120,6 +120,13 @@ func TestCreateRefused(t *testing.T) {
 			t.Errorf("%s: Create() = %v, want %s", tt.name, err, tt.want)
 		}
 	}
+	// Judged at the clock read under the week lock: week 1 locked, nothing written.
+	svc.clock.(*clock.FakeClock).Set(time.Date(2026, 3, 9, 12, 0, 0, 0, time.UTC))
+	locked := valid()
+	locked.Day = "2026-03-04"
+	if _, err := svc.Create(t.Context(), users["creator"], ids[0], locked); code(err) != apperr.CodeWeekLocked {
+		t.Errorf("Create() in a locked week = %v, want week_locked", err)
+	}
 	if wods, parts := counts(t, pool); wods != 0 || parts != 0 {
 		t.Errorf("stored %d wods, %d parts, want none", wods, parts)
 	}
@@ -398,34 +405,52 @@ func awaitWaiting(t *testing.T, pool *pgxpool.Pool, done <-chan error, where str
 	}
 }
 
-// A deletion holds the week lock shared until it ends: the worker does not
-// judge a week (db.AwaitWeekWrites) while a deletion that checked its lock
-// is not committed.
-func TestDeleteHoldsWeekLock(t *testing.T) {
-	svc, pool, users, ids := setup(t, "crossfit", "crossfit")
-	w := create(t, svc, users["creator"], ids[0], "2026-03-04")
-	gdb, err := db.NewGorm(pool, slog.New(slog.NewJSONHandler(io.Discard, nil)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	checked, release, deleted := make(chan struct{}), make(chan struct{}), make(chan error, 1)
-	go func() {
-		deleted <- NewRepository(gdb).Delete(t.Context(), ids[0], w.ID, func(string, []StoredPart) error {
-			close(checked)
-			<-release
-			return nil
+// A creation and a deletion hold the week lock shared until they end: the
+// worker does not judge a week (db.AwaitWeekWrites) while a write that
+// checked its lock is not committed.
+func TestWritesHoldWeekLock(t *testing.T) {
+	for name, write := range map[string]func(ctx context.Context, r *Repository, w WOD, check func()) error{
+		"create": func(ctx context.Context, r *Repository, w WOD, check func()) error {
+			_, err := r.Create(ctx, func() (WOD, error) {
+				check()
+				w.Day = "2026-03-05" // 2026-03-04 has the WOD setup created
+				return w, nil
+			})
+			return err
+		},
+		"delete": func(ctx context.Context, r *Repository, w WOD, check func()) error {
+			return r.Delete(ctx, w.ChallengeID, w.ID, func(string, []StoredPart) error {
+				check()
+				return nil
+			})
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			svc, pool, users, ids := setup(t, "crossfit", "crossfit")
+			w := create(t, svc, users["creator"], ids[0], "2026-03-04")
+			gdb, err := db.NewGorm(pool, slog.New(slog.NewJSONHandler(io.Discard, nil)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			checked, release, written := make(chan struct{}), make(chan struct{}), make(chan error, 1)
+			go func() {
+				written <- write(t.Context(), NewRepository(gdb), w, func() {
+					close(checked)
+					<-release
+				})
+			}()
+			<-checked
+			awaited := make(chan error, 1)
+			go func() { awaited <- db.AwaitWeekWrites(t.Context(), gdb) }()
+			awaitWaiting(t, pool, awaited, "wait_event = 'advisory'")
+			close(release)
+			if err := <-written; err != nil {
+				t.Errorf("%s = %v", name, err)
+			}
+			if err := <-awaited; err != nil {
+				t.Errorf("AwaitWeekWrites() = %v", err)
+			}
 		})
-	}()
-	<-checked
-	awaited := make(chan error, 1)
-	go func() { awaited <- db.AwaitWeekWrites(t.Context(), gdb) }()
-	awaitWaiting(t, pool, awaited, "wait_event = 'advisory'")
-	close(release)
-	if err := <-deleted; err != nil {
-		t.Errorf("Delete() = %v", err)
-	}
-	if err := <-awaited; err != nil {
-		t.Errorf("AwaitWeekWrites() = %v", err)
 	}
 }
 

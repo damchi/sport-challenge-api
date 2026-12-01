@@ -32,15 +32,26 @@ func NewRepository(gdb *gorm.DB) *Repository {
 	return &Repository{db: gdb}
 }
 
-// Create inserts w and its parts in one transaction and returns them with
-// their ids. A day the challenge already has a WOD on, even taken by a
+// Create inserts the WOD build gives, and its parts, in one transaction and
+// returns them with their ids. The week lock is taken shared first, as Delete
+// does, so that build reads the clock and judges the week of the WOD while
+// the worker cannot judge it until the WOD is written; an error of build
+// writes nothing. A day the challenge already has a WOD on, even taken by a
 // creation running at the same time, gives errDayTaken.
-func (r *Repository) Create(ctx context.Context, w WOD) (WOD, error) {
+func (r *Repository) Create(ctx context.Context, build func() (WOD, error)) (WOD, error) {
+	var w WOD
 	err := db.InTx(ctx, r.db, func(ctx context.Context) error {
 		tx := db.Conn(ctx, r.db)
+		if err := db.ShareWeekLock(tx); err != nil {
+			return err
+		}
+		var err error
+		if w, err = build(); err != nil {
+			return err
+		}
 		// RETURNING fills the id the database sets; not the day, which would
 		// come back as an instant.
-		err := tx.Clauses(clause.Returning{Columns: []clause.Column{{Name: "id"}}}).Create(&w).Error
+		err = tx.Clauses(clause.Returning{Columns: []clause.Column{{Name: "id"}}}).Create(&w).Error
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.ConstraintName == dayKey {
 			return errDayTaken
