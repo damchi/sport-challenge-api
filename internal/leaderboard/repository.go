@@ -41,7 +41,7 @@ func (r *Repository) Participants(ctx context.Context, challengeID string) ([]sc
 // ParticipantsOf returns every participant of each of challengeIDs, active
 // or abandoned, in order of arrival, in one query. A deleted (anonymized)
 // account is left out: it is no longer ranked anywhere, even in a challenge
-// that is over.
+// that is over. Division is that of the participation, CrossFit only.
 func (r *Repository) ParticipantsOf(ctx context.Context, challengeIDs []string) (map[string][]scoring.Participant, error) {
 	out := make(map[string][]scoring.Participant, len(challengeIDs))
 	if len(challengeIDs) == 0 {
@@ -52,9 +52,10 @@ func (r *Repository) ParticipantsOf(ctx context.Context, challengeIDs []string) 
 		UserID      string
 		Status      string
 		AbandonedAt *time.Time
+		Division    string
 	}
 	err := db.Conn(ctx, r.db).Raw(
-		`SELECT p.challenge_id, p.user_id, p.status, p.abandoned_at FROM participants p
+		`SELECT p.challenge_id, p.user_id, p.status, p.abandoned_at, COALESCE(p.division, '') AS division FROM participants p
 		JOIN users u ON u.id = p.user_id AND u.anonymized_at IS NULL
 		WHERE p.challenge_id IN @ids ORDER BY p.challenge_id, p.joined_at, p.user_id`,
 		map[string]any{"ids": challengeIDs},
@@ -63,7 +64,7 @@ func (r *Repository) ParticipantsOf(ctx context.Context, challengeIDs []string) 
 		return nil, fmt.Errorf("read participants: %w", err)
 	}
 	for _, row := range rows {
-		p := scoring.Participant{UserID: row.UserID, Abandoned: row.Status == statusAbandoned}
+		p := scoring.Participant{UserID: row.UserID, Abandoned: row.Status == statusAbandoned, Division: row.Division}
 		if p.Abandoned && row.AbandonedAt != nil {
 			at := row.AbandonedAt.UTC()
 			p.AbandonedAt = &at
@@ -300,6 +301,85 @@ func (r *Repository) ActivitiesOf(ctx context.Context, scopes []Scope) (map[stri
 			a.ElevationMeters = row.ElevationMeters
 		}
 		out[row.ChallengeID] = append(out[row.ChallengeID], a)
+	}
+	return out, nil
+}
+
+// WODsOf returns, in one query, the WODs of each challenge of scopes, by day,
+// each with its parts in order and the scores of each part that count: those
+// carried by an activity not deleted, started in the window of the
+// challenge, of one of its participants, abandoned ones included (the WOD
+// category keeps them in the weeks locked before they left), never of a
+// deleted account. The day of a WOD is its first instant in the time zone of
+// the window (scoring.StartOfDay).
+func (r *Repository) WODsOf(ctx context.Context, scopes []Scope) (map[string][]scoring.Workout, error) {
+	out := make(map[string][]scoring.Workout, len(scopes))
+	if len(scopes) == 0 {
+		return out, nil
+	}
+	rowsIn := make([]scopeRow, len(scopes))
+	locations := make(map[string]*time.Location, len(scopes))
+	for i, sc := range scopes {
+		rowsIn[i] = scopeRow{ChallengeID: sc.ChallengeID, From: sc.Window.Start, To: sc.Window.End}
+		locations[sc.ChallengeID] = sc.Window.Location
+	}
+	windows, err := json.Marshal(rowsIn)
+	if err != nil {
+		return nil, fmt.Errorf("encode windows: %w", err)
+	}
+	var rows []struct {
+		ChallengeID, WodID, PartID, ScoreType string
+		Day                                   time.Time
+		UserID                                *string
+		Rx                                    bool
+		TimeSeconds, Rounds, Reps, Value      int
+	}
+	// One line per part and score that counts, one per part without any. A
+	// score has only the values of its score type (wod_scores CHECK), the
+	// others read as 0.
+	err = db.Conn(ctx, r.db).Raw(
+		`SELECT w.challenge_id, d.id AS wod_id, d.day, pt.id AS part_id, pt.score_type,
+			s.user_id, COALESCE(s.rx, false) AS rx, COALESCE(s.time_seconds, 0) AS time_seconds,
+			COALESCE(s.rounds, 0) AS rounds, COALESCE(s.reps, 0) AS reps,
+			COALESCE(s.calories, s.load_grams, s.height_distance_cm, 0) AS value
+		FROM jsonb_to_recordset(CAST(@windows AS jsonb)) AS w(challenge_id uuid, from_at timestamptz, to_at timestamptz)
+		JOIN wods d ON d.challenge_id = w.challenge_id
+		JOIN wod_parts pt ON pt.wod_id = d.id
+		LEFT JOIN LATERAL (
+			SELECT s.* FROM wod_scores s
+			JOIN activities a ON a.id = s.activity_id
+			JOIN participants p ON p.challenge_id = w.challenge_id AND p.user_id = s.user_id
+			JOIN users u ON u.id = s.user_id
+			WHERE s.wod_part_id = pt.id AND a.deleted_at IS NULL AND u.anonymized_at IS NULL
+				AND a.started_at >= w.from_at AND a.started_at < w.to_at
+		) s ON true
+		ORDER BY w.challenge_id, d.day, d.id, pt.position, s.user_id`,
+		map[string]any{"windows": string(windows)},
+	).Scan(&rows).Error
+	if err != nil {
+		return nil, fmt.Errorf("read wods: %w", err)
+	}
+	var lastWOD, lastPart string
+	for _, row := range rows {
+		workouts := out[row.ChallengeID]
+		if row.WodID != lastWOD {
+			// A date reads as its midnight in UTC: only its date counts.
+			day := row.Day.UTC()
+			workouts = append(workouts, scoring.Workout{Day: scoring.StartOfDay(day.Year(), day.Month(), day.Day(), locations[row.ChallengeID])})
+			lastWOD = row.WodID
+		}
+		wo := &workouts[len(workouts)-1]
+		if row.PartID != lastPart {
+			wo.Parts = append(wo.Parts, scoring.WODPart{ID: row.PartID, ScoreType: row.ScoreType})
+			lastPart = row.PartID
+		}
+		if row.UserID != nil {
+			part := &wo.Parts[len(wo.Parts)-1]
+			part.Scores = append(part.Scores, scoring.PartScore{
+				UserID: *row.UserID, Rx: row.Rx, TimeSeconds: row.TimeSeconds, Rounds: row.Rounds, Reps: row.Reps, Value: row.Value,
+			})
+		}
+		out[row.ChallengeID] = workouts
 	}
 	return out, nil
 }
