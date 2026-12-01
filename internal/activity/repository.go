@@ -11,6 +11,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/damchi/sport-challenge-api/internal/platform/db"
+	"github.com/damchi/sport-challenge-api/internal/scoring"
 )
 
 // errAccountDeleted means the author's account was deleted (anonymized).
@@ -267,6 +268,29 @@ func (r *Repository) List(ctx context.Context, q ListQuery) ([]Activity, error) 
 	var rows []Activity
 	if err := tx.Order("started_at DESC, id DESC").Limit(q.Limit).Scan(&rows).Error; err != nil {
 		return nil, fmt.Errorf("list activities: %w", err)
+	}
+	return rows, nil
+}
+
+// Scores returns the WOD scores of the activities of ids, in one query,
+// those of a deleted challenge left out and only those of the WODs of
+// challenge challengeID when set, by day of their WOD, then challenge and
+// part. The load, kept in grams, is given in the unit of its part, rounded
+// to 0.01 lbs (scoring.GramsPerPound, as module wod converts it).
+func (r *Repository) Scores(ctx context.Context, ids []string, challengeID *string) ([]WODScore, error) {
+	var rows []WODScore
+	err := r.db.WithContext(ctx).Raw(`SELECT s.activity_id, w.challenge_id, w.id AS wod_id, s.wod_part_id AS part_id, w.day,
+			s.rx, s.time_seconds, s.rounds, s.reps, s.calories,
+			CASE p.load_unit WHEN 'lbs' THEN round(s.load_grams / CAST(? AS numeric), 2) ELSE s.load_grams / 1000.0 END::float8 AS load,
+			(s.height_distance_cm / 100.0)::float8 AS height_distance
+		FROM wod_scores s
+		JOIN wod_parts p ON p.id = s.wod_part_id
+		JOIN wods w ON w.id = p.wod_id
+		JOIN challenges c ON c.id = w.challenge_id AND c.deleted_at IS NULL
+		WHERE s.activity_id = ANY(CAST(? AS uuid[])) AND (CAST(? AS uuid) IS NULL OR w.challenge_id = CAST(? AS uuid))
+		ORDER BY w.day, w.challenge_id, p.position`, scoring.GramsPerPound, db.UUIDs(ids), challengeID, challengeID).Scan(&rows).Error
+	if err != nil {
+		return nil, fmt.Errorf("read wod scores: %w", err)
 	}
 	return rows, nil
 }

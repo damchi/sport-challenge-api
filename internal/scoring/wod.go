@@ -16,6 +16,9 @@ const (
 	ScoreHeightDistance = "height_distance"
 )
 
+// GramsPerPound converts a load in lbs, kept in grams (README §2.5).
+const GramsPerPound = 453.59237
+
 // Divisions of a participant of a CrossFit challenge.
 const (
 	DivisionMen   = "men"
