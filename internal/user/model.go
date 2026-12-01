@@ -28,17 +28,20 @@ type User struct {
 	// every request of a blocked account but DELETE /me answers
 	// account_blocked (blockedRefusal).
 	BlockedAt *time.Time
+	// Division is men or women (README §2.8), nil until chosen.
+	Division *string
 }
 
 // ProfileChanges are the profile fields to change; nil leaves a field as is.
 // RemovePseudo clears the pseudo, which is optional, and is never set with
-// Pseudo; the names and the language can only be changed.
+// Pseudo; the names, the language and the division can only be changed.
 type ProfileChanges struct {
 	Pseudo       *string
 	RemovePseudo bool
 	FirstName    *string
 	LastName     *string
 	Language     *string
+	Division     *string
 }
 
 // PendingDeletion is a deletion at Auth0 still to do. UserID is the local

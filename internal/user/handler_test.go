@@ -143,6 +143,11 @@ func TestGetMe(t *testing.T) {
 			user:         User{ID: meID, Pseudo: ptr("marie_92"), FirstName: ptr("Marie-Ève"), LastName: ptr("Tremblay"), Email: ptr("marie@example.com"), Language: ptr("fr")},
 			wantComplete: true,
 		},
+		{
+			name:         "division",
+			user:         User{ID: meID, FirstName: ptr("Marie-Ève"), LastName: ptr("Tremblay"), Division: ptr("women")},
+			wantComplete: true,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -150,8 +155,8 @@ func TestGetMe(t *testing.T) {
 			if res.status != http.StatusOK || res.body["id"] != meID || res.body["profile_complete"] != tt.wantComplete || res.body["avatar"] != nil {
 				t.Fatalf("got %d %v, want 200 for %s with profile_complete %v", res.status, res.body, meID, tt.wantComplete)
 			}
-			// The owner reads their own names and e-mail.
-			for field, want := range map[string]*string{"first_name": tt.user.FirstName, "last_name": tt.user.LastName, "email": tt.user.Email} {
+			// The owner reads their own names, e-mail and division.
+			for field, want := range map[string]*string{"first_name": tt.user.FirstName, "last_name": tt.user.LastName, "email": tt.user.Email, "division": tt.user.Division} {
 				got, ok := res.body[field]
 				if !ok || (want == nil && got != nil) || (want != nil && got != *want) {
 					t.Fatalf("%s = %v, want %v", field, got, want)
@@ -200,6 +205,7 @@ func TestPatchMe(t *testing.T) {
 		wantRemove bool
 		wantFirst  *string
 		wantLast   *string
+		wantDiv    *string
 	}{
 		{name: "pseudo and language", body: `{"pseudo":"marie_92","language":"en"}`, wantStatus: 200, wantPseudo: ptr("marie_92")},
 		{name: "first and last name", body: `{"first_name":"Marie-Ève","last_name":"D'Amours"}`, wantStatus: 200, wantFirst: ptr("Marie-Ève"), wantLast: ptr("D'Amours")},
@@ -215,6 +221,9 @@ func TestPatchMe(t *testing.T) {
 		{name: "null pseudo with a first name", body: `{"pseudo":null,"first_name":"Ana","last_name":"Lee"}`, wantStatus: 200, wantRemove: true, wantFirst: ptr("Ana"), wantLast: ptr("Lee")},
 		{name: "null language refused", body: `{"language":null}`, wantStatus: 400, wantCode: "validation_failed", wantFields: "language"},
 		{name: "invalid pseudo and language", body: `{"pseudo":"a b","language":"de"}`, wantStatus: 400, wantCode: "validation_failed", wantFields: "language,pseudo"},
+		{name: "division", body: `{"division":"men"}`, wantStatus: 200, wantDiv: ptr("men")},
+		{name: "unknown division", body: `{"division":"mixed"}`, wantStatus: 400, wantCode: "validation_failed", wantFields: "division"},
+		{name: "null division refused", body: `{"division":null}`, wantStatus: 400, wantCode: "validation_failed", wantFields: "division"},
 		{name: "pseudo with an accent", body: `{"pseudo":"élodie"}`, wantStatus: 400, wantCode: "validation_failed", wantFields: "pseudo"},
 		{name: "unknown field", body: `{"pseudo":"marie_92","avatar":"x"}`, wantStatus: 400, wantCode: "validation_failed"},
 		{name: "field with another case", body: `{"Pseudo":"marie_92"}`, wantStatus: 400, wantCode: "validation_failed"},
@@ -242,6 +251,9 @@ func TestPatchMe(t *testing.T) {
 			}
 			if tt.wantFirst != nil && (written.FirstName == nil || *written.FirstName != *tt.wantFirst || written.LastName == nil || *written.LastName != *tt.wantLast) {
 				t.Fatalf("names written = %v %v, want %q %q", written.FirstName, written.LastName, *tt.wantFirst, *tt.wantLast)
+			}
+			if tt.wantDiv != nil && (written.Division == nil || *written.Division != *tt.wantDiv) {
+				t.Fatalf("division written = %v, want %q", written.Division, *tt.wantDiv)
 			}
 		})
 	}

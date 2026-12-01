@@ -46,7 +46,7 @@ func TestGetOrCreateBySubjectCreatesAnEmptyProfile(t *testing.T) {
 	if u.ID == "" || u.AuthSubject != "email|new" || u.CreatedAt.IsZero() || u.UpdatedAt.IsZero() {
 		t.Fatalf("user = %+v, want an id, the subject and the database timestamps", u)
 	}
-	if u.Pseudo != nil || u.Language != nil || u.AvatarKey != nil || u.AnonymizedAt != nil {
+	if u.Pseudo != nil || u.Language != nil || u.AvatarKey != nil || u.AnonymizedAt != nil || u.Division != nil {
 		t.Fatalf("user = %+v, want an empty profile", u)
 	}
 	if n := countUsers(t, pool, "email|new"); n != 1 {
@@ -195,6 +195,17 @@ func TestUpdateProfile(t *testing.T) {
 	// The pseudo is optional: it can be removed, the language stays.
 	if got, err = repo.UpdateProfile(t.Context(), u.ID, ProfileChanges{RemovePseudo: true}); err != nil || got.Pseudo != nil || got.Language == nil || *got.Language != "en" {
 		t.Fatalf("got %+v, %v, want no pseudo and language en", got, err)
+	}
+
+	// The division is written, then changed.
+	for _, division := range []string{"women", "men"} {
+		if got, err = repo.UpdateProfile(t.Context(), u.ID, ProfileChanges{Division: ptr(division)}); err != nil || got.Division == nil || *got.Division != division {
+			t.Fatalf("got %+v, %v, want division %s", got, err, division)
+		}
+	}
+	// Another change keeps it.
+	if got, err = repo.UpdateProfile(t.Context(), u.ID, ProfileChanges{FirstName: ptr("Marie")}); err != nil || got.Division == nil || *got.Division != "men" {
+		t.Fatalf("got %+v, %v, want division men kept", got, err)
 	}
 }
 

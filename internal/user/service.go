@@ -137,11 +137,11 @@ func (s *Service) Profile(ctx context.Context, actorID string) (User, error) {
 	return u, nil
 }
 
-// UpdateProfile changes the pseudo (or removes it), the names and the
-// language of user actorID. Invalid fields answer 400 validation_failed; a
-// pseudo already taken, regardless of case, answers 409 validation_failed,
-// both listing the fields in params.fields; an account deleted meanwhile
-// answers 401 account_deleted (as Profile).
+// UpdateProfile changes the pseudo (or removes it), the names, the language
+// and the division of user actorID. Invalid fields answer 400
+// validation_failed; a pseudo already taken, regardless of case, answers 409
+// validation_failed, both listing the fields in params.fields; an account
+// deleted meanwhile answers 401 account_deleted (as Profile).
 func (s *Service) UpdateProfile(ctx context.Context, actorID string, changes ProfileChanges) (User, error) {
 	if fields := invalidProfileFields(changes); len(fields) > 0 {
 		return User{}, apperr.InvalidFields(nil, fields...)
@@ -186,9 +186,9 @@ func (s *Service) PublicNames(ctx context.Context, ids []string) (map[string]Pub
 }
 
 // Delete deletes the account of user actorID (README §6): in one
-// transaction, the account is anonymized (pseudo, names, e-mail, avatar and
-// language erased, subject replaced, its fingerprint kept so that it never logs in
-// again), its deletion at Auth0 is recorded as pending, every challenge not
+// transaction, the account is anonymized (pseudo, names, e-mail, avatar,
+// language and division erased, subject replaced, its fingerprint kept so
+// that it never logs in again), its deletion at Auth0 is recorded as pending, every challenge not
 // finished it touches is locked (which refuses the last creator), then every row of
 // the account kept by the other modules is erased (erasers); the row of the
 // user stays, anonymized, for the challenges it created. The deletion is

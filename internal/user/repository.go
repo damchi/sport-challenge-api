@@ -126,8 +126,8 @@ func (r *Repository) UpdateEmail(ctx context.Context, id, email string) error {
 // Delete anonymizes the account of user id and makes its deletion final, in
 // one transaction that erase joins (ctx carries it): the row is locked,
 // the fingerprint of its subject is stored, the subject is replaced by a
-// placeholder and the pseudo, names, e-mail, avatar and language are erased,
-// the deletion at Auth0 is recorded as pending; then erase runs (the
+// placeholder and the pseudo, names, e-mail, avatar, language and division
+// are erased, the deletion at Auth0 is recorded as pending; then erase runs (the
 // lock of its challenges, then the erasure of the account's other rows). Both the
 // anonymization and the fingerprint are dated at (the service's clock). It
 // returns the former subject, for the deletion at Auth0. An unknown or
@@ -159,6 +159,7 @@ func (r *Repository) Delete(ctx context.Context, id string, at time.Time, erase 
 			"email":         nil,
 			"avatar_key":    nil,
 			"language":      nil,
+			"division":      nil,
 			"anonymized_at": at,
 		})
 		if res.Error != nil {
@@ -236,6 +237,9 @@ func (r *Repository) UpdateProfile(ctx context.Context, id string, changes Profi
 	}
 	if changes.Language != nil {
 		columns["language"] = *changes.Language
+	}
+	if changes.Division != nil {
+		columns["division"] = *changes.Division
 	}
 	if len(columns) > 0 {
 		// An anonymized account is never written again, even by a PATCH

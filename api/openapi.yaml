@@ -121,10 +121,12 @@ paths:
       operationId: patchMe
       summary: Update my profile
       description: |
-        Changes the pseudo, the first name, the last name and the language.
-        An absent field is left unchanged. `pseudo: null` removes the pseudo,
-        which is optional; `null` is refused for the other fields (the first
-        name, the last name and the language can be changed, never removed).
+        Changes the pseudo, the first name, the last name, the language and
+        the division. An absent field is left unchanged. `pseudo: null`
+        removes the pseudo, which is optional; `null` is refused for the
+        other fields (the first name, the last name, the language and the
+        division can be changed, never removed). Changing the division does
+        not change the participations that already copied it.
         The e-mail is not editable: it comes from the auth provider.
       tags: [me]
       requestBody:
@@ -4020,9 +4022,15 @@ components:
     Language:
       type: string
       enum: [fr, en]
+    Division:
+      type: string
+      enum: [men, women]
+      description: |
+        Division of the WOD rankings of a CrossFit challenge (README §2.8),
+        a stable code the apps translate.
     Me:
       type: object
-      required: [id, pseudo, first_name, last_name, email, avatar, language, profile_complete, is_admin]
+      required: [id, pseudo, first_name, last_name, email, avatar, language, division, profile_complete, is_admin]
       additionalProperties: false
       properties:
         id:
@@ -4066,6 +4074,14 @@ components:
           allOf:
             - $ref: "#/components/schemas/Language"
           description: Null until the user chooses one.
+        division:
+          type: string
+          nullable: true
+          allOf:
+            - $ref: "#/components/schemas/Division"
+          description: |
+            Null until the user chooses one; never removed afterwards. Only
+            returned to its owner here.
         profile_complete:
           type: boolean
           description: True once the first name and the last name are set, with or without a pseudo.
@@ -4097,6 +4113,8 @@ components:
           $ref: "#/components/schemas/PersonName"
         language:
           $ref: "#/components/schemas/Language"
+        division:
+          $ref: "#/components/schemas/Division"
     SportList:
       type: object
       required: [sports]
