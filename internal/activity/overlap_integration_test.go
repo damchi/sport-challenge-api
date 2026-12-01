@@ -126,7 +126,9 @@ func TestRecordOverlapConcurrently(t *testing.T) {
 	errs := make([]error, 2)
 	var wg sync.WaitGroup
 	for i := range errs {
-		wg.Go(func() { _, _, errs[i] = repo.Record(t.Context(), a, decide) })
+		wg.Go(func() {
+			_, _, errs[i] = repo.Record(t.Context(), a, decide, func(context.Context, Activity) error { return nil })
+		})
 	}
 	wg.Wait()
 	var recorded, refused int

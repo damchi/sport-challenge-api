@@ -134,7 +134,7 @@ func (f *fakeRepository) find(ctx context.Context, id string, decide func(contex
 	return current, decide(ctx, current)
 }
 
-func (f *fakeRepository) Record(ctx context.Context, a Activity, decide func(context.Context) error) (Activity, bool, error) {
+func (f *fakeRepository) Record(ctx context.Context, a Activity, decide func(context.Context) error, attach func(context.Context, Activity) error) (Activity, bool, error) {
 	if f.err != nil {
 		return Activity{}, false, f.err
 	}
@@ -146,6 +146,9 @@ func (f *fakeRepository) Record(ctx context.Context, a Activity, decide func(con
 		return Activity{}, false, fmt.Errorf("record activity: %w", err)
 	}
 	a.ID = "5f1e7c1a-0000-4000-8000-000000000001"
+	if err := attach(ctx, a); err != nil {
+		return Activity{}, false, fmt.Errorf("record activity: %w", err)
+	}
 	f.recorded = &a
 	return a, true, nil
 }
@@ -234,7 +237,7 @@ func run(startedAt time.Time) Draft {
 func newService(t *testing.T, repo *fakeRepository, ps fakeParticipations) *Service {
 	t.Helper()
 	ps.t = t
-	return NewService(repo, fakeProfiles{complete: true}, catalogue, ps, nil, clock.NewFake(recordNow))
+	return NewService(repo, fakeProfiles{complete: true}, catalogue, ps, nil, nil, clock.NewFake(recordNow))
 }
 
 func TestServiceRecord(t *testing.T) {
@@ -392,7 +395,7 @@ func TestServiceRecordRefusals(t *testing.T) {
 			}
 			ps := tt.ps
 			ps.t = t
-			_, err := NewService(repo, profiles, cat, ps, nil, clock.NewFake(recordNow)).Record(t.Context(), actor, nil, tt.draft)
+			_, err := NewService(repo, profiles, cat, ps, nil, nil, clock.NewFake(recordNow)).Record(t.Context(), actor, nil, tt.draft)
 			if tt.wantErr != nil {
 				if !errors.Is(err, tt.wantErr) {
 					t.Fatalf("error = %v, want it to wrap %v", err, tt.wantErr)
@@ -755,7 +758,7 @@ func TestServiceOfParticipant(t *testing.T) {
 	var asked scopeCall
 	calls := 0
 	ps := fakeParticipations{t: t, user: participant, calls: &calls}
-	svc := NewService(repo, fakeProfiles{}, catalogue, ps, fakeChallenges{scope: c1, asked: &asked}, clock.NewFake(recordNow))
+	svc := NewService(repo, fakeProfiles{}, catalogue, ps, fakeChallenges{scope: c1, asked: &asked}, nil, clock.NewFake(recordNow))
 	page, err := svc.OfParticipant(t.Context(), auth.Actor{ID: actor}, "c1", participant, 3, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -793,7 +796,7 @@ func TestServiceOfParticipantAbandoned(t *testing.T) {
 	c1.Active = false
 	repo := &fakeRepository{listing: listing(t, participant, 1)}
 	ps := fakeParticipations{t: t, user: participant, challenges: []Participation{c1}}
-	page, err := NewService(repo, fakeProfiles{}, catalogue, ps, fakeChallenges{scope: c1}, clock.NewFake(recordNow)).OfParticipant(t.Context(), auth.Actor{ID: actor}, "c1", participant, 20, nil)
+	page, err := NewService(repo, fakeProfiles{}, catalogue, ps, fakeChallenges{scope: c1}, nil, clock.NewFake(recordNow)).OfParticipant(t.Context(), auth.Actor{ID: actor}, "c1", participant, 20, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -818,7 +821,7 @@ func TestServiceOfParticipantRefusals(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			repo := &fakeRepository{listing: listing(t, participant, 1)}
-			svc := NewService(repo, fakeProfiles{}, catalogue, fakeParticipations{t: t, user: participant}, fakeChallenges{err: tt.scopeErr}, clock.NewFake(recordNow))
+			svc := NewService(repo, fakeProfiles{}, catalogue, fakeParticipations{t: t, user: participant}, fakeChallenges{err: tt.scopeErr}, nil, clock.NewFake(recordNow))
 			_, err := svc.OfParticipant(t.Context(), auth.Actor{ID: actor}, "c1", participant, tt.limit, nil)
 			if !errors.Is(err, tt.wantErr) {
 				t.Fatalf("error = %v, want %v", err, tt.wantErr)
@@ -849,7 +852,7 @@ func TestServiceOfChallenge(t *testing.T) {
 	profiles := fakeProfiles{names: map[string]Name{participant: {Pseudo: &pseudo}, other: {}}, asked: &namesAsked}
 	members := map[string]Participation{participant: c1, other: left, gone: c1}
 	ps := fakeParticipations{t: t, user: "nobody"}
-	svc := NewService(repo, profiles, catalogue, ps, fakeChallenges{scope: c1, members: members, asked: &asked}, clock.NewFake(recordNow))
+	svc := NewService(repo, profiles, catalogue, ps, fakeChallenges{scope: c1, members: members, asked: &asked}, nil, clock.NewFake(recordNow))
 	page, err := svc.OfChallenge(t.Context(), auth.Actor{ID: actor}, "c1", 3, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -885,7 +888,7 @@ func TestServiceOfChallenge(t *testing.T) {
 
 func TestServiceOfChallengeNoParticipant(t *testing.T) {
 	repo := &fakeRepository{}
-	svc := NewService(repo, fakeProfiles{}, catalogue, fakeParticipations{}, fakeChallenges{scope: challengeOf(t, "c1")}, clock.NewFake(recordNow))
+	svc := NewService(repo, fakeProfiles{}, catalogue, fakeParticipations{}, fakeChallenges{scope: challengeOf(t, "c1")}, nil, clock.NewFake(recordNow))
 	page, err := svc.OfChallenge(t.Context(), auth.Actor{ID: actor}, "c1", 20, nil)
 	if err != nil || page.Items == nil || len(page.Items) != 0 || page.Next != nil {
 		t.Fatalf("OfChallenge() = %+v, %v, want an empty page", page, err)
@@ -912,7 +915,7 @@ func TestServiceOfChallengeRefusals(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			repo := &fakeRepository{listing: listing(t, participant, 1)}
-			svc := NewService(repo, fakeProfiles{}, catalogue, fakeParticipations{}, fakeChallenges{members: members, err: tt.scopeErr}, clock.NewFake(recordNow))
+			svc := NewService(repo, fakeProfiles{}, catalogue, fakeParticipations{}, fakeChallenges{members: members, err: tt.scopeErr}, nil, clock.NewFake(recordNow))
 			_, err := svc.OfChallenge(t.Context(), auth.Actor{ID: actor}, "c1", tt.limit, nil)
 			if !errors.Is(err, tt.wantErr) {
 				t.Fatalf("error = %v, want %v", err, tt.wantErr)
@@ -928,11 +931,11 @@ func TestServiceOfChallengeFailures(t *testing.T) {
 	storageErr := errors.New("connection reset")
 	c1 := challengeOf(t, "c1")
 	scope := fakeChallenges{scope: c1, members: map[string]Participation{participant: c1}}
-	if _, err := NewService(&fakeRepository{err: storageErr}, fakeProfiles{}, catalogue, fakeParticipations{}, scope, clock.NewFake(recordNow)).OfChallenge(t.Context(), auth.Actor{ID: actor}, "c1", 20, nil); !errors.Is(err, storageErr) {
+	if _, err := NewService(&fakeRepository{err: storageErr}, fakeProfiles{}, catalogue, fakeParticipations{}, scope, nil, clock.NewFake(recordNow)).OfChallenge(t.Context(), auth.Actor{ID: actor}, "c1", 20, nil); !errors.Is(err, storageErr) {
 		t.Fatalf("listing failure: error = %v, want the cause kept", err)
 	}
 	repo := &fakeRepository{listing: listing(t, participant, 1)}
-	if _, err := NewService(repo, fakeProfiles{namesErr: storageErr}, catalogue, fakeParticipations{}, scope, clock.NewFake(recordNow)).OfChallenge(t.Context(), auth.Actor{ID: actor}, "c1", 20, nil); !errors.Is(err, storageErr) {
+	if _, err := NewService(repo, fakeProfiles{namesErr: storageErr}, catalogue, fakeParticipations{}, scope, nil, clock.NewFake(recordNow)).OfChallenge(t.Context(), auth.Actor{ID: actor}, "c1", 20, nil); !errors.Is(err, storageErr) {
 		t.Fatalf("names failure: error = %v, want the cause kept", err)
 	}
 }

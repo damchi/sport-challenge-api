@@ -66,10 +66,10 @@ func wire(gdb *gorm.DB, clk clock.Clock, logger *slog.Logger, identities user.Id
 
 	s.sports = sport.NewService(sport.NewRepository(gdb))
 	s.challenges = challenge.NewService(challenge.NewRepository(gdb), challengeProfiles{s.users}, s.sports, standings, clk)
-	s.activities = activity.NewService(activity.NewRepository(gdb), activityProfiles{s.users}, activityCatalogue{s.sports}, participations{s.challenges}, activityScopes{s.challenges}, clk)
+	s.wods = wod.NewService(s.challenges, wod.NewRepository(gdb), clk)
+	s.activities = activity.NewService(activity.NewRepository(gdb), activityProfiles{s.users}, activityCatalogue{s.sports}, participations{s.challenges}, activityScopes{s.challenges}, activityWODs{s.wods}, clk)
 	s.leaderboards = leaderboard.NewService(leaderboardChallenges{s.challenges}, leaderboardProfiles{s.users}, leaderboard.NewRepository(gdb), clk, atRiskThreshold)
 	s.invitations = invitation.NewService(invitationChallenges{s.challenges}, invitation.NewRepository(gdb), clk)
-	s.wods = wod.NewService(s.challenges, wod.NewRepository(gdb), clk)
 	// The admin changes judge a challenge again with the code of the worker
 	// (cmd/worker), from the same data as the rankings.
 	recompute := closure.NewService(closure.NewRepository(gdb), leaderboard.NewRepository(gdb), clk, logger)

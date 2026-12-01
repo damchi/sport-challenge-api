@@ -56,7 +56,7 @@ func setupRecord(t *testing.T) fixture {
 
 // service records at recordNow, the user taking part in challenges.
 func (f fixture) service(challenges ...Participation) *Service {
-	return NewService(NewRepository(f.gdb), fakeProfiles{complete: true}, catalogue, staticParticipations(challenges), nil, clock.NewFake(recordNow))
+	return NewService(NewRepository(f.gdb), fakeProfiles{complete: true}, catalogue, staticParticipations(challenges), nil, nil, clock.NewFake(recordNow))
 }
 
 func (f fixture) count() int {
@@ -156,7 +156,7 @@ func TestRecordWeekLocked(t *testing.T) {
 func TestRecordIntoEndedChallengeWithoutTheWorker(t *testing.T) {
 	f := setupRecord(t)
 	at := func(now time.Time) *Service {
-		return NewService(NewRepository(f.gdb), fakeProfiles{complete: true}, catalogue, staticParticipations{challengeOf(t, "c1")}, nil, clock.NewFake(now))
+		return NewService(NewRepository(f.gdb), fakeProfiles{complete: true}, catalogue, staticParticipations{challengeOf(t, "c1")}, nil, nil, clock.NewFake(now))
 	}
 	lock := toronto(t, 2026, 6, 22, 7)
 
