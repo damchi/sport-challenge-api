@@ -65,6 +65,15 @@ const (
 	// CodeActivityOverlap refuses an activity that overlaps another of its
 	// author (README §2.5).
 	CodeActivityOverlap Code = "activity_overlap"
+	// CodeNotCrossFitChallenge refuses a WOD in a challenge that is not a
+	// CrossFit challenge.
+	CodeNotCrossFitChallenge Code = "not_crossfit_challenge"
+	// CodeWODScored refuses deleting a WOD with a scored part, moving it to
+	// another day, or adding or removing a part.
+	CodeWODScored Code = "wod_scored"
+	// CodeWODPartScored refuses changing a scored part of a WOD but its
+	// description.
+	CodeWODPartScored Code = "wod_part_scored"
 	// CodeFieldNotEditable refuses a change to a field frozen at creation.
 	CodeFieldNotEditable Code = "field_not_editable"
 	// CodeChallengeNotFound also answers a private challenge the user may
@@ -140,6 +149,12 @@ func definitionOf(code Code) (definition, bool) {
 		return definition{http.StatusUnprocessableEntity, "Week locked"}, true
 	case CodeActivityOverlap:
 		return definition{http.StatusUnprocessableEntity, "Activity overlaps another"}, true
+	case CodeNotCrossFitChallenge:
+		return definition{http.StatusUnprocessableEntity, "Not a CrossFit challenge"}, true
+	case CodeWODScored:
+		return definition{http.StatusUnprocessableEntity, "WOD already scored"}, true
+	case CodeWODPartScored:
+		return definition{http.StatusUnprocessableEntity, "WOD part already scored"}, true
 	case CodeFieldNotEditable:
 		return definition{http.StatusUnprocessableEntity, "Field not editable"}, true
 	case CodeChallengeNotFound:
