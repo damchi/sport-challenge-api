@@ -1,6 +1,7 @@
 package activity
 
 import (
+	"errors"
 	"reflect"
 	"slices"
 	"testing"
@@ -324,4 +325,70 @@ func TestAdminRefusal(t *testing.T) {
 		t.Fatalf("admin: %v", err)
 	}
 	checkError(t, AdminRefusal(false), apperr.CodeNotFound, nil)
+}
+
+func TestScoresRefusal(t *testing.T) {
+	// Two CrossFit challenges in Toronto, of 3 weeks: monday from Monday
+	// 2026-03-02 (EDT from Sunday 8 March, in its week 1), thursday from
+	// Thursday 2026-03-05, each cut into its own weeks.
+	monday, thursday := participation(t, [3]int{2026, 3, 2}, 3), participation(t, [3]int{2026, 3, 5}, 3)
+	monday.ChallengeID, thursday.ChallengeID = "monday", "thursday"
+	left := monday
+	left.Active, left.AbandonedAt = false, ptr(toronto(t, 2026, 3, 3, 9))
+	both := []Participation{monday, thursday}
+	noZone := monday
+	noZone.Location = nil
+	november := participation(t, [3]int{2026, 10, 26}, 3)
+	november.ChallengeID = "november"
+	crossFit := func(at time.Time) Activity { return Activity{SportCode: "crossfit", StartedAt: at} }
+	saturday := crossFit(toronto(t, 2026, 3, 7, 18))
+	target := func(challengeID, day string) *ScoreTarget { return &ScoreTarget{ChallengeID: challengeID, Day: day} }
+	for _, tt := range []struct {
+		name       string
+		a          Activity
+		targets    []*ScoreTarget
+		challenges []Participation
+		want       apperr.Code
+	}{
+		{"no score, whatever the sport", Activity{SportCode: "run", StartedAt: saturday.StartedAt}, nil, both, ""},
+		{"a WOD of the week, earlier day", saturday, []*ScoreTarget{target("monday", "2026-03-02")}, both, ""},
+		{"a WOD of the week, later day", saturday, []*ScoreTarget{target("monday", "2026-03-08")}, both, ""},
+		{"two CrossFit challenges, each its own week", saturday, []*ScoreTarget{target("monday", "2026-03-02"), target("thursday", "2026-03-11")}, both, ""},
+		{"a sport that is not CrossFit", Activity{SportCode: "run", StartedAt: saturday.StartedAt}, []*ScoreTarget{target("monday", "2026-03-02")}, both, apperr.CodeScoresNotAllowed},
+		{"a part not found", saturday, []*ScoreTarget{target("monday", "2026-03-02"), nil}, both, apperr.CodeWODPartUnavailable},
+		{"a challenge the author is not in", saturday, []*ScoreTarget{target("other", "2026-03-02")}, both, apperr.CodeWODPartUnavailable},
+		{"a challenge the author left", saturday, []*ScoreTarget{target("monday", "2026-03-02")}, []Participation{left}, apperr.CodeWODPartUnavailable},
+		{"an activity before the challenge", crossFit(toronto(t, 2026, 3, 1, 18)), []*ScoreTarget{target("monday", "2026-03-02")}, both, apperr.CodeWODPartUnavailable},
+		{"a WOD of the next week", saturday, []*ScoreTarget{target("monday", "2026-03-09")}, both, apperr.CodeWODOtherWeek},
+		{"a day before the challenge of the WOD", saturday, []*ScoreTarget{target("thursday", "2026-03-04")}, both, apperr.CodeWODOtherWeek},
+		// Monday 9 March opens week 2 of monday, still week 1 of thursday.
+		{"a day of the week in the other challenge's cut", saturday, []*ScoreTarget{target("thursday", "2026-03-09")}, both, ""},
+		{"a day that cannot be read", saturday, []*ScoreTarget{target("monday", "2026-02-30")}, both, apperr.CodeWODOtherWeek},
+		// Week 2 starts at midnight EDT, 04:00 UTC: not 7x24 h after the start.
+		{"last minutes of week 1 after the DST change", crossFit(toronto(t, 2026, 3, 8, 23)), []*ScoreTarget{target("monday", "2026-03-09")}, both, apperr.CodeWODOtherWeek},
+		{"first hour of week 2", crossFit(toronto(t, 2026, 3, 9, 0)), []*ScoreTarget{target("monday", "2026-03-09")}, both, ""},
+		{"empty targets, not nil", Activity{SportCode: "run", StartedAt: saturday.StartedAt}, []*ScoreTarget{}, both, ""},
+		{"exactly at the window start", crossFit(toronto(t, 2026, 3, 2, 0)), []*ScoreTarget{target("monday", "2026-03-02")}, both, ""},
+		{"last instant of the window, last day", crossFit(monday.EndsAt.Add(-time.Nanosecond)), []*ScoreTarget{target("monday", "2026-03-22")}, both, ""},
+		{"exactly at the window end", crossFit(monday.EndsAt), []*ScoreTarget{target("monday", "2026-03-22")}, both, apperr.CodeWODPartUnavailable},
+		{"a WOD day after the window, same week as the cut", crossFit(toronto(t, 2026, 3, 22, 23)), []*ScoreTarget{target("monday", "2026-03-23")}, both, apperr.CodeWODOtherWeek},
+		{"a WOD day before the window", crossFit(toronto(t, 2026, 3, 3, 12)), []*ScoreTarget{target("monday", "2026-03-01")}, both, apperr.CodeWODOtherWeek},
+		{"a challenge whose zone is unknown", saturday, []*ScoreTarget{target("monday", "2026-03-02")}, []Participation{noZone}, apperr.CodeWODPartUnavailable},
+		// DST ends Sunday 2026-11-01: that Sunday lasts 25 h, week 2 starts 05:00 UTC on Monday 2.
+		{"last hour of week 1 after the November change", crossFit(toronto(t, 2026, 11, 1, 23)), []*ScoreTarget{target("november", "2026-11-02")}, []Participation{november}, apperr.CodeWODOtherWeek},
+		{"first hour of week 2 after the November change", crossFit(toronto(t, 2026, 11, 2, 0)), []*ScoreTarget{target("november", "2026-11-02")}, []Participation{november}, ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			var got apperr.Code
+			var e *apperr.Error
+			if err := ScoresRefusal(tt.a, tt.targets, tt.challenges); errors.As(err, &e) {
+				got = e.Code
+			} else if err != nil {
+				t.Fatalf("ScoresRefusal() = %v", err)
+			}
+			if got != tt.want {
+				t.Errorf("ScoresRefusal() = %q, want %q", got, tt.want)
+			}
+		})
+	}
 }

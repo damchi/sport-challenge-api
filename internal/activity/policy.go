@@ -1,6 +1,7 @@
 package activity
 
 import (
+	"slices"
 	"time"
 
 	"github.com/damchi/sport-challenge-api/internal/platform/apperr"
@@ -142,6 +143,48 @@ func keptAfterLeaving(c Participation, startedAt time.Time) bool {
 		return true
 	}
 	return !c.AbandonedAt.Before(w.WeekLocksAt(w.WeekOf(startedAt)))
+}
+
+// ScoreTarget is the part of a WOD a score targets, as module wod reads it:
+// the challenge of its WOD and its local day there, YYYY-MM-DD.
+type ScoreTarget struct {
+	ChallengeID string
+	Day         string
+}
+
+// ScoresRefusal tells why activity a, its author having challenges, may not
+// carry a score for each of targets (README §2.5); it returns nil if it may.
+// targets has one entry per score entered, in their order, an absent one for
+// a part not found. Only a CrossFit
+// activity carries scores (422 scores_not_allowed); a part not found and one
+// of a challenge where a does not count answer alike (422
+// wod_part_unavailable), revealing nothing; the day of its WOD is in the
+// week of that challenge a starts in (422 wod_other_week), any day of it.
+func ScoresRefusal(a Activity, targets []*ScoreTarget, challenges []Participation) error {
+	if len(targets) == 0 {
+		return nil
+	}
+	if a.SportCode != scoring.CrossFitSport {
+		return apperr.New(apperr.CodeScoresNotAllowed, nil)
+	}
+	for _, t := range targets {
+		i := -1
+		if t != nil {
+			i = slices.IndexFunc(challenges, func(c Participation) bool {
+				return c.ChallengeID == t.ChallengeID && counts(c, a.StartedAt)
+			})
+		}
+		// A challenge whose weeks cannot be cut holds no WOD that counts.
+		if i < 0 || challenges[i].Location == nil {
+			return apperr.New(apperr.CodeWODPartUnavailable, nil)
+		}
+		w := window(challenges[i])
+		day, err := time.Parse(time.DateOnly, t.Day)
+		if err != nil || w.WeekOf(scoring.StartOfDay(day.Year(), day.Month(), day.Day(), w.Location)) != w.WeekOf(a.StartedAt) {
+			return apperr.New(apperr.CodeWODOtherWeek, nil)
+		}
+	}
+	return nil
 }
 
 // counts reports whether an activity started at startedAt counts in c.

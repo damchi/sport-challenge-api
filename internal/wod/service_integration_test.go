@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -206,14 +207,17 @@ type execer interface {
 	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
 }
 
-// score gives part partID, scored for time, a score of user, carried by an
+// scoreSQL gives part $2, scored for time, a score of user $1, carried by an
 // activity of its own.
+const scoreSQL = `WITH a AS (INSERT INTO activities (user_id, sport_code, started_at, duration_seconds)
+		VALUES ($1, 'crossfit', '2026-03-03 12:00Z', 1800) RETURNING id, user_id)
+	INSERT INTO wod_scores (activity_id, user_id, wod_part_id, score_type, time_seconds, rx)
+	SELECT a.id, a.user_id, $2, 'time', 300, true FROM a`
+
+// score runs scoreSQL on q.
 func score(t *testing.T, q execer, user, partID string) {
 	t.Helper()
-	if _, err := q.Exec(t.Context(), `WITH a AS (INSERT INTO activities (user_id, sport_code, started_at, duration_seconds)
-		VALUES ($1, 'crossfit', '2026-03-03 12:00Z', 1800) RETURNING id, user_id)
-		INSERT INTO wod_scores (activity_id, user_id, wod_part_id, score_type, time_seconds, rx)
-		SELECT a.id, a.user_id, $2, 'time', 300, true FROM a`, user, partID); err != nil {
+	if _, err := q.Exec(t.Context(), scoreSQL, user, partID); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -342,5 +346,66 @@ func TestDeleteHoldsWeekLock(t *testing.T) {
 	}
 	if err := <-awaited; err != nil {
 		t.Errorf("AwaitWeekWrites() = %v", err)
+	}
+}
+
+// The parts scores target, with their WODs; those not found left out.
+func TestTargets(t *testing.T) {
+	svc, pool, users, ids := setup(t, "crossfit", "crossfit", "crossfit", "crossfit", "crossfit")
+	gdb, err := db.NewGorm(pool, slog.New(slog.NewJSONHandler(io.Discard, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, b := create(t, svc, users["creator"], ids[0], "2026-03-04"), create(t, svc, users["creator"], ids[1], "2026-03-02")
+	taken, deleted := create(t, svc, users["creator"], ids[2], "2026-03-04"), create(t, svc, users["creator"], ids[3], "2026-03-04")
+	// ids[2] an admin took out of CrossFit, ids[3] deleted since.
+	if _, err := pool.Exec(t.Context(), `UPDATE challenges SET reference_sport = CASE id WHEN $1 THEN 'run' ELSE reference_sport END,
+		deleted_at = CASE id WHEN $2 THEN '2026-03-03Z'::timestamptz ELSE deleted_at END WHERE id IN ($1, $2)`, ids[2], ids[3]); err != nil {
+		t.Fatal(err)
+	}
+	got, err := NewRepository(gdb).Targets(t.Context(), []string{a.Parts[1].ID, b.Parts[0].ID, taken.Parts[0].ID, deleted.Parts[0].ID, "00000000-0000-0000-0000-000000000000"})
+	var keys []string
+	for _, p := range got {
+		keys = append(keys, fmt.Sprintf("%s %s %d %s", p.ChallengeID, p.Day, p.Position, p.ScoreType))
+	}
+	slices.Sort(keys)
+	want := []string{ids[0] + " 2026-03-04 2 load", ids[1] + " 2026-03-02 1 time"}
+	slices.Sort(want)
+	if err != nil || !slices.Equal(keys, want) {
+		t.Errorf("Targets() = %q, %v, want %q", keys, err, want)
+	}
+}
+
+// A WOD whose part a score targets stays until the score's transaction
+// ends: its deletion waits for it, then sees the score (Delete).
+func TestTargetsHoldWOD(t *testing.T) {
+	svc, pool, users, ids := setup(t, "crossfit", "crossfit")
+	gdb, err := db.NewGorm(pool, slog.New(slog.NewJSONHandler(io.Discard, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := create(t, svc, users["creator"], ids[0], "2026-03-04")
+	read, release, written := make(chan struct{}), make(chan struct{}), make(chan error, 1)
+	go func() {
+		written <- db.InTx(t.Context(), gdb, func(ctx context.Context) error {
+			if got, err := NewRepository(gdb).Targets(ctx, []string{w.Parts[0].ID}); err != nil || len(got) != 1 {
+				return fmt.Errorf("Targets() = %v, %v", got, err)
+			}
+			close(read)
+			<-release
+			// The score, written as SC-API-292 will, in the same transaction.
+			return db.Conn(ctx, gdb).Exec(scoreSQL, users["participant"], w.Parts[0].ID).Error
+		})
+	}()
+	<-read
+	deleted := make(chan error, 1)
+	go func() { deleted <- svc.Delete(t.Context(), users["creator"], ids[0], w.ID) }()
+	awaitWaiting(t, pool, deleted, "query LIKE '%FOR UPDATE%'")
+	close(release)
+	if err := <-written; err != nil {
+		t.Fatal(err)
+	}
+	if err := <-deleted; code(err) != apperr.CodeWODScored {
+		t.Errorf("Delete() = %v, want wod_scored", err)
 	}
 }
