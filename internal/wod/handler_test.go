@@ -57,6 +57,10 @@ func (f fakeRepository) Delete(_ context.Context, _, _ string, decide func(strin
 	return decide(f.day, []StoredPart{{Scored: f.scored}, {}})
 }
 
+func (f fakeRepository) Update(_ context.Context, w WOD, _ func(string, []StoredPart) error) (WOD, error) {
+	return w, f.err
+}
+
 // List returns the WODs of f.wods, built anew for each call, of a day
 // before before, or all of them when it is "".
 func (f fakeRepository) List(_ context.Context, _, before string) ([]WOD, error) {

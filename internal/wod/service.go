@@ -18,6 +18,7 @@ type repository interface {
 	Create(ctx context.Context, w WOD) (WOD, error)
 	List(ctx context.Context, challengeID, before string) ([]WOD, error)
 	Delete(ctx context.Context, challengeID, id string, decide func(day string, parts []StoredPart) error) error
+	Update(ctx context.Context, w WOD, decide func(day string, parts []StoredPart) error) (WOD, error)
 }
 
 // Challenges reads a challenge and the membership of a user in it (module
@@ -102,6 +103,52 @@ func (s *Service) Delete(ctx context.Context, actorID, challengeID, wodID string
 		return fmt.Errorf("delete wod: %w", err)
 	}
 	return nil
+}
+
+// Update replaces WOD wodID of challenge challengeID with draft on behalf of
+// actorID, its parts matched by position. Checks, in this order: the rights
+// and the draft as Create does, the WOD itself as Delete does (404
+// wod_not_found), ChangeRefusal (422 week_locked, wod_scored,
+// wod_part_scored) under the same locks as Delete, and one WOD per day (409
+// wod_day_taken). Its week not locked, a part is Editable unless scored.
+func (s *Service) Update(ctx context.Context, actorID, challengeID, wodID string, draft Draft) (WOD, error) {
+	c, m, err := s.challenges.WithMembership(ctx, actorID, challengeID)
+	if err != nil {
+		return WOD{}, fmt.Errorf("update wod: %w", err)
+	}
+	if err := WriteRefusal(m, c.Visibility, c.ReferenceSport == scoring.CrossFitSport); err != nil {
+		return WOD{}, err
+	}
+	w, err := s.window(c)
+	if err != nil {
+		return WOD{}, err
+	}
+	if draft, err = Validate(draft, w); err != nil {
+		return WOD{}, err
+	}
+	wod := WOD{ID: wodID, ChallengeID: c.ID, Day: draft.Day, Title: draft.Title, Description: draft.Description}
+	for i, p := range draft.Parts {
+		wod.Parts = append(wod.Parts, Part{Position: i + 1, Description: p.Description, ScoreType: p.ScoreType, TimeCapSeconds: p.TimeCapSeconds, LoadUnit: p.LoadUnit})
+	}
+	wod, err = s.repo.Update(ctx, wod, func(day string, parts []StoredPart) error {
+		w, err := s.window(c)
+		if err != nil {
+			return err
+		}
+		return ChangeRefusal(w, day, parts, draft)
+	})
+	switch {
+	case errors.Is(err, errWODNotFound):
+		return WOD{}, apperr.New(apperr.CodeWODNotFound, err)
+	case errors.Is(err, errDayTaken):
+		return WOD{}, apperr.New(apperr.CodeWODDayTaken, err)
+	case err != nil:
+		return WOD{}, fmt.Errorf("update wod: %w", err)
+	}
+	for i := range wod.Parts {
+		wod.Parts[i].Editable = !wod.Parts[i].Scored
+	}
+	return wod, nil
 }
 
 // List returns the WODs of challenge challengeID that actor sees

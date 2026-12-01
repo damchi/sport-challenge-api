@@ -300,6 +300,85 @@ func TestDeleteRace(t *testing.T) {
 	}
 }
 
+func TestUpdate(t *testing.T) {
+	svc, pool, users, ids := setup(t, "crossfit", "crossfit", "crossfit")
+	free, other := create(t, svc, users["creator"], ids[0], "2026-03-04"), create(t, svc, users["creator"], ids[1], "2026-03-04")
+	scored := create(t, svc, users["creator"], ids[0], "2026-03-05")
+	score(t, pool, users["participant"], scored.Parts[0].ID)
+	draft := func(day string, edit func(*Draft)) Draft {
+		d := valid()
+		d.Day = day
+		edit(&d)
+		return d
+	}
+	same := func(*Draft) {}
+	for _, tt := range []struct {
+		name, actor, wod string
+		draft            Draft
+		want             apperr.Code
+	}{
+		{"a participant", "participant", free.ID, draft("2026-03-04", same), apperr.CodeForbidden},
+		{"a wod of another challenge", "creator", other.ID, draft("2026-03-04", same), apperr.CodeWODNotFound},
+		{"a missing wod", "creator", "00000000-0000-0000-0000-000000000000", draft("2026-03-04", same), apperr.CodeWODNotFound},
+		{"an invalid draft", "creator", free.ID, draft("2026-03-04", func(d *Draft) { d.Description = "" }), apperr.CodeValidationFailed},
+		{"a day taken", "creator", free.ID, draft("2026-03-05", same), apperr.CodeWODDayTaken},
+		{"a scored wod moved", "creator", scored.ID, draft("2026-03-06", same), apperr.CodeWODScored},
+		{"a part added to a scored wod", "creator", scored.ID, draft("2026-03-05", func(d *Draft) { d.Parts = append(d.Parts, d.Parts[1]) }), apperr.CodeWODScored},
+		{"a scored part capped otherwise", "creator", scored.ID, draft("2026-03-05", func(d *Draft) { d.Parts[0].TimeCapSeconds = nil }), apperr.CodeWODPartScored},
+		{"a scored part of another type", "creator", scored.ID, draft("2026-03-05", func(d *Draft) { d.Parts[0] = d.Parts[1] }), apperr.CodeWODPartScored},
+	} {
+		if _, err := svc.Update(t.Context(), users[tt.actor], ids[0], tt.wod, tt.draft); code(err) != tt.want {
+			t.Errorf("%s: Update() = %v, want %s", tt.name, err, tt.want)
+		}
+	}
+	// A scored part changes its description only, a part without a score
+	// anything (Q9, Q10); a WOD without a score changes entirely.
+	got, err := svc.Update(t.Context(), users["creator"], ids[0], scored.ID, draft("2026-03-05", func(d *Draft) {
+		d.Parts[0].Description, d.Parts[1] = "Fran", PartDraft{Description: "Max reps", ScoreType: "reps"}
+	}))
+	if err != nil || got.Parts[0].ID != scored.Parts[0].ID || got.Parts[0].Editable || !got.Parts[1].Editable {
+		t.Errorf("Update(scored) = %+v, %v, want its parts kept, the scored one not editable", got, err)
+	}
+	if _, err := svc.Update(t.Context(), users["creator"], ids[0], free.ID, draft("2026-03-06", func(d *Draft) { d.Parts = d.Parts[:1] })); err != nil {
+		t.Errorf("Update(free) = %v", err)
+	}
+	if l, err := svc.List(t.Context(), auth.Actor{ID: users["creator"]}, ids[0]); err != nil || len(l) != 2 || l[1].Day != "2026-03-06" || len(l[1].Parts) != 1 || l[0].Parts[1].ScoreType != "reps" {
+		t.Errorf("List() = %+v, %v, want the changes stored", l, err)
+	}
+	// Its week locked, a WOD no longer changes, even to a week not locked.
+	svc.clock.(*clock.FakeClock).Set(time.Date(2026, 3, 9, 12, 0, 0, 0, time.UTC))
+	if _, err := svc.Update(t.Context(), users["creator"], ids[0], free.ID, draft("2026-03-10", same)); code(err) != apperr.CodeWeekLocked {
+		t.Errorf("Update() in a locked week = %v, want week_locked", err)
+	}
+}
+
+// A score written while the change runs: as in TestDeleteRace, it is seen.
+func TestUpdateRace(t *testing.T) {
+	svc, pool, users, ids := setup(t, "crossfit", "crossfit")
+	w := create(t, svc, users["creator"], ids[0], "2026-03-04")
+	tx, err := pool.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(context.WithoutCancel(t.Context())) }()
+	var pid int
+	if err := tx.QueryRow(t.Context(), "SELECT pg_backend_pid() FROM wods WHERE id = $1 FOR SHARE", w.ID).Scan(&pid); err != nil {
+		t.Fatal(err)
+	}
+	score(t, tx, users["participant"], w.Parts[0].ID)
+	draft := valid()
+	draft.Day, draft.Parts[0].TimeCapSeconds = w.Day, nil
+	done := make(chan error, 1)
+	go func() { _, err := svc.Update(t.Context(), users["creator"], ids[0], w.ID, draft); done <- err }()
+	awaitWaiting(t, pool, done, "$1 = ANY(pg_blocking_pids(pid))", pid)
+	if err := tx.Commit(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; code(err) != apperr.CodeWODPartScored {
+		t.Errorf("Update() = %v, want wod_part_scored", err)
+	}
+}
+
 // awaitWaiting returns once a session of the database is waiting for a lock
 // and matches where (on pg_stat_activity, with args), and fails if done,
 // which that session reports on, ends first.
