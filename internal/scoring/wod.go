@@ -3,6 +3,7 @@ package scoring
 import (
 	"cmp"
 	"slices"
+	"time"
 )
 
 // Score types of a part of a WOD.
@@ -118,4 +119,105 @@ func rankPart(scoreType string, scores []PartScore) []PartLine {
 		}
 	}
 	return lines
+}
+
+// RankingScratch is the WOD ranking of all participants, with or without a
+// division.
+const RankingScratch = "scratch"
+
+// WOD is the WOD category of a CrossFit challenge: the points of the parts
+// of its workouts, summed by week and at the general, in three rankings.
+type WOD struct {
+	Workouts []Workout // sorted by Day
+}
+
+// Workout is a WOD published in the challenge: its day, as its first
+// instant, and its parts with the scores that count, those of users who are
+// not participants ignored.
+type Workout struct {
+	Day   time.Time
+	Parts []WODPart
+}
+
+// WODPart is a part of a workout and its scores, at most one per user.
+type WODPart struct {
+	ID        string
+	ScoreType string
+	Scores    []PartScore
+}
+
+// WODWeek is what a participant scored in a week in a ranking: the line of
+// each part of the workouts of the week, in order, and their sum.
+type WODWeek struct {
+	Week   int
+	Points int
+	Parts  []WODPartPoints
+}
+
+// WODPartPoints is the line of a participant in a part: their rank and the
+// points it gives, and their score; nil without a score, which has no rank.
+// Score is shared by the lines of the participant in their rankings: read
+// only.
+type WODPartPoints struct {
+	PartID       string
+	Rank, Points int
+	Score        *PartScore
+}
+
+// Breakdown gives, by ranking (DivisionMen, DivisionWomen, RankingScratch)
+// then participant, the points of each week started at Now, in order. A
+// participant is in the ranking of their division and in the scratch;
+// without a division, in the scratch only. A part counts in the week of
+// the day of its workout, nowhere outside the window. As in Points, a
+// participant is in every week while active and, once abandoned, only in
+// those locked by the time they left; each week ranks its parts among them.
+func (c WOD) Breakdown(w Window, participants []Participant) map[string]map[string][]WODWeek {
+	started := startedWeeks(w)
+	parts := make([][]WODPart, started+1)
+	for _, wo := range c.Workouts {
+		if n := w.WeekOf(wo.Day); n > 0 && n <= started {
+			parts[n] = append(parts[n], wo.Parts...)
+		}
+	}
+	rankings := [...]string{DivisionMen, DivisionWomen, RankingScratch}
+	out := map[string]map[string][]WODWeek{DivisionMen: {}, DivisionWomen: {}, RankingScratch: {}}
+	ranked := make([]int, 0, len(participants))
+	for n := 1; n <= started; n++ {
+		ranked = rankedIn(w, n, participants, ranked[:0])
+		division := make(map[string]string, len(ranked))
+		for _, i := range ranked {
+			p := participants[i]
+			division[p.UserID] = p.Division
+			for _, r := range rankings {
+				if r == RankingScratch || r == p.Division {
+					lines := make([]WODPartPoints, len(parts[n]))
+					for j, part := range parts[n] {
+						lines[j].PartID = part.ID
+					}
+					out[r][p.UserID] = append(out[r][p.UserID], WODWeek{Week: n, Parts: lines})
+				}
+			}
+		}
+		for j, part := range parts[n] {
+			scores := make([]PartScore, 0, len(part.Scores))
+			index := make(map[string]int, len(part.Scores))
+			for _, s := range part.Scores {
+				if d, ok := division[s.UserID]; ok {
+					s.Division = d
+					index[s.UserID] = len(scores)
+					scores = append(scores, s)
+				}
+			}
+			pr := RankWODPart(part.ScoreType, scores)
+			for k, lines := range [...][]PartLine{pr.Men, pr.Women, pr.Scratch} {
+				for _, l := range lines {
+					weeks := out[rankings[k]][l.UserID] // week n is the last, appended above
+					wk := &weeks[len(weeks)-1]
+					wk.Parts[j] = WODPartPoints{PartID: part.ID, Rank: l.Rank, Points: l.Points, Score: &scores[index[l.UserID]]}
+					wk.Points += l.Points
+				}
+			}
+		}
+	}
+	return out
 }
