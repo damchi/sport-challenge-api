@@ -4,6 +4,7 @@ package wod
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -512,5 +513,85 @@ func TestTargetsHoldWOD(t *testing.T) {
 	}
 	if err := <-deleted; code(err) != apperr.CodeWODScored {
 		t.Errorf("Delete() = %v, want wod_scored", err)
+	}
+}
+
+// The scores of an activity: written once judged and valid, nothing
+// written otherwise.
+func TestRecordScores(t *testing.T) {
+	svc, pool, users, ids := setup(t, "crossfit", "crossfit")
+	gdb, err := db.NewGorm(pool, slog.New(slog.NewJSONHandler(io.Discard, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	w, gone := create(t, svc, users["creator"], ids[0], "2026-03-04"), create(t, svc, users["creator"], ids[0], "2026-03-05")
+	if err := svc.Delete(t.Context(), users["creator"], ids[0], gone.ID); err != nil {
+		t.Fatal(err)
+	}
+	scored := create(t, svc, users["creator"], ids[0], "2026-03-06")
+	score(t, pool, users["participant"], scored.Parts[0].ID)
+	score(t, pool, users["creator"], w.Parts[0].ID) // scored by someone else: no conflict
+	timed := ScoreEntry{PartID: w.Parts[0].ID, ScoreDraft: ScoreDraft{Rx: true, TimeSeconds: ptr(300)}}
+	load := ScoreEntry{PartID: w.Parts[1].ID, ScoreDraft: ScoreDraft{Load: ptr(102.5)}}
+	refused := apperr.New(apperr.CodeWODPartUnavailable, nil)
+	tests := []struct {
+		name   string
+		scores []ScoreEntry
+		refuse bool
+		want   string // the targets judged then the error, or "" when refused before
+	}{
+		{name: "valid", scores: []ScoreEntry{timed, load}, want: ids[0] + " 2026-03-04 1, " + ids[0] + " 2026-03-04 2: <nil>"},
+		{name: "part twice", scores: []ScoreEntry{timed, timed}, want: "validation_failed scores.1.part_id"},
+		{
+			name: "invalid value", scores: []ScoreEntry{timed, {PartID: w.Parts[1].ID, ScoreDraft: ScoreDraft{Reps: ptr(5)}}},
+			want: ids[0] + " 2026-03-04 1, " + ids[0] + " 2026-03-04 2: validation_failed scores.1.load,scores.1.reps",
+		},
+		{name: "refused", scores: []ScoreEntry{timed}, refuse: true, want: ids[0] + " 2026-03-04 1: wod_part_unavailable"},
+		{name: "wod deleted", scores: []ScoreEntry{{PartID: gone.Parts[0].ID}}, refuse: true, want: "none: wod_part_unavailable"},
+		{
+			name: "scored before", scores: []ScoreEntry{{PartID: scored.Parts[0].ID, ScoreDraft: ScoreDraft{TimeSeconds: ptr(200)}}},
+			want: ids[0] + " 2026-03-06 1: score_already_entered",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var judged []string
+			err := db.InTx(t.Context(), gdb, func(ctx context.Context) error {
+				var activity string
+				if err := db.Conn(ctx, gdb).Raw(`INSERT INTO activities (user_id, sport_code, started_at, duration_seconds)
+					VALUES (?, 'crossfit', '2026-03-03 12:00Z', 1800) RETURNING id`, users["participant"]).Scan(&activity).Error; err != nil {
+					return err
+				}
+				return svc.RecordScores(ctx, activity, users["participant"], tt.scores, func(targets []*Target) error {
+					for _, p := range targets {
+						if p == nil {
+							judged = append(judged, "none")
+							continue
+						}
+						judged = append(judged, fmt.Sprintf("%s %s %d", p.ChallengeID, p.Day, p.Position))
+					}
+					if tt.refuse {
+						return refused
+					}
+					return nil
+				})
+			})
+			got := fmt.Sprint(err)
+			if e := (*apperr.Error)(nil); errors.As(err, &e) {
+				got = strings.TrimSpace(string(e.Code) + " " + e.Params[apperr.FieldsParam])
+			}
+			if judged != nil {
+				got = strings.Join(judged, ", ") + ": " + got
+			}
+			if got != tt.want {
+				t.Errorf("RecordScores() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+	// The valid scores only, as stored, beside those scored before.
+	var rows string
+	if err := pool.QueryRow(t.Context(), `SELECT string_agg(concat_ws(' ', score_type, time_seconds, load_grams, rx), ', ' ORDER BY score_type)
+		FROM wod_scores WHERE wod_part_id <> $1`, scored.Parts[0].ID).Scan(&rows); err != nil || rows != "load 102500 f, time 300 t, time 300 t" {
+		t.Errorf("wod_scores = %q, %v", rows, err)
 	}
 }

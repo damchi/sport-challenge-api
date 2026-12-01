@@ -85,6 +85,9 @@ const (
 	CodeWODOtherWeek Code = "wod_other_week"
 	// CodeWODDayTaken refuses a second WOD on a day of a challenge.
 	CodeWODDayTaken Code = "wod_day_taken"
+	// CodeScoreAlreadyEntered refuses a score for a part of a WOD its
+	// participant already scored.
+	CodeScoreAlreadyEntered Code = "score_already_entered"
 	// CodeFieldNotEditable refuses a change to a field frozen at creation.
 	CodeFieldNotEditable Code = "field_not_editable"
 	// CodeChallengeNotFound also answers a private challenge the user may
@@ -176,6 +179,8 @@ func definitionOf(code Code) (definition, bool) {
 		return definition{http.StatusUnprocessableEntity, "WOD of another week"}, true
 	case CodeWODDayTaken:
 		return definition{http.StatusConflict, "A WOD already on this day"}, true
+	case CodeScoreAlreadyEntered:
+		return definition{http.StatusConflict, "Score already entered"}, true
 	case CodeFieldNotEditable:
 		return definition{http.StatusUnprocessableEntity, "Field not editable"}, true
 	case CodeChallengeNotFound:

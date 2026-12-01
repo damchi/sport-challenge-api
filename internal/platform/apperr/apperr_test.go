@@ -44,6 +44,7 @@ func TestNew(t *testing.T) {
 		{CodeScoresNotAllowed, http.StatusUnprocessableEntity},
 		{CodeWODPartUnavailable, http.StatusUnprocessableEntity},
 		{CodeWODOtherWeek, http.StatusUnprocessableEntity},
+		{CodeScoreAlreadyEntered, http.StatusConflict},
 		{CodeAlreadyParticipant, http.StatusConflict},
 		{CodeParticipationAbandoned, http.StatusUnprocessableEntity},
 		{CodeValidationFailed, http.StatusBadRequest},

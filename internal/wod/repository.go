@@ -19,6 +19,12 @@ const dayKey = "wods_challenge_day_key"
 // errDayTaken reports that the challenge already has a WOD that day.
 var errDayTaken = errors.New("wod day taken")
 
+// scoreKey is the constraint of one score per part and user (Q3).
+const scoreKey = "wod_scores_wod_part_user_key"
+
+// errScoreEntered reports that the user already scored the part.
+var errScoreEntered = errors.New("score already entered")
+
 // errWODNotFound reports that the challenge has no such WOD.
 var errWODNotFound = errors.New("wod not found")
 
@@ -248,4 +254,19 @@ func (r *Repository) Targets(ctx context.Context, ids []string) ([]Target, error
 		return nil, fmt.Errorf("read wod parts: %w", err)
 	}
 	return out, nil
+}
+
+// InsertScores inserts scores in the transaction of ctx; the caller locked
+// their parts (Targets). A part its user already scored, even by an
+// insertion running at the same time, gives errScoreEntered.
+func (r *Repository) InsertScores(ctx context.Context, scores []StoredScore) error {
+	err := db.Conn(ctx, r.db).Create(&scores).Error
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.ConstraintName == scoreKey {
+		return errScoreEntered
+	}
+	if err != nil {
+		return fmt.Errorf("insert wod scores: %w", err)
+	}
+	return nil
 }
