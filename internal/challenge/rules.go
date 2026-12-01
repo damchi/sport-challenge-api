@@ -33,7 +33,7 @@ const (
 	defaultReferenceSport = "run"
 	// crossFitSport is the reference sport of a CrossFit challenge (README
 	// §2.1).
-	crossFitSport = "crossfit"
+	crossFitSport = scoring.CrossFitSport
 	// withheldReferenceSport is refused as reference sport until its own
 	// challenge ships (README §2.1, decision of 2026-11-30).
 	withheldReferenceSport = crossFitSport
