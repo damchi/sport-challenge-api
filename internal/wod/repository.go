@@ -57,3 +57,42 @@ func (r *Repository) Create(ctx context.Context, w WOD) (WOD, error) {
 	}
 	return w, nil
 }
+
+// List returns the WODs of challenge challengeID by day, each with its parts
+// in order and whether each has a score, in one query; only those of a day
+// before before (YYYY-MM-DD), unless it is "".
+func (r *Repository) List(ctx context.Context, challengeID, before string) ([]WOD, error) {
+	var rows []struct {
+		ID, Day, Description               string
+		Title                              *string
+		PartID, PartDescription, ScoreType string
+		Position                           int
+		TimeCapSeconds                     *int
+		LoadUnit                           *string
+		Scored                             bool
+	}
+	q := db.Conn(ctx, r.db).Table("wods w").
+		Select(`w.id, to_char(w.day, 'YYYY-MM-DD') AS day, w.title, w.description,
+			p.id AS part_id, p.position, p.description AS part_description, p.score_type, p.time_cap_seconds, p.load_unit,
+			EXISTS (SELECT 1 FROM wod_scores s WHERE s.wod_part_id = p.id) AS scored`).
+		Joins("JOIN wod_parts p ON p.wod_id = w.id").
+		Where("w.challenge_id = ?", challengeID)
+	if before != "" {
+		q = q.Where("w.day < ?", before)
+	}
+	if err := q.Order("w.day, p.position").Scan(&rows).Error; err != nil {
+		return nil, fmt.Errorf("list wods: %w", err)
+	}
+	var wods []WOD
+	for _, row := range rows {
+		if len(wods) == 0 || wods[len(wods)-1].ID != row.ID {
+			wods = append(wods, WOD{ID: row.ID, ChallengeID: challengeID, Day: row.Day, Title: row.Title, Description: row.Description})
+		}
+		w := &wods[len(wods)-1]
+		w.Parts = append(w.Parts, Part{
+			ID: row.PartID, WODID: row.ID, Position: row.Position, Description: row.PartDescription,
+			ScoreType: row.ScoreType, TimeCapSeconds: row.TimeCapSeconds, LoadUnit: row.LoadUnit, Scored: row.Scored,
+		})
+	}
+	return wods, nil
+}

@@ -40,7 +40,24 @@ func (f fakeChallenges) WithMembership(context.Context, string, string) (challen
 	return f.c, f.m, f.err
 }
 
-type fakeRepository struct{ err error }
+type fakeRepository struct {
+	err  error
+	wods func() []WOD
+}
+
+// List returns the WODs of f.wods, built anew for each call, of a day
+// before before, or all of them when it is "".
+func (f fakeRepository) List(_ context.Context, _, before string) ([]WOD, error) {
+	var out []WOD
+	if f.wods != nil {
+		for _, w := range f.wods() {
+			if before == "" || w.Day < before {
+				out = append(out, w)
+			}
+		}
+	}
+	return out, f.err
+}
 
 func (f fakeRepository) Create(_ context.Context, w WOD) (WOD, error) {
 	w.ID = "c4ca4238-a0b9-4382-8dcc-509a6f75849b"
@@ -57,7 +74,7 @@ type wodsOnly struct {
 
 // serve serves a request as cmd/api does (authentication, contract
 // validation, handler) and checks the response against the contract.
-func serve(t *testing.T, svc *Service, body string, authenticated bool) (int, apperr.Code, string) {
+func serve(t *testing.T, svc *Service, method, body string, authenticated bool) (int, apperr.Code, string) {
 	t.Helper()
 	logger := slog.New(slog.NewJSONHandler(io.Discard, nil))
 	spec, err := api.GetSpec()
@@ -77,7 +94,7 @@ func serve(t *testing.T, svc *Service, body string, authenticated bool) (int, ap
 
 	target := "/api/v1/challenges/" + challengeID + "/wods"
 	newRequest := func() *http.Request {
-		req := httptest.NewRequest(http.MethodPost, target, strings.NewReader(body))
+		req := httptest.NewRequest(method, target, strings.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
 		return req
 	}
@@ -110,7 +127,7 @@ func TestCreateWod(t *testing.T) {
 	running.ReferenceSport = "run"
 	creator := challenge.Membership{Creator: true, Participant: challenge.ParticipantActive}
 	const valid = `{"day": "2026-06-17", "title": "Fran", "description": "21-15-9", "parts": [{"description": "Thrusters, pull-ups", "score_type": "time", "time_cap_seconds": 600}, {"description": "Max deadlift", "score_type": "load", "load_unit": "kg"}]}`
-	const created = `{"day":"2026-06-17","description":"21-15-9","id":"c4ca4238-a0b9-4382-8dcc-509a6f75849b","parts":[{"description":"Thrusters, pull-ups","id":"c81e728d-9d4c-4f63-ae5b-0c0b6b9b6c00","load_unit":null,"position":1,"score_type":"time","time_cap_seconds":600},{"description":"Max deadlift","id":"c81e728d-9d4c-4f63-ae5b-0c0b6b9b6c01","load_unit":"kg","position":2,"score_type":"load","time_cap_seconds":null}],"title":%s}`
+	const created = `{"day":"2026-06-17","description":"21-15-9","id":"c4ca4238-a0b9-4382-8dcc-509a6f75849b","parts":[{"description":"Thrusters, pull-ups","editable":true,"id":"c81e728d-9d4c-4f63-ae5b-0c0b6b9b6c00","load_unit":null,"position":1,"score_type":"time","time_cap_seconds":600},{"description":"Max deadlift","editable":true,"id":"c81e728d-9d4c-4f63-ae5b-0c0b6b9b6c01","load_unit":"kg","position":2,"score_type":"load","time_cap_seconds":null}],"title":%s}`
 	tests := []struct {
 		name          string
 		challenges    fakeChallenges
@@ -138,12 +155,90 @@ func TestCreateWod(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			svc := NewService(tt.challenges, tt.repo, clock.NewFake(time.Date(2026, 6, 17, 16, 0, 0, 0, time.UTC)))
-			status, code, body := serve(t, svc, tt.body, !tt.unauthorized)
+			status, code, body := serve(t, svc, http.MethodPost, tt.body, !tt.unauthorized)
 			if status != tt.wantStatus || code != tt.wantErrorCode {
 				t.Fatalf("got %d %q, want %d %q", status, code, tt.wantStatus, tt.wantErrorCode)
 			}
 			if tt.wantBody != "" && strings.TrimSpace(body) != tt.wantBody {
 				t.Fatalf("body %s, want %s", body, tt.wantBody)
+			}
+		})
+	}
+}
+
+func TestListWods(t *testing.T) {
+	toronto, err := time.LoadLocation("America/Toronto")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A CrossFit challenge of 3 weeks from Monday 2026-06-08, read on the
+	// Wednesday of week 2: week 1 is locked, week 3 not visible to all yet.
+	start := time.Date(2026, 6, 8, 0, 0, 0, 0, toronto)
+	crossFit := challenge.Challenge{ID: challengeID, Visibility: challenge.VisibilityPrivate, ReferenceSport: "crossfit", Timezone: "America/Toronto", StartsAt: start, EndsAt: start.AddDate(0, 0, 21)}
+	public, running := crossFit, crossFit
+	public.Visibility = challenge.VisibilityPublic
+	running.ReferenceSport = "run"
+	program := func() []WOD {
+		wod := func(id, day string, scored ...bool) WOD {
+			w := WOD{ID: "c4ca4238-a0b9-4382-8dcc-509a6f75849" + id, Day: day, Description: "21-15-9"}
+			for i, s := range scored {
+				w.Parts = append(w.Parts, Part{ID: fmt.Sprintf("c81e728d-9d4c-4f63-ae5b-0c0b6b9b6c%s%d", id, i), Position: i + 1, Description: "Thrusters", ScoreType: "reps", Scored: s})
+			}
+			return w
+		}
+		return []WOD{wod("a", "2026-06-09", false), wod("b", "2026-06-16", true, false), wod("c", "2026-06-23", false)}
+	}
+	repo := fakeRepository{wods: program}
+	// Each WOD as its day and whether each of its parts is editable.
+	const all = "2026-06-09:false 2026-06-16:false,true 2026-06-23:true"
+	tests := []struct {
+		name          string
+		challenges    fakeChallenges
+		repo          fakeRepository
+		unauthorized  bool
+		wantStatus    int
+		wantErrorCode apperr.Code
+		want          string
+	}{
+		{name: "a creator sees the next weeks", challenges: fakeChallenges{c: crossFit, m: challenge.Membership{Creator: true}}, repo: repo, wantStatus: http.StatusOK, want: all},
+		{name: "a participant: not the next weeks", challenges: fakeChallenges{c: crossFit, m: challenge.Membership{Participant: challenge.ParticipantActive}}, repo: repo, wantStatus: http.StatusOK, want: "2026-06-09:false 2026-06-16:false,true"},
+		{name: "not a crossfit challenge", challenges: fakeChallenges{c: running, m: challenge.Membership{Creator: true}}, repo: repo, wantStatus: http.StatusOK},
+		{name: "no wod", challenges: fakeChallenges{c: crossFit, m: challenge.Membership{Creator: true}}, wantStatus: http.StatusOK},
+		{name: "an invited user", challenges: fakeChallenges{c: crossFit, m: challenge.Membership{Invited: true}}, repo: repo, wantStatus: http.StatusNotFound, wantErrorCode: apperr.CodeNotFound},
+		{name: "a reader of a public challenge", challenges: fakeChallenges{c: public}, repo: repo, wantStatus: http.StatusNotFound, wantErrorCode: apperr.CodeNotFound},
+		{name: "an outsider of a private challenge", challenges: fakeChallenges{c: crossFit}, repo: repo, wantStatus: http.StatusNotFound, wantErrorCode: apperr.CodeChallengeNotFound},
+		{name: "storage error", challenges: fakeChallenges{c: crossFit, m: challenge.Membership{Creator: true}}, repo: fakeRepository{err: errors.New("connection reset")}, wantStatus: http.StatusInternalServerError, wantErrorCode: apperr.CodeInternal},
+		{name: "not authenticated", unauthorized: true, wantStatus: http.StatusUnauthorized, wantErrorCode: apperr.CodeUnauthenticated},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			svc := NewService(tt.challenges, tt.repo, clock.NewFake(time.Date(2026, 6, 17, 16, 0, 0, 0, time.UTC)))
+			status, code, body := serve(t, svc, http.MethodGet, "", !tt.unauthorized)
+			if status != tt.wantStatus || code != tt.wantErrorCode {
+				t.Fatalf("got %d %q, want %d %q", status, code, tt.wantStatus, tt.wantErrorCode)
+			}
+			if status != http.StatusOK {
+				return
+			}
+			var out struct {
+				Wods []struct {
+					Day   string
+					Parts []struct{ Editable bool }
+				}
+			}
+			if err := json.Unmarshal([]byte(body), &out); err != nil || out.Wods == nil {
+				t.Fatalf("body %s: %v", body, err)
+			}
+			var got []string
+			for _, w := range out.Wods {
+				var parts []string
+				for _, p := range w.Parts {
+					parts = append(parts, fmt.Sprint(p.Editable))
+				}
+				got = append(got, w.Day+":"+strings.Join(parts, ","))
+			}
+			if strings.Join(got, " ") != tt.want {
+				t.Errorf("got %q, want %q", strings.Join(got, " "), tt.want)
 			}
 		})
 	}

@@ -3,8 +3,10 @@
 package wod
 
 import (
+	"fmt"
 	"io"
 	"log/slog"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -13,6 +15,7 @@ import (
 
 	"github.com/damchi/sport-challenge-api/internal/challenge"
 	"github.com/damchi/sport-challenge-api/internal/platform/apperr"
+	"github.com/damchi/sport-challenge-api/internal/platform/auth"
 	"github.com/damchi/sport-challenge-api/internal/platform/clock"
 	"github.com/damchi/sport-challenge-api/internal/platform/db"
 	"github.com/damchi/sport-challenge-api/internal/platform/db/testdb"
@@ -138,5 +141,60 @@ func TestCreateRace(t *testing.T) {
 	}
 	if wods, parts := counts(t, pool); taken != len(errs)-1 || wods != 1 || parts != 2 {
 		t.Errorf("%d wod_day_taken, %d wods, %d parts stored, want %d, 1 and 2", taken, wods, parts, len(errs)-1)
+	}
+}
+
+// The WODs of a challenge, by day, the next weeks shown to its creators only,
+// a scored part no longer editable (Q8, Q9).
+func TestList(t *testing.T) {
+	svc, pool, users, ids := setup(t, "crossfit", "crossfit", "crossfit")
+	for _, w := range []struct{ challenge, day string }{{ids[0], "2026-03-04"}, {ids[0], "2026-03-10"}, {ids[0], "2026-03-02"}, {ids[1], "2026-03-03"}} {
+		draft := valid()
+		draft.Day = w.day
+		if _, err := svc.Create(t.Context(), users["creator"], w.challenge, draft); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := pool.Exec(t.Context(), `WITH a AS (INSERT INTO activities (user_id, sport_code, started_at, duration_seconds)
+		VALUES ($1, 'crossfit', '2026-03-03 12:00Z', 1800) RETURNING id, user_id)
+		INSERT INTO wod_scores (activity_id, user_id, wod_part_id, score_type, time_seconds, rx)
+		SELECT a.id, a.user_id, p.id, 'time', 300, true FROM a, wods w JOIN wod_parts p ON p.wod_id = w.id
+		WHERE w.challenge_id = $2 AND w.day = '2026-03-04' AND p.position = 1`, users["participant"], ids[0]); err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct {
+		actor auth.Actor
+		want  string
+	}{
+		{auth.Actor{ID: users["creator"]}, "2026-03-02:true,true 2026-03-04:false,true 2026-03-10:true,true"},
+		{auth.Actor{ID: users["outsider"], Admin: true}, "2026-03-02:true,true 2026-03-04:false,true 2026-03-10:true,true"},
+		{auth.Actor{ID: users["participant"]}, "2026-03-02:true,true 2026-03-04:false,true"},
+	} {
+		wods, err := svc.List(t.Context(), tt.actor, ids[0])
+		var got []string
+		for _, w := range wods {
+			var parts []string
+			for i, p := range w.Parts {
+				if p.Position != i+1 || p.WODID != w.ID {
+					t.Errorf("part %+v of wod %s out of order", p, w.ID)
+				}
+				parts = append(parts, fmt.Sprint(p.Editable))
+			}
+			got = append(got, w.Day+":"+strings.Join(parts, ","))
+		}
+		if err != nil || strings.Join(got, " ") != tt.want {
+			t.Errorf("List(%+v) = %q, %v, want %q", tt.actor, strings.Join(got, " "), err, tt.want)
+		}
+	}
+	for _, tt := range []struct {
+		name, actor, challenge string
+		want                   apperr.Code
+	}{
+		{"an outsider of a private challenge", "outsider", ids[0], apperr.CodeChallengeNotFound},
+		{"a deleted challenge", "creator", ids[2], apperr.CodeChallengeNotFound},
+	} {
+		if _, err := svc.List(t.Context(), auth.Actor{ID: users[tt.actor]}, tt.challenge); code(err) != tt.want {
+			t.Errorf("%s: List() = %v, want %s", tt.name, err, tt.want)
+		}
 	}
 }

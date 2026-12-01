@@ -161,3 +161,53 @@ func TestStoredWeekLockInstants(t *testing.T) {
 		}
 	}
 }
+
+func TestReadRefusal(t *testing.T) {
+	member := func(p challenge.ParticipantStatus) challenge.Membership { return challenge.Membership{Participant: p} }
+	for _, tt := range []struct {
+		name       string
+		m          challenge.Membership
+		admin      bool
+		visibility string
+		wantAhead  bool
+		want       apperr.Code
+	}{
+		{"a creator", challenge.Membership{Creator: true, Participant: challenge.ParticipantActive}, false, challenge.VisibilityPrivate, true, ""},
+		{"a creator who abandoned", challenge.Membership{Creator: true, Participant: challenge.ParticipantAbandoned}, false, challenge.VisibilityPrivate, true, ""},
+		{"an admin outsider of a private challenge", challenge.Membership{}, true, challenge.VisibilityPrivate, true, ""},
+		{"an admin participant", member(challenge.ParticipantActive), true, challenge.VisibilityPrivate, true, ""},
+		{"a participant", member(challenge.ParticipantActive), false, challenge.VisibilityPrivate, false, ""},
+		{"a participant who abandoned or was excluded", member(challenge.ParticipantAbandoned), false, challenge.VisibilityPrivate, false, ""},
+		{"an invited user", challenge.Membership{Invited: true}, false, challenge.VisibilityPrivate, false, apperr.CodeNotFound},
+		{"a reader of a public challenge", challenge.Membership{}, false, challenge.VisibilityPublic, false, apperr.CodeNotFound},
+		{"an outsider of a private challenge", challenge.Membership{}, false, challenge.VisibilityPrivate, false, apperr.CodeChallengeNotFound},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			ahead, err := ReadRefusal(tt.m, tt.admin, tt.visibility)
+			if ahead != tt.wantAhead || code(err) != tt.want {
+				t.Errorf("ReadRefusal() = %v, %q, want %v, %q", ahead, code(err), tt.wantAhead, tt.want)
+			}
+		})
+	}
+}
+
+// The weeks of window() start at midnight Toronto, EDT from 8 March: week 2
+// starts at 04:00 UTC, not 7x24 h after the start (05:00 UTC).
+func TestVisibleBefore(t *testing.T) {
+	utc := func(d, h, m int) time.Time { return time.Date(2026, 3, d, h, m, 0, 0, time.UTC) }
+	for _, tt := range []struct {
+		name string
+		now  time.Time
+		want string
+	}{
+		{"not started: none", utc(2, 4, 59), "2026-03-02"},
+		{"week 1", utc(3, 12, 0), "2026-03-09"},
+		{"last minute of week 1", utc(9, 3, 59), "2026-03-09"},
+		{"week 2 from midnight EDT", utc(9, 4, 0), "2026-03-16"},
+		{"ended: every WOD", utc(16, 4, 0), ""},
+	} {
+		if got := visibleBefore(window(t, tt.now)); got != tt.want {
+			t.Errorf("%s: visibleBefore() = %q, want %q", tt.name, got, tt.want)
+		}
+	}
+}

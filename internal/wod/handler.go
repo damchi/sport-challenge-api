@@ -47,6 +47,27 @@ func (h *Handler) CreateWod(ctx context.Context, req api.CreateWodRequestObject)
 	return api.CreateWod201JSONResponse(out), nil
 }
 
+// ListWods lists the WODs of a challenge the authenticated user sees.
+func (h *Handler) ListWods(ctx context.Context, req api.ListWodsRequestObject) (api.ListWodsResponseObject, error) {
+	actor, ok := auth.ActorFrom(ctx)
+	if !ok {
+		return nil, apperr.New(apperr.CodeUnauthenticated, nil)
+	}
+	wods, err := h.service.List(ctx, actor, req.ChallengeId.String())
+	if err != nil {
+		return nil, err
+	}
+	out := api.WODList{Wods: make([]api.WOD, 0, len(wods))}
+	for _, w := range wods {
+		a, err := toAPI(w)
+		if err != nil {
+			return nil, err
+		}
+		out.Wods = append(out.Wods, a)
+	}
+	return api.ListWods200JSONResponse(out), nil
+}
+
 // toAPI gives w in the shape of the contract.
 func toAPI(w WOD) (api.WOD, error) {
 	id, err := uuid.Parse(w.ID)
@@ -63,7 +84,7 @@ func toAPI(w WOD) (api.WOD, error) {
 		if err != nil {
 			return api.WOD{}, fmt.Errorf("wod part id %q: %w", p.ID, err)
 		}
-		out.Parts = append(out.Parts, api.WODPart{Id: partID, Position: p.Position, Description: p.Description, ScoreType: api.ScoreType(p.ScoreType), TimeCapSeconds: p.TimeCapSeconds, LoadUnit: (*api.LoadUnit)(p.LoadUnit)})
+		out.Parts = append(out.Parts, api.WODPart{Id: partID, Position: p.Position, Description: p.Description, ScoreType: api.ScoreType(p.ScoreType), TimeCapSeconds: p.TimeCapSeconds, LoadUnit: (*api.LoadUnit)(p.LoadUnit), Editable: p.Editable})
 	}
 	return out, nil
 }
