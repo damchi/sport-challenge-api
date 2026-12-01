@@ -146,14 +146,14 @@ func (r *Repository) Delete(ctx context.Context, challengeID, id string, decide 
 
 // Targets returns the parts of ids a score targets, with their WODs, in
 // the transaction of ctx, the rows of those WODs and parts locked FOR SHARE
-// until it ends, in the order of their ids so that no stronger lock taken in
-// that order makes a cycle: a deletion of one of them (Delete) waits for that
-// transaction, or ended before and its parts are not found; a change of a
-// part waited for is read as it is now, its parts locked too. A part unknown, or of a
-// challenge deleted or that is no longer a CrossFit one, is left out, and
-// the rest come by WOD, not in the order of ids. The caller takes the week
-// lock shared first (db.ShareWeekLock), as Delete does, before reading the
-// clock and the participations it judges the scores with.
+// until it ends, by WOD id then position: they are locked in that order, so
+// that no stronger lock taken in the same order makes a cycle. A deletion of
+// one of those WODs (Delete) waits for that transaction, or ended before and
+// its parts are not found; a change of a part waited for is read as it is
+// now. A part unknown, or of a challenge deleted or that is no longer a
+// CrossFit one, is left out; the order of ids is not kept. The caller takes
+// the week lock shared first (db.ShareWeekLock), as Delete does, before
+// reading the clock and the participations it judges the scores with.
 func (r *Repository) Targets(ctx context.Context, ids []string) ([]Target, error) {
 	var out []Target
 	err := db.Conn(ctx, r.db).Raw(`SELECT p.id, p.wod_id, p.position, p.description, p.score_type, p.time_cap_seconds, p.load_unit,
