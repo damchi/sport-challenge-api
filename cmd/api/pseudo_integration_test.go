@@ -35,7 +35,7 @@ func TestEverythingWorksWithoutAPseudo(t *testing.T) {
 
 	insertUser := func(subject, pseudo, first, last *string) string {
 		var id string
-		if err := pool.QueryRow(t.Context(), "INSERT INTO users (auth_subject, pseudo, first_name, last_name) VALUES ($1, $2, $3, $4) RETURNING id",
+		if err := pool.QueryRow(t.Context(), "INSERT INTO users (auth_subject, pseudo, first_name, last_name, division) VALUES ($1, $2, $3, $4, 'women') RETURNING id",
 			subject, pseudo, first, last).Scan(&id); err != nil {
 			t.Fatal(err)
 		}

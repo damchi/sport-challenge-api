@@ -30,6 +30,11 @@ type User struct {
 	BlockedAt *time.Time
 	// Division is men or women (README §2.8), nil until chosen.
 	Division *string
+	// DivisionRequired is whether a complete profile needs the division:
+	// true for every new account, false for the accounts that existed
+	// before SC-API-285. Read-only for GORM, so the database default fills
+	// it on insert.
+	DivisionRequired bool `gorm:"->"`
 }
 
 // ProfileChanges are the profile fields to change; nil leaves a field as is.
@@ -59,11 +64,11 @@ type PublicName struct {
 	LastName  *string
 }
 
-// ProfileComplete reports whether the user set a first name and a last name,
-// required to create or join a challenge and to record an activity; the
-// pseudo is optional.
+// ProfileComplete reports whether the user set a first name, a last name
+// and, unless the account is exempt, a division: required to create or join
+// a challenge and to record an activity. The pseudo is optional.
 func (u User) ProfileComplete() bool {
-	return u.FirstName != nil && u.LastName != nil
+	return u.FirstName != nil && u.LastName != nil && (u.Division != nil || !u.DivisionRequired)
 }
 
 // subjectFingerprint is what is kept of the auth subject of a deleted

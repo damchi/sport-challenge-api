@@ -61,7 +61,7 @@ func TestInvitationValidityAgreesAcrossModules(t *testing.T) {
 
 			insertUser := func(subject string) string {
 				var id string
-				if err := pool.QueryRow(t.Context(), "INSERT INTO users (auth_subject, pseudo, first_name, last_name) VALUES ($1, $1, 'Test', 'User') RETURNING id", subject).Scan(&id); err != nil {
+				if err := pool.QueryRow(t.Context(), "INSERT INTO users (auth_subject, pseudo, first_name, last_name, division) VALUES ($1, $1, 'Test', 'User', 'women') RETURNING id", subject).Scan(&id); err != nil {
 					t.Fatal(err)
 				}
 				return id
@@ -133,7 +133,7 @@ func TestAcceptInvitation(t *testing.T) {
 	insertUser := func(subject string) string {
 		t.Helper()
 		var id string
-		if err := pool.QueryRow(t.Context(), "INSERT INTO users (auth_subject, pseudo, first_name, last_name) VALUES ($1, $1, 'Test', 'User') RETURNING id", subject).Scan(&id); err != nil {
+		if err := pool.QueryRow(t.Context(), "INSERT INTO users (auth_subject, pseudo, first_name, last_name, division) VALUES ($1, $1, 'Test', 'User', 'women') RETURNING id", subject).Scan(&id); err != nil {
 			t.Fatal(err)
 		}
 		return id

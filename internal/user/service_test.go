@@ -376,6 +376,7 @@ func TestServiceProfileComplete(t *testing.T) {
 		// A profile from before the names: incomplete until they are set.
 		{name: "pseudo without names", repo: fakeRepository{user: User{ID: "u-1", Pseudo: ptr("marie")}}},
 		{name: "no last name", repo: fakeRepository{user: User{ID: "u-1", Pseudo: ptr("marie"), FirstName: ptr("Marie")}}},
+		{name: "new account without a division", repo: fakeRepository{user: User{ID: "u-1", FirstName: ptr("Marie"), LastName: ptr("Roy"), DivisionRequired: true}}},
 		// Anonymization clears the names: a deleted account is deleted, not
 		// incomplete (a request racing the deletion). The repository never
 		// returns an anonymized row: it answers errUserNotFound.

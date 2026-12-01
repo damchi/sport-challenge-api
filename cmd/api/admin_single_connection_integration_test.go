@@ -46,10 +46,10 @@ func TestAdminChangesRunOnASingleConnection(t *testing.T) {
 	svc := wire(gdb, clk, logger, deletedAtAuth0{}, 24*time.Hour, buildinfo.Get())
 
 	var alice, bob, id string
-	if err := setup.QueryRow(t.Context(), "INSERT INTO users (auth_subject, first_name, last_name, pseudo) VALUES ('alice', 'Test', 'User', 'alice') RETURNING id").Scan(&alice); err != nil {
+	if err := setup.QueryRow(t.Context(), "INSERT INTO users (auth_subject, first_name, last_name, pseudo, division) VALUES ('alice', 'Test', 'User', 'alice', 'women') RETURNING id").Scan(&alice); err != nil {
 		t.Fatal(err)
 	}
-	if err := setup.QueryRow(t.Context(), "INSERT INTO users (auth_subject, first_name, last_name, pseudo) VALUES ('bob', 'Test', 'User', 'bob') RETURNING id").Scan(&bob); err != nil {
+	if err := setup.QueryRow(t.Context(), "INSERT INTO users (auth_subject, first_name, last_name, pseudo, division) VALUES ('bob', 'Test', 'User', 'bob', 'men') RETURNING id").Scan(&bob); err != nil {
 		t.Fatal(err)
 	}
 	start := toronto(t, 2026, 6, 1, 0)

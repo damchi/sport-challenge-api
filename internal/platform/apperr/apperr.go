@@ -23,7 +23,7 @@ const (
 	// authenticated, but not allowed in (403).
 	CodeAccountBlocked Code = "account_blocked"
 	// CodeProfileIncomplete refuses creating or joining a challenge and
-	// recording an activity until the first and last names are set: a
+	// recording an activity until the names (and a required division) are set: a
 	// condition to meet, not a missing right (422).
 	CodeProfileIncomplete Code = "profile_incomplete"
 	CodeNotFound          Code = "not_found"

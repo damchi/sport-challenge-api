@@ -358,11 +358,12 @@ func TestPublicNames(t *testing.T) {
 }
 
 // TestProfileFromBeforeTheNamesIsIncomplete: a user who only has a pseudo
-// (created before SC-API-116) is incomplete until the names are set.
+// (created before SC-API-116) is incomplete until the names are set. Like
+// every account from before SC-API-285, it is exempt from the division.
 func TestProfileFromBeforeTheNamesIsIncomplete(t *testing.T) {
 	repo, pool := newRepository(t)
 	var id string
-	if err := pool.QueryRow(t.Context(), "INSERT INTO users (auth_subject, pseudo) VALUES ('email|old', 'old_1') RETURNING id").Scan(&id); err != nil {
+	if err := pool.QueryRow(t.Context(), "INSERT INTO users (auth_subject, pseudo, division_required) VALUES ('email|old', 'old_1', false) RETURNING id").Scan(&id); err != nil {
 		t.Fatal(err)
 	}
 	svc := NewService(repo, nil, nil, nil, nil, discard)
@@ -374,6 +375,29 @@ func TestProfileFromBeforeTheNamesIsIncomplete(t *testing.T) {
 	}
 	if complete, err := svc.ProfileComplete(t.Context(), id); err != nil || !complete {
 		t.Fatalf("ProfileComplete() = %v, %v, want true once the names are set", complete, err)
+	}
+}
+
+// TestNewAccountMustChooseItsDivision: an account created at the first login
+// needs its division for a complete profile (README §2.8, SC-API-285).
+func TestNewAccountMustChooseItsDivision(t *testing.T) {
+	repo, _ := newRepository(t)
+	u := newUser(t, repo, "email|new")
+	if !u.DivisionRequired {
+		t.Fatal("DivisionRequired = false for a new account, want true")
+	}
+	svc := NewService(repo, nil, nil, nil, nil, discard)
+	if _, err := svc.UpdateProfile(t.Context(), u.ID, ProfileChanges{FirstName: ptr("Nora"), LastName: ptr("Nadeau")}); err != nil {
+		t.Fatal(err)
+	}
+	if complete, err := svc.ProfileComplete(t.Context(), u.ID); err != nil || complete {
+		t.Fatalf("ProfileComplete() = %v, %v, want false without a division", complete, err)
+	}
+	if _, err := svc.UpdateProfile(t.Context(), u.ID, ProfileChanges{Division: ptr("women")}); err != nil {
+		t.Fatal(err)
+	}
+	if complete, err := svc.ProfileComplete(t.Context(), u.ID); err != nil || !complete {
+		t.Fatalf("ProfileComplete() = %v, %v, want true once the division is set", complete, err)
 	}
 }
 

@@ -148,6 +148,13 @@ func TestGetMe(t *testing.T) {
 			user:         User{ID: meID, FirstName: ptr("Marie-Ève"), LastName: ptr("Tremblay"), Division: ptr("women")},
 			wantComplete: true,
 		},
+		// A new account must choose its division (SC-API-285).
+		{name: "new account without a division", user: User{ID: meID, FirstName: ptr("Marie-Ève"), LastName: ptr("Tremblay"), DivisionRequired: true}},
+		{
+			name:         "new account with a division",
+			user:         User{ID: meID, FirstName: ptr("Marie-Ève"), LastName: ptr("Tremblay"), Division: ptr("women"), DivisionRequired: true},
+			wantComplete: true,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

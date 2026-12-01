@@ -56,7 +56,7 @@ func TestAdminActivityCorrections(t *testing.T) {
 	insertUser := func(subject string) string {
 		t.Helper()
 		var id string
-		if err := pool.QueryRow(t.Context(), "INSERT INTO users (auth_subject, first_name, last_name, pseudo) VALUES ($1, 'Test', 'User', $1) RETURNING id", subject).Scan(&id); err != nil {
+		if err := pool.QueryRow(t.Context(), "INSERT INTO users (auth_subject, first_name, last_name, pseudo, division) VALUES ($1, 'Test', 'User', $1, 'women') RETURNING id", subject).Scan(&id); err != nil {
 			t.Fatal(err)
 		}
 		return id
