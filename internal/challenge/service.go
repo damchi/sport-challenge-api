@@ -563,6 +563,18 @@ func (s *Service) Memberships(ctx context.Context, userID string) ([]UserChallen
 	return ms, nil
 }
 
+// WithMembership returns challenge id, without its categories, and the
+// membership of actorID in it, at the clock's now. A missing or deleted
+// challenge answers 404 challenge_not_found. It checks no rule: the caller
+// applies its own (module wod, wod.WriteRefusal) before answering anything.
+func (s *Service) WithMembership(ctx context.Context, actorID, id string) (Challenge, Membership, error) {
+	c, m, err := s.repo.Get(ctx, id, actorID, s.clock.Now())
+	if err != nil {
+		return Challenge{}, Membership{}, fmt.Errorf("challenge with membership: %w", challengeErr(err))
+	}
+	return c, m, nil
+}
+
 // ActivitiesScope returns challenge id with the membership of userID in it
 // and its distance factors, for actor to list the activities of userID
 // there, once the rule (ActivitiesRefusal) allows it. A missing or deleted

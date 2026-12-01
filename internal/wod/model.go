@@ -1,0 +1,31 @@
+package wod
+
+// WOD is a row of the wods table, with its parts in order. Day is the local
+// day of the challenge, YYYY-MM-DD.
+type WOD struct {
+	ID          string `gorm:"->"`
+	ChallengeID string
+	Day         string `gorm:"type:date"`
+	Title       *string
+	Description string
+	CreatedBy   string
+	// Parts are rows of the wod_parts table, written with the WOD.
+	Parts []Part `gorm:"-"`
+}
+
+// Part is a row of the wod_parts table; Position starts at 1.
+type Part struct {
+	ID             string `gorm:"->"`
+	WODID          string `gorm:"column:wod_id"`
+	Position       int
+	Description    string
+	ScoreType      string
+	TimeCapSeconds *int
+	LoadUnit       *string
+}
+
+// TableName maps WOD to its table: GORM would name it w_o_ds.
+func (WOD) TableName() string { return "wods" }
+
+// TableName maps Part to its table.
+func (Part) TableName() string { return "wod_parts" }

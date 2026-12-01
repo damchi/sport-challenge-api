@@ -39,6 +39,7 @@ func TestNew(t *testing.T) {
 		{CodeNotCrossFitChallenge, http.StatusUnprocessableEntity},
 		{CodeWODScored, http.StatusUnprocessableEntity},
 		{CodeWODPartScored, http.StatusUnprocessableEntity},
+		{CodeWODDayTaken, http.StatusConflict},
 		{CodeAlreadyParticipant, http.StatusConflict},
 		{CodeParticipationAbandoned, http.StatusUnprocessableEntity},
 		{CodeValidationFailed, http.StatusBadRequest},
