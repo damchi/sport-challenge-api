@@ -88,6 +88,9 @@ const (
 	// CodeScoreAlreadyEntered refuses a score for a part of a WOD its
 	// participant already scored.
 	CodeScoreAlreadyEntered Code = "score_already_entered"
+	// CodeWODAlreadyEntered refuses a score for a part of a WOD its
+	// participant already entered on another activity (Q3).
+	CodeWODAlreadyEntered Code = "wod_already_entered"
 	// CodeFieldNotEditable refuses a change to a field frozen at creation.
 	CodeFieldNotEditable Code = "field_not_editable"
 	// CodeChallengeNotFound also answers a private challenge the user may
@@ -181,6 +184,8 @@ func definitionOf(code Code) (definition, bool) {
 		return definition{http.StatusConflict, "A WOD already on this day"}, true
 	case CodeScoreAlreadyEntered:
 		return definition{http.StatusConflict, "Score already entered"}, true
+	case CodeWODAlreadyEntered:
+		return definition{http.StatusUnprocessableEntity, "WOD already entered on another activity"}, true
 	case CodeFieldNotEditable:
 		return definition{http.StatusUnprocessableEntity, "Field not editable"}, true
 	case CodeChallengeNotFound:

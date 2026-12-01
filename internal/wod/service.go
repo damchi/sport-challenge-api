@@ -22,6 +22,7 @@ type repository interface {
 	Delete(ctx context.Context, challengeID, id string, decide func(day string, parts []StoredPart) error) error
 	Update(ctx context.Context, w WOD, decide func(day string, parts []StoredPart) error) (WOD, error)
 	Targets(ctx context.Context, ids []string) ([]Target, error)
+	EnteredElsewhere(ctx context.Context, userID, activityID string, wodIDs, partIDs []string) (bool, error)
 	InsertScores(ctx context.Context, scores []StoredScore) error
 }
 
@@ -214,9 +215,13 @@ func (s *Service) window(c challenge.Challenge) (scoring.Window, error) {
 // none is deleted nor changed until the transaction ends; judge gets them,
 // one per score in its order, nil for a part not found, and may refuse; each
 // score is checked against its part (ValidateScore: 400 validation_failed on
-// scores.<i>.<field>); then they are inserted, a part userID already scored
-// giving 409 score_already_entered. It checks no actor: only
-// activity.Service.Record calls it, for the author of the activity.
+// scores.<i>.<field>); another part of one of their WODs that userID scored
+// on another activity gives 422 wod_already_entered (Q3: a WOD on a single
+// activity), checked under the lock of its WOD and under the advisory lock
+// of the activities of userID, which activity.Repository.Record holds; then
+// they are inserted, a part userID already scored giving 409
+// score_already_entered. It checks no actor: only activity.Service.Record
+// calls it, for the author of the activity.
 func (s *Service) RecordScores(ctx context.Context, activityID, userID string, scores []ScoreEntry, judge func(targets []*Target) error) error {
 	ids := make([]string, len(scores))
 	for i, e := range scores {
@@ -239,6 +244,7 @@ func (s *Service) RecordScores(ctx context.Context, activityID, userID string, s
 		return err
 	}
 	rows := make([]StoredScore, len(scores))
+	wodIDs := make([]string, len(scores))
 	for i, e := range scores {
 		if targets[i] == nil {
 			return fmt.Errorf("record scores: part %d not found, yet not refused", i)
@@ -248,6 +254,14 @@ func (s *Service) RecordScores(ctx context.Context, activityID, userID string, s
 			return scoreFields(err, i)
 		}
 		rows[i] = StoredScore{ActivityID: activityID, UserID: userID, WODPartID: e.PartID, ScoreType: targets[i].ScoreType, Score: score}
+		wodIDs[i] = targets[i].WODID
+	}
+	elsewhere, err := s.repo.EnteredElsewhere(ctx, userID, activityID, wodIDs, ids)
+	if err != nil {
+		return fmt.Errorf("record scores: %w", err)
+	}
+	if elsewhere {
+		return apperr.New(apperr.CodeWODAlreadyEntered, nil)
 	}
 	err = s.repo.InsertScores(ctx, rows)
 	if errors.Is(err, errScoreEntered) {

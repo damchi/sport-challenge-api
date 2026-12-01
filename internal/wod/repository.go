@@ -256,6 +256,27 @@ func (r *Repository) Targets(ctx context.Context, ids []string) ([]Target, error
 	return out, nil
 }
 
+// EnteredElsewhere reports, in the transaction of ctx, whether userID scored
+// on another activity than activityID a part of one of the WODs of wodIDs
+// (Q3); an activity marked deleted keeps its scores, which count here as in
+// wod_scores_wod_part_user_key, until SC-API-300 deletes them with it. False
+// when one of partIDs is among those parts: InsertScores refuses it then,
+// 409 taking precedence. The caller locked those WODs (Targets) and
+// serializes the writes of the scores of userID, so that two of them never
+// both see none.
+func (r *Repository) EnteredElsewhere(ctx context.Context, userID, activityID string, wodIDs, partIDs []string) (bool, error) {
+	var found []bool
+	err := db.Conn(ctx, r.db).Raw(`SELECT COALESCE(NOT bool_or(p.id = ANY(CAST(@parts AS uuid[]))), false)
+		FROM wod_parts p
+		JOIN wod_scores s ON s.wod_part_id = p.id AND s.user_id = @user
+		WHERE p.wod_id = ANY(CAST(@wods AS uuid[])) AND s.activity_id <> @activity`,
+		map[string]any{"user": userID, "activity": activityID, "wods": db.UUIDs(wodIDs), "parts": db.UUIDs(partIDs)}).Scan(&found).Error
+	if err != nil {
+		return false, fmt.Errorf("read wods entered: %w", err)
+	}
+	return len(found) > 0 && found[0], nil
+}
+
 // InsertScores inserts scores in the transaction of ctx; the caller locked
 // their parts (Targets). A part its user already scored, even by an
 // insertion running at the same time, gives errScoreEntered.
