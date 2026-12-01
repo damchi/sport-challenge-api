@@ -10,6 +10,7 @@ import (
 	"gorm.io/gorm/clause"
 
 	"github.com/damchi/sport-challenge-api/internal/platform/db"
+	"github.com/damchi/sport-challenge-api/internal/scoring"
 )
 
 // dayKey is the constraint of one WOD per challenge and day (Q3).
@@ -141,4 +142,30 @@ func (r *Repository) Delete(ctx context.Context, challengeID, id string, decide 
 		}
 		return nil
 	})
+}
+
+// Targets returns the parts of ids a score targets, with their WODs, in
+// the transaction of ctx, the rows of those WODs and parts locked FOR SHARE
+// until it ends, in the order of their ids so that no stronger lock taken in
+// that order makes a cycle: a deletion of one of them (Delete) waits for that
+// transaction, or ended before and its parts are not found; a change of a
+// part waited for is read as it is now, its parts locked too. A part unknown, or of a
+// challenge deleted or that is no longer a CrossFit one, is left out, and
+// the rest come by WOD, not in the order of ids. The caller takes the week
+// lock shared first (db.ShareWeekLock), as Delete does, before reading the
+// clock and the participations it judges the scores with.
+func (r *Repository) Targets(ctx context.Context, ids []string) ([]Target, error) {
+	var out []Target
+	err := db.Conn(ctx, r.db).Raw(`SELECT p.id, p.wod_id, p.position, p.description, p.score_type, p.time_cap_seconds, p.load_unit,
+			w.challenge_id, to_char(w.day, 'YYYY-MM-DD') AS day
+		FROM wods w
+		JOIN wod_parts p ON p.wod_id = w.id
+		JOIN challenges c ON c.id = w.challenge_id
+		WHERE p.id = ANY(CAST(? AS uuid[])) AND c.deleted_at IS NULL AND c.reference_sport = ?
+		ORDER BY w.id, p.position
+		FOR SHARE OF w, p`, db.UUIDs(ids), scoring.CrossFitSport).Scan(&out).Error
+	if err != nil {
+		return nil, fmt.Errorf("read wod parts: %w", err)
+	}
+	return out, nil
 }

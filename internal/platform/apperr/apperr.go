@@ -74,6 +74,15 @@ const (
 	// CodeWODPartScored refuses changing a scored part of a WOD but its
 	// description.
 	CodeWODPartScored Code = "wod_part_scored"
+	// CodeScoresNotAllowed refuses WOD scores on an activity whose sport is
+	// not CrossFit.
+	CodeScoresNotAllowed Code = "scores_not_allowed"
+	// CodeWODPartUnavailable refuses a score for a part that is unknown or of
+	// a challenge where the activity does not count, alike.
+	CodeWODPartUnavailable Code = "wod_part_unavailable"
+	// CodeWODOtherWeek refuses a score for a WOD whose day is not in the week
+	// of its challenge the activity starts in.
+	CodeWODOtherWeek Code = "wod_other_week"
 	// CodeWODDayTaken refuses a second WOD on a day of a challenge.
 	CodeWODDayTaken Code = "wod_day_taken"
 	// CodeFieldNotEditable refuses a change to a field frozen at creation.
@@ -159,6 +168,12 @@ func definitionOf(code Code) (definition, bool) {
 		return definition{http.StatusUnprocessableEntity, "WOD already scored"}, true
 	case CodeWODPartScored:
 		return definition{http.StatusUnprocessableEntity, "WOD part already scored"}, true
+	case CodeScoresNotAllowed:
+		return definition{http.StatusUnprocessableEntity, "Scores not allowed"}, true
+	case CodeWODPartUnavailable:
+		return definition{http.StatusUnprocessableEntity, "WOD part unavailable"}, true
+	case CodeWODOtherWeek:
+		return definition{http.StatusUnprocessableEntity, "WOD of another week"}, true
 	case CodeWODDayTaken:
 		return definition{http.StatusConflict, "A WOD already on this day"}, true
 	case CodeFieldNotEditable:

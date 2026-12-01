@@ -29,6 +29,14 @@ type Part struct {
 	Editable bool `gorm:"-"`
 }
 
+// Target is a part a score targets, with the challenge and the local day,
+// YYYY-MM-DD, of its WOD (Repository.Targets).
+type Target struct {
+	Part
+	ChallengeID string
+	Day         string
+}
+
 // TableName maps WOD to its table: GORM would name it w_o_ds.
 func (WOD) TableName() string { return "wods" }
 
