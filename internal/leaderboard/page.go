@@ -18,10 +18,11 @@ const podiumRanks = 3
 
 // Page returns the part of the leaderboard of challenge id that req asks
 // for, as actor may read it (Get, whose rules and computation it keeps: it
-// only cuts the ranking computed). A category not in the challenge, a
-// division outside the WOD category, or a cursor of another category or
-// division, answers 400 validation_failed; a cursor given in a ranking that
-// has changed since answers 400 cursor_invalid.
+// only cuts the ranking computed), or with req.Week the rankings of that
+// week of the WOD category (week). A category not in the challenge, a
+// division or a week outside the WOD category, or a cursor of another
+// category, division or week, answers 400 validation_failed; a cursor given
+// in a ranking that has changed since answers 400 cursor_invalid.
 func (s *Service) Page(ctx context.Context, actor auth.Actor, id string, req PageRequest) (Page, error) {
 	// The contract bounds the limit; the page never relies on it alone.
 	if req.Limit < 0 {
@@ -30,7 +31,17 @@ func (s *Service) Page(ctx context.Context, actor auth.Actor, id string, req Pag
 	if req.Division != "" && req.Category != CategoryWOD {
 		return Page{}, apperr.InvalidFields(nil, "division")
 	}
-	board, err := s.Get(ctx, actor, id)
+	if req.Week < 0 || (req.Week != 0 && req.Category != CategoryWOD) {
+		return Page{}, apperr.InvalidFields(nil, "week")
+	}
+	var board Leaderboard
+	var week *PageWeek
+	var err error
+	if req.Week != 0 {
+		board, week, err = s.week(ctx, actor, id, req.Week)
+	} else {
+		board, err = s.Get(ctx, actor, id)
+	}
 	if err != nil {
 		return Page{}, err
 	}
@@ -47,13 +58,16 @@ func (s *Service) Page(ctx context.Context, actor auth.Actor, id string, req Pag
 			return Page{}, apperr.InvalidFields(nil, "division")
 		}
 	}
-	if req.After != nil && (req.After.Category != req.Category || req.After.Division != req.Division) {
+	if req.After != nil && (req.After.Category != req.Category || req.After.Division != req.Division || req.After.Week != req.Week) {
 		return Page{}, apperr.InvalidFields(nil, "cursor")
 	}
-	page := Page{ComputedAt: board.ComputedAt, Categories: make([]CategoryPage, len(categories))}
+	page := Page{ComputedAt: board.ComputedAt, Week: week, Categories: make([]CategoryPage, len(categories))}
 	for i, cat := range categories {
 		if page.Categories[i], err = paginate(cat, actor.ID, req.Limit, req.After); err != nil {
 			return Page{}, err
+		}
+		if next := page.Categories[i].Next; next != nil {
+			next.Week = req.Week
 		}
 	}
 	return page, nil
