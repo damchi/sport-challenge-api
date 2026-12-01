@@ -8,7 +8,9 @@ import (
 	"io"
 	"log/slog"
 	"reflect"
+	"slices"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -886,6 +888,118 @@ func TestAttendanceFromTheDatabase(t *testing.T) {
 	}
 	if sessions(crossfit) != 3 || sessions(points) != 1 {
 		t.Fatalf("sessions = %d in the attendance challenge, %d in the points one, want 3 and 1", sessions(crossfit), sessions(points))
+	}
+}
+
+func TestWODsOfReadsTheScoresThatCount(t *testing.T) {
+	pool := testdb.New(t)
+	gdb, err := db.NewGorm(pool, slog.New(slog.NewJSONHandler(io.Discard, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := seed{t: t, pool: pool}
+	loc := toronto(t)
+	start := time.Date(2026, 6, 1, 0, 0, 0, 0, loc)
+	end := start.AddDate(0, 0, 14)
+	at := func(day, hour int) time.Time { return time.Date(2026, 6, day, hour, 0, 0, 0, loc) }
+	man, woman, plain, quitter, gone, eraser, early, stranger := s.user("man"), s.user("woman"), s.user("plain"),
+		s.user("quitter"), s.user("gone"), s.user("eraser"), s.user("early"), s.user("stranger")
+	var crossfit, other string
+	for _, id := range []*string{&crossfit, &other} {
+		if err := pool.QueryRow(t.Context(), `INSERT INTO challenges (title, visibility, timezone, starts_at, ends_at, created_by)
+			VALUES ('C', 'public', 'America/Toronto', $1, $2, $3) RETURNING id`, start, end, man).Scan(id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.exec(`INSERT INTO participants (challenge_id, user_id, joined_at, division) VALUES
+		($1, $2, $3, 'men'), ($1, $4, $3, 'women'), ($1, $5, $3, NULL), ($1, $6, $3, 'men'), ($1, $7, $3, NULL), ($1, $8, $3, NULL)`,
+		crossfit, man, start, woman, plain, gone, eraser, early)
+	s.exec("INSERT INTO participants (challenge_id, user_id, status, joined_at, abandoned_at, division) VALUES ($1, $2, 'abandoned', $3, $4, 'men')",
+		crossfit, quitter, start, at(5, 0))
+	s.exec("INSERT INTO participants (challenge_id, user_id, joined_at, division) VALUES ($1, $2, $3, 'men'), ($1, $4, $3, NULL)", other, man, start, stranger)
+	part := func(challengeID string, day int, scoreTypes ...string) []string {
+		var wod string
+		if err := pool.QueryRow(t.Context(), "INSERT INTO wods (challenge_id, day, description, created_by) VALUES ($1, $2, 'WOD', $3) RETURNING id",
+			challengeID, time.Date(2026, 6, day, 0, 0, 0, 0, time.UTC), man).Scan(&wod); err != nil {
+			t.Fatal(err)
+		}
+		ids := make([]string, len(scoreTypes))
+		for i, st := range scoreTypes {
+			if err := pool.QueryRow(t.Context(), `INSERT INTO wod_parts (wod_id, position, description, score_type, load_unit)
+				VALUES ($1, $2, 'P', $3::text, CASE WHEN $3::text = 'load' THEN 'kg' END) RETURNING id`, wod, i+1, st).Scan(&ids[i]); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return ids
+	}
+	score := func(user, part, scoreType string, started time.Time, seconds, reps, grams *int, rx bool) {
+		var activity string
+		if err := pool.QueryRow(t.Context(), `INSERT INTO activities (user_id, sport_code, started_at, duration_seconds)
+			VALUES ($1, $2, $3, 3600) RETURNING id`, user, scoring.CrossFitSport, started).Scan(&activity); err != nil {
+			t.Fatal(err)
+		}
+		s.exec(`INSERT INTO wod_scores (activity_id, user_id, wod_part_id, score_type, time_seconds, reps, load_grams, rx)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`, activity, user, part, scoreType, seconds, reps, grams, rx)
+	}
+	n := func(v int) *int { return &v }
+	week1 := part(crossfit, 2, scoring.ScoreTime, scoring.ScoreLoad)
+	week2 := part(crossfit, 9, scoring.ScoreRoundsReps) // no score yet: still read
+	elsewhere := part(other, 2, scoring.ScoreReps)
+	score(man, week1[0], scoring.ScoreTime, at(2, 7), n(300), nil, nil, true)
+	score(woman, week1[0], scoring.ScoreTime, at(3, 7), nil, n(50), nil, false) // stopped at the cap
+	score(plain, week1[0], scoring.ScoreTime, at(2, 8), n(400), nil, nil, true)
+	score(quitter, week1[0], scoring.ScoreTime, at(2, 9), n(200), nil, nil, true)            // abandoned since: read
+	score(gone, week1[0], scoring.ScoreTime, at(2, 9), n(100), nil, nil, true)               // deleted account
+	score(eraser, week1[0], scoring.ScoreTime, at(2, 9), n(100), nil, nil, true)             // deleted activity
+	score(stranger, week1[0], scoring.ScoreTime, at(2, 9), n(100), nil, nil, true)           // not a participant here
+	score(early, week1[1], scoring.ScoreLoad, start.Add(-time.Second), nil, nil, n(1), true) // before the window
+	score(woman, week1[1], scoring.ScoreLoad, at(3, 7), nil, nil, n(60000), true)
+	score(plain, week1[1], scoring.ScoreLoad, end, nil, nil, n(1), true)         // at the end: out
+	score(man, elsewhere[0], scoring.ScoreReps, at(2, 7), nil, n(30), nil, true) // another challenge: there only
+	s.exec("UPDATE users SET anonymized_at = now(), pseudo = NULL WHERE id = $1", gone)
+	s.exec("UPDATE activities SET deleted_at = started_at WHERE user_id = $1", eraser)
+
+	repo := NewRepository(gdb)
+	w := scoring.Window{Start: start.UTC(), End: end.UTC(), Location: loc, Now: end}
+	got, err := repo.WODsOf(t.Context(), []Scope{{ChallengeID: crossfit, Window: w}, {ChallengeID: other, Window: w}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	byUser := func(scores ...scoring.PartScore) []scoring.PartScore {
+		slices.SortFunc(scores, func(a, b scoring.PartScore) int { return strings.Compare(a.UserID, b.UserID) })
+		return scores
+	}
+	want := map[string][]scoring.Workout{
+		crossfit: {
+			{Day: at(2, 0).UTC(), Parts: []scoring.WODPart{
+				{ID: week1[0], ScoreType: scoring.ScoreTime, Scores: byUser(
+					scoring.PartScore{UserID: man, Rx: true, TimeSeconds: 300},
+					scoring.PartScore{UserID: woman, Reps: 50},
+					scoring.PartScore{UserID: plain, Rx: true, TimeSeconds: 400},
+					scoring.PartScore{UserID: quitter, Rx: true, TimeSeconds: 200},
+				)},
+				{ID: week1[1], ScoreType: scoring.ScoreLoad, Scores: []scoring.PartScore{{UserID: woman, Rx: true, Value: 60000}}},
+			}},
+			{Day: at(9, 0).UTC(), Parts: []scoring.WODPart{{ID: week2[0], ScoreType: scoring.ScoreRoundsReps}}},
+		},
+		other: {{Day: at(2, 0).UTC(), Parts: []scoring.WODPart{
+			{ID: elsewhere[0], ScoreType: scoring.ScoreReps, Scores: []scoring.PartScore{{UserID: man, Rx: true, Reps: 30}}},
+		}}},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("WODsOf =\n%+v\nwant\n%+v", got, want)
+	}
+	// The division of each participation comes with the participants.
+	participants, err := repo.ParticipantsOf(t.Context(), []string{crossfit})
+	if err != nil {
+		t.Fatal(err)
+	}
+	divisions := make(map[string]string)
+	for _, p := range participants[crossfit] {
+		divisions[p.UserID] = p.Division
+	}
+	if want := map[string]string{man: "men", woman: "women", plain: "", quitter: "men", eraser: "", early: ""}; !reflect.DeepEqual(divisions, want) {
+		t.Errorf("divisions = %v, want %v", divisions, want)
 	}
 }
 
