@@ -95,9 +95,11 @@ type Standing struct {
 }
 
 // Place is the line of a participant in the ranking of a category, with how
-// many participants are ranked in it (abandoned ones are not).
+// many participants are ranked in it (abandoned ones are not). Division
+// names a ranking of the WOD category, as in CategoryRanking.
 type Place struct {
 	Type        string
+	Division    string
 	Entry       scoring.Entry
 	RankedCount int
 }

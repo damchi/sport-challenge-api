@@ -197,8 +197,11 @@ func named(entries []scoring.Entry, names map[string]Name) []Ranked {
 // in every category, as Get computes it at that instant. now is the caller's,
 // so that its own statuses and the standings tell the same instant. A
 // challenge outside its weeks, or where the actor is not an active
-// participant, is left out. The challenges are the caller's list of the
-// actor's own; however many, they are read in two queries.
+// participant, is left out. The WOD category gives the actor's line in
+// their division then at the scratch, at the scratch alone without a
+// division. The challenges are the caller's list of the actor's own;
+// however many, they are read in two queries, and a third for the WODs when
+// a CrossFit challenge is among them.
 func (s *Service) Standings(ctx context.Context, actorID string, challenges []Challenge, now time.Time) (map[string]Standing, error) {
 	type running struct {
 		c       Challenge
@@ -242,16 +245,38 @@ func (s *Service) Standings(ctx context.Context, actorID string, challenges []Ch
 	if err != nil {
 		return nil, err
 	}
+	var wodScopes []Scope
+	for _, r := range kept {
+		if slices.ContainsFunc(r.c.Categories, func(cat Category) bool { return cat.Type == CategoryWOD }) {
+			wodScopes = append(wodScopes, Scope{ChallengeID: r.c.ID, Window: r.w})
+		}
+	}
+	var workouts map[string][]scoring.Workout
+	if len(wodScopes) > 0 {
+		if workouts, err = s.repo.WODsOf(ctx, wodScopes); err != nil {
+			return nil, err
+		}
+	}
 	for _, r := range kept {
 		week, ends := r.w.CurrentWeek()
-		st := Standing{Week: week, WeekEndsAt: ends, Categories: make([]Place, len(r.c.Categories))}
+		ps := participants[r.c.ID]
+		st := Standing{Week: week, WeekEndsAt: ends, Categories: make([]Place, 0, len(r.c.Categories)+1)}
 		for i, cat := range r.c.Categories {
-			// The lines of the WOD category come with SC-API-273.
-			if cat.Type == CategoryWOD {
-				st.Categories[i] = Place{Type: cat.Type}
+			if cat.Type != CategoryWOD {
+				st.Categories = append(st.Categories, placeOf(cat.Type, r.scorers[i].Score(r.w, ps, activities[r.c.ID]), actorID))
 				continue
 			}
-			st.Categories[i] = placeOf(cat.Type, r.scorers[i].Score(r.w, participants[r.c.ID], activities[r.c.ID]), actorID)
+			rankings := scoring.WOD{Workouts: workouts[r.c.ID]}.Score(r.w, ps)
+			divisions := []string{scoring.RankingScratch}
+			// Kept, the actor is an active participant: always found.
+			if i := slices.IndexFunc(ps, func(p scoring.Participant) bool { return p.UserID == actorID }); ps[i].Division != "" {
+				divisions = []string{ps[i].Division, scoring.RankingScratch}
+			}
+			for _, d := range divisions {
+				place := placeOf(cat.Type, rankings[d], actorID)
+				place.Division = d
+				st.Categories = append(st.Categories, place)
+			}
 		}
 		out[r.c.ID] = st
 	}
