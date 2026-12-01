@@ -62,9 +62,9 @@ type Entry struct {
 	// Progress is the live situation in the elimination category; nil for
 	// the other categories and for an abandoned participant.
 	Progress *Progress
-	// Provisional is, in the points category only, the points of the weeks
-	// started but not locked yet; nil for the other categories, for an
-	// abandoned participant, and when every started week is locked.
+	// Provisional is, in the points and WOD categories only, the points of
+	// the weeks started but not locked yet; nil for the other categories, for
+	// an abandoned participant, and when every started week is locked.
 	Provisional *int
 }
 

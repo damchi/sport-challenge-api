@@ -164,12 +164,45 @@ type WODPartPoints struct {
 	Score        *PartScore
 }
 
-// Breakdown gives, by ranking (DivisionMen, DivisionWomen, RankingScratch)
-// then participant, the points of each week started at Now, in order. A
+// Score ranks the participants in each ranking (DivisionMen, DivisionWomen,
+// RankingScratch) by the points of the locked weeks; those of the weeks
+// started but not locked yet are only Provisional, as in Points. A
 // participant is in the ranking of their division and in the scratch;
-// without a division, in the scratch only. A part counts in the week of
-// the day of its workout, nowhere outside the window. As in Points, a
-// participant is in every week while active and, once abandoned, only in
+// without a division, in the scratch only. The points are those of
+// Breakdown, summed.
+func (c WOD) Score(w Window, participants []Participant) map[string][]Entry {
+	locked := w.LockedWeeks()
+	breakdown := c.Breakdown(w, participants) // one entry by ranking
+	out := make(map[string][]Entry, len(breakdown))
+	for r, users := range breakdown {
+		members := make([]Participant, 0, len(participants))
+		for _, p := range participants {
+			if r == RankingScratch || p.Division == r {
+				members = append(members, p)
+			}
+		}
+		acquired := make(map[string]int, len(members))
+		provisional := make(map[string]int, len(members))
+		for user, weeks := range users {
+			for _, wk := range weeks {
+				if wk.Week <= locked {
+					acquired[user] += wk.Points
+				} else {
+					provisional[user] += wk.Points
+				}
+			}
+		}
+		out[r] = rankAcquired(w, members, acquired, provisional)
+	}
+	return out
+}
+
+// Breakdown gives, by ranking (DivisionMen, DivisionWomen, RankingScratch)
+// then participant, the points of each week started at Now, in order; Score
+// sums them. A participant is in the ranking of their division and in the
+// scratch; without a division, in the scratch only. A part counts in the
+// week of the day of its workout, nowhere outside the window. As in Points,
+// a participant is in every week while active and, once abandoned, only in
 // those locked by the time they left; each week ranks its parts among them.
 func (c WOD) Breakdown(w Window, participants []Participant) map[string]map[string][]WODWeek {
 	started := startedWeeks(w)
