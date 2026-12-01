@@ -3,6 +3,7 @@ package wod
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -123,6 +124,9 @@ func TestCreateWod(t *testing.T) {
 		{name: "a creator", challenges: fakeChallenges{c: crossFit, m: creator}, body: valid, wantStatus: http.StatusCreated, wantBody: fmt.Sprintf(created, `"Fran"`)},
 		{name: "no title", challenges: fakeChallenges{c: crossFit, m: creator}, body: strings.Replace(valid, `"title": "Fran", `, "", 1), wantStatus: http.StatusCreated, wantBody: fmt.Sprintf(created, "null")},
 		{name: "time cap of a part for reps", challenges: fakeChallenges{c: crossFit, m: creator}, body: strings.Replace(valid, `"score_type": "time"`, `"score_type": "reps"`, 1), wantStatus: http.StatusBadRequest, wantErrorCode: apperr.CodeValidationFailed},
+		{name: "a creator who abandoned", challenges: fakeChallenges{c: crossFit, m: challenge.Membership{Creator: true, Participant: challenge.ParticipantAbandoned}}, body: valid, wantStatus: http.StatusCreated, wantBody: fmt.Sprintf(created, `"Fran"`)},
+		{name: "an outsider of a private challenge", challenges: fakeChallenges{c: crossFit}, body: valid, wantStatus: http.StatusNotFound, wantErrorCode: apperr.CodeChallengeNotFound},
+		{name: "storage error", challenges: fakeChallenges{c: crossFit, m: creator}, repo: fakeRepository{err: errors.New("connection reset")}, body: valid, wantStatus: http.StatusInternalServerError, wantErrorCode: apperr.CodeInternal},
 		{name: "a participant", challenges: fakeChallenges{c: crossFit, m: challenge.Membership{Participant: challenge.ParticipantActive}}, body: valid, wantStatus: http.StatusForbidden, wantErrorCode: apperr.CodeForbidden},
 		{name: "unknown challenge", challenges: fakeChallenges{err: apperr.New(apperr.CodeChallengeNotFound, nil)}, body: valid, wantStatus: http.StatusNotFound, wantErrorCode: apperr.CodeChallengeNotFound},
 		{name: "day taken", challenges: fakeChallenges{c: crossFit, m: creator}, repo: fakeRepository{err: errDayTaken}, body: valid, wantStatus: http.StatusConflict, wantErrorCode: apperr.CodeWODDayTaken},
