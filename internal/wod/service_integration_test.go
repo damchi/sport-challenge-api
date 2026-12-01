@@ -3,6 +3,7 @@
 package wod
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"log/slog"
@@ -11,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/damchi/sport-challenge-api/internal/challenge"
@@ -196,5 +198,149 @@ func TestList(t *testing.T) {
 		if _, err := svc.List(t.Context(), auth.Actor{ID: users[tt.actor]}, tt.challenge); code(err) != tt.want {
 			t.Errorf("%s: List() = %v, want %s", tt.name, err, tt.want)
 		}
+	}
+}
+
+// execer runs a statement: the pool, or a transaction.
+type execer interface {
+	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
+}
+
+// score gives part partID, scored for time, a score of user, carried by an
+// activity of its own.
+func score(t *testing.T, q execer, user, partID string) {
+	t.Helper()
+	if _, err := q.Exec(t.Context(), `WITH a AS (INSERT INTO activities (user_id, sport_code, started_at, duration_seconds)
+		VALUES ($1, 'crossfit', '2026-03-03 12:00Z', 1800) RETURNING id, user_id)
+		INSERT INTO wod_scores (activity_id, user_id, wod_part_id, score_type, time_seconds, rx)
+		SELECT a.id, a.user_id, $2, 'time', 300, true FROM a`, user, partID); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// create stores the WOD of valid() on day in challenge c, by the creator.
+func create(t *testing.T, svc *Service, creator, c, day string) WOD {
+	t.Helper()
+	draft := valid()
+	draft.Day = day
+	w, err := svc.Create(t.Context(), creator, c, draft)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return w
+}
+
+func TestDelete(t *testing.T) {
+	svc, pool, users, ids := setup(t, "crossfit", "crossfit", "crossfit")
+	kept, other := create(t, svc, users["creator"], ids[0], "2026-03-04"), create(t, svc, users["creator"], ids[1], "2026-03-04")
+	scored := create(t, svc, users["creator"], ids[0], "2026-03-05")
+	score(t, pool, users["participant"], scored.Parts[0].ID)
+	for _, tt := range []struct {
+		name, actor, challenge, wod string
+		want                        apperr.Code
+	}{
+		{"a participant", "participant", ids[0], kept.ID, apperr.CodeForbidden},
+		{"an outsider of a private challenge", "outsider", ids[0], kept.ID, apperr.CodeChallengeNotFound},
+		{"a deleted challenge", "creator", ids[2], kept.ID, apperr.CodeChallengeNotFound},
+		{"a wod of another challenge of the creator", "creator", ids[0], other.ID, apperr.CodeWODNotFound},
+		{"a missing wod", "creator", ids[0], "00000000-0000-0000-0000-000000000000", apperr.CodeWODNotFound},
+		{"a part scored", "creator", ids[0], scored.ID, apperr.CodeWODScored},
+	} {
+		if err := svc.Delete(t.Context(), users[tt.actor], tt.challenge, tt.wod); code(err) != tt.want {
+			t.Errorf("%s: Delete() = %v, want %s", tt.name, err, tt.want)
+		}
+	}
+	if wods, parts := counts(t, pool); wods != 3 || parts != 6 {
+		t.Fatalf("stored %d wods, %d parts after the refusals, want 3 and 6", wods, parts)
+	}
+	// Its score gone, a WOD is deleted again (Q10), its parts with it.
+	if _, err := pool.Exec(t.Context(), "DELETE FROM wod_scores"); err != nil {
+		t.Fatal(err)
+	}
+	for _, w := range []WOD{kept, scored} {
+		if err := svc.Delete(t.Context(), users["creator"], ids[0], w.ID); err != nil {
+			t.Errorf("Delete(%s) = %v", w.Day, err)
+		}
+	}
+	if wods, parts := counts(t, pool); wods != 1 || parts != 2 {
+		t.Errorf("stored %d wods, %d parts, want only the other challenge's: 1 and 2", wods, parts)
+	}
+}
+
+// A score written while the deletion runs, its WOD locked first as a score
+// write does: the deletion waits for it, then sees it.
+func TestDeleteRace(t *testing.T) {
+	svc, pool, users, ids := setup(t, "crossfit", "crossfit")
+	w := create(t, svc, users["creator"], ids[0], "2026-03-04")
+	tx, err := pool.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(context.WithoutCancel(t.Context())) }()
+	var pid int
+	if err := tx.QueryRow(t.Context(), "SELECT pg_backend_pid() FROM wods WHERE id = $1 FOR SHARE", w.ID).Scan(&pid); err != nil {
+		t.Fatal(err)
+	}
+	score(t, tx, users["participant"], w.Parts[0].ID)
+	done := make(chan error, 1)
+	go func() { done <- svc.Delete(t.Context(), users["creator"], ids[0], w.ID) }()
+	awaitWaiting(t, pool, done, "$1 = ANY(pg_blocking_pids(pid))", pid)
+	if err := tx.Commit(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; code(err) != apperr.CodeWODScored {
+		t.Errorf("Delete() = %v, want wod_scored", err)
+	}
+	if wods, parts := counts(t, pool); wods != 1 || parts != 2 {
+		t.Errorf("stored %d wods, %d parts, want 1 and 2", wods, parts)
+	}
+}
+
+// awaitWaiting returns once a session of the database is waiting for a lock
+// and matches where (on pg_stat_activity, with args), and fails if done,
+// which that session reports on, ends first.
+func awaitWaiting(t *testing.T, pool *pgxpool.Pool, done <-chan error, where string, args ...any) {
+	t.Helper()
+	for waiting := 0; waiting == 0; {
+		select {
+		case err := <-done:
+			t.Fatalf("ended without waiting: %v", err)
+		case <-time.After(10 * time.Millisecond):
+		}
+		if err := pool.QueryRow(t.Context(), `SELECT count(*) FROM pg_stat_activity
+			WHERE datname = current_database() AND wait_event_type = 'Lock' AND `+where, args...).Scan(&waiting); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// A deletion holds the week lock shared until it ends: the worker does not
+// judge a week (db.AwaitWeekWrites) while a deletion that checked its lock
+// is not committed.
+func TestDeleteHoldsWeekLock(t *testing.T) {
+	svc, pool, users, ids := setup(t, "crossfit", "crossfit")
+	w := create(t, svc, users["creator"], ids[0], "2026-03-04")
+	gdb, err := db.NewGorm(pool, slog.New(slog.NewJSONHandler(io.Discard, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	checked, release, deleted := make(chan struct{}), make(chan struct{}), make(chan error, 1)
+	go func() {
+		deleted <- NewRepository(gdb).Delete(t.Context(), ids[0], w.ID, func(string, []StoredPart) error {
+			close(checked)
+			<-release
+			return nil
+		})
+	}()
+	<-checked
+	awaited := make(chan error, 1)
+	go func() { awaited <- db.AwaitWeekWrites(t.Context(), gdb) }()
+	awaitWaiting(t, pool, awaited, "wait_event = 'advisory'")
+	close(release)
+	if err := <-deleted; err != nil {
+		t.Errorf("Delete() = %v", err)
+	}
+	if err := <-awaited; err != nil {
+		t.Errorf("AwaitWeekWrites() = %v", err)
 	}
 }

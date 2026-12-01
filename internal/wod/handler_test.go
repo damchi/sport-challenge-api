@@ -43,6 +43,18 @@ func (f fakeChallenges) WithMembership(context.Context, string, string) (challen
 type fakeRepository struct {
 	err  error
 	wods func() []WOD
+	// day and scored are the stored WOD Delete decides on.
+	day    string
+	scored bool
+}
+
+// Delete gives decide the WOD of f, of two parts, the first scored when
+// f.scored, unless f.err.
+func (f fakeRepository) Delete(_ context.Context, _, _ string, decide func(string, []StoredPart) error) error {
+	if f.err != nil {
+		return f.err
+	}
+	return decide(f.day, []StoredPart{{Scored: f.scored}, {}})
 }
 
 // List returns the WODs of f.wods, built anew for each call, of a day
@@ -74,7 +86,7 @@ type wodsOnly struct {
 
 // serve serves a request as cmd/api does (authentication, contract
 // validation, handler) and checks the response against the contract.
-func serve(t *testing.T, svc *Service, method, body string, authenticated bool) (int, apperr.Code, string) {
+func serve(t *testing.T, svc *Service, method, path, body string, authenticated bool) (int, apperr.Code, string) {
 	t.Helper()
 	logger := slog.New(slog.NewJSONHandler(io.Discard, nil))
 	spec, err := api.GetSpec()
@@ -92,7 +104,7 @@ func serve(t *testing.T, svc *Service, method, body string, authenticated bool) 
 		RequestErrorHandlerFunc: httpx.BadRequestHandler(logger, nil), HandlerErrorFunc: httpx.ErrorHandler(logger), ResponseErrorHandlerFunc: httpx.ErrorHandler(logger),
 	}), api.GinServerOptions{ErrorHandler: httpx.InvalidParamHandler(logger, nil), Middlewares: []api.MiddlewareFunc{api.MiddlewareFunc(validate)}})
 
-	target := "/api/v1/challenges/" + challengeID + "/wods"
+	target := "/api/v1/challenges/" + challengeID + "/wods" + path
 	newRequest := func() *http.Request {
 		req := httptest.NewRequest(method, target, strings.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")
@@ -107,6 +119,9 @@ func serve(t *testing.T, svc *Service, method, body string, authenticated bool) 
 	apitest.ValidateResponse(t, newRequest(), rec)
 	var out struct {
 		Error struct{ Code apperr.Code } `json:"error"`
+	}
+	if rec.Code == http.StatusNoContent {
+		return rec.Code, "", rec.Body.String()
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
 		t.Fatalf("body is not JSON: %s", rec.Body)
@@ -155,7 +170,7 @@ func TestCreateWod(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			svc := NewService(tt.challenges, tt.repo, clock.NewFake(time.Date(2026, 6, 17, 16, 0, 0, 0, time.UTC)))
-			status, code, body := serve(t, svc, http.MethodPost, tt.body, !tt.unauthorized)
+			status, code, body := serve(t, svc, http.MethodPost, "", tt.body, !tt.unauthorized)
 			if status != tt.wantStatus || code != tt.wantErrorCode {
 				t.Fatalf("got %d %q, want %d %q", status, code, tt.wantStatus, tt.wantErrorCode)
 			}
@@ -213,7 +228,7 @@ func TestListWods(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			svc := NewService(tt.challenges, tt.repo, clock.NewFake(time.Date(2026, 6, 17, 16, 0, 0, 0, time.UTC)))
-			status, code, body := serve(t, svc, http.MethodGet, "", !tt.unauthorized)
+			status, code, body := serve(t, svc, http.MethodGet, "", "", !tt.unauthorized)
 			if status != tt.wantStatus || code != tt.wantErrorCode {
 				t.Fatalf("got %d %q, want %d %q", status, code, tt.wantStatus, tt.wantErrorCode)
 			}
@@ -239,6 +254,55 @@ func TestListWods(t *testing.T) {
 			}
 			if strings.Join(got, " ") != tt.want {
 				t.Errorf("got %q, want %q", strings.Join(got, " "), tt.want)
+			}
+		})
+	}
+}
+
+func TestDeleteWod(t *testing.T) {
+	toronto, err := time.LoadLocation("America/Toronto")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A CrossFit challenge of 2 weeks from Monday 2026-06-08, read on the
+	// Wednesday of week 2: week 1 is locked.
+	start := time.Date(2026, 6, 8, 0, 0, 0, 0, toronto)
+	crossFit := challenge.Challenge{ID: challengeID, Visibility: challenge.VisibilityPrivate, ReferenceSport: "crossfit", Timezone: "America/Toronto", StartsAt: start, EndsAt: start.AddDate(0, 0, 14)}
+	running := crossFit
+	running.ReferenceSport = "run"
+	creator := challenge.Membership{Creator: true, Participant: challenge.ParticipantActive}
+	week2 := fakeRepository{day: "2026-06-17"}
+	tests := []struct {
+		name          string
+		challenges    fakeChallenges
+		repo          fakeRepository
+		path          string
+		unauthorized  bool
+		wantStatus    int
+		wantErrorCode apperr.Code
+	}{
+		{name: "a creator", challenges: fakeChallenges{c: crossFit, m: creator}, repo: week2, wantStatus: http.StatusNoContent},
+		{name: "a wod id that is not a uuid", challenges: fakeChallenges{c: crossFit, m: creator}, repo: week2, path: "/fran", wantStatus: http.StatusBadRequest, wantErrorCode: apperr.CodeValidationFailed},
+		{name: "a creator who abandoned", challenges: fakeChallenges{c: crossFit, m: challenge.Membership{Creator: true, Participant: challenge.ParticipantAbandoned}}, repo: week2, wantStatus: http.StatusNoContent},
+		{name: "a part scored", challenges: fakeChallenges{c: crossFit, m: creator}, repo: fakeRepository{day: "2026-06-17", scored: true}, wantStatus: http.StatusUnprocessableEntity, wantErrorCode: apperr.CodeWODScored},
+		{name: "week locked", challenges: fakeChallenges{c: crossFit, m: creator}, repo: fakeRepository{day: "2026-06-10"}, wantStatus: http.StatusUnprocessableEntity, wantErrorCode: apperr.CodeWeekLocked},
+		{name: "no such wod in the challenge", challenges: fakeChallenges{c: crossFit, m: creator}, repo: fakeRepository{err: errWODNotFound}, wantStatus: http.StatusNotFound, wantErrorCode: apperr.CodeWODNotFound},
+		{name: "a participant", challenges: fakeChallenges{c: crossFit, m: challenge.Membership{Participant: challenge.ParticipantActive}}, repo: week2, wantStatus: http.StatusForbidden, wantErrorCode: apperr.CodeForbidden},
+		{name: "an outsider of a private challenge", challenges: fakeChallenges{c: crossFit}, repo: week2, wantStatus: http.StatusNotFound, wantErrorCode: apperr.CodeChallengeNotFound},
+		{name: "not a crossfit challenge", challenges: fakeChallenges{c: running, m: creator}, repo: week2, wantStatus: http.StatusUnprocessableEntity, wantErrorCode: apperr.CodeNotCrossFitChallenge},
+		{name: "storage error", challenges: fakeChallenges{c: crossFit, m: creator}, repo: fakeRepository{err: errors.New("connection reset")}, wantStatus: http.StatusInternalServerError, wantErrorCode: apperr.CodeInternal},
+		{name: "not authenticated", unauthorized: true, wantStatus: http.StatusUnauthorized, wantErrorCode: apperr.CodeUnauthenticated},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			svc := NewService(tt.challenges, tt.repo, clock.NewFake(time.Date(2026, 6, 17, 16, 0, 0, 0, time.UTC)))
+			path := "/c4ca4238-a0b9-4382-8dcc-509a6f75849b"
+			if tt.path != "" {
+				path = tt.path
+			}
+			status, code, _ := serve(t, svc, http.MethodDelete, path, "", !tt.unauthorized)
+			if status != tt.wantStatus || code != tt.wantErrorCode {
+				t.Fatalf("got %d %q, want %d %q", status, code, tt.wantStatus, tt.wantErrorCode)
 			}
 		})
 	}

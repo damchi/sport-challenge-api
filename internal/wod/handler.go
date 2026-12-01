@@ -47,6 +47,18 @@ func (h *Handler) CreateWod(ctx context.Context, req api.CreateWodRequestObject)
 	return api.CreateWod201JSONResponse(out), nil
 }
 
+// DeleteWod deletes a WOD of a challenge on behalf of the authenticated user.
+func (h *Handler) DeleteWod(ctx context.Context, req api.DeleteWodRequestObject) (api.DeleteWodResponseObject, error) {
+	actorID, ok := auth.UserID(ctx)
+	if !ok {
+		return nil, apperr.New(apperr.CodeUnauthenticated, nil)
+	}
+	if err := h.service.Delete(ctx, actorID, req.ChallengeId.String(), req.WodId.String()); err != nil {
+		return nil, err
+	}
+	return api.DeleteWod204Response{}, nil
+}
+
 // ListWods lists the WODs of a challenge the authenticated user sees.
 func (h *Handler) ListWods(ctx context.Context, req api.ListWodsRequestObject) (api.ListWodsResponseObject, error) {
 	actor, ok := auth.ActorFrom(ctx)

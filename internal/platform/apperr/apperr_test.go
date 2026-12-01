@@ -40,6 +40,7 @@ func TestNew(t *testing.T) {
 		{CodeWODScored, http.StatusUnprocessableEntity},
 		{CodeWODPartScored, http.StatusUnprocessableEntity},
 		{CodeWODDayTaken, http.StatusConflict},
+		{CodeWODNotFound, http.StatusNotFound},
 		{CodeAlreadyParticipant, http.StatusConflict},
 		{CodeParticipationAbandoned, http.StatusUnprocessableEntity},
 		{CodeValidationFailed, http.StatusBadRequest},
