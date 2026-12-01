@@ -5,6 +5,7 @@ import (
 
 	"github.com/damchi/sport-challenge-api/internal/challenge"
 	"github.com/damchi/sport-challenge-api/internal/platform/apperr"
+	"github.com/damchi/sport-challenge-api/internal/scoring"
 )
 
 // WriteRefusal is the rule to add, change or delete a WOD of a challenge
@@ -34,23 +35,38 @@ type StoredPart struct {
 	Scored bool
 }
 
-// DeleteRefusal is the rule to delete a WOD of parts: not once one of them
-// is scored (422 wod_scored, Q9).
-func DeleteRefusal(parts []StoredPart) error {
-	if slices.ContainsFunc(parts, func(p StoredPart) bool { return p.Scored }) {
+// DeleteRefusal is the rule to delete a WOD stored on day with parts, in
+// the challenge of window w at w.Now: never once its week is locked, with or
+// without a score (422 week_locked); before, not once a part is scored (422
+// wod_scored, Q9).
+func DeleteRefusal(w scoring.Window, day string, parts []StoredPart) error {
+	if weekLocked(w, day) {
+		return apperr.New(apperr.CodeWeekLocked, nil)
+	}
+	if scored(parts) {
 		return apperr.New(apperr.CodeWODScored, nil)
 	}
 	return nil
 }
 
+func scored(parts []StoredPart) bool {
+	return slices.ContainsFunc(parts, func(p StoredPart) bool { return p.Scored })
+}
+
 // ChangeRefusal is the rule to change a WOD stored on day with parts into
-// draft, already validated (Validate), its parts matched by position. Once
-// a part is scored, the day and the number of parts stay (422 wod_scored),
-// and a scored part changes its description only (422 wod_part_scored); a
-// part without a score changes freely, the title and the descriptions
-// always (Q9, Q10).
-func ChangeRefusal(day string, parts []StoredPart, draft Draft) error {
-	if DeleteRefusal(parts) == nil {
+// draft, already validated (Validate), its parts matched by position, in
+// the challenge of window w at w.Now. Once its week is locked, nothing
+// changes any more, with or without a score, and no WOD moves into a locked
+// week (422 week_locked). Before,
+// once a part is scored, the day and the number of parts stay (422
+// wod_scored), and a scored part changes its description only (422
+// wod_part_scored); a part without a score changes freely, the title and
+// the descriptions always (Q9, Q10).
+func ChangeRefusal(w scoring.Window, day string, parts []StoredPart, draft Draft) error {
+	if weekLocked(w, day) || weekLocked(w, draft.Day) {
+		return apperr.New(apperr.CodeWeekLocked, nil)
+	}
+	if !scored(parts) {
 		return nil
 	}
 	if draft.Day != day || len(draft.Parts) != len(parts) {

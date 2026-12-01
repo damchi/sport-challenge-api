@@ -3,6 +3,7 @@ package wod
 import (
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/damchi/sport-challenge-api/internal/challenge"
 	"github.com/damchi/sport-challenge-api/internal/platform/apperr"
@@ -51,54 +52,112 @@ func TestWriteRefusal(t *testing.T) {
 	}
 }
 
-// stored is the WOD of valid() on 2026-03-10, its first part scored when
-// scored.
+// stored is the WOD of valid(), its first part scored when scored. It is
+// stored on storedDay, of week 1 of window(), which locks at lock1.
 func stored(scored bool) []StoredPart {
 	ps := valid().Parts
 	return []StoredPart{{PartDraft: ps[0], Scored: scored}, {PartDraft: ps[1]}}
 }
 
+const storedDay = "2026-03-04"
+
 func TestDeleteRefusal(t *testing.T) {
-	if got := code(DeleteRefusal(stored(false))); got != "" {
-		t.Errorf("without a score = %q, want nil", got)
-	}
-	if got := code(DeleteRefusal(stored(true))); got != apperr.CodeWODScored {
-		t.Errorf("a part scored = %q, want wod_scored", got)
+	lock1 := window(t, time.Time{}).WeekLocksAt(1)
+	for _, tt := range []struct {
+		name   string
+		scored bool
+		now    time.Time
+		want   apperr.Code
+	}{
+		{"without a score", false, lock1.Add(-time.Second), ""},
+		{"a part scored", true, lock1.Add(-time.Second), apperr.CodeWODScored},
+		{"its week locked, without a score", false, lock1, apperr.CodeWeekLocked},
+		{"its week locked, a part scored", true, lock1, apperr.CodeWeekLocked},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := code(DeleteRefusal(window(t, tt.now), storedDay, stored(tt.scored))); got != tt.want {
+				t.Errorf("DeleteRefusal() = %q, want %q", got, tt.want)
+			}
+		})
 	}
 }
 
 func TestChangeRefusal(t *testing.T) {
 	tests := []struct {
-		name   string
-		scored bool
-		change func(*Draft)
-		want   apperr.Code
+		name           string
+		scored, locked bool
+		change         func(*Draft)
+		want           apperr.Code
 	}{
-		{"without a score, anything", false, func(d *Draft) {
+		{"without a score, anything", false, false, func(d *Draft) {
 			d.Day, d.Parts = "2026-03-11", []PartDraft{{Description: "Max reps", ScoreType: scoring.ScoreReps}}
 		}, ""},
-		{"a part scored: the title and the descriptions (Q9)", true, func(d *Draft) {
+		{"a part scored: the title and the descriptions (Q9)", true, false, func(d *Draft) {
 			d.Title, d.Description, d.Parts[0].Description, d.Parts[1].Description = ptr("Fran"), "Fran", "21-15-9 thrusters", "Squat"
 		}, ""},
-		{"a part scored: the day stays", true, func(d *Draft) { d.Day = "2026-03-11" }, apperr.CodeWODScored},
-		{"a part scored: no part added", true, func(d *Draft) { d.Parts = append(d.Parts, d.Parts[1]) }, apperr.CodeWODScored},
-		{"a part scored: no part removed", true, func(d *Draft) { d.Parts = d.Parts[:1] }, apperr.CodeWODScored},
-		{"a part scored: its score type stays", true, func(d *Draft) { d.Parts[0].ScoreType, d.Parts[0].TimeCapSeconds = scoring.ScoreReps, nil }, apperr.CodeWODPartScored},
-		{"a part scored: its time cap stays", true, func(d *Draft) { d.Parts[0].TimeCapSeconds = ptr(900) }, apperr.CodeWODPartScored},
-		{"a part scored: its time cap is not removed", true, func(d *Draft) { d.Parts[0].TimeCapSeconds = nil }, apperr.CodeWODPartScored},
-		{"a part scored: its unit stays", true, func(d *Draft) { d.Parts[0].LoadUnit = ptr("lbs") }, apperr.CodeWODPartScored},
-		{"a part scored: the same time cap by another pointer", true, func(d *Draft) { d.Parts[0].TimeCapSeconds = ptr(600) }, ""},
-		{"a part scored: the parts are not swapped", true, func(d *Draft) { d.Parts[0], d.Parts[1] = d.Parts[1], d.Parts[0] }, apperr.CodeWODPartScored},
-		{"a part scored: a part without a score changes", true, func(d *Draft) { d.Parts[1].LoadUnit = ptr("lbs") }, ""},
-		{"every score of the WOD gone: it changes again (Q10)", false, func(d *Draft) { d.Parts[0].ScoreType, d.Parts[0].TimeCapSeconds = scoring.ScoreReps, nil }, ""},
+		{"a part scored: the day stays", true, false, func(d *Draft) { d.Day = "2026-03-05" }, apperr.CodeWODScored},
+		{"a part scored: no part added", true, false, func(d *Draft) { d.Parts = append(d.Parts, d.Parts[1]) }, apperr.CodeWODScored},
+		{"a part scored: no part removed", true, false, func(d *Draft) { d.Parts = d.Parts[:1] }, apperr.CodeWODScored},
+		{"a part scored: its score type stays", true, false, func(d *Draft) { d.Parts[0].ScoreType, d.Parts[0].TimeCapSeconds = scoring.ScoreReps, nil }, apperr.CodeWODPartScored},
+		{"a part scored: its time cap stays", true, false, func(d *Draft) { d.Parts[0].TimeCapSeconds = ptr(900) }, apperr.CodeWODPartScored},
+		{"a part scored: its time cap is not removed", true, false, func(d *Draft) { d.Parts[0].TimeCapSeconds = nil }, apperr.CodeWODPartScored},
+		{"a part scored: its unit stays", true, false, func(d *Draft) { d.Parts[0].LoadUnit = ptr("lbs") }, apperr.CodeWODPartScored},
+		{"a part scored: the same time cap by another pointer", true, false, func(d *Draft) { d.Parts[0].TimeCapSeconds = ptr(600) }, ""},
+		{"a part scored: the parts are not swapped", true, false, func(d *Draft) { d.Parts[0], d.Parts[1] = d.Parts[1], d.Parts[0] }, apperr.CodeWODPartScored},
+		{"a part scored: a part without a score changes", true, false, func(d *Draft) { d.Parts[1].LoadUnit = ptr("lbs") }, ""},
+		{"every score of the WOD gone: it changes again (Q10)", false, false, func(d *Draft) { d.Parts[0].ScoreType, d.Parts[0].TimeCapSeconds = scoring.ScoreReps, nil }, ""},
+		{"its week locked, without a score: not even the title", false, true, func(d *Draft) { d.Title = ptr("Fran") }, apperr.CodeWeekLocked},
+		{"its week locked, without a score: not moved to an open week", false, true, func(d *Draft) { d.Day = "2026-03-11" }, apperr.CodeWeekLocked},
+		{"its week locked, a part scored: not even a description", true, true, func(d *Draft) { d.Description = "Fran" }, apperr.CodeWeekLocked},
+		{"its week locked, every score gone: frozen (Q10 before the lock only)", false, true, func(d *Draft) { d.Parts[0].ScoreType, d.Parts[0].TimeCapSeconds = scoring.ScoreReps, nil }, apperr.CodeWeekLocked},
 	}
+	lock1 := window(t, time.Time{}).WeekLocksAt(1)
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			now := lock1.Add(-time.Second)
+			if tt.locked {
+				now = lock1
+			}
 			d := valid()
+			d.Day = storedDay
 			tt.change(&d)
-			if got := code(ChangeRefusal("2026-03-10", stored(tt.scored), d)); got != tt.want {
+			if got := code(ChangeRefusal(window(t, now), storedDay, stored(tt.scored), d)); got != tt.want {
 				t.Errorf("ChangeRefusal() = %q, want %q", got, tt.want)
 			}
 		})
+	}
+	// Moved from an open week into a locked one, even if not validated.
+	d := valid()
+	d.Day = storedDay
+	if got := code(ChangeRefusal(window(t, lock1), "2026-03-10", stored(false), d)); got != apperr.CodeWeekLocked {
+		t.Errorf("into a locked week: ChangeRefusal() = %q, want week_locked", got)
+	}
+}
+
+// A stored WOD locks at 7 am Toronto (EDT after 8 March), not 7x24 h on.
+func TestStoredWeekLockInstants(t *testing.T) {
+	utc := func(d, h, m, s int) time.Time { return time.Date(2026, 3, d, h, m, s, 0, time.UTC) }
+	for _, tt := range []struct {
+		name, day string
+		now       time.Time
+		want      apperr.Code
+	}{
+		{"DST week: the second before its lock", storedDay, utc(9, 10, 59, 59), ""},
+		{"DST week: at its lock, 7 am EDT", storedDay, utc(9, 11, 0, 0), apperr.CodeWeekLocked},
+		{"last week: open after the challenge ends", "2026-03-15", utc(16, 10, 59, 59), ""},
+		{"last week: locked at its lock", "2026-03-15", utc(16, 11, 0, 0), apperr.CodeWeekLocked},
+		{"challenge not started: open", storedDay, utc(1, 0, 0, 0).AddDate(0, 0, -9), ""},
+		{"unreadable day: refused", "2026-02-30", utc(5, 0, 0, 0), apperr.CodeWeekLocked},
+		{"day before the challenge: refused", "2026-03-01", utc(5, 0, 0, 0), apperr.CodeWeekLocked},
+		{"day after the challenge: refused", "2026-03-16", utc(5, 0, 0, 0), apperr.CodeWeekLocked},
+	} {
+		w, d := window(t, tt.now), valid()
+		d.Day = tt.day
+		if got := code(DeleteRefusal(w, tt.day, stored(false))); got != tt.want {
+			t.Errorf("%s: DeleteRefusal() = %q, want %q", tt.name, got, tt.want)
+		}
+		if got := code(ChangeRefusal(w, tt.day, stored(false), d)); got != tt.want {
+			t.Errorf("%s: ChangeRefusal() = %q, want %q", tt.name, got, tt.want)
+		}
 	}
 }

@@ -63,10 +63,7 @@ func Validate(draft Draft, w scoring.Window) (Draft, error) {
 			fields = append(fields, invalidPart(fmt.Sprintf("parts.%d.", i), p)...)
 		}
 	}
-	week := 0 // out of the challenge
-	if day, err := time.Parse(time.DateOnly, draft.Day); err == nil {
-		week = w.WeekOf(scoring.StartOfDay(day.Year(), day.Month(), day.Day(), w.Location))
-	}
+	week := weekOf(w, draft.Day)
 	if week == 0 {
 		fields = append(fields, "day")
 	}
@@ -74,10 +71,28 @@ func Validate(draft Draft, w scoring.Window) (Draft, error) {
 		slices.Sort(fields)
 		return Draft{}, apperr.InvalidFields(nil, fields...)
 	}
-	if !w.Now.Before(w.WeekLocksAt(week)) {
+	if weekLocked(w, draft.Day) {
 		return Draft{}, apperr.New(apperr.CodeWeekLocked, nil)
 	}
 	return draft, nil
+}
+
+// weekOf is the week of the challenge of window w that day, YYYY-MM-DD,
+// falls in; 0 for a day that is not one of the challenge.
+func weekOf(w scoring.Window, day string) int {
+	d, err := time.Parse(time.DateOnly, day)
+	if err != nil {
+		return 0
+	}
+	return w.WeekOf(scoring.StartOfDay(d.Year(), d.Month(), d.Day(), w.Location))
+}
+
+// weekLocked reports whether the week of day is locked at w.Now. A day
+// that is not one of the challenge counts as locked: a stored WOD always is
+// on one, so nothing unexpected is let through.
+func weekLocked(w scoring.Window, day string) bool {
+	n := weekOf(w, day)
+	return n == 0 || !w.Now.Before(w.WeekLocksAt(n))
 }
 
 // invalidPart returns the invalid fields of part p, each after prefix.
