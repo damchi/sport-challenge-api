@@ -32,6 +32,9 @@ type fakeRepository struct {
 	// listing serves List; listed records its query.
 	listing []Activity
 	listed  *ListQuery
+	// scores serve Scores; scoresOf records its challenge.
+	scores   []WODScore
+	scoresOf *string
 	// days serve DayTotals (zeros when nil), bounds records its bounds;
 	// sports and sportsDuration serve SportCounts; weeks serve Weeks,
 	// weekQuery records its query and weeksErr fails it.
@@ -99,6 +102,11 @@ func (f *fakeRepository) List(_ context.Context, q ListQuery) ([]Activity, error
 		return f.listing[:q.Limit], nil
 	}
 	return f.listing, nil
+}
+
+func (f *fakeRepository) Scores(_ context.Context, _ []string, challengeID *string) ([]WODScore, error) {
+	f.scoresOf = challengeID
+	return f.scores, nil
 }
 
 func (f *fakeRepository) Update(ctx context.Context, _, id string, a Activity, decide func(context.Context, Activity) error) (Activity, error) {
@@ -686,10 +694,14 @@ func TestServiceMineCountsAndLocks(t *testing.T) {
 	week2 := Activity{ID: "a2", UserID: actor, StartedAt: toronto(t, 2026, 6, 10, 7), DurationSeconds: 60, Source: SourceManual}
 	week1 := Activity{ID: "a1", UserID: actor, StartedAt: toronto(t, 2026, 6, 3, 7), DurationSeconds: 60, Source: SourceManual}
 	before := Activity{ID: "a0", UserID: actor, StartedAt: toronto(t, 2026, 5, 20, 7), DurationSeconds: 60, Source: SourceManual}
-	repo := &fakeRepository{listing: []Activity{week2, week1, before}}
+	repo := &fakeRepository{listing: []Activity{week2, week1, before}, scores: []WODScore{{ActivityID: "a1", PartID: "p1"}, {ActivityID: "a2", PartID: "p2"}, {ActivityID: "a1", PartID: "p3"}}}
 	page, err := newService(t, repo, fakeParticipations{challenges: []Participation{c1, c2}}).Mine(t.Context(), actor, Filter{}, 20, nil)
 	if err != nil {
 		t.Fatal(err)
+	}
+	// Each activity gets its own scores, in their order, of every challenge.
+	if a2, a1, a0 := page.Items[0].Scores, page.Items[1].Scores, page.Items[2].Scores; repo.scoresOf != nil || len(a2) != 1 || len(a1) != 2 || a1[1].PartID != "p3" || a0 == nil || len(a0) != 0 {
+		t.Fatalf("scores %v, %v, %v of challenge %v, want p2; p1, p3; none, of every challenge", a2, a1, a0, repo.scoresOf)
 	}
 	want := []struct {
 		ids    []string
@@ -765,6 +777,10 @@ func TestServiceOfParticipant(t *testing.T) {
 	}
 	if asked != (scopeCall{actor: auth.Actor{ID: actor}, challengeID: "c1", userID: participant}) {
 		t.Fatalf("scope asked for %v, want the actor, the challenge and the participant", asked)
+	}
+	// Only the scores of the WODs of the challenge (Q14).
+	if repo.scoresOf == nil || *repo.scoresOf != "c1" {
+		t.Fatalf("scores of challenge %v, want c1", repo.scoresOf)
 	}
 	// Activities of the participant, in the window of the challenge.
 	want := ListQuery{UserIDs: []string{participant}, From: &c1.StartsAt, To: &c1.EndsAt, Limit: 4}
@@ -859,6 +875,9 @@ func TestServiceOfChallenge(t *testing.T) {
 	}
 	if asked != (scopeCall{actor: auth.Actor{ID: actor}, challengeID: "c1"}) {
 		t.Fatalf("scope asked for %v, want the actor and the challenge", asked)
+	}
+	if repo.scoresOf == nil || *repo.scoresOf != "c1" {
+		t.Fatalf("scores of challenge %v, want c1", repo.scoresOf)
 	}
 	// Activities of every participant, sorted ids, in the window.
 	want := ListQuery{UserIDs: []string{other, participant, gone}, From: &c1.StartsAt, To: &c1.EndsAt, Limit: 4}

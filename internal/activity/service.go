@@ -19,6 +19,7 @@ type repository interface {
 	Update(ctx context.Context, actorID, id string, a Activity, decide func(ctx context.Context, current Activity) error) (Activity, error)
 	Delete(ctx context.Context, actorID, id string, at time.Time, decide func(ctx context.Context, current Activity) error) error
 	List(ctx context.Context, q ListQuery) ([]Activity, error)
+	Scores(ctx context.Context, ids []string, challengeID *string) ([]WODScore, error)
 	DayTotals(ctx context.Context, userID string, bounds []time.Time) ([]Totals, error)
 	SportCounts(ctx context.Context, userID string) ([]SportCount, int, error)
 	Weeks(ctx context.Context, q WeekQuery) ([]WeekTotals, error)
@@ -253,7 +254,7 @@ func (s *Service) Mine(ctx context.Context, actorID string, filter Filter, limit
 		return Page{}, apperr.InvalidFields(nil, "to")
 	}
 	q := ListQuery{UserIDs: []string{actorID}, From: filter.From, To: filter.To, SportCode: filter.Sport, Limit: limit + 1, After: after}
-	return s.page(ctx, q, limit, func(ctx context.Context) (func(string) []Participation, error) {
+	return s.page(ctx, q, limit, nil, func(ctx context.Context) (func(string) []Participation, error) {
 		ps, err := s.participations.Participations(ctx, actorID)
 		if err != nil {
 			return nil, fmt.Errorf("read participations: %w", err)
@@ -362,7 +363,7 @@ func (s *Service) OfParticipant(ctx context.Context, actor auth.Actor, challenge
 		return Page{}, fmt.Errorf("activities scope: %w", err)
 	}
 	q := ListQuery{UserIDs: []string{userID}, From: &c.StartsAt, To: &c.EndsAt, Limit: limit + 1, After: after}
-	return s.page(ctx, q, limit, func(context.Context) (func(string) []Participation, error) {
+	return s.page(ctx, q, limit, &c.ChallengeID, func(context.Context) (func(string) []Participation, error) {
 		return func(string) []Participation { return []Participation{c} }, nil
 	})
 }
@@ -387,7 +388,7 @@ func (s *Service) OfChallenge(ctx context.Context, actor auth.Actor, challengeID
 	}
 	ids := slices.Sorted(maps.Keys(members))
 	q := ListQuery{UserIDs: ids, From: &c.StartsAt, To: &c.EndsAt, Limit: limit + 1, After: after}
-	page, err := s.page(ctx, q, limit, func(context.Context) (func(string) []Participation, error) {
+	page, err := s.page(ctx, q, limit, &c.ChallengeID, func(context.Context) (func(string) []Participation, error) {
 		return func(userID string) []Participation { return []Participation{members[userID]} }, nil
 	})
 	if err != nil {
@@ -420,8 +421,9 @@ func (s *Service) OfChallenge(ctx context.Context, actor auth.Actor, challengeID
 // page reads the activities of q, limit asked plus one to tell whether a
 // next page exists, with where each counts and whether it is locked, among
 // the challenges that scope gives for its author (scope read once, and only
-// for a page with activities).
-func (s *Service) page(ctx context.Context, q ListQuery, limit int, scope func(ctx context.Context) (func(userID string) []Participation, error)) (Page, error) {
+// for a page with activities), and its WOD scores, all of them or those of
+// the WODs of challenge scoresOf when set, read once for the page.
+func (s *Service) page(ctx context.Context, q ListQuery, limit int, scoresOf *string, scope func(ctx context.Context) (func(userID string) []Participation, error)) (Page, error) {
 	rows, err := s.repo.List(ctx, q)
 	if err != nil {
 		return Page{}, fmt.Errorf("list activities: %w", err)
@@ -440,6 +442,18 @@ func (s *Service) page(ctx context.Context, q ListQuery, limit int, scope func(c
 	if err != nil {
 		return Page{}, err
 	}
+	ids := make([]string, len(rows))
+	for i, a := range rows {
+		ids[i] = a.ID
+	}
+	scores, err := s.repo.Scores(ctx, ids, scoresOf)
+	if err != nil {
+		return Page{}, fmt.Errorf("read scores: %w", err)
+	}
+	byActivity := make(map[string][]WODScore, len(rows))
+	for _, sc := range scores {
+		byActivity[sc.ActivityID] = append(byActivity[sc.ActivityID], sc)
+	}
 	now := s.clock.Now()
 	for _, a := range rows {
 		ps := of(a.UserID)
@@ -447,6 +461,7 @@ func (s *Service) page(ctx context.Context, q ListQuery, limit int, scope func(c
 			Activity:      a,
 			Contributions: Contributions(a, ps),
 			Locked:        IsLocked(now, a.StartedAt, ps),
+			Scores:        append([]WODScore{}, byActivity[a.ID]...),
 		})
 	}
 	return page, nil
