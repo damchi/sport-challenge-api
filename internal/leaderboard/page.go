@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"slices"
 
 	"github.com/damchi/sport-challenge-api/internal/platform/apperr"
 	"github.com/damchi/sport-challenge-api/internal/platform/auth"
@@ -17,13 +18,17 @@ const podiumRanks = 3
 
 // Page returns the part of the leaderboard of challenge id that req asks
 // for, as actor may read it (Get, whose rules and computation it keeps: it
-// only cuts the ranking computed). A category not in the challenge, or a
-// cursor of another category, answers 400 validation_failed; a cursor
-// given in a ranking that has changed since answers 400 cursor_invalid.
+// only cuts the ranking computed). A category not in the challenge, a
+// division outside the WOD category, or a cursor of another category or
+// division, answers 400 validation_failed; a cursor given in a ranking that
+// has changed since answers 400 cursor_invalid.
 func (s *Service) Page(ctx context.Context, actor auth.Actor, id string, req PageRequest) (Page, error) {
 	// The contract bounds the limit; the page never relies on it alone.
 	if req.Limit < 0 {
 		return Page{}, apperr.InvalidFields(nil, "limit")
+	}
+	if req.Division != "" && req.Category != CategoryWOD {
+		return Page{}, apperr.InvalidFields(nil, "division")
 	}
 	board, err := s.Get(ctx, actor, id)
 	if err != nil {
@@ -31,17 +36,18 @@ func (s *Service) Page(ctx context.Context, actor auth.Actor, id string, req Pag
 	}
 	categories := board.Categories
 	if req.Category != "" {
-		categories = nil
-		for _, cat := range board.Categories {
-			if cat.Type == req.Category {
-				categories = []CategoryRanking{cat}
-			}
-		}
-		if categories == nil {
+		categories = slices.DeleteFunc(slices.Clone(categories), func(cat CategoryRanking) bool { return cat.Type != req.Category })
+		if len(categories) == 0 {
 			return Page{}, apperr.InvalidFields(nil, "category")
 		}
 	}
-	if req.After != nil && req.After.Category != req.Category {
+	if req.Division != "" {
+		categories = slices.DeleteFunc(categories, func(cat CategoryRanking) bool { return cat.Division != req.Division })
+		if len(categories) == 0 {
+			return Page{}, apperr.InvalidFields(nil, "division")
+		}
+	}
+	if req.After != nil && (req.After.Category != req.Category || req.After.Division != req.Division) {
 		return Page{}, apperr.InvalidFields(nil, "cursor")
 	}
 	page := Page{ComputedAt: board.ComputedAt, Categories: make([]CategoryPage, len(categories))}
@@ -59,7 +65,7 @@ func (s *Service) Page(ctx context.Context, actor auth.Actor, id string, req Pag
 // when lines are left. The ranking orders the ranked lines first, the
 // abandoned ones last, so the lines after the podium keep that order.
 func paginate(cat CategoryRanking, userID string, limit int, after *Position) (CategoryPage, error) {
-	out := CategoryPage{Type: cat.Type, RankedCount: cat.RankedCount}
+	out := CategoryPage{Type: cat.Type, Division: cat.Division, RankedCount: cat.RankedCount}
 	for i := range cat.Entries {
 		if cat.Entries[i].UserID == userID {
 			me := cat.Entries[i]
@@ -91,7 +97,7 @@ func paginate(cat CategoryRanking, userID string, limit int, after *Position) (C
 	to := min(from+limit, len(rest))
 	out.Entries = rest[from:to]
 	if to < len(rest) {
-		out.Next = &Position{Category: cat.Type, Offset: to, Version: version}
+		out.Next = &Position{Category: cat.Type, Division: cat.Division, Offset: to, Version: version}
 	}
 	return out, nil
 }

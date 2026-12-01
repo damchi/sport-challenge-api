@@ -69,18 +69,10 @@ type CategoryRanking struct {
 	Type        string
 	RankedCount int
 	Entries     []Ranked
-	// WOD holds the three rankings of a WOD category, each with its own
-	// points, by scoring.DivisionMen, scoring.DivisionWomen and
-	// scoring.RankingScratch (Entries and RankedCount stay empty); nil
-	// otherwise. Read only, as the rest of a kept leaderboard.
-	WOD map[string]WODRanking
-}
-
-// WODRanking is a ranking of the WOD category, with how many participants
-// are ranked in it.
-type WODRanking struct {
-	RankedCount int
-	Entries     []Ranked
+	// Division names a ranking of the WOD category, which has three:
+	// scoring.DivisionMen, scoring.DivisionWomen and scoring.RankingScratch,
+	// in that order; empty in the other categories.
+	Division string
 }
 
 // Leaderboard is the rankings of a challenge, in category order, computed
@@ -107,10 +99,12 @@ type Place struct {
 }
 
 // PageRequest is the part of the leaderboard asked for: Category alone when
-// set, and with Limit > 0, the podium then Limit lines after it, from After
+// set, the ranking Division of the WOD category alone when set too, and
+// with Limit > 0, the podium then Limit lines after it, from After
 // (nil for the first page). Limit 0 is every line, without podium.
 type PageRequest struct {
 	Category string
+	Division string
 	Limit    int
 	After    *Position
 }
@@ -120,6 +114,7 @@ type PageRequest struct {
 // ranking that has changed since refuses it.
 type Position struct {
 	Category string `json:"c"`
+	Division string `json:"d,omitempty"`
 	Offset   int    `json:"o"`
 	Version  string `json:"v"`
 }
@@ -137,6 +132,7 @@ type Page struct {
 // (nil at the end and without a limit).
 type CategoryPage struct {
 	Type        string
+	Division    string
 	RankedCount int
 	Podium      []Ranked
 	Entries     []Ranked

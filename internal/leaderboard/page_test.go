@@ -263,3 +263,80 @@ func TestPage(t *testing.T) {
 		}
 	})
 }
+
+// TestPageWOD: each ranking of the WOD category has its own podium, pages,
+// line of the reader and cursor (README §5.6, decision of 2026-12-01).
+func TestPageWOD(t *testing.T) {
+	c, repo, now := crossFit(t)
+	loc := toronto(t)
+	// e, of the men, has no score; a and b score the WOD of week 2, not
+	// locked yet: provisional points.
+	repo.participants = append(repo.participants, scoring.Participant{UserID: "e", Division: scoring.DivisionMen})
+	repo.workouts = append(repo.workouts, scoring.Workout{Day: scoring.StartOfDay(2026, 6, 9, loc), Parts: []scoring.WODPart{
+		{ID: "p2", ScoreType: scoring.ScoreReps, Scores: []scoring.PartScore{{UserID: "a", Reps: 50}, {UserID: "b", Reps: 40}}},
+	}})
+	svc := NewService(&fakeChallenges{c: c}, fakeProfiles{}, repo, clock.NewFake(now), 24*time.Hour)
+	actor := auth.Actor{ID: "b"}
+
+	all, err := svc.Page(t.Context(), actor, "c1", PageRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var divisions []string
+	for _, cat := range all.Categories[1:] {
+		divisions = append(divisions, cat.Division)
+		if cat.Type != CategoryWOD || (cat.Me == nil) != (cat.Division == scoring.DivisionMen) {
+			t.Errorf("%s = %+v, want b's line but in the men's ranking", cat.Division, cat)
+		}
+	}
+	if !reflect.DeepEqual(divisions, []string{scoring.DivisionMen, scoring.DivisionWomen, scoring.RankingScratch}) {
+		t.Fatalf("rankings of the WOD %v, want men, women, scratch", divisions)
+	}
+	if me := all.Categories[2].Me; me.Provisional == nil || *me.Provisional == 0 {
+		t.Errorf("b in the women's ranking %+v, want provisional points", me)
+	}
+	// c, without a division, is only in the scratch.
+	noDivision, err := svc.Page(t.Context(), auth.Actor{ID: "c"}, "c1", PageRequest{Category: CategoryWOD})
+	if err != nil || noDivision.Categories[0].Me != nil || noDivision.Categories[1].Me != nil || noDivision.Categories[2].Me == nil {
+		t.Errorf("c's lines %+v, %v; want the scratch one alone", noDivision, err)
+	}
+
+	for _, tt := range []struct {
+		division             string
+		podium, first, after []string
+	}{
+		{scoring.DivisionMen, []string{"a"}, []string{"e"}, []string{"d"}},
+		{scoring.RankingScratch, []string{"b", "c", "a"}, []string{"e"}, []string{"d"}},
+	} {
+		first, err := svc.Page(t.Context(), actor, "c1", PageRequest{Category: CategoryWOD, Division: tt.division, Limit: 1})
+		if err != nil || len(first.Categories) != 1 {
+			t.Fatalf("%s: %+v, %v; want that ranking alone", tt.division, first, err)
+		}
+		cat := first.Categories[0]
+		if cat.Division != tt.division || !reflect.DeepEqual(usersOf(cat.Podium), tt.podium) || !reflect.DeepEqual(usersOf(cat.Entries), tt.first) ||
+			cat.Next == nil || cat.Next.Division != tt.division {
+			t.Fatalf("%s, first page %+v; want podium %v, then %v and its cursor", tt.division, cat, tt.podium, tt.first)
+		}
+		next, err := svc.Page(t.Context(), actor, "c1", PageRequest{Category: CategoryWOD, Division: tt.division, Limit: 1, After: cat.Next})
+		if err != nil || !reflect.DeepEqual(usersOf(next.Categories[0].Entries), tt.after) || next.Categories[0].Next != nil {
+			t.Fatalf("%s, next page %+v, %v; want %v and the end", tt.division, next, err, tt.after)
+		}
+	}
+
+	menCursor := &Position{Category: CategoryWOD, Division: scoring.DivisionMen, Offset: 1, Version: "x"}
+	for _, tt := range []struct {
+		name   string
+		req    PageRequest
+		fields string
+	}{
+		{"a division without a category", PageRequest{Division: scoring.DivisionMen}, "division"},
+		{"a division of another category", PageRequest{Category: CategoryAttendance, Division: scoring.DivisionMen}, "division"},
+		{"an unknown division", PageRequest{Category: CategoryWOD, Division: "kids"}, "division"},
+		{"a cursor of another division", PageRequest{Category: CategoryWOD, Division: scoring.DivisionWomen, Limit: 5, After: menCursor}, "cursor"},
+		{"a cursor of a division, without it", PageRequest{Category: CategoryWOD, Limit: 5, After: menCursor}, "cursor"},
+	} {
+		if _, err := svc.Page(t.Context(), actor, "c1", tt.req); !isCode(err, apperr.CodeValidationFailed, tt.fields) {
+			t.Errorf("%s: err = %v, want validation_failed on %s", tt.name, err, tt.fields)
+		}
+	}
+}
