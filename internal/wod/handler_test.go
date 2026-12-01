@@ -75,7 +75,11 @@ func (f fakeRepository) List(_ context.Context, _, before string) ([]WOD, error)
 	return out, f.err
 }
 
-func (f fakeRepository) Create(_ context.Context, w WOD) (WOD, error) {
+func (f fakeRepository) Create(_ context.Context, build func() (WOD, error)) (WOD, error) {
+	w, err := build()
+	if err != nil {
+		return WOD{}, err
+	}
 	w.ID = "c4ca4238-a0b9-4382-8dcc-509a6f75849b"
 	for i := range w.Parts {
 		w.Parts[i].ID = fmt.Sprintf("c81e728d-9d4c-4f63-ae5b-0c0b6b9b6c0%d", i)
