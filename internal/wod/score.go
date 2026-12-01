@@ -13,10 +13,9 @@ import (
 // Technical bounds of a score (README §2.5, Q6), a time being 4 h at most
 // like a time cap (maxTimeCap), and its fields as validation_failed names them.
 const (
-	maxCount      = 10000   // rounds, reps, calories
-	maxGrams      = 500000  // 500 kg, whatever the unit of the part
-	maxCM         = 1000000 // 10 000 m
-	gramsPerPound = 453.59237
+	maxCount = 10000   // rounds, reps, calories
+	maxGrams = 500000  // 500 kg, whatever the unit of the part
+	maxCM    = 1000000 // 10 000 m
 
 	fieldTime           = "time_seconds"
 	fieldRounds         = "rounds"
@@ -102,7 +101,7 @@ func ValidateScore(p Part, s ScoreDraft) (Score, error) {
 		case u != nil && *u == "kg":
 			out.LoadGrams = scaled(fieldLoad, s.Load, 1000, maxGrams)
 		case u != nil && *u == "lbs":
-			out.LoadGrams = scaled(fieldLoad, s.Load, gramsPerPound, maxGrams)
+			out.LoadGrams = scaled(fieldLoad, s.Load, scoring.GramsPerPound, maxGrams)
 		default:
 			return Score{}, errors.New("wod: part for load without a known unit")
 		}

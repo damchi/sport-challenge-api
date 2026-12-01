@@ -86,7 +86,7 @@ func TestReadScores(t *testing.T) {
 	first := r.crossFit([3]int{2026, 6, 1}, 3, "active", "2026-06-09")
 	second := r.crossFit([3]int{2026, 6, 8}, 2, "active", "2026-06-10")
 	deleted := r.crossFit([3]int{2026, 6, 1}, 3, "active", "2026-06-10")
-	seconds, kg, lbs := 300, 100.5, 225.0
+	seconds, kg, lbs := 300, 100.5, 102.75
 	if _, err := r.pool.Exec(t.Context(), "UPDATE wod_parts SET load_unit = 'lbs' WHERE id = $1", second[1]); err != nil {
 		t.Fatal(err)
 	}
