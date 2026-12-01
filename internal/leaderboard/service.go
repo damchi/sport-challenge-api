@@ -167,18 +167,18 @@ func (s *Service) compute(ctx context.Context, c Challenge, w scoring.Window, sc
 		workouts = wods[c.ID]
 	}
 
-	board := Leaderboard{ComputedAt: w.Now, Categories: make([]CategoryRanking, len(c.Categories))}
+	// The WOD category gives its three rankings, one after the other.
+	board := Leaderboard{ComputedAt: w.Now, Categories: make([]CategoryRanking, 0, len(c.Categories)+2)}
 	for i, cat := range c.Categories {
 		if cat.Type == CategoryWOD {
 			rankings := scoring.WOD{Workouts: workouts}.Score(w, participants)
-			board.Categories[i] = CategoryRanking{Type: cat.Type, WOD: make(map[string]WODRanking, len(rankings))}
-			for r, entries := range rankings {
-				board.Categories[i].WOD[r] = WODRanking{RankedCount: rankedCount(entries), Entries: named(entries, names)}
+			for _, d := range []string{scoring.DivisionMen, scoring.DivisionWomen, scoring.RankingScratch} {
+				board.Categories = append(board.Categories, CategoryRanking{Type: cat.Type, Division: d, RankedCount: rankedCount(rankings[d]), Entries: named(rankings[d], names)})
 			}
 			continue
 		}
 		entries := scorers[i].Score(w, participants, activities)
-		board.Categories[i] = CategoryRanking{Type: cat.Type, RankedCount: rankedCount(entries), Entries: named(entries, names)}
+		board.Categories = append(board.Categories, CategoryRanking{Type: cat.Type, RankedCount: rankedCount(entries), Entries: named(entries, names)})
 	}
 	return computed{window: w, participants: participants, activities: activities, board: board}, nil
 }

@@ -1186,28 +1186,28 @@ func TestWODChallenge(t *testing.T) {
 	}
 	w := scoring.Window{Start: c.StartsAt, End: c.EndsAt, Location: toronto(t), Now: now}
 	want := scoring.WOD{Workouts: repo.workouts}.Score(w, repo.participants)
-	cat := got.Categories[1]
-	if cat.Type != CategoryWOD || cat.Entries != nil || len(cat.WOD) != len(want) {
-		t.Fatalf("WOD category = %+v, want its %d rankings alone", cat, len(want))
+	divisions := []string{scoring.DivisionMen, scoring.DivisionWomen, scoring.RankingScratch}
+	if len(got.Categories) != 1+len(divisions) {
+		t.Fatalf("%d categories, want the attendance then the %d rankings of the WOD", len(got.Categories), len(divisions))
 	}
 	users := map[string][]string{}
-	for r, entries := range want {
-		ranking := cat.WOD[r]
-		lines := make([]scoring.Entry, len(ranking.Entries))
-		for i, e := range ranking.Entries {
-			lines[i] = e.Entry
-			users[r] = append(users[r], e.UserID)
+	for i, d := range divisions {
+		cat := got.Categories[1+i]
+		lines := make([]scoring.Entry, len(cat.Entries))
+		for j, e := range cat.Entries {
+			lines[j] = e.Entry
+			users[d] = append(users[d], e.UserID)
 			if !reflect.DeepEqual(e.Name, pseudos.names[e.UserID]) {
-				t.Errorf("%s: name of %s = %+v", r, e.UserID, e.Name)
+				t.Errorf("%s: name of %s = %+v", d, e.UserID, e.Name)
 			}
 		}
-		if !reflect.DeepEqual(lines, entries) || ranking.RankedCount != rankedCount(entries) {
-			t.Errorf("%s = %+v, %d ranked; want %+v", r, lines, ranking.RankedCount, entries)
+		if cat.Type != CategoryWOD || cat.Division != d || !reflect.DeepEqual(lines, want[d]) || cat.RankedCount != rankedCount(want[d]) {
+			t.Errorf("ranking %d = %+v; want the %s one, %+v", i, cat, d, want[d])
 		}
 	}
 	// c, without a division, is in the scratch only; d, abandoned, is listed.
 	wantUsers := map[string][]string{scoring.DivisionMen: {"a", "d"}, scoring.DivisionWomen: {"b"}, scoring.RankingScratch: {"b", "c", "a", "d"}}
-	if !reflect.DeepEqual(users, wantUsers) || cat.WOD[scoring.RankingScratch].Entries[0].Value == 0 {
+	if !reflect.DeepEqual(users, wantUsers) || got.Categories[3].Entries[0].Value == 0 {
 		t.Errorf("rankings %v, want %v, with points", users, wantUsers)
 	}
 
