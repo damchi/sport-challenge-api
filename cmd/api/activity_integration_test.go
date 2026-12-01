@@ -53,7 +53,7 @@ func newRecording(t *testing.T) recording {
 	activities := wire(gdb, clk, logger, deletedAtAuth0{}, 24*time.Hour, buildinfo.Get()).activities
 
 	var id string
-	if err := pool.QueryRow(t.Context(), "INSERT INTO users (auth_subject, pseudo, first_name, last_name) VALUES ('email|runner', 'runner', 'Rose', 'Runner') RETURNING id").Scan(&id); err != nil {
+	if err := pool.QueryRow(t.Context(), "INSERT INTO users (auth_subject, pseudo, first_name, last_name, division) VALUES ('email|runner', 'runner', 'Rose', 'Runner', 'women') RETURNING id").Scan(&id); err != nil {
 		t.Fatal(err)
 	}
 	return recording{t: t, pool: pool, gdb: gdb, clock: clk, activities: activities, user: id}
@@ -384,7 +384,7 @@ func wantLocked(t *testing.T, err error) {
 func (r recording) newUser(pseudo string) string {
 	r.t.Helper()
 	var id string
-	if err := r.pool.QueryRow(r.t.Context(), "INSERT INTO users (auth_subject, pseudo, first_name, last_name) VALUES ($1, $2, 'Test', 'User') RETURNING id", "email|"+pseudo, pseudo).Scan(&id); err != nil {
+	if err := r.pool.QueryRow(r.t.Context(), "INSERT INTO users (auth_subject, pseudo, first_name, last_name, division) VALUES ($1, $2, 'Test', 'User', 'women') RETURNING id", "email|"+pseudo, pseudo).Scan(&id); err != nil {
 		r.t.Fatal(err)
 	}
 	return id

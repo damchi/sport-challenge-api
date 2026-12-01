@@ -100,8 +100,10 @@ paths:
       description: |
         Profile of the authenticated user, created empty on first login. The
         profile is complete once the first name and the last name are set, with
-        or without a pseudo: creating or joining a challenge and recording an
-        activity require it (`profile_incomplete`). The e-mail comes from the access token and is
+        or without a pseudo, and the division for an account created since the
+        division became required (older accounts are exempt): creating or
+        joining a challenge and recording an activity require it
+        (`profile_incomplete`). The e-mail comes from the access token and is
         only ever returned here, to its owner.
       tags: [me]
       responses:
@@ -444,7 +446,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "422":
-          description: The profile is incomplete (`profile_incomplete`); set the first name and last name first.
+          description: The profile is incomplete (`profile_incomplete`); set the first name, the last name and, if required, the division first.
           content:
             application/json:
               schema:
@@ -4095,7 +4097,10 @@ components:
             returned to its owner here.
         profile_complete:
           type: boolean
-          description: True once the first name and the last name are set, with or without a pseudo.
+          description: |
+            True once the first name and the last name are set, with or without
+            a pseudo, and the division unless the account is exempt (created
+            before the division became required).
         is_admin:
           type: boolean
           description: |

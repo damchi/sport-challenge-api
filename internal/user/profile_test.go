@@ -74,6 +74,12 @@ func TestProfileComplete(t *testing.T) {
 		{name: "no first name", user: User{Pseudo: ptr("marie"), LastName: ptr("Roy")}},
 		{name: "no last name", user: User{Pseudo: ptr("marie"), FirstName: ptr("Marie")}},
 		{name: "pseudo and names", user: User{Pseudo: ptr("marie"), FirstName: ptr("Marie"), LastName: ptr("Roy")}, want: true},
+		// A new account must choose a division (README §2.8, SC-API-285).
+		{name: "required division missing", user: User{FirstName: ptr("Marie"), LastName: ptr("Roy"), DivisionRequired: true}},
+		{name: "required division set", user: User{FirstName: ptr("Marie"), LastName: ptr("Roy"), DivisionRequired: true, Division: ptr("women")}, want: true},
+		{name: "required division without names", user: User{DivisionRequired: true, Division: ptr("women")}},
+		// An existing account is exempt: complete without a division.
+		{name: "exempt account with a division", user: User{FirstName: ptr("Marie"), LastName: ptr("Roy"), Division: ptr("women")}, want: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

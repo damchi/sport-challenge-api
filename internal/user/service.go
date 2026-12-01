@@ -162,7 +162,7 @@ func (s *Service) UpdateProfile(ctx context.Context, actorID string, changes Pro
 }
 
 // ProfileComplete reports whether the profile of user id is complete
-// (first name and last name set, the pseudo is optional): creating or
+// (User.ProfileComplete: names, and the division unless exempt): creating or
 // joining a challenge and recording an activity require it. An account deleted meanwhile answers
 // account_deleted (Profile), not an incomplete profile: anonymization clears
 // the pseudo and the names, and a request racing the deletion may come
