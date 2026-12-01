@@ -428,7 +428,9 @@ paths:
         The window starts at local midnight of `start_date` in `timezone` and
         lasts `weeks` local weeks. Distance factors not given keep the
         catalogue's suggested factor brought back to `reference_sport`; all
-        are frozen at creation, like the reference sport.
+        are frozen at creation, like the reference sport. An elimination in a
+        one-week challenge answers 400 `validation_failed` on
+        `categories.elimination`.
       tags: [challenges]
       requestBody:
         required: true
@@ -1736,7 +1738,9 @@ paths:
         starts again from the suggested factors brought back to it; otherwise
         the factors of the challenge stay. `distance_factors` then replaces
         those it names. A new first day or time zone moves the expiry of the
-        invitation links not revoked to the new end of week 1.
+        invitation links not revoked to the new end of week 1. One week with
+        an elimination, kept or added, answers 400 `validation_failed` on
+        `categories.elimination`, not on `weeks`.
         The challenge is then judged again as the worker would (its
         eliminations and frozen results erased, its locked weeks judged again,
         its results frozen again once its last week is locked), the change
@@ -3435,9 +3439,12 @@ components:
           example: "2026-12-07"
         weeks:
           type: integer
-          minimum: 2
-          maximum: 52
-          description: Duration in whole weeks.
+          minimum: 1
+          maximum: 1000
+          description: |
+            Duration in whole weeks, one at least; 1,000 is a technical bound,
+            not a product rule. An elimination needs 2 weeks at least
+            (`validation_failed` on `categories.elimination`).
         categories:
           description: |
             Replaces the optional categories as a whole, with their settings:
@@ -4469,9 +4476,12 @@ components:
           example: "2026-12-07"
         weeks:
           type: integer
-          minimum: 2
-          maximum: 52
-          description: Duration in whole weeks.
+          minimum: 1
+          maximum: 1000
+          description: |
+            Duration in whole weeks, one at least; 1,000 is a technical bound,
+            not a product rule. An elimination needs 2 weeks at least
+            (`validation_failed` on `categories.elimination`).
         categories:
           $ref: "#/components/schemas/CategoriesCreate"
         reference_sport:

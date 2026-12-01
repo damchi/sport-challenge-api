@@ -209,6 +209,20 @@ func TestServiceAdminUpdate(t *testing.T) {
 			},
 		},
 		{
+			name:    "one week with the elimination removed in the same change (README 2.1)",
+			changes: SettingsChanges{Weeks: weeks(1), Categories: &CategoryChoice{Distance: true}},
+			check: func(t *testing.T, written Challenge, _ SettingsChange) {
+				for _, c := range written.Categories {
+					if c.Type == CategoryElimination {
+						t.Fatalf("categories %+v, want no elimination", written.Categories)
+					}
+				}
+				if want := written.StartsAt.In(toronto).AddDate(0, 0, 7); !written.EndsAt.Equal(want) {
+					t.Fatalf("end %v, want %v", written.EndsAt, want)
+				}
+			},
+		},
+		{
 			name:    "nothing changed: nothing in the journal values",
 			changes: SettingsChanges{Weeks: weeks(4)},
 			check: func(t *testing.T, _ Challenge, change SettingsChange) {
@@ -270,8 +284,9 @@ func TestServiceAdminUpdateRefusals(t *testing.T) {
 	}{
 		{name: "not an admin", actor: auth.Actor{ID: actor}, changes: SettingsChanges{Weeks: weeks(6)}, wantCode: apperr.CodeNotFound, wantStatus: http.StatusNotFound},
 		{name: "missing challenge", actor: adminActor(), missing: true, changes: SettingsChanges{Weeks: weeks(6)}, wantCode: apperr.CodeChallengeNotFound, wantStatus: http.StatusNotFound},
-		{name: "one week", actor: adminActor(), changes: SettingsChanges{Weeks: weeks(1)}, wantCode: apperr.CodeValidationFailed, wantStatus: http.StatusBadRequest, wantFields: "weeks"},
-		{name: "53 weeks", actor: adminActor(), changes: SettingsChanges{Weeks: weeks(53)}, wantCode: apperr.CodeValidationFailed, wantStatus: http.StatusBadRequest, wantFields: "weeks"},
+		// One week is allowed, not with an elimination (README §2.1).
+		{name: "one week with an elimination", actor: adminActor(), changes: SettingsChanges{Weeks: weeks(1)}, wantCode: apperr.CodeValidationFailed, wantStatus: http.StatusBadRequest, wantFields: "categories.elimination"},
+		{name: "1,001 weeks", actor: adminActor(), changes: SettingsChanges{Weeks: weeks(1001)}, wantCode: apperr.CodeValidationFailed, wantStatus: http.StatusBadRequest, wantFields: "weeks"},
 		{name: "more than a year ahead", actor: adminActor(), changes: SettingsChanges{StartDate: text("2027-03-05")}, wantCode: apperr.CodeValidationFailed, wantStatus: http.StatusBadRequest, wantFields: "start_date"},
 		{name: "unknown time zone", actor: adminActor(), changes: SettingsChanges{Timezone: text("Mars/Olympus")}, wantCode: apperr.CodeValidationFailed, wantStatus: http.StatusBadRequest, wantFields: "timezone"},
 		{name: "reference with an optional distance", actor: adminActor(), changes: SettingsChanges{ReferenceSport: text("other")}, wantCode: apperr.CodeValidationFailed, wantStatus: http.StatusBadRequest, wantFields: "reference_sport"},
@@ -307,6 +322,11 @@ func TestServiceAdminUpdateRefusals(t *testing.T) {
 			name: "factors without a category that uses them", actor: adminActor(),
 			changes:  SettingsChanges{Categories: &CategoryChoice{Elevation: true}, DistanceFactors: map[string]float64{"ride": 0.5}},
 			wantCode: apperr.CodeValidationFailed, wantStatus: http.StatusBadRequest, wantFields: "distance_factors",
+		},
+		{
+			name: "one week with an elimination added in the same change", actor: adminActor(),
+			changes:  SettingsChanges{Weeks: weeks(1), Categories: &CategoryChoice{Elimination: &EliminationDraft{StepMeters: 1000}}},
+			wantCode: apperr.CodeValidationFailed, wantStatus: http.StatusBadRequest, wantFields: "categories.elimination",
 		},
 		{
 			name: "step of the elimination out of bounds", actor: adminActor(),
