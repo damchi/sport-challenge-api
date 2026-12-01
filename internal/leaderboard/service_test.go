@@ -1065,6 +1065,8 @@ func TestStandingsCrossFit(t *testing.T) {
 	repo.workouts = append(repo.workouts, scoring.Workout{ID: "w2", Day: scoring.StartOfDay(2026, 6, 9, toronto(t)), Parts: []scoring.WODPart{
 		{ID: "p2", ScoreType: scoring.ScoreReps, Scores: []scoring.PartScore{{UserID: "a", Reps: 10}, {UserID: "b", Reps: 20}, {UserID: "c", Reps: 5}}},
 	}})
+	// e, of the men, has no score: ranked at 0.
+	repo.participants = append(repo.participants, scoring.Participant{UserID: "e", Division: scoring.DivisionMen})
 	running := threeWeeks(t)
 	running.ID = "c2"
 	svc := NewService(&fakeChallenges{c: c}, pseudos, repo, clock.NewFake(now), 24*time.Hour)
@@ -1072,11 +1074,21 @@ func TestStandingsCrossFit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, tt := range []struct{ actor, divisions string }{{"a", "attendance: wod:men wod:scratch"}, {"b", "attendance: wod:women wod:scratch"}, {"c", "attendance: wod:scratch"}} {
+	for _, tt := range []struct {
+		actor, divisions string
+		reads, wods      int
+		provisional      bool
+	}{
+		{"a", "attendance: wod:men wod:scratch", 3, 1, true},
+		{"b", "attendance: wod:women wod:scratch", 3, 1, true},
+		{"c", "attendance: wod:scratch", 3, 1, true},
+		{"e", "attendance: wod:men wod:scratch", 3, 1, false},
+		{"d", "", 1, 0, false}, // left: neither challenge, nothing more read
+	} {
 		repo.calls, repo.wodsCalls = 0, 0
 		got, err := svc.Standings(t.Context(), tt.actor, []Challenge{c, running}, now)
-		if err != nil || repo.calls != 3 || repo.wodsCalls != 1 {
-			t.Fatalf("%s: %v after %d reads, %d of the WODs; want 3, 1", tt.actor, err, repo.calls, repo.wodsCalls)
+		if err != nil || repo.calls != tt.reads || repo.wodsCalls != tt.wods {
+			t.Fatalf("%s: %v after %d reads, %d of the WODs; want %d, %d", tt.actor, err, repo.calls, repo.wodsCalls, tt.reads, tt.wods)
 		}
 		var divisions []string
 		compared := 0
@@ -1088,8 +1100,8 @@ func TestStandingsCrossFit(t *testing.T) {
 						continue
 					}
 					compared++
-					if p.Type == CategoryWOD && (p.Entry.Provisional == nil || *p.Entry.Provisional == 0) {
-						t.Errorf("%s %s: provisional %v, want the points of week 2", tt.actor, p.Division, p.Entry.Provisional)
+					if p.Type == CategoryWOD && (p.Entry.Provisional == nil || (*p.Entry.Provisional > 0) != tt.provisional) {
+						t.Errorf("%s %s: provisional %v, want the points of week 2 (%t)", tt.actor, p.Division, p.Entry.Provisional, tt.provisional)
 					}
 					if !reflect.DeepEqual(e.Entry, p.Entry) || cat.RankedCount != p.RankedCount {
 						t.Errorf("%s %s:%s = %+v of %d, want %+v of %d", tt.actor, p.Type, p.Division, p.Entry, p.RankedCount, e.Entry, cat.RankedCount)
