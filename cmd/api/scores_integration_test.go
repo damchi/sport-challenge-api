@@ -86,12 +86,16 @@ func TestReadScores(t *testing.T) {
 	first := r.crossFit([3]int{2026, 6, 1}, 3, "active", "2026-06-09")
 	second := r.crossFit([3]int{2026, 6, 8}, 2, "active", "2026-06-10")
 	deleted := r.crossFit([3]int{2026, 6, 1}, 3, "active", "2026-06-10")
-	seconds, kg, lbs := 300, 100.5, 102.75
+	seconds, kg, lbs, meters := 300, 100.5, 102.75, 1.25
+	var height string // a third part, for height or distance, kept in cm
+	if err := r.pool.QueryRow(t.Context(), "INSERT INTO wod_parts (wod_id, position, description, score_type) SELECT wod_id, 3, 'Box jump', 'height_distance' FROM wod_parts WHERE id = $1 RETURNING id", first[0]).Scan(&height); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := r.pool.Exec(t.Context(), "UPDATE wod_parts SET load_unit = 'lbs' WHERE id = $1", second[1]); err != nil {
 		t.Fatal(err)
 	}
 	rec, err := r.activities.Record(t.Context(), r.user, nil, activity.Draft{SportCode: "crossfit", StartedAt: toronto(t, 2026, 6, 10, 6), DurationSeconds: 3600, Scores: []activity.Score{
-		{PartID: second[0], TimeSeconds: &seconds}, {PartID: second[1], Load: &lbs}, {PartID: first[1], Load: &kg}, {PartID: first[0], Rx: true, TimeSeconds: &seconds}, {PartID: deleted[0], TimeSeconds: &seconds},
+		{PartID: second[0], TimeSeconds: &seconds}, {PartID: second[1], Load: &lbs}, {PartID: first[1], Load: &kg}, {PartID: first[0], Rx: true, TimeSeconds: &seconds}, {PartID: deleted[0], TimeSeconds: &seconds}, {PartID: height, Rx: true, HeightDistance: &meters},
 	}})
 	if err != nil {
 		t.Fatal(err)
@@ -113,17 +117,20 @@ func TestReadScores(t *testing.T) {
 		return out
 	}
 	mine, err := r.activities.Mine(t.Context(), r.user, activity.Filter{}, 20, nil)
-	if err != nil || len(mine.Items) != 1 || !slices.Equal(parts(mine.Items[0].Scores), []string{first[0], first[1], second[0], second[1]}) {
+	if err != nil || len(mine.Items) != 1 || !slices.Equal(parts(mine.Items[0].Scores), []string{first[0], first[1], height, second[0], second[1]}) {
 		t.Fatalf("Mine() = %+v, %v, want the parts of both challenges, by WOD day then position", mine, err)
 	}
 	if got := mine.Items[0].Scores[1]; got.ActivityID != rec.ID || got.Load == nil || *got.Load != kg || got.Day.Format(time.DateOnly) != "2026-06-09" || got.Rx {
 		t.Errorf("load score %+v, want %v kg, Scaled, of the WOD of 2026-06-09", got, kg)
 	}
-	if got := mine.Items[0].Scores[3].Load; got == nil || *got != lbs {
+	if got := mine.Items[0].Scores[2]; got.HeightDistance == nil || *got.HeightDistance != meters || !got.Rx || got.Load != nil {
+		t.Errorf("height score %+v, want %v m, Rx", got, meters)
+	}
+	if got := mine.Items[0].Scores[4].Load; got == nil || *got != lbs {
 		t.Errorf("load %v, want %v lbs back from grams", got, lbs)
 	}
 	ofFirst, err := r.activities.OfParticipant(t.Context(), auth.Actor{ID: r.user}, challengeOf(first[0]), r.user, 20, nil)
-	if err != nil || len(ofFirst.Items) != 1 || !slices.Equal(parts(ofFirst.Items[0].Scores), []string{first[0], first[1]}) {
+	if err != nil || len(ofFirst.Items) != 1 || !slices.Equal(parts(ofFirst.Items[0].Scores), []string{first[0], first[1], height}) {
 		t.Errorf("OfParticipant(first) = %+v, %v, want its parts only", ofFirst, err)
 	}
 	// Another member scored the same part later that day: each keeps theirs.
