@@ -261,7 +261,7 @@ func TestCreateChallengeRefusals(t *testing.T) {
 	}{
 		{name: "incomplete profile", body: validBody, wantStatus: 422, wantCode: "profile_incomplete"},
 		{name: "rule broken (start in the past)", complete: true, body: strings.Replace(validBody, "2026-03-04", "2026-03-01", 1), wantStatus: 400, wantCode: "validation_failed", wantFields: "start_date"},
-		{name: "contract broken (1,001 weeks, other visibility)", complete: true, body: strings.Replace(strings.Replace(validBody, `"weeks":6`, `"weeks":1001`, 1), `"public"`, `"friends"`, 1), wantStatus: 400, wantCode: "validation_failed", wantFields: "visibility,weeks"},
+		{name: "contract broken (53 weeks, other visibility)", complete: true, body: strings.Replace(strings.Replace(validBody, `"weeks":6`, `"weeks":53`, 1), `"public"`, `"friends"`, 1), wantStatus: 400, wantCode: "validation_failed", wantFields: "visibility,weeks"},
 		{name: "one week with an elimination", complete: true, body: strings.Replace(validBody, `"weeks":6`, `"weeks":1`, 1), wantStatus: 400, wantCode: "validation_failed", wantFields: "categories.elimination"},
 		{name: "null members_can_invite", complete: true, body: strings.Replace(validBody, `"weeks":6`, `"weeks":6,"members_can_invite":null`, 1), wantStatus: 400, wantCode: "validation_failed", wantFields: "members_can_invite"},
 		{name: "null reference sport", complete: true, body: strings.Replace(validBody, `"weeks":6`, `"weeks":6,"reference_sport":null`, 1), wantStatus: 400, wantCode: "validation_failed", wantFields: "reference_sport"},

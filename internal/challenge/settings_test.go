@@ -223,6 +223,15 @@ func TestServiceAdminUpdate(t *testing.T) {
 			},
 		},
 		{
+			name:    "52 weeks is the longest accepted duration (README §2.1)",
+			changes: SettingsChanges{Weeks: weeks(52)},
+			check: func(t *testing.T, written Challenge, _ SettingsChange) {
+				if want := written.StartsAt.In(toronto).AddDate(0, 0, 7*52); !written.EndsAt.Equal(want) {
+					t.Fatalf("end %v, want %v", written.EndsAt, want)
+				}
+			},
+		},
+		{
 			name:    "nothing changed: nothing in the journal values",
 			changes: SettingsChanges{Weeks: weeks(4)},
 			check: func(t *testing.T, _ Challenge, change SettingsChange) {
@@ -286,7 +295,7 @@ func TestServiceAdminUpdateRefusals(t *testing.T) {
 		{name: "missing challenge", actor: adminActor(), missing: true, changes: SettingsChanges{Weeks: weeks(6)}, wantCode: apperr.CodeChallengeNotFound, wantStatus: http.StatusNotFound},
 		// One week is allowed, not with an elimination (README §2.1).
 		{name: "one week with an elimination", actor: adminActor(), changes: SettingsChanges{Weeks: weeks(1)}, wantCode: apperr.CodeValidationFailed, wantStatus: http.StatusBadRequest, wantFields: "categories.elimination"},
-		{name: "1,001 weeks", actor: adminActor(), changes: SettingsChanges{Weeks: weeks(1001)}, wantCode: apperr.CodeValidationFailed, wantStatus: http.StatusBadRequest, wantFields: "weeks"},
+		{name: "53 weeks", actor: adminActor(), changes: SettingsChanges{Weeks: weeks(53)}, wantCode: apperr.CodeValidationFailed, wantStatus: http.StatusBadRequest, wantFields: "weeks"},
 		{name: "more than a year ahead", actor: adminActor(), changes: SettingsChanges{StartDate: text("2027-03-05")}, wantCode: apperr.CodeValidationFailed, wantStatus: http.StatusBadRequest, wantFields: "start_date"},
 		{name: "unknown time zone", actor: adminActor(), changes: SettingsChanges{Timezone: text("Mars/Olympus")}, wantCode: apperr.CodeValidationFailed, wantStatus: http.StatusBadRequest, wantFields: "timezone"},
 		{name: "reference with an optional distance", actor: adminActor(), changes: SettingsChanges{ReferenceSport: text("other")}, wantCode: apperr.CodeValidationFailed, wantStatus: http.StatusBadRequest, wantFields: "reference_sport"},
