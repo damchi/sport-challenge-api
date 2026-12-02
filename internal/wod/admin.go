@@ -31,7 +31,7 @@ func (s *Service) AdminCreate(ctx context.Context, actor auth.Actor, challengeID
 	if err != nil {
 		return "", nil, err
 	}
-	created, err := s.repo.Create(ctx, func() (WOD, error) { return newWOD(crossFit.ID, actor.ID, checked), nil })
+	created, err := s.repo.Create(ctx, func(context.Context) (WOD, error) { return newWOD(crossFit.ID, actor.ID, checked), nil })
 	if errors.Is(err, errDayTaken) {
 		return "", nil, apperr.New(apperr.CodeWODDayTaken, err)
 	}

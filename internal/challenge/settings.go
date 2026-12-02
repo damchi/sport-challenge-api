@@ -128,7 +128,7 @@ func (s *Service) AdminUpdate(ctx context.Context, actor auth.Actor, id string, 
 		if c.ReferenceSport == crossFitSport {
 			// A WOD is stored under the week lock, which this transaction
 			// holds alone: none is stored meanwhile. One that waits for it
-			// is still judged on the former window (SC-API-317).
+			// is judged on the new window (wod.Service.Create, Update).
 			if err := s.keepsWODs(ctx, id, draft.Timezone, window); err != nil {
 				return Challenge{}, err
 			}

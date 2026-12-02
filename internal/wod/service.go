@@ -17,10 +17,10 @@ import (
 
 // repository is what the service needs from the storage (Repository).
 type repository interface {
-	Create(ctx context.Context, build func() (WOD, error)) (WOD, error)
+	Create(ctx context.Context, build func(ctx context.Context) (WOD, error)) (WOD, error)
 	List(ctx context.Context, challengeID, before string) ([]WOD, error)
 	Delete(ctx context.Context, challengeID, id string, decide func(day string, parts []StoredPart) error) error
-	Update(ctx context.Context, w WOD, decide func(day string, parts []StoredPart) error) (WOD, error)
+	Update(ctx context.Context, w WOD, decide func(ctx context.Context, day string, parts []StoredPart) error) (WOD, error)
 	Targets(ctx context.Context, ids []string) ([]Target, error)
 	EnteredElsewhere(ctx context.Context, userID, activityID string, wodIDs, partIDs []string) (bool, error)
 	DeleteScores(ctx context.Context, activityID string) error
@@ -48,27 +48,26 @@ func NewService(challenges Challenges, repo repository, c clock.Clock) *Service 
 
 // Create adds the WOD draft to challenge challengeID on behalf of actorID.
 // Checks, in this order: the rights (WriteRefusal: 404, 403, 422
-// not_crossfit_challenge), the WOD (Validate: 400, 422 week_locked) at the
-// clock read once the week lock is held, and one WOD per day (409
-// wod_day_taken).
+// not_crossfit_challenge), the WOD (Validate: 400, 422 week_locked) and one
+// WOD per day (409 wod_day_taken). The rights are checked first without the
+// week lock, so that a refusal does not wait for it, then again with the
+// challenge and the clock read once it is held: an admin who changes the days
+// of the challenge at the same time (challenge.Service.AdminUpdate) sees the
+// WOD, or the WOD is judged on the new days.
 func (s *Service) Create(ctx context.Context, actorID, challengeID string, draft Draft) (WOD, error) {
-	c, m, err := s.challenges.WithMembership(ctx, actorID, challengeID)
-	if err != nil {
+	if _, _, err := s.writable(ctx, actorID, challengeID); err != nil {
 		return WOD{}, fmt.Errorf("create wod: %w", err)
 	}
-	if err := WriteRefusal(m, c.Visibility, c.ReferenceSport == scoring.CrossFitSport); err != nil {
-		return WOD{}, err
-	}
-	wod, err := s.repo.Create(ctx, func() (WOD, error) {
-		win, err := s.window(c)
+	wod, err := s.repo.Create(ctx, func(ctx context.Context) (WOD, error) {
+		current, window, err := s.writable(ctx, actorID, challengeID)
 		if err != nil {
 			return WOD{}, err
 		}
-		checked, err := Validate(draft, win)
+		checked, err := Validate(draft, window)
 		if err != nil {
 			return WOD{}, err
 		}
-		built := newWOD(c.ID, actorID, checked)
+		built := newWOD(current.ID, actorID, checked)
 		for index := range built.Parts {
 			// A new part has no score, in a week Validate found not locked.
 			built.Parts[index].Editable = true
@@ -129,32 +128,30 @@ func (s *Service) Delete(ctx context.Context, actorID, challengeID, wodID string
 // and the draft as Create does, the WOD itself as Delete does (404
 // wod_not_found), ChangeRefusal (422 week_locked, wod_scored,
 // wod_part_scored) under the same locks as Delete, and one WOD per day (409
-// wod_day_taken). Its week not locked, a part is Editable unless scored.
+// wod_day_taken). The rights and the draft are checked again once the week
+// lock is held, for the reason Create gives. Its week not locked, a part is
+// Editable unless scored.
 func (s *Service) Update(ctx context.Context, actorID, challengeID, wodID string, draft Draft) (WOD, error) {
-	c, m, err := s.challenges.WithMembership(ctx, actorID, challengeID)
+	found, window, err := s.writable(ctx, actorID, challengeID)
 	if err != nil {
 		return WOD{}, fmt.Errorf("update wod: %w", err)
 	}
-	if err := WriteRefusal(m, c.Visibility, c.ReferenceSport == scoring.CrossFitSport); err != nil {
+	if draft, err = Validate(draft, window); err != nil {
 		return WOD{}, err
 	}
-	w, err := s.window(c)
-	if err != nil {
-		return WOD{}, err
-	}
-	if draft, err = Validate(draft, w); err != nil {
-		return WOD{}, err
-	}
-	wod := WOD{ID: wodID, ChallengeID: c.ID, Day: draft.Day, Title: draft.Title, Description: draft.Description}
+	wod := WOD{ID: wodID, ChallengeID: found.ID, Day: draft.Day, Title: draft.Title, Description: draft.Description}
 	for i, p := range draft.Parts {
 		wod.Parts = append(wod.Parts, Part{Position: i + 1, Description: p.Description, ScoreType: p.ScoreType, TimeCapSeconds: p.TimeCapSeconds, LoadUnit: p.LoadUnit})
 	}
-	wod, err = s.repo.Update(ctx, wod, func(day string, parts []StoredPart) error {
-		w, err := s.window(c)
+	wod, err = s.repo.Update(ctx, wod, func(ctx context.Context, day string, parts []StoredPart) error {
+		_, window, err := s.writable(ctx, actorID, challengeID)
 		if err != nil {
 			return err
 		}
-		return ChangeRefusal(w, day, parts, draft)
+		if _, err := Validate(draft, window); err != nil {
+			return err
+		}
+		return ChangeRefusal(window, day, parts, draft)
 	})
 	switch {
 	case errors.Is(err, errWODNotFound):
@@ -222,6 +219,21 @@ func (s *Service) Days(ctx context.Context, challengeID string) ([]string, error
 		days[i] = wod.Day
 	}
 	return days, nil
+}
+
+// writable returns challenge challengeID and its window at the clock's now,
+// both read in the transaction ctx carries, if any, once actorID may write
+// its WODs (WriteRefusal: 404, 403, 422 not_crossfit_challenge).
+func (s *Service) writable(ctx context.Context, actorID, challengeID string) (challenge.Challenge, scoring.Window, error) {
+	found, membership, err := s.challenges.WithMembership(ctx, actorID, challengeID)
+	if err != nil {
+		return challenge.Challenge{}, scoring.Window{}, fmt.Errorf("read challenge: %w", err)
+	}
+	if err := WriteRefusal(membership, found.Visibility, found.ReferenceSport == scoring.CrossFitSport); err != nil {
+		return challenge.Challenge{}, scoring.Window{}, err
+	}
+	window, err := s.window(found)
+	return found, window, err
 }
 
 // window is the window of challenge c at the clock's now.

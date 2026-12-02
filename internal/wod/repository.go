@@ -40,11 +40,12 @@ func NewRepository(gdb *gorm.DB) *Repository {
 
 // Create inserts the WOD build gives, and its parts, in one transaction and
 // returns them with their ids. The week lock is taken shared first, as Delete
-// does, so that build reads the clock and judges the week of the WOD while
-// the worker cannot judge it until the WOD is written; an error of build
+// does, so that build, given the context of the transaction, reads the clock
+// and the challenge and judges the week of the WOD while neither the worker
+// nor an admin change can until the WOD is written; an error of build
 // writes nothing. A day the challenge already has a WOD on, even taken by a
 // creation running at the same time, gives errDayTaken.
-func (r *Repository) Create(ctx context.Context, build func() (WOD, error)) (WOD, error) {
+func (r *Repository) Create(ctx context.Context, build func(ctx context.Context) (WOD, error)) (WOD, error) {
 	var w WOD
 	err := db.InTx(ctx, r.db, func(ctx context.Context) error {
 		tx := db.Conn(ctx, r.db)
@@ -52,7 +53,7 @@ func (r *Repository) Create(ctx context.Context, build func() (WOD, error)) (WOD
 			return err
 		}
 		var err error
-		if w, err = build(); err != nil {
+		if w, err = build(ctx); err != nil {
 			return err
 		}
 		// RETURNING fills the id the database sets; not the day, which would
@@ -163,11 +164,11 @@ func (r *Repository) Delete(ctx context.Context, challengeID, id string, decide 
 
 // Update replaces WOD w.ID of challenge w.ChallengeID, its day, title,
 // description and parts matched by position, if decide allows it, locked as
-// Delete is: decide sees a score written at the same time. It returns w with
-// the ids of its parts and whether each is Scored. A WOD of another
-// challenge gives errWODNotFound, a day the challenge already has a WOD on
-// errDayTaken.
-func (r *Repository) Update(ctx context.Context, w WOD, decide func(day string, parts []StoredPart) error) (WOD, error) {
+// Delete is: decide, given the context of the transaction, sees a score
+// written at the same time. It returns w with the ids of its parts and
+// whether each is Scored. A WOD of another challenge gives errWODNotFound, a
+// day the challenge already has a WOD on errDayTaken.
+func (r *Repository) Update(ctx context.Context, w WOD, decide func(ctx context.Context, day string, parts []StoredPart) error) (WOD, error) {
 	err := db.InTx(ctx, r.db, func(ctx context.Context) error {
 		tx := db.Conn(ctx, r.db)
 		if err := db.ShareWeekLock(tx); err != nil {
@@ -195,7 +196,7 @@ func (r *Repository) Update(ctx context.Context, w WOD, decide func(day string, 
 		for i, p := range stored {
 			parts[i] = p.StoredPart
 		}
-		if err := decide(days[0], parts); err != nil {
+		if err := decide(ctx, days[0], parts); err != nil {
 			return err
 		}
 		err = tx.Model(&w).Where("challenge_id = ?", w.ChallengeID).Select("day", "title", "description").Updates(&w).Error
