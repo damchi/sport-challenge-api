@@ -197,7 +197,7 @@ func TestAdminMemberRoutes(t *testing.T) {
 		}
 		return []ChallengePreview{{ChallengeID: id, Status: StatusOngoing}}, nil
 	})
-	h := NewHandler(NewService(&fakeRepo{}, nil, clock.NewFake(statsAt), buildinfo.Info{}), nil, members, nil, nil)
+	h := NewHandler(NewService(&fakeRepo{}, nil, clock.NewFake(statsAt), buildinfo.Info{}), nil, members, nil, nil, nil)
 	member := "/api/v1/admin/challenges/" + challengeID + "/participants/" + bobID
 	creator := "/api/v1/admin/challenges/" + challengeID + "/creators/" + bobID
 	routes := []struct {
@@ -266,7 +266,7 @@ func TestSetAdminParticipantDivisionRefusals(t *testing.T) {
 				}
 				return nil, apperr.New(tt.refusal, nil)
 			})
-			handler := NewHandler(NewService(&fakeRepo{}, nil, clock.NewFake(statsAt), buildinfo.Info{}), nil, members, nil, nil)
+			handler := NewHandler(NewService(&fakeRepo{}, nil, clock.NewFake(statsAt), buildinfo.Info{}), nil, members, nil, nil, nil)
 			rec, body := serveWith(t, handler, adminToken, http.MethodPut, "/api/v1/admin/challenges/"+challengeID+"/participants/"+bobID+"/division", tt.body, io.Discard)
 			if refused, _ := body["error"].(map[string]any); rec.Code != tt.wantStatus || refused["code"] != string(tt.wantCode) {
 				t.Fatalf("got %d %v, want %d %s", rec.Code, body, tt.wantStatus, tt.wantCode)
