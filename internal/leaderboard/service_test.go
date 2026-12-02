@@ -1278,3 +1278,29 @@ func TestWODChallenge(t *testing.T) {
 		t.Errorf("Get() without a WOD category: %v, %d reads of the WODs", err, other.wodsCalls)
 	}
 }
+
+// TestDecodeFrozenLeavesTheWODComputed: a challenge with a WOD category is
+// not read frozen until SC-API-309, its snapshots there or not; the others
+// are.
+func TestDecodeFrozenLeavesTheWODComputed(t *testing.T) {
+	payloads := map[string]json.RawMessage{
+		CategoryCumulativeTime: json.RawMessage(`{"entries": []}`),
+		CategoryAttendance:     json.RawMessage(`{"entries": []}`),
+		CategoryWOD:            json.RawMessage(`{"rankings": []}`),
+	}
+	for _, tt := range []struct {
+		types []string
+		want  bool
+	}{
+		{[]string{CategoryCumulativeTime}, true},
+		{[]string{CategoryAttendance, CategoryWOD}, false},
+	} {
+		cats := make([]Category, len(tt.types))
+		for i, typ := range tt.types {
+			cats[i] = Category{Type: typ}
+		}
+		if _, ok, err := decodeFrozen(cats, payloads); err != nil || ok != tt.want {
+			t.Errorf("decodeFrozen(%v) = %v, %v, want %v", tt.types, ok, err, tt.want)
+		}
+	}
+}
