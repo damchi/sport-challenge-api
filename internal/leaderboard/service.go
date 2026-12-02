@@ -474,17 +474,9 @@ func (s *Service) Results(ctx context.Context, actorID string, challenges []Chal
 		if !ok {
 			continue
 		}
-		places := make([]Place, 0, len(c.Categories)+1)
+		places := make([]Place, len(c.Categories))
 		for i, cat := range c.Categories {
-			// In the WOD, the ranking of the actor's division, the one they
-			// are in, then the scratch, as Standings.
-			for _, r := range split(cat.Type, rankings[i]) {
-				if r.Division == scoring.RankingScratch || slices.ContainsFunc(r.Entries, func(e frozenEntry) bool { return e.UserID == actorID }) {
-					place := placeOf(cat.Type, thaw(cat.Type, r.Entries, deleted), actorID)
-					place.Division = r.Division
-					places = append(places, place)
-				}
-			}
+			places[i] = placeOf(cat.Type, thaw(cat.Type, rankings[i].Entries, deleted), actorID)
 		}
 		out[c.ID] = places
 	}

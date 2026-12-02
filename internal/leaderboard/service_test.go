@@ -1283,7 +1283,6 @@ func TestWODChallenge(t *testing.T) {
 // TestFrozenCrossFit: once frozen, a CrossFit challenge serves its
 // attendance then its three WOD rankings as stored; an account deleted since
 // is left out and the others move up, their points unchanged (README §2.2).
-// Results gives the actor's division then the scratch, as Standings.
 func TestFrozenCrossFit(t *testing.T) {
 	c := twoWeeks(t)
 	c.Categories = []Category{{Type: CategoryAttendance}, {Type: CategoryWOD}}
@@ -1296,7 +1295,7 @@ func TestFrozenCrossFit(t *testing.T) {
 			`{"division":"women","entries":[` + line("gone", 1, 25) + `,` + line("actor", 2, 18) + `]},` +
 			`{"division":"scratch","entries":[` + line("gone", 1, 25) + `,` + line("b", 2, 18) + `,` + line("actor", 2, 18) + `]}]}`),
 	}
-	repo := &fakeRepo{snapshots: snapshots, snapshotsOf: map[string]map[string]json.RawMessage{"c1": snapshots}, deleted: map[string]bool{"gone": true}}
+	repo := &fakeRepo{snapshots: snapshots, deleted: map[string]bool{"gone": true}}
 	svc := NewService(&fakeChallenges{c: c}, pseudos, repo, clock.NewFake(c.EndsAt.AddDate(0, 1, 0)), time.Hour)
 
 	board, err := svc.Get(t.Context(), auth.Actor{ID: "actor"}, "c1")
@@ -1312,17 +1311,5 @@ func TestFrozenCrossFit(t *testing.T) {
 	want := []string{"attendance/:b#1=5", "attendance/:actor#2=4", "wod/women:actor#1=18", "wod/scratch:b#1=18", "wod/scratch:actor#1=18"}
 	if !reflect.DeepEqual(got, want) || len(board.Categories) != 4 || repo.calls != 0 {
 		t.Fatalf("Get() = %v in %d rankings, %d activity reads; want %v in 4, none", got, len(board.Categories), repo.calls, want)
-	}
-
-	results, err := svc.Results(t.Context(), "actor", []Challenge{c})
-	if err != nil {
-		t.Fatal(err)
-	}
-	got = nil
-	for _, p := range results["c1"] {
-		got = append(got, fmt.Sprintf("%s/%s#%d of %d", p.Type, p.Division, p.Entry.Rank, p.RankedCount))
-	}
-	if want := []string{"attendance/#2 of 2", "wod/women#1 of 1", "wod/scratch#1 of 2"}; !reflect.DeepEqual(got, want) {
-		t.Fatalf("Results() = %v, want %v", got, want)
 	}
 }

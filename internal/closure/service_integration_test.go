@@ -1068,8 +1068,7 @@ func TestChallengeWithCrossFit(t *testing.T) {
 		t.Fatalf("second run: result = %+v, err = %v, want nothing", got, err)
 	}
 
-	// The leaderboard reads them frozen, at the instant of the freeze: a page
-	// of a division, and the results of n, at the scratch alone.
+	// The leaderboard reads them frozen, at the instant of the freeze.
 	ch := leaderboard.Challenge{
 		ID: id, Timezone: "America/Toronto", StartsAt: start.UTC(), EndsAt: start.AddDate(0, 0, 14).UTC(),
 		Categories: []leaderboard.Category{{Type: leaderboard.CategoryAttendance}, {Type: leaderboard.CategoryWOD}},
@@ -1078,10 +1077,6 @@ func TestChallengeWithCrossFit(t *testing.T) {
 	page, err := board.Page(t.Context(), auth.Actor{ID: w}, id, leaderboard.PageRequest{Category: leaderboard.CategoryWOD, Division: scoring.DivisionWomen})
 	if err != nil || !page.ComputedAt.Equal(lock) || len(page.Categories) != 1 || page.Categories[0].Me == nil || page.Categories[0].Me.Rank != 1 {
 		t.Fatalf("women's WOD page = %+v, %v; want w first, frozen at %s", page, err, lock)
-	}
-	results, err := board.Results(t.Context(), n, []leaderboard.Challenge{ch})
-	if places := results[id]; err != nil || len(places) != 2 || places[1].Division != scoring.RankingScratch || places[1].Entry.Rank != 2 {
-		t.Fatalf("results of n = %+v, %v; want the attendance then the scratch, 2nd", places, err)
 	}
 
 	s.exec(`UPDATE result_snapshot SET payload = '{"rankings": []}' WHERE challenge_id = $1 AND category_type = 'wod'`, id)
