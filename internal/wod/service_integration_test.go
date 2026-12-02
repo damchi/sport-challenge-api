@@ -411,7 +411,7 @@ func TestWriteRacesAdminChange(t *testing.T) {
 		// Week 1 then ends with 2026-03-02 and locks at the clock's now.
 		{"earlier first day", "UPDATE challenges SET starts_at = '2026-02-24 05:00Z' WHERE id = ?", []string{"delete"}, apperr.CodeWeekLocked},
 		{"creator removed", "DELETE FROM challenge_creators WHERE challenge_id = ?", []string{"create", "update", "delete"}, apperr.CodeForbidden},
-		{"creator and participant removed", "WITH gone AS (DELETE FROM challenge_creators) DELETE FROM participants WHERE challenge_id = ?", []string{"create", "update", "delete"}, apperr.CodeChallengeNotFound},
+		{"creator and participant removed", "WITH gone AS (DELETE FROM challenge_creators WHERE challenge_id = ? RETURNING challenge_id) DELETE FROM participants WHERE challenge_id IN (SELECT challenge_id FROM gone)", []string{"create", "update", "delete"}, apperr.CodeChallengeNotFound},
 		{"account deleted", "UPDATE users SET anonymized_at = now() WHERE id = (SELECT created_by FROM challenges WHERE id = ?)", []string{"create", "update", "delete"}, apperr.CodeAccountDeleted},
 		{"challenge deleted", "UPDATE challenges SET deleted_at = now() WHERE id = ?", []string{"create", "update", "delete"}, apperr.CodeChallengeNotFound},
 	} {
