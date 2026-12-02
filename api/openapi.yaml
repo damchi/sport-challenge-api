@@ -2502,6 +2502,61 @@ paths:
           $ref: "#/components/responses/InternalError"
         "503":
           $ref: "#/components/responses/Busy"
+  /api/v1/admin/challenges/{challengeId}/wods:
+    post:
+      operationId: createAdminWod
+      summary: Add a WOD to a CrossFit challenge, for an admin
+      description: |
+        Admin only (404 `not_found` otherwise). Adds a WOD on any local day
+        of the challenge, at any time, in a locked week or a finished
+        challenge included (README §2.12), with the validations of
+        `POST /challenges/{challengeId}/wods` but the week lock. Judged again,
+        journal and `dry_run` as for `POST …/participants`.
+      tags: [admin]
+      parameters:
+        - name: challengeId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdminWODCreate"
+      responses:
+        "200":
+          description: What the change did, or would do with `dry_run`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminCorrection"
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/AdminChallengeNotFound"
+        "409":
+          description: The challenge already has a WOD that day (`wod_day_taken`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "422":
+          description: Not a CrossFit challenge (`not_crossfit_challenge`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/Busy"
   /api/v1/admin/challenges/{challengeId}/wods/{wodId}:
     delete:
       operationId: deleteAdminWod
@@ -3980,6 +4035,38 @@ components:
           minimum: 0
           maximum: 20000
           description: As in `ActivityCreate`.
+    AdminWODCreate:
+      type: object
+      required: [day, description, parts]
+      additionalProperties: false
+      description: |
+        A WOD added by an admin: the fields of `WODCreate`, with their bounds
+        and rules, and the reason of the change.
+      properties:
+        reason:
+          allOf:
+            - $ref: "#/components/schemas/AdminReason"
+          description: Required, except with `dry_run` (a preview writes nothing); checked whenever present.
+          x-go-type-skip-optional-pointer: true
+        dry_run:
+          type: boolean
+          description: Preview the change, writing nothing. `false` when absent.
+        day:
+          type: string
+          format: date
+          description: As in `WODCreate`.
+        title:
+          type: string
+          nullable: true
+          description: As in `WODCreate`.
+        description:
+          $ref: "#/components/schemas/WODText"
+        parts:
+          type: array
+          minItems: 1
+          maxItems: 10
+          items:
+            $ref: "#/components/schemas/WODPartCreate"
     AdminReason:
       type: string
       minLength: 1

@@ -18,6 +18,7 @@ import (
 	"github.com/damchi/sport-challenge-api/internal/platform/auth"
 	"github.com/damchi/sport-challenge-api/internal/platform/httpx"
 	"github.com/damchi/sport-challenge-api/internal/user"
+	"github.com/damchi/sport-challenge-api/internal/wod"
 )
 
 // routePrefix starts the path of every /admin route of the contract.
@@ -87,6 +88,7 @@ type accountUpdater interface {
 
 // wodUpdater changes the WODs of a challenge as an admin (WODCorrections).
 type wodUpdater interface {
+	Create(ctx context.Context, actor auth.Actor, id string, draft wod.Draft, reason string, dryRun bool) ([]ChallengePreview, error)
 	Delete(ctx context.Context, actor auth.Actor, id, wodID, reason string, dryRun bool) ([]ChallengePreview, error)
 }
 
@@ -262,6 +264,32 @@ func (h *Handler) SetAdminParticipantDivision(ctx context.Context, req api.SetAd
 		return nil, err
 	}
 	return api.SetAdminParticipantDivision200JSONResponse(out), nil
+}
+
+// CreateAdminWod adds a WOD to a challenge, at any time, or previews it with
+// dry_run.
+func (h *Handler) CreateAdminWod(ctx context.Context, req api.CreateAdminWodRequestObject) (api.CreateAdminWodResponseObject, error) {
+	actor, ok := auth.ActorFrom(ctx)
+	if !ok {
+		return nil, apperr.New(apperr.CodeUnauthenticated, nil)
+	}
+	// The contract requires the body: an empty one is refused there, and
+	// here as one without its reason, once the permission is checked.
+	body := req.Body
+	if body == nil {
+		body = &api.AdminWODCreate{}
+	}
+	draft := wod.DraftOf(api.WODCreate{Day: body.Day, Title: body.Title, Description: body.Description, Parts: body.Parts})
+	dryRun := isDryRun(body.DryRun)
+	previews, err := h.wods.Create(ctx, actor, req.ChallengeId.String(), draft, body.Reason, dryRun)
+	if err != nil {
+		return nil, err
+	}
+	out, err := toCorrection(previews, dryRun)
+	if err != nil {
+		return nil, err
+	}
+	return api.CreateAdminWod200JSONResponse(out), nil
 }
 
 // DeleteAdminWod deletes a WOD of a challenge and its scores, at any time,
