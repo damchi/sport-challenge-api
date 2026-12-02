@@ -631,6 +631,36 @@ func (r *Repository) RemoveCreator(ctx context.Context, id, userID string, now t
 	return nil
 }
 
+// SetDivision sets the division of the participation of userID in challenge
+// id (an admin change), under the lock of withLockedMembership, in the
+// transaction of ctx. decide gets the challenge, the membership of userID
+// and its current division, nil for none, read after the lock, and refuses
+// with an error; the division it has already is written again, to no effect.
+func (r *Repository) SetDivision(ctx context.Context, id, userID, division string, now time.Time, decide func(found Challenge, target Membership, current *string) error) error {
+	err := r.withLockedMembership(ctx, id, userID, now, func(tx *gorm.DB, found Challenge, target Membership) error {
+		var current *string
+		if err := tx.Raw("SELECT division FROM participants WHERE challenge_id = ? AND user_id = ?", id, userID).Scan(&current).Error; err != nil {
+			return fmt.Errorf("read division: %w", err)
+		}
+		if err := decide(found, target, current); err != nil {
+			return err
+		}
+		res := tx.Exec("UPDATE participants SET division = ? WHERE challenge_id = ? AND user_id = ?", division, id, userID)
+		if res.Error != nil {
+			return fmt.Errorf("update participant: %w", res.Error)
+		}
+		// The lock makes it impossible: a silent success would hide a bug.
+		if res.RowsAffected == 0 {
+			return errors.New("update participant: no participation")
+		}
+		return nil
+	})
+	if err != nil {
+		return fmt.Errorf("set division: %w", err)
+	}
+	return nil
+}
+
 // Delete soft-deletes challenge id on behalf of actorID: deleted_at is set on
 // the challenge row itself, under the lock of withLockedMembership, so a
 // join, an abandon or any other write on the challenge either happens before

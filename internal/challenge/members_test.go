@@ -10,6 +10,7 @@ import (
 	"github.com/damchi/sport-challenge-api/internal/platform/apperr"
 	"github.com/damchi/sport-challenge-api/internal/platform/auth"
 	"github.com/damchi/sport-challenge-api/internal/platform/clock"
+	"github.com/damchi/sport-challenge-api/internal/scoring"
 )
 
 // memberUseCase is one of the admin use cases on the members of a challenge.
@@ -21,6 +22,9 @@ var (
 	excludeParticipant   memberUseCase = (*Service).AdminExcludeParticipant
 	addCreator           memberUseCase = (*Service).AdminAddCreator
 	removeCreator        memberUseCase = (*Service).AdminRemoveCreator
+	setDivisionMen       memberUseCase = func(service *Service, ctx context.Context, actor auth.Actor, id, userID string) (MemberChange, error) {
+		return service.AdminSetDivision(ctx, actor, id, userID, scoring.DivisionMen)
+	}
 )
 
 // TestServiceAdminMembers: an admin changes the members of a finished
@@ -132,12 +136,12 @@ func TestServiceAdminMembers(t *testing.T) {
 func TestServiceAdminMembersForbiddenAndMissing(t *testing.T) {
 	useCases := map[string]memberUseCase{
 		"add": addParticipant, "reinstate": reinstateParticipant, "exclude": excludeParticipant,
-		"add creator": addCreator, "remove creator": removeCreator,
+		"add creator": addCreator, "remove creator": removeCreator, "set division": setDivisionMen,
 	}
 	// What an unknown or deleted account answers, by use case.
 	missingAccount := map[string]apperr.Code{
 		"add": apperr.CodeUserNotFound, "reinstate": apperr.CodeNotFound, "exclude": apperr.CodeNotFound,
-		"add creator": apperr.CodeNotActiveParticipant, "remove creator": apperr.CodeNotFound,
+		"add creator": apperr.CodeNotActiveParticipant, "remove creator": apperr.CodeNotFound, "set division": apperr.CodeNotFound,
 	}
 	for name, useCase := range useCases {
 		t.Run(name, func(t *testing.T) {

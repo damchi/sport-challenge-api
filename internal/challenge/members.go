@@ -8,6 +8,7 @@ import (
 
 	"github.com/damchi/sport-challenge-api/internal/platform/apperr"
 	"github.com/damchi/sport-challenge-api/internal/platform/auth"
+	"github.com/damchi/sport-challenge-api/internal/scoring"
 )
 
 // MemberChange is what an admin change of a member wrote, for the journal:
@@ -20,8 +21,9 @@ type MemberChange struct {
 
 // The journal fields of a member.
 const (
-	memberStatus  = "status"
-	memberCreator = "creator"
+	memberStatus   = "status"
+	memberCreator  = "creator"
+	memberDivision = "division" // erased with the account (admin.Journal)
 )
 
 // noChange is the MemberChange of an admin change that wrote nothing.
@@ -152,6 +154,30 @@ func (s *Service) AdminRemoveCreator(ctx context.Context, actor auth.Actor, id, 
 			out = MemberChange{Old: map[string]any{memberCreator: true}, New: map[string]any{memberCreator: false}}
 		}
 		return noop, err
+	})
+	if err := challengeErr(err); err != nil {
+		return MemberChange{}, err
+	}
+	return out, nil
+}
+
+// AdminSetDivision sets the division of the participation of userID in
+// CrossFit challenge id (AdminDivisionRefusal), men or women (400
+// validation_failed otherwise), one without a division included; the
+// profile stays as it is. The division it has already changes nothing.
+func (s *Service) AdminSetDivision(ctx context.Context, actor auth.Actor, id, userID, division string) (MemberChange, error) {
+	if err := s.lockAccount(ctx, actor, userID, apperr.CodeNotFound); err != nil {
+		return MemberChange{}, err
+	}
+	if division != scoring.DivisionMen && division != scoring.DivisionWomen {
+		return MemberChange{}, apperr.InvalidFields(nil, memberDivision)
+	}
+	out := noChange()
+	err := s.repo.SetDivision(ctx, id, userID, division, s.clock.Now(), func(found Challenge, target Membership, current *string) error {
+		if current == nil || *current != division {
+			out = MemberChange{Old: map[string]any{memberDivision: current}, New: map[string]any{memberDivision: division}}
+		}
+		return AdminDivisionRefusal(found, target)
 	})
 	if err := challengeErr(err); err != nil {
 		return MemberChange{}, err

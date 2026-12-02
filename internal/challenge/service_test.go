@@ -120,6 +120,15 @@ func (f *fakeRepository) RemoveCreator(_ context.Context, _, _ string, _ time.Ti
 	return nil
 }
 
+// SetDivision serves the failures only: what it writes is tested on the
+// database (TestAdminSetsTheDivisionOfAParticipation).
+func (f *fakeRepository) SetDivision(context.Context, string, string, string, time.Time, func(Challenge, Membership, *string) error) error {
+	if f.err != nil {
+		return f.err
+	}
+	return fmt.Errorf("set division: %w", errChallengeNotFound)
+}
+
 func (f *fakeRepository) Counts(_ context.Context, q ListQuery) (Counts, error) {
 	f.counted = &q
 	return f.counts, f.countsErr

@@ -757,6 +757,11 @@ func TestAdminMemberRefusals(t *testing.T) {
 	removeCreator := func(others int) rule {
 		return func(target Membership) (bool, error) { return AdminRemoveCreatorRefusal(target, others, "c1") }
 	}
+	setDivision := func(sport string) rule {
+		return func(target Membership) (bool, error) {
+			return false, AdminDivisionRefusal(Challenge{ReferenceSport: sport}, target)
+		}
+	}
 	tests := []struct {
 		name     string
 		rule     rule
@@ -797,6 +802,12 @@ func TestAdminMemberRefusals(t *testing.T) {
 		{name: "remove a creator: a participant who is none: nothing to do", rule: removeCreator(0), target: abandoned, wantNoop: true},
 		{name: "remove a creator: someone who never joined", rule: removeCreator(1), target: outsider, want: apperr.CodeNotFound},
 		{name: "remove a creator: a deleted creator", rule: removeCreator(1), target: deletedCreator, want: apperr.CodeNotFound},
+
+		{name: "set a division: an active participant", rule: setDivision(crossFitSport), target: active},
+		{name: "set a division: someone who abandoned", rule: setDivision(crossFitSport), target: abandoned},
+		{name: "set a division: not a CrossFit challenge", rule: setDivision("run"), target: active, want: apperr.CodeNotCrossFitChallenge},
+		{name: "set a division: someone who never joined", rule: setDivision(crossFitSport), target: invited, want: apperr.CodeNotFound},
+		{name: "set a division: a deleted account", rule: setDivision(crossFitSport), target: deleted, want: apperr.CodeNotFound},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
