@@ -251,7 +251,7 @@ func TestGetLeaderboardAnswersProvisionalPoints(t *testing.T) {
 func TestGetLeaderboardHidesAChallengeTheActorMayNotRead(t *testing.T) {
 	// A page asked for, even of a category the challenge may not have, is
 	// still not found: nothing is checked before the rights.
-	for _, query := range []string{"", "?limit=10", "?category=points&limit=10"} {
+	for _, query := range []string{"", "?limit=10", "?category=points&limit=10", "?category=wod&division=women&limit=10"} {
 		svc := handlerService(t, &fakeChallenges{err: apperr.New(apperr.CodeChallengeNotFound, nil)})
 		rec, body := get(t, svc, "/api/v1/challenges/"+challengeID+"/leaderboard"+query, true)
 		if rec.Code != http.StatusNotFound || errorCode(body) != "challenge_not_found" {
@@ -396,6 +396,105 @@ func TestGetLeaderboardPageRefusals(t *testing.T) {
 				t.Fatalf("fields %v, want %s", params["fields"], tt.wantFields)
 			}
 		})
+	}
+}
+
+// wodService ranks the challenge of crossFit, its short ids replaced by UUIDs
+// ("a", of the men, is the reader ann), with two additions: "e", of the men,
+// has no score, and "a" alone scores the WOD of week 2, not locked yet.
+func wodService(t *testing.T) *Service {
+	t.Helper()
+	challenge, repo, now := crossFit(t)
+	ids := map[string]string{"a": ann, "b": bob, "c": gone, "d": "44444444-4444-4444-8444-444444444441", "e": "44444444-4444-4444-8444-444444444442"}
+	repo.participants = append(repo.participants, scoring.Participant{UserID: "e", Division: scoring.DivisionMen})
+	repo.workouts = append(repo.workouts, scoring.Workout{ID: "w2", Day: scoring.StartOfDay(2026, 6, 9, toronto(t)), Parts: []scoring.WODPart{
+		{ID: "p2", ScoreType: scoring.ScoreReps, Scores: []scoring.PartScore{{UserID: "a", Reps: 50}}},
+	}})
+	for index := range repo.participants {
+		repo.participants[index].UserID = ids[repo.participants[index].UserID]
+	}
+	for _, workout := range repo.workouts {
+		for _, part := range workout.Parts {
+			for index := range part.Scores {
+				part.Scores[index].UserID = ids[part.Scores[index].UserID]
+			}
+		}
+	}
+	return NewService(&fakeChallenges{c: challenge}, fakeProfiles{}, repo, clock.NewFake(now), 24*time.Hour)
+}
+
+// TestGetLeaderboardWOD: the three rankings of the WOD category, each with its
+// division, my line and its pages (README §5.6); every answer matches the
+// contract.
+func TestGetLeaderboardWOD(t *testing.T) {
+	svc := wodService(t)
+	base := "/api/v1/challenges/" + challengeID + "/leaderboard"
+	rankings := func(query string) []map[string]any {
+		t.Helper()
+		rec, body := get(t, svc, base+query, true)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%q: status %d (%s), want 200", query, rec.Code, rec.Body)
+		}
+		var out []map[string]any
+		for _, category := range body["categories"].([]any) {
+			out = append(out, category.(map[string]any))
+		}
+		return out
+	}
+
+	refused := func(query, field string) {
+		t.Helper()
+		rec, body := get(t, svc, base+query, true)
+		refusal, _ := body["error"].(map[string]any)
+		params, _ := refusal["params"].(map[string]any)
+		if rec.Code != http.StatusBadRequest || errorCode(body) != "validation_failed" || params["fields"] != field {
+			t.Errorf("%q: status %d (%s), want 400 validation_failed on %s", query, rec.Code, rec.Body, field)
+		}
+	}
+
+	all := rankings("")
+	if _, ok := all[0]["division"]; len(all) != 4 || all[0]["type"] != "attendance" || ok {
+		t.Fatalf("categories %v, want the attendance without division, then the three rankings", all)
+	}
+	for index, division := range []string{"men", "women", "scratch"} {
+		ranking := all[index+1]
+		if ranking["type"] != "wod" || ranking["division"] != division || (ranking["me"] == nil) != (division == "women") {
+			t.Errorf("ranking %v, want the %s one, my line but in the women's", ranking, division)
+		}
+	}
+	if me := all[1]["me"].(map[string]any); me["value"] != 18.0 || me["provisional_points"] != 25.0 {
+		t.Errorf("my line %v, want 18 points acquired, behind the one who left once week 1 locked, and 25 provisional", me)
+	}
+	if got := rankings("?category=wod"); len(got) != 3 {
+		t.Errorf("%d rankings with category=wod, want the three", len(got))
+	}
+
+	for division, podium := range map[string]int{"men": 1, "scratch": 3} {
+		query := "?category=wod&division=" + division + "&limit=1"
+		first := rankings(query)
+		if len(first) != 1 || first[0]["division"] != division || len(first[0]["podium"].([]any)) != podium || first[0]["next_cursor"] == nil {
+			t.Fatalf("%s, first page %v, want that ranking alone, %d on the podium and a cursor", division, first, podium)
+		}
+		cursor := first[0]["next_cursor"].(string)
+		next := rankings(query + "&cursor=" + cursor)
+		if lines := next[0]["entries"].([]any); len(lines) != 1 || lines[0].(map[string]any)["abandoned"] != true || next[0]["next_cursor"] != nil {
+			t.Errorf("%s, next page %v, want the abandoned one and the end", division, next)
+		}
+		refused("?category=wod&limit=1&cursor="+cursor, "division")
+		refused("?category=wod&division=women&limit=1&cursor="+cursor, "cursor")
+	}
+	refused("?division=men", "division")
+	refused("?category=attendance&division=men", "division")
+	refused("?category=wod&division=kids", "division")
+
+	// The whole rankings, as the admin previews give them.
+	board, err := svc.Get(t.Context(), auth.Actor{ID: ann}, challengeID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	whole, err := Contract(board)
+	if err != nil || whole.Categories[0].Division != nil || whole.Categories[2].Division == nil || *whole.Categories[2].Division != api.CategoryRankingDivisionWomen {
+		t.Errorf("Contract() = %+v, %v, want the division of each WOD ranking alone", whole, err)
 	}
 }
 

@@ -103,19 +103,23 @@ func Contract(b Leaderboard) (api.Leaderboard, error) {
 			return api.Leaderboard{}, err
 		}
 		out.Categories = append(out.Categories, api.CategoryRanking{
-			Type: api.CategoryRankingType(c.Type), RankedCount: c.RankedCount, Entries: entries,
+			Type: api.CategoryRankingType(c.Type), Division: toDivision(c.Division), RankedCount: c.RankedCount, Entries: entries,
 		})
 	}
 	return out, nil
 }
 
 // pageRequest reads the part of the leaderboard asked for. A cursor needs
-// the limit and the category it was given for; one that does not decode, or
-// decodes to no position, answers 400 validation_failed on cursor.
+// the limit and the category it was given for, and the division in the WOD
+// category; one that does not decode, or decodes to no position, answers 400
+// validation_failed on cursor.
 func pageRequest(p api.GetLeaderboardParams) (PageRequest, error) {
 	var req PageRequest
 	if p.Category != nil {
 		req.Category = string(*p.Category)
+	}
+	if p.Division != nil {
+		req.Division = string(*p.Division)
 	}
 	if p.Limit != nil {
 		req.Limit = *p.Limit
@@ -126,6 +130,9 @@ func pageRequest(p api.GetLeaderboardParams) (PageRequest, error) {
 	var missing []string
 	if req.Category == "" {
 		missing = append(missing, "category")
+	}
+	if req.Category == CategoryWOD && req.Division == "" {
+		missing = append(missing, "division")
 	}
 	if req.Limit == 0 {
 		missing = append(missing, "limit")
@@ -147,7 +154,7 @@ func pageRequest(p api.GetLeaderboardParams) (PageRequest, error) {
 // toRanking turns a category of a page into its contract form, the
 // position of its next page as an opaque cursor.
 func toRanking(c CategoryPage) (api.CategoryRanking, error) {
-	out := api.CategoryRanking{Type: api.CategoryRankingType(c.Type), RankedCount: c.RankedCount}
+	out := api.CategoryRanking{Type: api.CategoryRankingType(c.Type), Division: toDivision(c.Division), RankedCount: c.RankedCount}
 	var err error
 	if out.Entries, err = toEntries(c.Entries); err != nil {
 		return api.CategoryRanking{}, err
@@ -174,6 +181,16 @@ func toRanking(c CategoryPage) (api.CategoryRanking, error) {
 		out.NextCursor = &cursor
 	}
 	return out, nil
+}
+
+// toDivision is the division of a ranking of the WOD category, nil for the
+// other categories.
+func toDivision(division string) *api.CategoryRankingDivision {
+	if division == "" {
+		return nil
+	}
+	out := api.CategoryRankingDivision(division)
+	return &out
 }
 
 func toEntries(lines []Ranked) ([]api.LeaderboardEntry, error) {
