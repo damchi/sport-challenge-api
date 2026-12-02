@@ -217,6 +217,10 @@ func (f *fakeRepository) ParticipantMemberships(context.Context, string) (map[st
 	return f.members, f.membersErr
 }
 
+func (f *fakeRepository) LockWithMembership(ctx context.Context, id, actorID string, now time.Time) (Challenge, Membership, error) {
+	return f.Get(ctx, id, actorID, now)
+}
+
 func (f *fakeRepository) Get(_ context.Context, _, actorID string, now time.Time) (Challenge, Membership, error) {
 	f.invitationsAt = now
 	if f.err != nil {

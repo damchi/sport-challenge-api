@@ -119,19 +119,27 @@ func (r *Repository) List(ctx context.Context, challengeID, before string) ([]WO
 	return wods, nil
 }
 
-// Delete deletes WOD id of challenge challengeID, and its parts, if decide
-// allows it, in one transaction: the week lock taken shared first, as an
-// activity write does (db.ShareWeekLock), then the row of the WOD FOR
-// UPDATE, so that a score written at the same time, which locks it too,
-// is either seen by decide or written after the deletion, never deleted
-// by its cascade. decide gets the context of the transaction, the day of the
-// WOD, YYYY-MM-DD, and its parts in order, each telling only whether it is
-// Scored. A WOD of another challenge gives errWODNotFound, as a missing one
-// does.
-func (r *Repository) Delete(ctx context.Context, challengeID, id string, decide func(ctx context.Context, day string, parts []StoredPart) error) error {
+// Delete deletes WOD id of challenge challengeID, and its parts, if authorize
+// then decide allow it, in one transaction: the week lock taken shared first,
+// as an activity write does (db.ShareWeekLock), then what authorize locks (the
+// account of a creator, then the challenge: challenge.Service.LockWithMembership),
+// then the row of the WOD FOR UPDATE, so that a score written at the same
+// time, which locks it too, is either seen by decide or written after the
+// deletion, never deleted by its cascade. No other write makes a cycle with
+// that order: an admin change of a challenge takes the week lock alone first,
+// the worker takes it shared, then the accounts, then the challenge, an
+// account deletion the account then its challenges, a change of the members
+// or the deletion of a challenge its row and no WOD, and a score the WOD and
+// no challenge. decide gets the day of the WOD, YYYY-MM-DD, and its parts in
+// order, each telling only whether it is Scored. A WOD of another challenge
+// gives errWODNotFound, as a missing one does.
+func (r *Repository) Delete(ctx context.Context, challengeID, id string, authorize func(ctx context.Context) error, decide func(day string, parts []StoredPart) error) error {
 	return db.InTx(ctx, r.db, func(ctx context.Context) error {
 		tx := db.Conn(ctx, r.db)
 		if err := db.ShareWeekLock(tx); err != nil {
+			return err
+		}
+		if err := authorize(ctx); err != nil {
 			return err
 		}
 		var days []string
@@ -152,7 +160,7 @@ func (r *Repository) Delete(ctx context.Context, challengeID, id string, decide 
 		for i, s := range scored {
 			parts[i].Scored = s
 		}
-		if err := decide(ctx, days[0], parts); err != nil {
+		if err := decide(days[0], parts); err != nil {
 			return err
 		}
 		// The parts go with it (ON DELETE CASCADE).
@@ -165,14 +173,16 @@ func (r *Repository) Delete(ctx context.Context, challengeID, id string, decide 
 
 // Update replaces WOD w.ID of challenge w.ChallengeID, its day, title,
 // description and parts matched by position, if decide allows it, locked as
-// Delete is: decide, given the context of the transaction, sees a score
-// written at the same time. It returns w with the ids of its parts and
-// whether each is Scored. A WOD of another challenge gives errWODNotFound, a
-// day the challenge already has a WOD on errDayTaken.
-func (r *Repository) Update(ctx context.Context, w WOD, decide func(ctx context.Context, day string, parts []StoredPart) error) (WOD, error) {
+// Delete is: decide sees a score written at the same time. It returns w with
+// the ids of its parts and whether each is Scored. A WOD of another challenge
+// gives errWODNotFound, a day the challenge already has a WOD on errDayTaken.
+func (r *Repository) Update(ctx context.Context, w WOD, authorize func(ctx context.Context) error, decide func(day string, parts []StoredPart) error) (WOD, error) {
 	err := db.InTx(ctx, r.db, func(ctx context.Context) error {
 		tx := db.Conn(ctx, r.db)
 		if err := db.ShareWeekLock(tx); err != nil {
+			return err
+		}
+		if err := authorize(ctx); err != nil {
 			return err
 		}
 		var days []string
@@ -197,7 +207,7 @@ func (r *Repository) Update(ctx context.Context, w WOD, decide func(ctx context.
 		for i, p := range stored {
 			parts[i] = p.StoredPart
 		}
-		if err := decide(ctx, days[0], parts); err != nil {
+		if err := decide(days[0], parts); err != nil {
 			return err
 		}
 		err = tx.Model(&w).Where("challenge_id = ?", w.ChallengeID).Select("day", "title", "description").Updates(&w).Error

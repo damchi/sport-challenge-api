@@ -403,6 +403,25 @@ func (r *Repository) withLockedMembership(ctx context.Context, id, actorID strin
 	})
 }
 
+// LockWithMembership is Get under locks held until the transaction of ctx
+// ends; outside of one it is refused. The account of actorID comes first
+// (lockUser: errAccountDeleted), then the challenge (withLockedMembership),
+// in the order of an account deletion.
+func (r *Repository) LockWithMembership(ctx context.Context, id, actorID string, now time.Time) (found Challenge, membership Membership, err error) {
+	tx, ok := db.Tx(ctx)
+	if !ok {
+		return Challenge{}, Membership{}, errors.New("lock challenge: no transaction")
+	}
+	if err := lockUser(tx, actorID); err != nil {
+		return Challenge{}, Membership{}, err
+	}
+	err = r.withLockedMembership(ctx, id, actorID, now, func(_ *gorm.DB, c Challenge, m Membership) error {
+		found, membership = c, m
+		return nil
+	})
+	return found, membership, err
+}
+
 // Join adds actorID to challenge id as an active participant, under the
 // lock of withLockedMembership. decide gets the challenge and the membership
 // and refuses with an error, nothing being written then; otherwise it

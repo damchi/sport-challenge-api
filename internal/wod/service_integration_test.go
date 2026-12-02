@@ -327,6 +327,7 @@ func TestUpdate(t *testing.T) {
 		want             apperr.Code
 	}{
 		{"a participant", "participant", free.ID, draft("2026-03-04", same), apperr.CodeForbidden},
+		{"an outsider of a private challenge", "outsider", free.ID, draft("2026-03-04", same), apperr.CodeChallengeNotFound},
 		{"a wod of another challenge", "creator", other.ID, draft("2026-03-04", same), apperr.CodeWODNotFound},
 		{"a missing wod", "creator", "00000000-0000-0000-0000-000000000000", draft("2026-03-04", same), apperr.CodeWODNotFound},
 		{"an invalid draft", "creator", free.ID, draft("2026-03-04", func(d *Draft) { d.Description = "" }), apperr.CodeValidationFailed},
@@ -340,6 +341,9 @@ func TestUpdate(t *testing.T) {
 		if _, err := svc.Update(t.Context(), users[tt.actor], ids[0], tt.wod, tt.draft); code(err) != tt.want {
 			t.Errorf("%s: Update() = %v, want %s", tt.name, err, tt.want)
 		}
+	}
+	if _, err := svc.Update(t.Context(), users["creator"], ids[2], free.ID, draft("2026-03-04", same)); code(err) != apperr.CodeChallengeNotFound {
+		t.Errorf("Update() in a deleted challenge = %v, want challenge_not_found", err)
 	}
 	// A scored part changes its description only, a part without a score
 	// anything (Q9, Q10); a WOD without a score changes entirely.
@@ -393,10 +397,10 @@ func TestUpdateRace(t *testing.T) {
 	}
 }
 
-// An admin changes the days of the challenge, or removes the creator, while
-// that creator adds, moves or deletes a WOD: the write, on a pool of one
-// connection, waits for the week lock, then is judged on the challenge as
-// changed.
+// The days of the challenge change, its creator is removed or it is deleted
+// while that creator adds, moves or deletes a WOD: the write, on a pool of one
+// connection, waits for the lock of that change (the week lock of an admin, or
+// the row of the challenge), then is judged on the challenge as changed.
 func TestWriteRacesAdminChange(t *testing.T) {
 	for _, change := range []struct {
 		name, sql string
@@ -407,6 +411,9 @@ func TestWriteRacesAdminChange(t *testing.T) {
 		// Week 1 then ends with 2026-03-02 and locks at the clock's now.
 		{"earlier first day", "UPDATE challenges SET starts_at = '2026-02-24 05:00Z' WHERE id = ?", []string{"delete"}, apperr.CodeWeekLocked},
 		{"creator removed", "DELETE FROM challenge_creators WHERE challenge_id = ?", []string{"create", "update", "delete"}, apperr.CodeForbidden},
+		{"creator and participant removed", "WITH gone AS (DELETE FROM challenge_creators) DELETE FROM participants WHERE challenge_id = ?", []string{"create", "update", "delete"}, apperr.CodeChallengeNotFound},
+		{"account deleted", "UPDATE users SET anonymized_at = now() WHERE id = (SELECT created_by FROM challenges WHERE id = ?)", []string{"create", "update", "delete"}, apperr.CodeAccountDeleted},
+		{"challenge deleted", "UPDATE challenges SET deleted_at = now() WHERE id = ?", []string{"create", "update", "delete"}, apperr.CodeChallengeNotFound},
 	} {
 		for _, action := range change.actions {
 			t.Run(change.name+", "+action, func(t *testing.T) {
@@ -436,7 +443,12 @@ func TestWriteRacesAdminChange(t *testing.T) {
 				draft.Day = "2026-03-17" // week 3
 				done := make(chan error, 1)
 				err = db.WithTx(ctx, admin, func(tx *gorm.DB) error {
-					if err := db.LockWeeks(tx); err != nil {
+					// A deletion by a creator does not take the week lock.
+					if change.name == "challenge deleted" {
+						if err := tx.Exec("SELECT 1 FROM challenges WHERE id = ? FOR UPDATE", ids[0]).Error; err != nil {
+							return err
+						}
+					} else if err := db.LockWeeks(tx); err != nil {
 						return err
 					}
 					go func() {
@@ -451,7 +463,7 @@ func TestWriteRacesAdminChange(t *testing.T) {
 						}
 						done <- err
 					}()
-					awaitWaiting(t, pool, done, "wait_event = 'advisory'")
+					awaitWaiting(t, pool, done, "true")
 					return tx.Exec(change.sql, ids[0]).Error
 				})
 				if err != nil {
@@ -501,13 +513,13 @@ func TestWritesHoldWeekLock(t *testing.T) {
 			return err
 		},
 		"delete": func(ctx context.Context, r *Repository, w WOD, check func()) error {
-			return r.Delete(ctx, w.ChallengeID, w.ID, func(context.Context, string, []StoredPart) error {
+			return r.Delete(ctx, w.ChallengeID, w.ID, func(context.Context) error { return nil }, func(string, []StoredPart) error {
 				check()
 				return nil
 			})
 		},
 		"update": func(ctx context.Context, repo *Repository, stored WOD, check func()) error {
-			_, err := repo.Update(ctx, stored, func(context.Context, string, []StoredPart) error {
+			_, err := repo.Update(ctx, stored, func(context.Context) error { return nil }, func(string, []StoredPart) error {
 				check()
 				return nil
 			})
