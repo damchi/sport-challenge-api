@@ -774,6 +774,15 @@ paths:
         `scratch`, null in the other division, and in both for a participant
         without a division.
 
+        With `category=wod` and `week`, the same three rankings are on the
+        points of that week alone, with the `week` and whether it is locked:
+        the points of a week not locked yet are provisional. `value` is
+        those points and `provisional_points` is null. Only the participants
+        ranked in the week are listed, those with 0 point included: not one
+        who left before the week locked, whose `me` is null; one who left
+        after keeps their rank and points there, with `abandoned` false, and
+        counts in `ranked_count`.
+
         Pagination after the podium (the apps show 10, 50 or every line, the
         podium always). Without `limit`, every category comes whole in
         `entries`, `podium` and `next_cursor` null. With `limit`, each
@@ -782,10 +791,10 @@ paths:
         nobody has scored), then in `entries` up to `limit` lines
         after it (ranked ones, then those who abandoned), and `next_cursor`
         for the rest, null at the end. The next page of a category is asked
-        with `category` (and `division` for `wod`), the same `limit` or
-        another, and `cursor`: it gives that ranking alone, its podium
-        again. `category` alone gives that category alone. Only a null
-        `next_cursor` ends a list. In every
+        with `category` (and `division` for `wod`, and the same `week` if
+        any), the same `limit` or another, and `cursor`: it gives that
+        ranking alone, its podium again. `category` alone gives that
+        category alone. Only a null `next_cursor` ends a list. In every
         case, `me` is the line of the user in the category, wherever it is,
         null when they are not a participant.
 
@@ -820,6 +829,18 @@ paths:
           schema:
             type: string
             enum: [men, women, scratch]
+        - name: week
+          in: query
+          description: |
+            The number of the week whose points rank the `wod` category;
+            without, the general rankings. Only with `category=wod`, and a
+            week of the challenge that has started (otherwise 400
+            `validation_failed` on `week`; on `category` for a challenge
+            without a `wod` category). With `cursor`, the week of the cursor
+            (otherwise 400 `validation_failed` on `cursor`).
+          schema:
+            type: integer
+            minimum: 1
         - name: limit
           in: query
           description: How many lines after the podium; without, every line. Required with `cursor`.
@@ -843,8 +864,8 @@ paths:
         "400":
           description: |
             The request does not match the contract (`validation_failed`,
-            `params.fields` listing `category`, `division`, `limit` or
-            `cursor`), or the ranking changed since the cursor was given
+            `params.fields` listing `category`, `division`, `week`, `limit`
+            or `cursor`), or the ranking changed since the cursor was given
             (`cursor_invalid`: start again from the first page).
           content:
             application/json:
@@ -5066,18 +5087,40 @@ components:
           format: date-time
     Leaderboard:
       type: object
-      required: [computed_at, categories]
+      required: [computed_at, week, categories]
       additionalProperties: false
       properties:
         computed_at:
           type: string
           format: date-time
           description: The instant the ranking was computed at; the weeks locked at it are judged.
+        week:
+          type: object
+          nullable: true
+          allOf:
+            - $ref: "#/components/schemas/LeaderboardWeek"
+          description: |
+            The week ranked, with the `week` parameter of `getLeaderboard`;
+            null for every other ranking.
         categories:
           type: array
           description: The categories of the challenge, in their order.
           items:
             $ref: "#/components/schemas/CategoryRanking"
+    LeaderboardWeek:
+      type: object
+      required: [number, locked]
+      additionalProperties: false
+      properties:
+        number:
+          type: integer
+          minimum: 1
+          description: The number of the week in the challenge, from 1.
+        locked:
+          type: boolean
+          description: |
+            The week is locked (7 am, local time, on the first day of the next
+            week); its points are provisional until then.
     CategoryRanking:
       type: object
       required: [type, ranked_count, podium, entries, me, next_cursor]
@@ -5096,7 +5139,8 @@ components:
           description: |
             How many participants are ranked in the category, abandoned ones
             and deleted accounts left out: the `ranked_count` of `MyRanking`,
-            frozen with the results once the challenge is over.
+            frozen with the results once the challenge is over. For a week or
+            a part of the WOD, how many participants are ranked in it.
         podium:
           type: array
           nullable: true
@@ -5110,14 +5154,16 @@ components:
           type: array
           description: |
             Without `limit`, every participant but the deleted accounts (those
-            of the `division` for the `men` and `women` rankings); with
+            of the `division` for the `men` and `women` rankings; those ranked
+            in it for a week or a part of the WOD); with
             `limit`, a page of the lines after the podium. Ranked ones first,
             best first; abandoned ones last. `value` is in seconds for
             `cumulative_time`, in meters for `cumulative_distance`,
             `elimination` and `cumulative_elevation`, in points acquired for
             `points`, in CrossFit sessions for `attendance` (a CrossFit
             challenge: one mixed ranking, every session counted), in points
-            acquired for `wod`.
+            acquired for `wod` (for a week or a part, its points, provisional
+            until the week locks).
           items:
             $ref: "#/components/schemas/LeaderboardEntry"
         me:
@@ -5128,7 +5174,8 @@ components:
           description: |
             The line of the user in the category (abandoned included),
             wherever it is in the ranking; null when they are not a
-            participant, or not of the `division` of a `wod` ranking.
+            participant, not of the `division` of a `wod` ranking, or not
+            ranked in the week or the part.
         next_cursor:
           type: string
           nullable: true
@@ -5266,8 +5313,9 @@ components:
           description: |
             Only in the `points` and `wod` categories: the points of the weeks
             started but not locked yet, not counted in `value` nor in the
-            rank. Null in the other categories, for a participant who abandoned, once every
-            started week is locked, and in the frozen results.
+            rank. Null in the other categories, for a participant who
+            abandoned, once every started week is locked, in the frozen
+            results, and in the rankings of a week or a part of the WOD.
     LeaderboardUser:
       type: object
       required: [id, pseudo, first_name, last_name, avatar]
