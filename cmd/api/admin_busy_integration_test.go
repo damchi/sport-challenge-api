@@ -56,7 +56,7 @@ func TestAdminChangeAnswersBusyBeforeTheRequestDeadline(t *testing.T) {
 	}
 
 	handlers := testHandlers()
-	handlers.adminHandler = admin.NewHandler(svc.admin, svc.challengeCorrections, svc.memberCorrections, svc.activityCorrections, svc.accountCorrections)
+	handlers.adminHandler = admin.NewHandler(svc.admin, svc.challengeCorrections, svc.memberCorrections, svc.activityCorrections, svc.accountCorrections, svc.wodCorrections)
 	opts := routerOptions{allowedOrigins: []string{webOrigin}, ipLimiter: testLimiter(1000), userLimiter: testLimiter(1000)}
 	r := newTestRouterWith(t, opts, handlers, adminVerifier{}, func(context.Context, auth.Claims, string) (string, error) {
 		return alice, nil

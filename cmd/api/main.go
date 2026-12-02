@@ -116,7 +116,7 @@ func run() error {
 		leaderboardHandler: leaderboard.NewHandler(svc.leaderboards),
 		invitationHandler:  invitation.NewHandler(svc.invitations, challengeHandler),
 		wodHandler:         wod.NewHandler(svc.wods),
-		adminHandler:       admin.NewHandler(svc.admin, svc.challengeCorrections, svc.memberCorrections, svc.activityCorrections, svc.accountCorrections),
+		adminHandler:       admin.NewHandler(svc.admin, svc.challengeCorrections, svc.memberCorrections, svc.activityCorrections, svc.accountCorrections, svc.wodCorrections),
 	}
 	opts := routerOptions{
 		allowedOrigins: cfg.CORSAllowedOrigins,

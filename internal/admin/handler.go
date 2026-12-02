@@ -47,6 +47,7 @@ type Handler struct {
 	members    memberUpdater
 	activities activityUpdater
 	accounts   accountUpdater
+	wods       wodUpdater
 }
 
 // challengeUpdater changes a challenge itself as an admin: its settings,
@@ -84,12 +85,17 @@ type accountUpdater interface {
 	Delete(ctx context.Context, actor auth.Actor, id, reason string) error
 }
 
+// wodUpdater changes the WODs of a challenge as an admin (WODCorrections).
+type wodUpdater interface {
+	Delete(ctx context.Context, actor auth.Actor, id, wodID, reason string, dryRun bool) ([]ChallengePreview, error)
+}
+
 // NewHandler returns a Handler on service for the reads, settings for the
 // changes of a challenge itself (settings, deletion, restore), members for those of its
 // members, activities for those of an activity, accounts for those of an
-// account.
-func NewHandler(service *Service, settings challengeUpdater, members memberUpdater, activities activityUpdater, accounts accountUpdater) *Handler {
-	return &Handler{service: service, settings: settings, members: members, activities: activities, accounts: accounts}
+// account, wods for those of a WOD.
+func NewHandler(service *Service, settings challengeUpdater, members memberUpdater, activities activityUpdater, accounts accountUpdater, wods wodUpdater) *Handler {
+	return &Handler{service: service, settings: settings, members: members, activities: activities, accounts: accounts, wods: wods}
 }
 
 // CreateAdminActivity records an activity for any account, in any week, or
@@ -258,7 +264,18 @@ func (h *Handler) SetAdminParticipantDivision(ctx context.Context, req api.SetAd
 	return api.SetAdminParticipantDivision200JSONResponse(out), nil
 }
 
-// memberCorrection runs change, one of the methods of memberUpdater, on
+// DeleteAdminWod deletes a WOD of a challenge and its scores, at any time,
+// or previews it with dry_run.
+func (h *Handler) DeleteAdminWod(ctx context.Context, req api.DeleteAdminWodRequestObject) (api.DeleteAdminWodResponseObject, error) {
+	out, err := memberCorrection(ctx, h.wods.Delete, req.ChallengeId, req.WodId, req.Body)
+	if err != nil {
+		return nil, err
+	}
+	return api.DeleteAdminWod200JSONResponse(out), nil
+}
+
+// memberCorrection runs change, one of the methods of memberUpdater (or
+// wodUpdater, userID then being a WOD), on
 // userID in challengeID as the actor of ctx, with the reason and dry_run of
 // body, and gives its previews in their contract form. Without a body, the
 // request is refused as one without its reason, once the permission is

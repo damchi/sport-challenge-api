@@ -58,7 +58,7 @@ func serve(t *testing.T, svc *Service, token, target string) (*httptest.Response
 // API, as JSON, written to logs.
 func serveLogged(t *testing.T, svc *Service, token, method, target, body string, logs io.Writer) (*httptest.ResponseRecorder, map[string]any) {
 	t.Helper()
-	return serveWith(t, NewHandler(svc, nil, nil, nil, nil), token, method, target, body, logs)
+	return serveWith(t, NewHandler(svc, nil, nil, nil, nil, nil), token, method, target, body, logs)
 }
 
 // serveWith is serveLogged on handler h.
@@ -213,7 +213,7 @@ func TestInvalidAdminRequestIsHiddenWithoutThePermission(t *testing.T) {
 				{token: adminToken, wantStatus: http.StatusBadRequest, wantCode: "validation_failed"},
 			} {
 				repo := &fakeRepo{}
-				rec, got := serveWith(t, NewHandler(NewService(repo, nil, clock.NewFake(statsAt), buildinfo.Info{}), nil, nil, nil, nil), tt.token, rq.method, rq.target, rq.body, io.Discard)
+				rec, got := serveWith(t, NewHandler(NewService(repo, nil, clock.NewFake(statsAt), buildinfo.Info{}), nil, nil, nil, nil, nil), tt.token, rq.method, rq.target, rq.body, io.Discard)
 				e, _ := got["error"].(map[string]any)
 				if rec.Code != tt.wantStatus || e["code"] != tt.wantCode {
 					t.Fatalf("%s: got %d %v, want %d %s", tt.token, rec.Code, got, tt.wantStatus, tt.wantCode)
@@ -254,6 +254,7 @@ func TestAdminPreviewWithoutAReason(t *testing.T) {
 	}{
 		{name: "settings", method: http.MethodPatch, target: "/api/v1/admin/challenges/" + challengeID, body: `{"title": "Printemps", `},
 		{name: "challenge deletion", method: http.MethodDelete, target: "/api/v1/admin/challenges/" + challengeID, body: `{`},
+		{name: "wod deletion", method: http.MethodDelete, target: "/api/v1/admin/challenges/" + challengeID + "/wods/" + actionID, body: `{`},
 		{name: "participant", method: http.MethodPost, target: "/api/v1/admin/challenges/" + challengeID + "/participants", body: `{"user_id": "` + bobID + `", `},
 		{name: "division", method: http.MethodPut, target: "/api/v1/admin/challenges/" + challengeID + "/participants/" + bobID + "/division", body: `{"division": "men", `},
 		{
@@ -283,7 +284,7 @@ func TestAdminPreviewWithoutAReason(t *testing.T) {
 					NewChallengeCorrections(corrections, settings, settings),
 					NewMemberCorrections(corrections, &fakeMembers{log: log}),
 					NewActivityCorrections(corrections, &fakeActivities{log: log, touched: []string{challengeID}, change: activity.AdminChange{ActivityID: actionID}}),
-					nil)
+					nil, NewWODCorrections(corrections, fakeWODs{}))
 				rec, got := serveWith(t, h, adminToken, r.method, r.target, body, io.Discard)
 				if rec.Code != tt.wantStatus {
 					t.Fatalf("%s: got %d %v, want %d", tt.name, rec.Code, got, tt.wantStatus)
@@ -312,9 +313,66 @@ func TestAdminSettingsRefusal(t *testing.T) {
 	log := &correctionLog{}
 	settings := &fakeSettings{log: log, err: apperr.New(apperr.CodeWODOutsideChallenge, nil)}
 	corrections := NewCorrections(log, NewJournal(&journalLog{log: log}, clock.NewFake(statsAt)), log, uncategorizedBoards{})
-	h := NewHandler(nil, NewChallengeCorrections(corrections, settings, settings), nil, nil, nil)
+	h := NewHandler(nil, NewChallengeCorrections(corrections, settings, settings), nil, nil, nil, nil)
 	rec, got := serveWith(t, h, adminToken, http.MethodPatch, "/api/v1/admin/challenges/"+challengeID, `{"weeks": 4, "dry_run": true}`, io.Discard)
 	if e, _ := got["error"].(map[string]any); rec.Code != http.StatusUnprocessableEntity || e["code"] != "wod_outside_challenge" {
 		t.Fatalf("got %d %v, want 422 wod_outside_challenge", rec.Code, got)
+	}
+}
+
+// fakeWODs fakes the WODWriter of module wod: it deletes actionID of
+// challengeID, or answers refusal.
+type fakeWODs struct{ refusal apperr.Code }
+
+func (f fakeWODs) AdminDelete(_ context.Context, _ auth.Actor, id, wodID string) (map[string]any, error) {
+	if f.refusal != "" || id != challengeID || wodID != actionID {
+		return nil, apperr.New(f.refusal, nil)
+	}
+	return map[string]any{"day": "2026-06-02"}, nil
+}
+
+// TestDeleteAdminWod: the route answers as the other corrections (README
+// §2.12): a reason for a change, none for a preview, which writes nothing;
+// 404 not_found without the permission, whatever the request.
+func TestDeleteAdminWod(t *testing.T) {
+	target := "/api/v1/admin/challenges/" + challengeID + "/wods/" + actionID
+	for _, tt := range []struct {
+		name, token, target, body string
+		refusal                   apperr.Code
+		wantStatus                int
+		wantCode                  string
+		wantJournal               int
+	}{
+		{name: "deletion", token: adminToken, target: target, body: `{"reason": "WOD en double"}`, wantStatus: http.StatusOK, wantJournal: 1},
+		{name: "preview without a reason", token: adminToken, target: target, body: `{"dry_run": true}`, wantStatus: http.StatusOK},
+		{name: "no reason", token: adminToken, target: target, body: `{}`, wantStatus: http.StatusBadRequest, wantCode: "validation_failed"},
+		{name: "no body", token: adminToken, target: target, wantStatus: http.StatusBadRequest, wantCode: "validation_failed"},
+		{name: "id not a UUID", token: adminToken, target: target + "x", body: `{"reason": "WOD en double"}`, wantStatus: http.StatusBadRequest, wantCode: "validation_failed"},
+		{name: "unknown WOD", token: adminToken, target: target, body: `{"reason": "WOD en double"}`, refusal: apperr.CodeWODNotFound, wantStatus: http.StatusNotFound, wantCode: "wod_not_found"},
+		{name: "unknown challenge", token: adminToken, target: target, body: `{"dry_run": true}`, refusal: apperr.CodeChallengeNotFound, wantStatus: http.StatusNotFound, wantCode: "challenge_not_found"},
+		{name: "not a CrossFit challenge", token: adminToken, target: target, body: `{"dry_run": true}`, refusal: apperr.CodeNotCrossFitChallenge, wantStatus: http.StatusUnprocessableEntity, wantCode: "not_crossfit_challenge"},
+		{name: "without the permission", token: "some.access.token", target: target, body: `{"reason": "WOD en double"}`, wantStatus: http.StatusNotFound, wantCode: "not_found"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			log := &correctionLog{}
+			journal := &journalLog{log: log}
+			corrections := NewCorrections(log, NewJournal(journal, clock.NewFake(statsAt)), log, uncategorizedBoards{})
+			handler := NewHandler(NewService(&fakeRepo{}, nil, clock.NewFake(statsAt), buildinfo.Info{}), nil, nil, nil, nil, NewWODCorrections(corrections, fakeWODs{refusal: tt.refusal}))
+			rec, got := serveWith(t, handler, tt.token, http.MethodDelete, tt.target, tt.body, io.Discard)
+			answered, _ := got["error"].(map[string]any)
+			if rec.Code != tt.wantStatus || (tt.wantCode != "" && answered["code"] != tt.wantCode) {
+				t.Fatalf("got %d %v, want %d %s", rec.Code, got, tt.wantStatus, tt.wantCode)
+			}
+			if len(journal.records) != tt.wantJournal {
+				t.Fatalf("journal %+v, want %d lines", journal.records, tt.wantJournal)
+			}
+			if tt.wantStatus != http.StatusOK {
+				return
+			}
+			previews, _ := got["challenges"].([]any)
+			if preview := tt.wantJournal == 0; len(previews) != 1 || got["dry_run"] != preview || log.rolledBack != preview {
+				t.Fatalf("body %v, rolled back %v: want the challenge, dry_run %v", got, log.rolledBack, preview)
+			}
+		})
 	}
 }

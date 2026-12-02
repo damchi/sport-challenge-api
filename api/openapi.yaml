@@ -2502,6 +2502,63 @@ paths:
           $ref: "#/components/responses/InternalError"
         "503":
           $ref: "#/components/responses/Busy"
+  /api/v1/admin/challenges/{challengeId}/wods/{wodId}:
+    delete:
+      operationId: deleteAdminWod
+      summary: Delete a WOD of a CrossFit challenge, for an admin
+      description: |
+        Admin only (404 `not_found` otherwise). Deletes a WOD and its parts at
+        any time, scored or in a locked week included (README §2.12): its
+        scores go with it, their activities stay and count for the
+        attendance. With `dry_run`, the answer shows who would lose points.
+        Judged again, journal and `dry_run` as for `POST …/participants`. The
+        body carries the reason: a client that cannot send one with `DELETE`
+        cannot call this route.
+      tags: [admin]
+      parameters:
+        - name: challengeId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: wodId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdminCorrectionReason"
+      responses:
+        "200":
+          description: What the change did, or would do with `dry_run`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminCorrection"
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/AdminWodNotFound"
+        "422":
+          description: Not a CrossFit challenge (`not_crossfit_challenge`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/Busy"
   /api/v1/admin/users:
     get:
       operationId: listAdminUsers
@@ -3215,6 +3272,17 @@ components:
         (`activity_not_found`). `not_found` also answers a malformed request
         (an id that is not a UUID, a body or a parameter that does not
         match) without the permission, without `params`.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    AdminWodNotFound:
+      description: |
+        The account has no `admin` permission (`not_found`), or no such
+        challenge, or a deleted one (`challenge_not_found`), or no such WOD
+        in it (`wod_not_found`). `not_found` also answers a malformed request
+        (an id that is not a UUID, a body or a parameter that does not match)
+        without the permission, without `params`.
       content:
         application/json:
           schema:
