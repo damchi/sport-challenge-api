@@ -40,6 +40,10 @@ func (f fakeChallenges) WithMembership(context.Context, string, string) (challen
 	return f.c, f.m, f.err
 }
 
+func (f fakeChallenges) LockWithMembership(ctx context.Context, actorID, id string) (challenge.Challenge, challenge.Membership, error) {
+	return f.WithMembership(ctx, actorID, id)
+}
+
 type fakeRepository struct {
 	// repository gives the score methods, no route calls them: unset, they panic.
 	repository
@@ -52,19 +56,25 @@ type fakeRepository struct {
 
 // Delete gives decide the WOD of f, of two parts, the first scored when
 // f.scored, unless f.err.
-func (f fakeRepository) Delete(ctx context.Context, _, _ string, decide func(context.Context, string, []StoredPart) error) error {
+func (f fakeRepository) Delete(ctx context.Context, _, _ string, authorize func(context.Context) error, decide func(string, []StoredPart) error) error {
 	if f.err != nil {
 		return f.err
 	}
-	return decide(ctx, f.day, []StoredPart{{Scored: f.scored}, {}})
+	if err := authorize(ctx); err != nil {
+		return err
+	}
+	return decide(f.day, []StoredPart{{Scored: f.scored}, {}})
 }
 
 // Update is as Delete, the first part for reps, and stores the WOD given.
-func (f fakeRepository) Update(ctx context.Context, changed WOD, decide func(context.Context, string, []StoredPart) error) (WOD, error) {
+func (f fakeRepository) Update(ctx context.Context, changed WOD, authorize func(context.Context) error, decide func(string, []StoredPart) error) (WOD, error) {
 	if f.err != nil {
 		return WOD{}, f.err
 	}
-	if err := decide(ctx, f.day, []StoredPart{{PartDraft: PartDraft{ScoreType: "reps"}, Scored: f.scored}, {}}); err != nil {
+	if err := authorize(ctx); err != nil {
+		return WOD{}, err
+	}
+	if err := decide(f.day, []StoredPart{{PartDraft: PartDraft{ScoreType: "reps"}, Scored: f.scored}, {}}); err != nil {
 		return WOD{}, err
 	}
 	for index := range changed.Parts {

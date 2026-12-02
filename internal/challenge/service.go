@@ -20,9 +20,10 @@ type repository interface {
 	Create(ctx context.Context, c Challenge, joinedAt time.Time) (Challenge, error)
 	List(ctx context.Context, q ListQuery) ([]Summary, error)
 	Counts(ctx context.Context, q ListQuery) (Counts, error)
-	// Get, Join, Abandon, Exclude, AddCreator and Delete judge the
-	// invitations at now (Membership.Invited).
+	// Get, LockWithMembership, Join, Abandon, Exclude, AddCreator and Delete
+	// judge the invitations at now (Membership.Invited).
 	Get(ctx context.Context, id, actorID string, now time.Time) (Challenge, Membership, error)
+	LockWithMembership(ctx context.Context, id, actorID string, now time.Time) (Challenge, Membership, error)
 	Categories(ctx context.Context, id string) ([]Category, error)
 	CategoriesOf(ctx context.Context, ids []string) (map[string][]Category, error)
 	UpdateText(ctx context.Context, id string, changes TextChanges) error
@@ -600,6 +601,21 @@ func (s *Service) WithMembership(ctx context.Context, actorID, id string) (Chall
 		return Challenge{}, Membership{}, fmt.Errorf("challenge with membership: %w", challengeErr(err))
 	}
 	return c, m, nil
+}
+
+// LockWithMembership is WithMembership in the transaction ctx carries, the
+// account of actorID then the challenge locked until it ends: the removal of
+// that creator or the deletion of the challenge waits for it, or is seen. An
+// account deleted meanwhile answers account_deleted.
+func (s *Service) LockWithMembership(ctx context.Context, actorID, id string) (Challenge, Membership, error) {
+	found, membership, err := s.repo.LockWithMembership(ctx, id, actorID, s.clock.Now())
+	if errors.Is(err, errAccountDeleted) {
+		return Challenge{}, Membership{}, apperr.New(apperr.CodeAccountDeleted, nil)
+	}
+	if err != nil {
+		return Challenge{}, Membership{}, fmt.Errorf("lock challenge with membership: %w", challengeErr(err))
+	}
+	return found, membership, nil
 }
 
 // ActivitiesScope returns challenge id with the membership of userID in it
