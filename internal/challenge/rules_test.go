@@ -144,11 +144,11 @@ func TestValidate(t *testing.T) {
 		{name: "impossible date", draft: with(func(d *Draft) { d.StartDate = "2026-02-30" }), wantFields: "start_date"},
 		{name: "date with a time", draft: with(func(d *Draft) { d.StartDate = "2026-03-04T00:00:00Z" }), wantFields: "start_date"},
 
-		// Duration: whole weeks, one at least, 1,000 at most (a technical
-		// bound); an elimination needs 2 (README §2.1).
+		// Duration: whole weeks, 1 to 52 (D3); an elimination needs 2 (README
+		// §2.1).
 		{name: "1 week", draft: with(func(d *Draft) { d.Weeks = 1; d.Elimination = nil })},
-		{name: "1,000 weeks", draft: with(func(d *Draft) { d.Weeks = 1000 })},
-		{name: "1,001 weeks", draft: with(func(d *Draft) { d.Weeks = 1001 }), wantFields: "weeks"},
+		{name: "52 weeks", draft: with(func(d *Draft) { d.Weeks = 52 })},
+		{name: "53 weeks", draft: with(func(d *Draft) { d.Weeks = 53 }), wantFields: "weeks"},
 		{name: "0 weeks", draft: with(func(d *Draft) { d.Weeks = 0 }), wantFields: "weeks"},
 		{name: "1 week with an elimination", draft: with(func(d *Draft) { d.Weeks = 1 }), wantFields: "categories.elimination"},
 		{name: "2 weeks with an elimination", draft: with(func(d *Draft) { d.Weeks = 2 })},
@@ -327,7 +327,7 @@ func TestValidate(t *testing.T) {
 
 		{
 			name:       "every invalid field, sorted",
-			draft:      Draft{Title: "x", Visibility: "x", Timezone: "America/Toronto", StartDate: "x", Weeks: 1001, Elimination: &EliminationDraft{}},
+			draft:      Draft{Title: "x", Visibility: "x", Timezone: "America/Toronto", StartDate: "x", Weeks: 53, Elimination: &EliminationDraft{}},
 			wantFields: "categories.elimination.step_meters,start_date,title,visibility,weeks",
 		},
 	}
@@ -425,14 +425,6 @@ func TestValidateWindow(t *testing.T) {
 			now:      time.Date(2026, 3, 1, 12, 0, 0, 0, time.UTC),
 			wantFrom: time.Date(2026, 3, 4, 0, 0, 0, 0, toronto),
 			wantTo:   time.Date(2026, 3, 11, 0, 0, 0, 0, toronto),
-		},
-		{
-			// 1,000 weeks: about 19 years of time changes, still local midnight.
-			name:     "1,000 weeks",
-			draft:    with(func(d *Draft) { d.StartDate = "2026-03-04"; d.Weeks = 1000 }),
-			now:      time.Date(2026, 3, 1, 12, 0, 0, 0, time.UTC),
-			wantFrom: time.Date(2026, 3, 4, 0, 0, 0, 0, toronto),
-			wantTo:   time.Date(2045, 5, 3, 0, 0, 0, 0, toronto),
 		},
 		{
 			// Starts on the day clocks go forward (at 02:00): midnight exists.

@@ -168,4 +168,4 @@ Des plugins (les tickets peuvent garder les noms courts) :
 | `backend-review:security-reviewer` | agent | Relecture sécurité des routes, de l'authentification et des données |
 | `backend-review:openapi-contract-reviewer` | agent | Relecture de tout changement de `api/openapi.yaml` : changements cassants, cohérence avec le code généré, les codes d'erreur et les tests |
 | `backend-review:sql-query-reviewer` | agent | Relecture des requêtes d'un repository, d'un classement, d'une agrégation ou d'une liste paginée |
-| `backend-review:rules-tester` | agent | Écrire et lancer les tests des cas limites d'une règle produit touchée (complète `spec-guardian`) |
+| `dev-workflow:rules-tester` | agent | Écrire et lancer les tests des cas limites d'une règle produit touchée (complète `spec-guardian`) |
