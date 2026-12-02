@@ -1136,6 +1136,11 @@ func TestResults(t *testing.T) {
 				CategoryElimination: json.RawMessage(`{"entries":[{"user_id":"b","rank":1,"value":22000},` +
 					`{"user_id":"actor","rank":2,"value":5000,"eliminated_week":2},{"user_id":"c","rank":0,"abandoned":true}]}`),
 			},
+			// A CrossFit challenge has no best result (README §2.1).
+			"crossfit": {
+				CategoryAttendance: json.RawMessage(`{"entries":[{"user_id":"actor","rank":1,"value":9}]}`),
+				CategoryWOD:        json.RawMessage(`{"rankings":[{"division":"scratch","entries":[{"user_id":"actor","rank":1,"value":25}]}]}`),
+			},
 			// The elimination snapshot is missing: not all frozen.
 			"partial": {
 				CategoryCumulativeTime: json.RawMessage(`{"entries":[{"user_id":"actor","rank":1,"value":100}]}`),
@@ -1146,6 +1151,7 @@ func TestResults(t *testing.T) {
 	svc := NewService(&fakeChallenges{}, fakeProfiles{}, repo, clock.NewFake(time.Time{}), 24*time.Hour)
 	got, err := svc.Results(t.Context(), "actor", []Challenge{
 		{ID: "done", Categories: cat(CategoryCumulativeTime, CategoryElimination)},
+		{ID: "crossfit", Categories: cat(CategoryAttendance, CategoryWOD)},
 		{ID: "partial", Categories: cat(CategoryCumulativeTime, CategoryElimination)},
 		{ID: "pending", Categories: cat(CategoryCumulativeTime)},
 	})
@@ -1162,7 +1168,7 @@ func TestResults(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("Results() = %+v, want %+v", got, want)
 	}
-	if repo.snapshotsOfCalls != 1 || repo.deletedCalls != 1 || !reflect.DeepEqual(repo.snapshotsOfAsked, []string{"done", "partial", "pending"}) {
+	if repo.snapshotsOfCalls != 1 || repo.deletedCalls != 1 || !reflect.DeepEqual(repo.snapshotsOfAsked, []string{"done", "crossfit", "partial", "pending"}) {
 		t.Fatalf("%d snapshot reads of %v and %d account reads, want one of each for every challenge",
 			repo.snapshotsOfCalls, repo.snapshotsOfAsked, repo.deletedCalls)
 	}

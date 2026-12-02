@@ -436,7 +436,8 @@ func (s *Service) frozen(ctx context.Context, c Challenge) (Leaderboard, bool, e
 // challenge is over, deleted accounts left out and the participants after
 // them moving up. A line where actorID is not in the frozen ranking has a
 // zero entry (no rank). A challenge whose results are not all frozen yet is
-// left out. However many, the challenges are read in two queries.
+// left out, and so is a CrossFit one, which has no best result (README
+// §2.1). However many, the challenges are read in two queries.
 func (s *Service) Results(ctx context.Context, actorID string, challenges []Challenge) (map[string][]Place, error) {
 	out := make(map[string][]Place, len(challenges))
 	if len(challenges) == 0 {
@@ -457,7 +458,7 @@ func (s *Service) Results(ctx context.Context, actorID string, challenges []Chal
 		if err != nil {
 			return nil, err
 		}
-		if ok {
+		if ok && !slices.ContainsFunc(c.Categories, func(cat Category) bool { return cat.Type == CategoryWOD }) {
 			frozenOf[c.ID] = rankings
 			users = frozenUsers(users, rankings)
 		}
