@@ -3752,9 +3752,8 @@ components:
           $ref: "#/components/schemas/AdminUserRef"
         division:
           type: string
-          nullable: true
           enum: [men, women, scratch]
-          description: The WOD ranking, in a CrossFit challenge; null in the points category.
+          description: The WOD ranking, in a CrossFit challenge; absent in the points category.
         week_number:
           type: integer
           minimum: 1
