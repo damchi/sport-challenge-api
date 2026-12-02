@@ -377,11 +377,28 @@ type frozenEntry struct {
 	// Weeks is the breakdown of the points category; nil in the other
 	// categories, and in results frozen before it was stored.
 	Weeks *[]frozenWeek `json:"weeks"`
-	// WODWeeks is the detail of a line of the WOD, by week.
+	// WODWeeks is the detail of a line of the WOD, by week and part.
 	WODWeeks []struct {
-		Week   int `json:"week"`
-		Points int `json:"points"`
+		Week   int          `json:"week"`
+		Points int          `json:"points"`
+		Parts  []frozenPart `json:"parts"`
 	} `json:"wod_weeks"`
+}
+
+// frozenPart is the line of a participant in a part of a WOD, in the frozen
+// detail of a week; Score is nil without a score, which has no rank.
+type frozenPart struct {
+	WODID  string `json:"wod_id"`
+	PartID string `json:"part_id"`
+	Rank   int    `json:"rank"`
+	Points int    `json:"points"`
+	Score  *struct {
+		Rx          bool `json:"rx"`
+		TimeSeconds int  `json:"time_seconds"`
+		Rounds      int  `json:"rounds"`
+		Reps        int  `json:"reps"`
+		Value       int  `json:"value"`
+	} `json:"score"`
 }
 
 // frozenWeek is a week of the frozen breakdown of the points category.

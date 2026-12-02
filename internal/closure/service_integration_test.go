@@ -1055,7 +1055,8 @@ func TestChallengeWithCrossFit(t *testing.T) {
 
 	ch := leaderboard.Challenge{
 		ID: id, Timezone: "America/Toronto", StartsAt: start.UTC(), EndsAt: start.AddDate(0, 0, 14).UTC(),
-		Categories: []leaderboard.Category{{Type: leaderboard.CategoryAttendance}, {Type: leaderboard.CategoryWOD}},
+		Categories:      []leaderboard.Category{{Type: leaderboard.CategoryAttendance}, {Type: leaderboard.CategoryWOD}},
+		ReadsActivities: true,
 	}
 	board := func() *leaderboard.Service {
 		return leaderboard.NewService(staticChallenge{ch}, noProfiles{}, leaderboard.NewRepository(gdb), clock.NewFake(lock.Add(time.Hour)), time.Hour)
@@ -1068,10 +1069,21 @@ func TestChallengeWithCrossFit(t *testing.T) {
 		}
 		return wk
 	}
-	computed := weekOne()
+	partOne := func() leaderboard.Page {
+		t.Helper()
+		p, err := board().PartPage(t.Context(), auth.Actor{ID: w}, id, wod, part, leaderboard.PageRequest{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	computed, computedPart := weekOne(), partOne()
 
 	if got, err := service(lock).FinalizeChallenges(t.Context()); err != nil || got != (FinalizeResult{Challenges: 1}) {
 		t.Fatalf("result = %+v, err = %v, want 1 challenge", got, err)
+	}
+	if frozen := partOne(); !frozen.ComputedAt.Equal(lock) || !reflect.DeepEqual(frozen.Categories, computedPart.Categories) {
+		t.Fatalf("part frozen at %s: %+v; want at %s %+v", frozen.ComputedAt, frozen.Categories, lock, computedPart.Categories)
 	}
 	if frozen := weekOne(); !frozen.ComputedAt.Equal(lock) || !reflect.DeepEqual(frozen.Categories, computed.Categories) {
 		t.Fatalf("week 1 frozen at %s: %+v; want at %s %+v", frozen.ComputedAt, frozen.Categories, lock, computed.Categories)
