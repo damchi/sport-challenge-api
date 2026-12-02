@@ -170,7 +170,7 @@ func TestFrozenPartPage(t *testing.T) {
 		return fmt.Sprintf(`{"division":%q,"entries":[%s]}`, division, strings.Join(lines, ","))
 	}
 	frozenAt := c.EndsAt.Add(7 * time.Hour)
-	settings := map[string]PartSettings{"p1": {ScoreType: scoring.ScoreTime}, "p2": {ScoreType: scoring.ScoreCalories}}
+	settings := map[string]PartSettings{"p1": {ScoreType: scoring.ScoreTime}, "p2": {ScoreType: scoring.ScoreLoad, LoadUnit: "lbs"}}
 	repo := &fakeRepo{frozenAt: frozenAt, settings: settings, deleted: map[string]bool{"gone": true}, snapshots: map[string]json.RawMessage{
 		CategoryAttendance: json.RawMessage(`{"entries":[]}`),
 		CategoryWOD: json.RawMessage(`{"rankings":[` +
@@ -209,8 +209,8 @@ func TestFrozenPartPage(t *testing.T) {
 
 	// The other part, in week 2, from the same detail.
 	other, err := svc.PartPage(t.Context(), auth.Actor{ID: "w"}, "c1", "w2", "p2", PageRequest{Division: scoring.DivisionMen})
-	if err != nil || len(other.Categories) != 1 || len(other.Categories[0].Entries) != 2 || *other.Categories[0].Entries[1].Score.Calories != 9 {
-		t.Errorf("part p2 of the men = %+v, %v; want m and none first with 9", other, err)
+	if err != nil || len(other.Categories) != 1 || len(other.Categories[0].Entries) != 2 || *other.Categories[0].Entries[1].Score.Load != 0.02 {
+		t.Errorf("part p2 of the men = %+v, %v; want m and none first with 9 g, in lbs", other, err)
 	}
 
 	// A reader who is not a member: the ranks and the points alone.

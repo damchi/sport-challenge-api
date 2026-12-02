@@ -69,8 +69,7 @@ type Score struct {
 // PartSettings is what the scores of a part of a WOD are given back with:
 // its score type, and for a load its unit, kg or lbs (empty otherwise).
 type PartSettings struct {
-	ScoreType string
-	LoadUnit  string
+	ScoreType, LoadUnit string
 }
 
 // Name is what a user shows the others: never the e-mail. Each field is nil

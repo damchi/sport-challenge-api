@@ -64,8 +64,7 @@ type fakeRepo struct {
 	// its calls, also counted in calls.
 	workouts  []scoring.Workout
 	wodsCalls int
-	// settings are what PartSettings gives, by part ID; settingsCalls counts
-	// its calls, not counted in calls.
+	// settings are what PartSettings gives, by part ID; its calls are apart.
 	settings      map[string]PartSettings
 	settingsCalls int
 }
