@@ -1318,4 +1318,9 @@ func TestFrozenCrossFit(t *testing.T) {
 	if !reflect.DeepEqual(got, want) || len(board.Categories) != 4 || repo.calls != 0 {
 		t.Fatalf("Get() = %v in %d rankings, %d activity reads; want %v in 4, none", got, len(board.Categories), repo.calls, want)
 	}
+	// A WOD frozen without its rankings is computed rather than lost.
+	empty := map[string]json.RawMessage{CategoryAttendance: snapshots[CategoryAttendance], CategoryWOD: json.RawMessage(`{"rankings":[]}`)}
+	if _, ok, err := decodeFrozen(c.Categories, empty); ok || err != nil {
+		t.Fatalf("decodeFrozen() of a WOD without rankings = %v, %v; want not frozen", ok, err)
+	}
 }
