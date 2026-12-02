@@ -108,7 +108,7 @@ func (s *Service) AdminUpdate(ctx context.Context, actor auth.Actor, id string, 
 	return AdminWrite{
 		Touched: Touched(ps, current.StartedAt, a.StartedAt),
 		Write: func(ctx context.Context) (AdminChange, error) {
-			// Its WOD scores stay as they are until SC-API-267.
+			// Its WOD scores stay as they are until SC-API-329.
 			stored, err := s.repo.Update(ctx, current.UserID, id, a, anyActivity, anyActivity)
 			if err != nil {
 				return AdminChange{}, storageError(err)
@@ -120,8 +120,9 @@ func (s *Service) AdminUpdate(ctx context.Context, actor auth.Actor, id string, 
 }
 
 // AdminDelete prepares the deletion of activity id, as Delete marks it
-// deleted: a missing or deleted activity, or that of a deleted account,
-// answers 404 activity_not_found.
+// deleted, its WOD scores deleted with it: a missing or deleted activity, or
+// that of a deleted account, answers 404 activity_not_found. The change keeps
+// those scores (Repository.JournalScores).
 func (s *Service) AdminDelete(ctx context.Context, actor auth.Actor, id string) (AdminWrite, error) {
 	if err := AdminRefusal(actor.Admin); err != nil {
 		return AdminWrite{}, err
@@ -133,10 +134,22 @@ func (s *Service) AdminDelete(ctx context.Context, actor auth.Actor, id string) 
 	return AdminWrite{
 		Touched: Touched(ps, current.StartedAt),
 		Write: func(ctx context.Context) (AdminChange, error) {
-			if err := s.repo.Delete(ctx, current.UserID, id, s.clock.Now(), anyActivity); err != nil {
+			scores, err := s.repo.JournalScores(ctx, id)
+			if err != nil {
+				return AdminChange{}, fmt.Errorf("read scores: %w", err)
+			}
+			err = s.repo.Delete(ctx, current.UserID, id, s.clock.Now(), func(ctx context.Context, _ Activity) error {
+				// No score is left to judge.
+				return s.wods.RecordScores(ctx, id, current.UserID, nil, nil)
+			})
+			if err != nil {
 				return AdminChange{}, storageError(err)
 			}
-			return AdminChange{ActivityID: id, Old: journalFields(current)}, nil
+			old := journalFields(current)
+			if len(scores) > 0 {
+				old["scores"] = scores
+			}
+			return AdminChange{ActivityID: id, Old: old}, nil
 		},
 	}, nil
 }

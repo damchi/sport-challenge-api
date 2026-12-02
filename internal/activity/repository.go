@@ -298,6 +298,18 @@ func (r *Repository) Scores(ctx context.Context, ids []string, challengeID *stri
 	return rows, nil
 }
 
+// JournalScores returns, in the transaction of ctx, every WOD score of
+// activity id, those of a deleted challenge, which can be restored, included.
+func (r *Repository) JournalScores(ctx context.Context, id string) ([]JournalScore, error) {
+	var rows []JournalScore
+	err := db.Conn(ctx, r.db).Raw(`SELECT wod_part_id AS part_id, rx, time_seconds, rounds, reps, calories, load_grams, height_distance_cm
+		FROM wod_scores WHERE activity_id = ? ORDER BY wod_part_id`, id).Scan(&rows).Error
+	if err != nil {
+		return nil, fmt.Errorf("read stored scores: %w", err)
+	}
+	return rows, nil
+}
+
 // CarriedWODs returns, in the transaction of ctx, the WODs the other activities
 // of the author of candidate carry, deleted ones left out, started within two
 // days of it: more than any local day, which WODDayRefusal narrows.

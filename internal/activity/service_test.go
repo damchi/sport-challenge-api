@@ -32,9 +32,11 @@ type fakeRepository struct {
 	// listing serves List; listed records its query.
 	listing []Activity
 	listed  *ListQuery
-	// scores serve Scores; scoresOf records its challenge.
-	scores   []WODScore
-	scoresOf *string
+	// scores serve Scores; scoresOf records its challenge. journalScores
+	// serve JournalScores.
+	scores        []WODScore
+	scoresOf      *string
+	journalScores []JournalScore
 	// days serve DayTotals (zeros when nil), bounds records its bounds;
 	// sports and sportsDuration serve SportCounts; weeks serve Weeks,
 	// weekQuery records its query and weeksErr fails it.
@@ -107,6 +109,10 @@ func (f *fakeRepository) List(_ context.Context, q ListQuery) ([]Activity, error
 func (f *fakeRepository) Scores(_ context.Context, _ []string, challengeID *string) ([]WODScore, error) {
 	f.scoresOf = challengeID
 	return f.scores, nil
+}
+
+func (f *fakeRepository) JournalScores(context.Context, string) ([]JournalScore, error) {
+	return f.journalScores, nil
 }
 
 func (f *fakeRepository) CarriedWODs(context.Context, Activity) ([]CarriedWOD, error) {

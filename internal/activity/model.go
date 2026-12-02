@@ -60,6 +60,20 @@ type WODScore struct {
 	Load, HeightDistance                   *float64
 }
 
+// JournalScore is a WOD score as the admin journal keeps it: as stored, the
+// load in grams and the height or distance in cm, which no later change of
+// the unit of its part makes ambiguous.
+type JournalScore struct {
+	PartID           string `json:"part_id"`
+	Rx               bool   `json:"rx"`
+	TimeSeconds      *int   `json:"time_seconds"`
+	Rounds           *int   `json:"rounds"`
+	Reps             *int   `json:"reps"`
+	Calories         *int   `json:"calories"`
+	LoadGrams        *int   `json:"load_grams"`
+	HeightDistanceCm *int   `json:"height_distance_cm"`
+}
+
 // ListQuery selects a page of the activities of some users, deleted ones
 // left out: those started in [From, To), a nil bound being open, and of
 // sport SportCode only when set.

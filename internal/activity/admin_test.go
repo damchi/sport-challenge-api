@@ -22,7 +22,7 @@ var admin = auth.Actor{ID: actor, Admin: true}
 func adminService(t *testing.T, repo *fakeRepository, profileComplete bool, challenges ...Participation) *Service {
 	t.Helper()
 	ps := fakeParticipations{t: t, user: author, challenges: challenges}
-	return NewService(repo, fakeProfiles{complete: profileComplete}, catalogue, ps, nil, nil, clock.NewFake(recordNow))
+	return NewService(repo, fakeProfiles{complete: profileComplete}, catalogue, ps, nil, &recordedScores{}, clock.NewFake(recordNow))
 }
 
 func TestAdminRecord(t *testing.T) {
@@ -216,10 +216,16 @@ func TestAdminUpdateMovedBetweenChallenges(t *testing.T) {
 func TestAdminDelete(t *testing.T) {
 	june := challengeOf(t, "june")
 	current := Activity{ID: "a1", UserID: author, SportCode: "run", StartedAt: toronto(t, 2026, 6, 3, 7), DurationSeconds: 1500, DistanceMeters: ptr(5000)}
-	repo := &fakeRepository{stored: map[string]Activity{"a1": current}}
-	w, err := adminService(t, repo, false, june).AdminDelete(t.Context(), admin, "a1")
+	repo := &fakeRepository{stored: map[string]Activity{"a1": current}, journalScores: []JournalScore{{PartID: partID, TimeSeconds: ptr(300)}}}
+	service := adminService(t, repo, false, june)
+	wods := &recordedScores{scores: []Score{{PartID: partID}}}
+	service.wods = wods
+	w, err := service.AdminDelete(t.Context(), admin, "a1")
 	if err != nil {
 		t.Fatal(err)
+	}
+	if len(wods.scores) != 1 {
+		t.Fatal("scores deleted before Write")
 	}
 	if !slices.Equal(w.Touched, []string{"june"}) {
 		t.Fatalf("touched %v, want june", w.Touched)
@@ -230,6 +236,10 @@ func TestAdminDelete(t *testing.T) {
 	}
 	if repo.deleted != "a1" || !repo.deletedAt.Equal(recordNow) || got.New != nil || got.Old["duration_seconds"] != 1500 {
 		t.Fatalf("change = %+v, deleted %q at %v; want a1 deleted now, its old fields", got, repo.deleted, repo.deletedAt)
+	}
+	journaled, _ := got.Old["scores"].([]JournalScore)
+	if len(wods.scores) != 0 || !slices.Equal(journaled, repo.journalScores) {
+		t.Fatalf("scores %+v left, journal %+v; want none left, the old one kept", wods.scores, journaled)
 	}
 }
 
