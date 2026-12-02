@@ -11,6 +11,7 @@ import (
 	"github.com/damchi/sport-challenge-api/internal/platform/apperr"
 	"github.com/damchi/sport-challenge-api/internal/platform/auth"
 	"github.com/damchi/sport-challenge-api/internal/platform/clock"
+	"github.com/damchi/sport-challenge-api/internal/scoring"
 )
 
 func (f *fakeRepository) UpdateSettings(_ context.Context, _, _ string, _ time.Time, decide func(Challenge, []Category, int) (Challenge, error)) error {
@@ -45,6 +46,15 @@ func finished(t *testing.T) *Challenge {
 	}
 }
 
+// finishedCrossFit is finished(t) as a CrossFit challenge, with its two
+// fixed categories.
+func finishedCrossFit(t *testing.T) *Challenge {
+	c := finished(t)
+	c.ReferenceSport = crossFitSport
+	c.Categories = []Category{{ID: "k6", Type: CategoryAttendance, Position: positionAttendance}, {ID: "k7", Type: CategoryWOD, Position: positionWOD}}
+	return c
+}
+
 func adminActor() auth.Actor { return auth.Actor{ID: actor, Admin: true} }
 
 func TestServiceAdminUpdate(t *testing.T) {
@@ -56,7 +66,7 @@ func TestServiceAdminUpdate(t *testing.T) {
 	text := func(s string) *string { return &s }
 	tests := []struct {
 		name     string
-		crossfit bool // stored with crossfit as reference, before SC-API-245
+		crossfit bool // finishedCrossFit
 		changes  SettingsChanges
 		// check looks at what was written and the change returned.
 		check func(t *testing.T, written Challenge, change SettingsChange)
@@ -199,12 +209,23 @@ func TestServiceAdminUpdate(t *testing.T) {
 			},
 		},
 		{
-			// The way out of crossfit, refused as reference (SC-API-245).
-			name: "a crossfit challenge moved to strength", crossfit: true,
-			changes: SettingsChanges{ReferenceSport: text("strength"), Categories: &CategoryChoice{}},
+			// Its sport, categories and time zone stay (README §2.12, SC-API-275).
+			name: "a crossfit challenge renamed", crossfit: true,
+			changes: SettingsChanges{Title: text("WOD"), ReferenceSport: text("crossfit"), Timezone: text("America/Toronto"), Categories: &CategoryChoice{}},
+			check: func(t *testing.T, written Challenge, change SettingsChange) {
+				if !reflect.DeepEqual(change.New, map[string]any{"title": "WOD"}) {
+					t.Fatalf("journal %v, want the title only", change.New)
+				}
+				if written.Title != "WOD" || written.ReferenceSport != crossFitSport || len(written.Categories) != 2 || written.Categories[0].Type != CategoryAttendance || written.Categories[1].Type != CategoryWOD {
+					t.Fatalf("written %+v, want WOD, still crossfit with the attendance and the WOD", written)
+				}
+			},
+		},
+		{
+			name: "a run challenge moved to another time zone", changes: SettingsChanges{Timezone: text("Europe/Paris")},
 			check: func(t *testing.T, written Challenge, _ SettingsChange) {
-				if written.ReferenceSport != "strength" || len(written.Categories) != 1 {
-					t.Fatalf("reference %q, categories %+v, want strength with the cumulative time only", written.ReferenceSport, written.Categories)
+				if written.Timezone != "Europe/Paris" {
+					t.Fatalf("time zone %q, want Europe/Paris", written.Timezone)
 				}
 			},
 		},
@@ -236,7 +257,7 @@ func TestServiceAdminUpdate(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			repo := &fakeRepository{challenge: finished(t)}
 			if tt.crossfit {
-				repo.challenge.ReferenceSport = "crossfit"
+				repo.challenge = finishedCrossFit(t)
 			}
 			svc := NewService(repo, fakeProfiles{}, fakeCatalogue{factors: suggested()}, fakeStandings{}, clock.NewFake(now))
 			change, err := svc.AdminUpdate(t.Context(), adminActor(), "c1", tt.changes)
@@ -276,7 +297,7 @@ func TestServiceAdminUpdateRefusals(t *testing.T) {
 		name       string
 		actor      auth.Actor
 		missing    bool
-		crossfit   bool // stored with crossfit as reference, before SC-API-245
+		crossfit   bool // finishedCrossFit
 		changes    SettingsChanges
 		wantCode   apperr.Code
 		wantStatus int
@@ -309,12 +330,15 @@ func TestServiceAdminUpdateRefusals(t *testing.T) {
 			}},
 			wantCode: apperr.CodeValidationFailed, wantStatus: http.StatusBadRequest, wantFields: "categories.elimination",
 		},
-		{
-			// Refused until its own challenge ships (README §2.1, SC-API-245).
-			name: "run to crossfit without the categories that need a distance", actor: adminActor(),
-			changes:  SettingsChanges{ReferenceSport: text("crossfit"), Categories: &CategoryChoice{}},
-			wantCode: apperr.CodeValidationFailed, wantStatus: http.StatusBadRequest, wantFields: "reference_sport",
-		},
+		// A challenge does not enter CrossFit nor leave it; a CrossFit one
+		// keeps its categories and time zone (README §2.12, SC-API-275).
+		{name: "run to crossfit", actor: adminActor(), changes: SettingsChanges{ReferenceSport: text("crossfit"), Categories: &CategoryChoice{}}, wantCode: apperr.CodeValidationFailed, wantStatus: http.StatusBadRequest, wantFields: "reference_sport"},
+		{name: "crossfit to yoga", actor: adminActor(), crossfit: true, changes: SettingsChanges{ReferenceSport: text("yoga")}, wantCode: apperr.CodeValidationFailed, wantStatus: http.StatusBadRequest, wantFields: "reference_sport"},
+		{name: "crossfit to run with categories", actor: adminActor(), crossfit: true, changes: SettingsChanges{ReferenceSport: text("run"), Categories: &CategoryChoice{Distance: true}}, wantCode: apperr.CodeValidationFailed, wantStatus: http.StatusBadRequest, wantFields: "categories,reference_sport"},
+		{name: "crossfit with an elevation gain", actor: adminActor(), crossfit: true, changes: SettingsChanges{Categories: &CategoryChoice{Elevation: true}}, wantCode: apperr.CodeValidationFailed, wantStatus: http.StatusBadRequest, wantFields: "categories"},
+		{name: "crossfit with points", actor: adminActor(), crossfit: true, changes: SettingsChanges{Categories: &CategoryChoice{Points: &PointsDraft{Criteria: []string{scoring.CriterionSessionCount}, Podium: 5}}}, wantCode: apperr.CodeValidationFailed, wantStatus: http.StatusBadRequest, wantFields: "categories"},
+		{name: "crossfit sport, categories and time zone together", actor: adminActor(), crossfit: true, changes: SettingsChanges{ReferenceSport: text("run"), Categories: &CategoryChoice{Distance: true}, Timezone: text("Europe/Paris")}, wantCode: apperr.CodeValidationFailed, wantStatus: http.StatusBadRequest, wantFields: "categories,reference_sport,timezone"},
+		{name: "crossfit to another time zone", actor: adminActor(), crossfit: true, changes: SettingsChanges{Timezone: text("Europe/Paris")}, wantCode: apperr.CodeValidationFailed, wantStatus: http.StatusBadRequest, wantFields: "timezone"},
 		{name: "factor of the reference", actor: adminActor(), changes: SettingsChanges{DistanceFactors: map[string]float64{"run": 1}}, wantCode: apperr.CodeValidationFailed, wantStatus: http.StatusBadRequest, wantFields: "distance_factors.run"},
 		{name: "factor of the new reference", actor: adminActor(), changes: SettingsChanges{ReferenceSport: text("ride"), DistanceFactors: map[string]float64{"ride": 0.5}}, wantCode: apperr.CodeValidationFailed, wantStatus: http.StatusBadRequest, wantFields: "distance_factors.ride"},
 		{name: "factor over 2", actor: adminActor(), changes: SettingsChanges{DistanceFactors: map[string]float64{"ride": 2.5}}, wantCode: apperr.CodeValidationFailed, wantStatus: http.StatusBadRequest, wantFields: "distance_factors.ride"},
@@ -338,9 +362,6 @@ func TestServiceAdminUpdateRefusals(t *testing.T) {
 			changes:  SettingsChanges{Categories: &CategoryChoice{Points: &PointsDraft{Podium: 5}}},
 			wantCode: apperr.CodeValidationFailed, wantStatus: http.StatusBadRequest, wantFields: "categories.points.criteria",
 		},
-		// Checked again in full: a challenge already crossfit no longer
-		// changes while it keeps that sport (README §2.1, SC-API-245).
-		{name: "a crossfit challenge, the sport kept", actor: adminActor(), crossfit: true, changes: SettingsChanges{Title: text("WOD"), Categories: &CategoryChoice{}}, wantCode: apperr.CodeValidationFailed, wantStatus: http.StatusBadRequest, wantFields: "reference_sport"},
 		{name: "title too short", actor: adminActor(), changes: SettingsChanges{Title: text("ab")}, wantCode: apperr.CodeValidationFailed, wantStatus: http.StatusBadRequest, wantFields: "title"},
 		{name: "unknown visibility", actor: adminActor(), changes: SettingsChanges{Visibility: text("unlisted")}, wantCode: apperr.CodeValidationFailed, wantStatus: http.StatusBadRequest, wantFields: "visibility"},
 	}
@@ -351,7 +372,7 @@ func TestServiceAdminUpdateRefusals(t *testing.T) {
 				repo.challenge = nil
 			}
 			if tt.crossfit {
-				repo.challenge.ReferenceSport = "crossfit"
+				repo.challenge = finishedCrossFit(t)
 			}
 			svc := NewService(repo, fakeProfiles{}, fakeCatalogue{factors: suggested()}, fakeStandings{}, clock.NewFake(now))
 			_, err := svc.AdminUpdate(t.Context(), tt.actor, "c1", tt.changes)

@@ -3434,7 +3434,8 @@ components:
           type: string
           description: |
             IANA time zone; the first local day stays the same day in it
-            unless `start_date` is given.
+            unless `start_date` is given. A CrossFit challenge keeps its own:
+            another is refused (400 `validation_failed` on `timezone`).
           example: America/Toronto
         start_date:
           type: string
@@ -3453,16 +3454,18 @@ components:
           description: |
             Replaces the optional categories as a whole, with their settings:
             a setting left out takes its default, as at creation (the
-            `min_session_minutes` of the points goes back to 20).
+            `min_session_minutes` of the points goes back to 20). A CrossFit
+            challenge has fixed categories: any chosen is refused (400
+            `validation_failed` on `categories`).
           allOf:
             - $ref: "#/components/schemas/CategoriesCreate"
         reference_sport:
           type: string
           description: |
             As at creation; a new one starts again from the suggested factors.
-            `crossfit` is refused (400 `validation_failed` on `reference_sport`)
-            until SC-API-275, and so is any change to a challenge that has it,
-            the challenge being checked again in full.
+            A challenge does not enter `crossfit` nor leave it (400
+            `validation_failed` on `reference_sport`); `crossfit` may be
+            sent again to a CrossFit challenge.
             Moving to a sport without distance is refused while the challenge
             keeps a category or a criterion that needs one (send `categories`
             without them).
