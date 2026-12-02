@@ -1284,6 +1284,71 @@ paths:
         "500":
           $ref: "#/components/responses/InternalError"
   /api/v1/challenges/{challengeId}/wods/{wodId}:
+    patch:
+      operationId: updateWod
+      summary: Change a WOD
+      description: |
+        Replaces every field of a WOD of a CrossFit challenge, as its creation
+        sets them: an omitted title is removed, the parts are matched by
+        position (README §2.5). Creators only, even after abandoning. Once a
+        part is scored, the day and the number of parts stay, and a scored
+        part changes its description only (Q9, Q10); once its week is locked,
+        nothing changes, with or without a score.
+      tags: [wods]
+      parameters:
+        - name: challengeId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: wodId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WODCreate"
+      responses:
+        "200":
+          description: The WOD as changed, with its parts in order.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WOD"
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          description: No such challenge for the user (`challenge_not_found`), or no such WOD in it (`wod_not_found`), as for its deletion.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "409":
+          description: The challenge already has another WOD that day (`wod_day_taken`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "422":
+          description: Not a CrossFit challenge (`not_crossfit_challenge`), the week of the WOD or of its new day is locked (`week_locked`), or a part is scored and the day or the number of parts changes (`wod_scored`), or the score type, time cap or unit of a scored part does (`wod_part_scored`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
     delete:
       operationId: deleteWod
       summary: Delete a WOD
@@ -3118,6 +3183,7 @@ components:
         - not_crossfit_challenge
         - wod_day_taken
         - wod_scored
+        - wod_part_scored
         - wod_not_found
         - wod_already_entered
         - wod_outside_challenge

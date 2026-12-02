@@ -140,6 +140,10 @@ func (unimplemented) OpenInvitation(context.Context, api.OpenInvitationRequestOb
 	return nil, errNotImplemented
 }
 
+func (unimplemented) UpdateWod(context.Context, api.UpdateWodRequestObject) (api.UpdateWodResponseObject, error) {
+	return nil, errNotImplemented
+}
+
 func (unimplemented) DeleteWod(context.Context, api.DeleteWodRequestObject) (api.DeleteWodResponseObject, error) {
 	return nil, errNotImplemented
 }
