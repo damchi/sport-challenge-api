@@ -52,6 +52,7 @@
       "Bash(gh issue view:*)",
       "Bash(gh issue list:*)",
       "Bash(gh pr create:*)",
+      "Bash(gh pr comment:*)",
       "Bash(gh issue create:*)",
       "Bash(gh project item-add:*)"
     ],
