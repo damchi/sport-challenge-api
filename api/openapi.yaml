@@ -5127,7 +5127,7 @@ components:
             (at the lock of its last week) and where the user is an active
             participant ranked in at least one category; null otherwise
             (`public`, upcoming or ongoing, results not frozen yet, abandoned
-            or excluded).
+            or excluded, a CrossFit challenge).
     BestResult:
       type: object
       required: [type, rank, ranked_count]

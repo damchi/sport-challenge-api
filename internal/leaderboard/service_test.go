@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -1279,28 +1280,49 @@ func TestWODChallenge(t *testing.T) {
 	}
 }
 
-// TestDecodeFrozenLeavesTheWODComputed: a challenge with a WOD category is
-// not read frozen until SC-API-309, its snapshots there or not; the others
-// are.
-func TestDecodeFrozenLeavesTheWODComputed(t *testing.T) {
-	payloads := map[string]json.RawMessage{
-		CategoryCumulativeTime: json.RawMessage(`{"entries": []}`),
-		CategoryAttendance:     json.RawMessage(`{"entries": []}`),
-		CategoryWOD:            json.RawMessage(`{"rankings": []}`),
+// TestFrozenCrossFit: once frozen, a CrossFit challenge serves its
+// attendance then its three WOD rankings as stored; an account deleted since
+// is left out and the others move up, their points unchanged (README §2.2).
+// Results gives the actor's division then the scratch, as Standings.
+func TestFrozenCrossFit(t *testing.T) {
+	c := twoWeeks(t)
+	c.Categories = []Category{{Type: CategoryAttendance}, {Type: CategoryWOD}}
+	line := func(user string, rank, value int) string {
+		return fmt.Sprintf(`{"user_id":%q,"rank":%d,"value":%d}`, user, rank, value)
 	}
-	for _, tt := range []struct {
-		types []string
-		want  bool
-	}{
-		{[]string{CategoryCumulativeTime}, true},
-		{[]string{CategoryAttendance, CategoryWOD}, false},
-	} {
-		cats := make([]Category, len(tt.types))
-		for i, typ := range tt.types {
-			cats[i] = Category{Type: typ}
+	snapshots := map[string]json.RawMessage{
+		CategoryAttendance: json.RawMessage(`{"entries":[` + line("gone", 1, 9) + `,` + line("b", 2, 5) + `,` + line("actor", 3, 4) + `]}`),
+		CategoryWOD: json.RawMessage(`{"rankings":[{"division":"men","entries":[]},` +
+			`{"division":"women","entries":[` + line("gone", 1, 25) + `,` + line("actor", 2, 18) + `]},` +
+			`{"division":"scratch","entries":[` + line("gone", 1, 25) + `,` + line("b", 2, 18) + `,` + line("actor", 2, 18) + `]}]}`),
+	}
+	repo := &fakeRepo{snapshots: snapshots, snapshotsOf: map[string]map[string]json.RawMessage{"c1": snapshots}, deleted: map[string]bool{"gone": true}}
+	svc := NewService(&fakeChallenges{c: c}, pseudos, repo, clock.NewFake(c.EndsAt.AddDate(0, 1, 0)), time.Hour)
+
+	board, err := svc.Get(t.Context(), auth.Actor{ID: "actor"}, "c1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, cat := range board.Categories {
+		for _, e := range cat.Entries {
+			got = append(got, fmt.Sprintf("%s/%s:%s#%d=%d", cat.Type, cat.Division, e.UserID, e.Rank, e.Value))
 		}
-		if _, ok, err := decodeFrozen(cats, payloads); err != nil || ok != tt.want {
-			t.Errorf("decodeFrozen(%v) = %v, %v, want %v", tt.types, ok, err, tt.want)
-		}
+	}
+	want := []string{"attendance/:b#1=5", "attendance/:actor#2=4", "wod/women:actor#1=18", "wod/scratch:b#1=18", "wod/scratch:actor#1=18"}
+	if !reflect.DeepEqual(got, want) || len(board.Categories) != 4 || repo.calls != 0 {
+		t.Fatalf("Get() = %v in %d rankings, %d activity reads; want %v in 4, none", got, len(board.Categories), repo.calls, want)
+	}
+
+	results, err := svc.Results(t.Context(), "actor", []Challenge{c})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got = nil
+	for _, p := range results["c1"] {
+		got = append(got, fmt.Sprintf("%s/%s#%d of %d", p.Type, p.Division, p.Entry.Rank, p.RankedCount))
+	}
+	if want := []string{"attendance/#2 of 2", "wod/women#1 of 1", "wod/scratch#1 of 2"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("Results() = %v, want %v", got, want)
 	}
 }
