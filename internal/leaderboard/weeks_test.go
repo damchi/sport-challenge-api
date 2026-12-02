@@ -53,6 +53,24 @@ func TestWeeks(t *testing.T) {
 	}
 }
 
+// TestWeeksOfACrossFitChallenge: the WOD points by ranking; d, gone after the lock of week 1, keeps it.
+func TestWeeksOfACrossFitChallenge(t *testing.T) {
+	c, repo, now := crossFit(t)
+	svc := NewService(&fakeChallenges{c: c}, pseudos, repo, clock.NewFake(now), 24*time.Hour)
+	got, err := svc.Weeks(t.Context(), auth.Actor{ID: "a"}, "c1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := Weeks{Current: 2, Locked: 1, WOD: map[string]map[string]map[int]int{
+		scoring.DivisionMen:    {"a": {1: 18, 2: 0}, "d": {1: 25}},
+		scoring.DivisionWomen:  {"b": {1: 25, 2: 0}},
+		scoring.RankingScratch: {"a": {1: 12, 2: 0}, "b": {1: 18, 2: 0}, "c": {1: 15, 2: 0}, "d": {1: 25}},
+	}}
+	if !reflect.DeepEqual(got, want) || repo.wodsCalls != 1 {
+		t.Fatalf("Weeks() = %+v (%d reads of the WODs), want %+v, one", got, repo.wodsCalls, want)
+	}
+}
+
 func TestWeeksOfAParticipantWhoLeft(t *testing.T) {
 	c, activities, at := pointsChallenge(t)
 	// b left during week 2: kept in week 1, locked by then.

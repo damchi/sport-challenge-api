@@ -3690,9 +3690,10 @@ components:
         points:
           type: array
           description: |
-            In the points category, each participant whose points of a week
-            change, by week then participant; empty without a points
-            category, and for the deletion or the restore of a challenge.
+            In the points category, or in each WOD ranking (`division`), each
+            participant whose points of a week change, by week then
+            participant; empty without either, and for the deletion or the
+            restore of a challenge.
           items:
             $ref: "#/components/schemas/AdminPointsChange"
         before:
@@ -3749,6 +3750,10 @@ components:
       properties:
         user:
           $ref: "#/components/schemas/AdminUserRef"
+        division:
+          type: string
+          enum: [men, women, scratch]
+          description: The WOD ranking, in a CrossFit challenge; absent in the points category.
         week_number:
           type: integer
           minimum: 1

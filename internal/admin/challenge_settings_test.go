@@ -194,7 +194,7 @@ func TestUpdateAdminChallenge(t *testing.T) {
 			Title: "Juin", Status: StatusOngoing, ReferenceSport: SportChange{Before: "run", After: "ride"},
 			Results:      ResultsReopened,
 			Weeks:        []WeekChange{{Number: 2, Locked: true}, {Number: 3}},
-			Points:       []PointsChange{{User: bob, Week: 3, Before: 4, After: 8, Provisional: true}},
+			Points:       []PointsChange{{User: bob, Week: 3, Before: 4, After: 8, Provisional: true}, {User: bob, Division: "scratch", Week: 3}},
 			ChallengeID:  id,
 			Eliminations: []EliminationChange{{User: bob, Before: &EliminationRow{User: bob, WeekNumber: 2, DistanceMeters: 6999, RequiredMeters: 7000}}},
 		}}, nil
@@ -230,8 +230,8 @@ func TestUpdateAdminChallenge(t *testing.T) {
 		t.Fatalf("preview %v, want its title, status, results, reference sport and weeks", p)
 	}
 	if pc := p["points"].([]any)[0].(map[string]any); pc["week_number"] != float64(3) || pc["before"] != float64(4) || pc["after"] != float64(8) || pc["provisional"] != true ||
-		pc["user"].(map[string]any)["id"] != bobID {
-		t.Fatalf("points change %v, want bob from 4 to 8 points in week 3, provisional", pc)
+		pc["user"].(map[string]any)["id"] != bobID || pc["division"] != nil || p["points"].([]any)[1].(map[string]any)["division"] != "scratch" {
+		t.Fatalf("points changes %v, want bob from 4 to 8 points in week 3, provisional, without a division, then in the scratch", p["points"])
 	}
 	change := p["eliminations"].([]any)[0].(map[string]any)
 	if change["after"] != nil || change["before"].(map[string]any)["week_number"] != float64(2) {

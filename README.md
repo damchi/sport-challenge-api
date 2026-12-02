@@ -308,7 +308,7 @@ Décisions du propriétaire du produit du 2026-11-23 (SC-API-152). Il n'y a pas 
   - **WODs** (Q11), à tout moment, avec motif, aperçu, recalcul et journal : supprimer un WOD supprime ses scores (les activités restent et comptent pour la Présence) ; changer le type de score d'une partie supprime ses scores ; passer de kg à lbs, ou l'inverse, les convertit ; l'aperçu montre qui perd des points avant de confirmer. Un WOD déjà saisi ne se déplace que dans sa semaine : ailleurs, ses scores ne seraient plus dans la même semaine que leurs séances ;
   - **scores** : ils se corrigent avec l'activité qui les porte, par les corrections d'activité ci-dessus, avec les règles d'une saisie (un WOD par jour et par défi, bornes, §2.5), sans le verrouillage des semaines ;
   - **division d'une participation** : l'admin la change ou la renseigne (compte sans division, Q16), défi en cours ou terminé compris, avec motif, aperçu, recalcul et journal (Q19) ; **division d'un compte** : par `PATCH /admin/users/{id}`, avec les règles de `PATCH /me` (Q20), sans toucher à ses participations ni recalculer de défi ;
-  - l'aperçu d'un défi CrossFit donne, pour chaque participant dont les points du WOD d'une semaine changent, sa division, la semaine, les points avant et après et s'ils sont provisoires, comme pour la catégorie Points.
+  - l'aperçu d'un défi CrossFit donne, pour chaque participant dont les points du WOD d'une semaine changent, le classement (sa division, puis le scratch : une ligne par classement qui change, ✅ décision du propriétaire du produit du 2026-12-01, SC-API-277), la semaine, les points avant et après et s'ils sont provisoires, comme pour la catégorie Points.
 
 **Recalcul et aperçu**
 
