@@ -109,7 +109,7 @@ func (f *fakeRepository) Scores(_ context.Context, _ []string, challengeID *stri
 	return f.scores, nil
 }
 
-func (f *fakeRepository) Update(ctx context.Context, _, id string, a Activity, decide func(context.Context, Activity) error) (Activity, error) {
+func (f *fakeRepository) Update(ctx context.Context, _, id string, a Activity, decide, attach func(context.Context, Activity) error) (Activity, error) {
 	current, err := f.find(ctx, id, decide)
 	if err != nil {
 		return Activity{}, fmt.Errorf("update activity %s: %w", id, err)
@@ -117,6 +117,9 @@ func (f *fakeRepository) Update(ctx context.Context, _, id string, a Activity, d
 	out := current
 	out.SportCode, out.SportLabel, out.StartedAt = a.SportCode, a.SportLabel, a.StartedAt
 	out.DurationSeconds, out.DistanceMeters, out.ElevationGainMeters = a.DurationSeconds, a.DistanceMeters, a.ElevationGainMeters
+	if err := attach(ctx, out); err != nil {
+		return Activity{}, fmt.Errorf("update activity %s: %w", id, err)
+	}
 	f.updated = &out
 	return out, nil
 }
@@ -245,7 +248,7 @@ func run(startedAt time.Time) Draft {
 func newService(t *testing.T, repo *fakeRepository, ps fakeParticipations) *Service {
 	t.Helper()
 	ps.t = t
-	return NewService(repo, fakeProfiles{complete: true}, catalogue, ps, nil, nil, clock.NewFake(recordNow))
+	return NewService(repo, fakeProfiles{complete: true}, catalogue, ps, nil, &recordedScores{}, clock.NewFake(recordNow))
 }
 
 func TestServiceRecord(t *testing.T) {

@@ -16,7 +16,7 @@ import (
 // repository is what the service needs from the storage.
 type repository interface {
 	Record(ctx context.Context, a Activity, decide func(ctx context.Context) error, attach func(ctx context.Context, stored Activity) error) (Activity, bool, error)
-	Update(ctx context.Context, actorID, id string, a Activity, decide func(ctx context.Context, current Activity) error) (Activity, error)
+	Update(ctx context.Context, actorID, id string, a Activity, decide func(ctx context.Context, current Activity) error, attach func(ctx context.Context, stored Activity) error) (Activity, error)
 	Delete(ctx context.Context, actorID, id string, at time.Time, decide func(ctx context.Context, current Activity) error) error
 	List(ctx context.Context, q ListQuery) ([]Activity, error)
 	Scores(ctx context.Context, ids []string, challengeID *string) ([]WODScore, error)
@@ -65,8 +65,9 @@ type Challenges interface {
 	AllActivitiesScope(ctx context.Context, actor auth.Actor, challengeID string) (Participation, map[string]Participation, error)
 }
 
-// WODs records the scores of an activity in the transaction of ctx, judge
-// getting their parts, nil when not found (module wod, RecordScores).
+// WODs replaces the scores of an activity with scores, possibly none, in the
+// transaction of ctx, judge getting their parts, nil when not found (module
+// wod, RecordScores).
 type WODs interface {
 	RecordScores(ctx context.Context, activityID, userID string, scores []Score, judge func(targets []*ScoreTarget) error) error
 }
@@ -157,7 +158,9 @@ func (s *Service) Record(ctx context.Context, actorID string, idempotencyKey *st
 // someone else, a deleted or a missing one gives 404 activity_not_found. It
 // is refused with 422 week_locked when the week of its current start, or of
 // the new one, is locked (IsLocked), checked in the
-// transaction of the write. The profile is not checked again: the activity
+// transaction of the write. Its WOD scores are always replaced there, those
+// left out removed, judged by ScoresRefusal on the activity as replaced: a
+// refusal changes nothing (Q13). The profile is not checked again: the activity
 // was recorded with a complete one. A badge won stays won (README §2.7,
 // V1.1).
 func (s *Service) Update(ctx context.Context, actorID, id string, draft Draft) (Recorded, error) {
@@ -181,6 +184,10 @@ func (s *Service) Update(ctx context.Context, actorID, id string, draft Draft) (
 		}
 		challenges = ps
 		return nil
+	}, func(ctx context.Context, stored Activity) error {
+		return s.wods.RecordScores(ctx, stored.ID, actorID, draft.Scores, func(targets []*ScoreTarget) error {
+			return ScoresRefusal(stored, targets, challenges)
+		})
 	})
 	if err != nil {
 		return Recorded{}, storageError(err)

@@ -23,6 +23,7 @@ type repository interface {
 	Update(ctx context.Context, w WOD, decide func(day string, parts []StoredPart) error) (WOD, error)
 	Targets(ctx context.Context, ids []string) ([]Target, error)
 	EnteredElsewhere(ctx context.Context, userID, activityID string, wodIDs, partIDs []string) (bool, error)
+	DeleteScores(ctx context.Context, activityID string) error
 	InsertScores(ctx context.Context, scores []StoredScore) error
 }
 
@@ -222,9 +223,11 @@ func (s *Service) window(c challenge.Challenge) (scoring.Window, error) {
 	return scoring.Window{Start: c.StartsAt, End: c.EndsAt, Location: loc, Now: s.clock.Now()}, nil
 }
 
-// RecordScores stores scores, entered for activity activityID of userID, in
-// the transaction of ctx (README §2.5), which already holds the week lock,
-// shared, and the activity; scores is never empty. A part targeted twice gives 400
+// RecordScores replaces the scores of activity activityID of userID with
+// scores, possibly none, in the transaction of ctx (README §2.5), which
+// already holds the week lock, shared, and the activity: those left out are
+// removed, their WODs not locked: a change of one that still sees them is only
+// refused (Q10). A part targeted twice gives 400
 // validation_failed on scores.<i>.part_id, the second. Then, in this order:
 // the parts are read with their WODs FOR SHARE (Repository.Targets), so that
 // none is deleted nor changed until the transaction ends; judge gets them,
@@ -233,11 +236,14 @@ func (s *Service) window(c challenge.Challenge) (scoring.Window, error) {
 // scores.<i>.<field>); another part of one of their WODs that userID scored
 // on another activity gives 422 wod_already_entered (Q3: a WOD on a single
 // activity), checked under the lock of its WOD and under the advisory lock
-// of the activities of userID, which activity.Repository.Record holds; then
-// they are inserted, a part userID already scored giving 409
-// score_already_entered. It checks no actor: only activity.Service.Record
-// calls it, for the author of the activity.
+// of the activities of userID, which activity.Repository holds; then
+// the former scores are deleted and the new ones inserted, a part userID
+// scored on another activity giving 409 score_already_entered. It checks no
+// actor: only activity.Service.Record and Update call it, for the author.
 func (s *Service) RecordScores(ctx context.Context, activityID, userID string, scores []ScoreEntry, judge func(targets []*Target) error) error {
+	if len(scores) == 0 {
+		return s.repo.DeleteScores(ctx, activityID)
+	}
 	ids := make([]string, len(scores))
 	for i, e := range scores {
 		if slices.Contains(ids[:i], e.PartID) {
@@ -277,6 +283,9 @@ func (s *Service) RecordScores(ctx context.Context, activityID, userID string, s
 	}
 	if elsewhere {
 		return apperr.New(apperr.CodeWODAlreadyEntered, nil)
+	}
+	if err := s.repo.DeleteScores(ctx, activityID); err != nil {
+		return fmt.Errorf("record scores: %w", err)
 	}
 	err = s.repo.InsertScores(ctx, rows)
 	if errors.Is(err, errScoreEntered) {
