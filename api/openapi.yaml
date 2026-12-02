@@ -5737,6 +5737,61 @@ components:
             of the next week, or was already locked when the user left a
             challenge (abandoned or excluded): it can no longer be changed nor
             deleted.
+        scores:
+          type: array
+          description: |
+            In the lists only, absent from the answers of the creation and of
+            the change: the WOD scores the activity carries, possibly none,
+            those of a deleted challenge left out. In the activities of a
+            participant in a challenge, only those of its own WODs.
+          items:
+            $ref: "#/components/schemas/WODScore"
+    WODScore:
+      type: object
+      required: [challenge_id, wod_id, day, part_id, rx, time_seconds, rounds, reps, calories, load, height_distance_meters]
+      additionalProperties: false
+      description: |
+        Score of a part of a WOD, with the values of `ScoreCreate`, each null
+        when not entered. To send it back as a `ScoreCreate`, leave out the
+        null ones, `challenge_id`, `wod_id` and `day`.
+      properties:
+        challenge_id:
+          type: string
+          format: uuid
+        wod_id:
+          type: string
+          format: uuid
+        day:
+          type: string
+          format: date
+          description: Local day of the WOD in its challenge.
+        part_id:
+          type: string
+          format: uuid
+        rx:
+          type: boolean
+          description: Done as prescribed (Rx); false is Scaled.
+        time_seconds:
+          type: integer
+          nullable: true
+        rounds:
+          type: integer
+          nullable: true
+        reps:
+          type: integer
+          nullable: true
+        calories:
+          type: integer
+          nullable: true
+        load:
+          type: number
+          format: double
+          nullable: true
+          description: In the `load_unit` of the part; in lbs, the load kept in grams rounded to 0.01 lbs.
+        height_distance_meters:
+          type: number
+          format: double
+          nullable: true
     ActivityContribution:
       type: object
       required: [challenge_id, challenge_title, distance_meters, duration_seconds]
@@ -5908,7 +5963,7 @@ components:
         An activity in the list of a challenge: the fields of `Activity`,
         `contributions` and `locked` read from this challenge only, plus its
         author.
-      required: [id, sport_code, sport_label, started_at, duration_seconds, distance_meters, elevation_gain_meters, source, speed_mps, pace_seconds_per_km, contributions, locked, user]
+      required: [id, sport_code, sport_label, started_at, duration_seconds, distance_meters, elevation_gain_meters, source, speed_mps, pace_seconds_per_km, contributions, locked, user, scores]
       additionalProperties: false
       properties:
         id:
@@ -5961,6 +6016,11 @@ components:
             when the week was already locked when they left.
         user:
           $ref: "#/components/schemas/LeaderboardUser"
+        scores:
+          type: array
+          description: The scores of the WODs of this challenge the activity carries, possibly none.
+          items:
+            $ref: "#/components/schemas/WODScore"
     ChallengeActivityPage:
       type: object
       required: [items, next_cursor]

@@ -11,6 +11,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
@@ -214,9 +215,12 @@ func TestUpdateActivityScores(t *testing.T) {
 			wods := &recordedScores{scores: []Score{{PartID: "before"}}}
 			repo := &fakeRepository{stored: map[string]Activity{activityID: storedRun(t)}}
 			svc := NewService(repo, fakeProfiles{}, catalogue, fakeParticipations{t: t}, nil, wods, clock.NewFake(recordNow))
-			rec, _ := serve(t, svc, http.MethodPatch, activityTarget, tt.body, nil)
+			rec, body := serve(t, svc, http.MethodPatch, activityTarget, tt.body, nil)
 			if rec.Code != http.StatusOK || !reflect.DeepEqual(wods.scores, tt.want) {
 				t.Errorf("got %d, scores %+v, want 200 and %+v", rec.Code, wods.scores, tt.want)
+			}
+			if _, present := body["scores"]; present {
+				t.Errorf("body %v, want no scores", body)
 			}
 		})
 	}
@@ -703,6 +707,43 @@ func TestListChallengeActivities(t *testing.T) {
 	want := map[string]any{"id": participant, "pseudo": pseudo, "first_name": nil, "last_name": nil, "avatar": nil}
 	if !reflect.DeepEqual(first["user"], want) {
 		t.Fatalf("user %v, want %v", first["user"], want)
+	}
+}
+
+// The three lists show the scores of each activity, an empty list without any
+// (SC-API-301); the creation and the change do not (TestCreateActivityScores,
+// TestUpdateActivityScores).
+func TestListsShowScores(t *testing.T) {
+	c1 := challengeOf(t, "8a0c2f4e-1b3d-4e5f-9a7b-6c8d0e2f4a6b")
+	const wodID = "2b8d4f6a-1c3e-4d5f-8a7b-9c0d1e2f3a4b"
+	load := 102.5
+	run := storedRun(t)
+	run.UserID = participant
+	bare := run
+	bare.ID = "5f1e7c1a-0000-4000-8000-000000000003"
+	repo := &fakeRepository{listing: []Activity{run, bare}, scores: []WODScore{{
+		ActivityID: activityID, ChallengeID: c1.ChallengeID, WODID: wodID, PartID: partID,
+		Day: time.Date(2026, 6, 9, 0, 0, 0, 0, time.UTC), Rx: true, Load: &load,
+	}}}
+	scope := fakeChallenges{scope: c1, members: map[string]Participation{participant: c1}}
+	pseudo := "lea"
+	profiles := fakeProfiles{names: map[string]Name{participant: {Pseudo: &pseudo}}}
+	svc := NewService(repo, profiles, catalogue, fakeParticipations{}, scope, nil, clock.NewFake(recordNow))
+	want := []any{map[string]any{
+		"challenge_id": c1.ChallengeID, "wod_id": wodID, "day": "2026-06-09", "part_id": partID, "rx": true, "load": 102.5,
+		"time_seconds": nil, "rounds": nil, "reps": nil, "calories": nil, "height_distance_meters": nil,
+	}}
+	for _, target := range []string{"/api/v1/me/activities", participantActivities, challengeActivities} {
+		rec, body := serve(t, svc, http.MethodGet, target, "", nil)
+		items, _ := body["items"].([]any)
+		if rec.Code != http.StatusOK || len(items) != 2 {
+			t.Fatalf("%s: status %d (%s), want 200 and two activities", target, rec.Code, rec.Body)
+		}
+		scored, _ := items[0].(map[string]any)
+		empty, _ := items[1].(map[string]any)
+		if !reflect.DeepEqual(scored["scores"], want) || !reflect.DeepEqual(empty["scores"], []any{}) {
+			t.Errorf("%s: scores %v and %v, want %v and []", target, scored["scores"], empty["scores"], want)
+		}
 	}
 }
 
