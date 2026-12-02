@@ -1,6 +1,7 @@
 package leaderboard
 
 import (
+	"encoding/json"
 	"fmt"
 	"reflect"
 	"strings"
@@ -109,6 +110,80 @@ func TestPartPageRefusals(t *testing.T) {
 	} {
 		if _, err := tt.svc.PartPage(t.Context(), actor, "c1", tt.wodID, tt.partID, tt.req); !isCode(err, tt.code, tt.fields) {
 			t.Errorf("%s: err = %v, want %s %s", tt.name, err, tt.code, tt.fields)
+		}
+	}
+}
+
+// TestFrozenPartPage: once frozen, a part of a WOD is read from the frozen
+// detail, never computed: an account deleted since is left out and the
+// others move up, their points unchanged (README §2.2); a line without a
+// score is not ranked; the scores go to the members alone (Q15).
+func TestFrozenPartPage(t *testing.T) {
+	c := twoWeeks(t)
+	c.Categories = []Category{{Type: CategoryAttendance}, {Type: CategoryWOD}}
+	c.ReadsActivities = true
+	// line is a line of the WOD (w before v, tied in p1) with, in week 1, part p1 of w1 at rank (no
+	// score at rank 0) and, in week 2, part p2 of w2 first.
+	line := func(user string, rank, points int) string {
+		score := "null"
+		if rank > 0 {
+			score = fmt.Sprintf(`{"rx":true,"time_seconds":%d}`, 100+10*rank)
+		}
+		return fmt.Sprintf(`{"user_id":%q,"rank":1,"value":0,"wod_weeks":[`+
+			`{"week":1,"points":%[2]d,"parts":[{"wod_id":"w1","part_id":"p1","rank":%[3]d,"points":%[2]d,"score":%[4]s}]},`+
+			`{"week":2,"points":25,"parts":[{"wod_id":"w2","part_id":"p2","rank":1,"points":25,"score":{"rx":false,"value":9}}]}]}`, user, points, rank, score)
+	}
+	ranking := func(division string, lines ...string) string {
+		return fmt.Sprintf(`{"division":%q,"entries":[%s]}`, division, strings.Join(lines, ","))
+	}
+	frozenAt := c.EndsAt.Add(7 * time.Hour)
+	repo := &fakeRepo{frozenAt: frozenAt, deleted: map[string]bool{"gone": true}, snapshots: map[string]json.RawMessage{
+		CategoryAttendance: json.RawMessage(`{"entries":[]}`),
+		CategoryWOD: json.RawMessage(`{"rankings":[` +
+			ranking(scoring.DivisionMen, line("m", 1, 25), line("none", 0, 0)) + `,` +
+			ranking(scoring.DivisionWomen, line("gone", 1, 25), line("w", 2, 18), line("v", 2, 18), line("u", 4, 12)) + `,` +
+			ranking(scoring.RankingScratch, line("gone", 1, 25), line("w", 2, 18), line("v", 2, 18), line("u", 4, 12), line("m", 5, 10), line("none", 0, 0)) + `]}`),
+	}}
+	challenges := &fakeChallenges{c: c}
+	svc := NewService(challenges, pseudos, repo, clock.NewFake(c.EndsAt.AddDate(0, 1, 0)), time.Hour)
+
+	got, err := svc.PartPage(t.Context(), auth.Actor{ID: "w"}, "c1", "w1", "p1", PageRequest{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"men m:1:25:110", "women v:1:18:120 w:1:18:120 u:3:12:140", "scratch v:1:18:120 w:1:18:120 u:3:12:140 m:4:10:150"}
+	if len(got.Categories) != len(want) || !got.ComputedAt.Equal(frozenAt) || repo.calls != 0 {
+		t.Fatalf("%d rankings at %v, %d activity reads; want %d at %v, none", len(got.Categories), got.ComputedAt, repo.calls, len(want), frozenAt)
+	}
+	for i, cat := range got.Categories {
+		if line := cat.Division + " " + partLines(cat.Entries); line != want[i] || cat.RankedCount != len(cat.Entries) {
+			t.Errorf("ranking %d = %q (%d ranked), want %q", i, line, cat.RankedCount, want[i])
+		}
+	}
+	if m := got.Categories[2].Entries[3]; m.Score.Division != scoring.DivisionMen || !m.Score.Rx || m.UserID != "m" {
+		t.Errorf("m's scratch line %+v, want their score, of the men", m)
+	}
+	if me := got.Categories[1].Me; me == nil || me.Rank != 1 {
+		t.Errorf("w's line in the women's = %+v, want first", me)
+	}
+
+	// The other part, in week 2, from the same detail.
+	other, err := svc.PartPage(t.Context(), auth.Actor{ID: "w"}, "c1", "w2", "p2", PageRequest{Division: scoring.DivisionMen})
+	if err != nil || len(other.Categories) != 1 || len(other.Categories[0].Entries) != 2 || other.Categories[0].Entries[1].Score.Value != 9 {
+		t.Errorf("part p2 of the men = %+v, %v; want m and none first with 9", other, err)
+	}
+
+	// A reader who is not a member: the ranks and the points alone.
+	challenges.c.ReadsActivities = false
+	hidden, err := svc.PartPage(t.Context(), auth.Actor{ID: "x"}, "c1", "w1", "p1", PageRequest{Division: scoring.RankingScratch})
+	if err != nil || partLines(hidden.Categories[0].Entries) != "v:1:18:- w:1:18:- u:3:12:- m:4:10:-" {
+		t.Errorf("non member: %+v, %v; want no score", hidden, err)
+	}
+
+	// A part the frozen detail does not have is not found, even when computing it would find it.
+	for _, part := range [][2]string{{"w1", "p2"}, {"w9", "p1"}} {
+		if _, err := svc.PartPage(t.Context(), auth.Actor{ID: "w"}, "c1", part[0], part[1], PageRequest{}); !isCode(err, apperr.CodeNotFound, "") || repo.calls != 0 {
+			t.Errorf("part %v: err = %v, %d activity reads; want 404 not_found, none", part, err, repo.calls)
 		}
 	}
 }
