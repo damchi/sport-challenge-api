@@ -198,7 +198,9 @@ type Summary struct {
 }
 
 // Standing is where a participant stands in a challenge during its weeks:
-// the current week, and their line in each category, in category order.
+// the current week, and their line in each category, in category order. The
+// WOD category has one line per ranking (their division, then the scratch),
+// so Rankings is not indexed as the categories are.
 type Standing struct {
 	Week       int
 	WeekEndsAt time.Time
@@ -207,9 +209,11 @@ type Standing struct {
 
 // Ranking is the line of a participant in a category: their rank, how many
 // are ranked, the live situation in the elimination category and the
-// provisional points in the points category (nil in the others).
+// provisional points in the points and WOD categories (nil in the others).
+// Division names a ranking of the WOD category, empty in the others.
 type Ranking struct {
 	Type        string
+	Division    string
 	Rank        int
 	RankedCount int
 	Progress    *scoring.Progress

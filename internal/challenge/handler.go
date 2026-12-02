@@ -238,6 +238,10 @@ func toMyWeek(st Standing) *api.MyWeek {
 		if r.Progress != nil {
 			out.Rankings[i].Elimination = toProgress(*r.Progress)
 		}
+		if r.Division != "" {
+			division := api.MyRankingDivision(r.Division)
+			out.Rankings[i].Division = &division
+		}
 	}
 	return out
 }

@@ -401,6 +401,9 @@ func TestListChallengesMyWeek(t *testing.T) {
 		}},
 		{Type: CategoryPoints, Rank: 2, RankedCount: 7, Provisional: &provisional},
 		{Type: CategoryElevation, Rank: 4, RankedCount: 7},
+		{Type: CategoryAttendance, Rank: 6, RankedCount: 7},
+		{Type: CategoryWOD, Division: scoring.DivisionWomen, Rank: 1, RankedCount: 3, Provisional: &provisional},
+		{Type: CategoryWOD, Division: scoring.RankingScratch, Rank: 2, RankedCount: 7, Provisional: &provisional},
 	}}}}
 	svc := NewService(repo, fakeProfiles{}, fakeCatalogue{}, standings, clock.NewFake(now))
 
@@ -416,11 +419,14 @@ func TestListChallengesMyWeek(t *testing.T) {
 	}
 	got, _ := json.Marshal(first["my_week"])
 	want := `{"rankings":[` +
-		`{"elimination":null,"provisional_points":null,"rank":1,"ranked_count":7,"type":"cumulative_time"},` +
-		`{"elimination":null,"provisional_points":null,"rank":5,"ranked_count":7,"type":"cumulative_distance"},` +
-		`{"elimination":{"distance_meters":6000,"eliminated_week":null,"minimum_meters":7000,"status":"at_risk","week_ends_at":"` + weekEnd.UTC().Format(time.RFC3339) + `"},"provisional_points":null,"rank":3,"ranked_count":7,"type":"elimination"},` +
-		`{"elimination":null,"provisional_points":12,"rank":2,"ranked_count":7,"type":"points"},` +
-		`{"elimination":null,"provisional_points":null,"rank":4,"ranked_count":7,"type":"cumulative_elevation"}` +
+		`{"division":null,"elimination":null,"provisional_points":null,"rank":1,"ranked_count":7,"type":"cumulative_time"},` +
+		`{"division":null,"elimination":null,"provisional_points":null,"rank":5,"ranked_count":7,"type":"cumulative_distance"},` +
+		`{"division":null,"elimination":{"distance_meters":6000,"eliminated_week":null,"minimum_meters":7000,"status":"at_risk","week_ends_at":"` + weekEnd.UTC().Format(time.RFC3339) + `"},"provisional_points":null,"rank":3,"ranked_count":7,"type":"elimination"},` +
+		`{"division":null,"elimination":null,"provisional_points":12,"rank":2,"ranked_count":7,"type":"points"},` +
+		`{"division":null,"elimination":null,"provisional_points":null,"rank":4,"ranked_count":7,"type":"cumulative_elevation"},` +
+		`{"division":null,"elimination":null,"provisional_points":null,"rank":6,"ranked_count":7,"type":"attendance"},` +
+		`{"division":"women","elimination":null,"provisional_points":12,"rank":1,"ranked_count":3,"type":"wod"},` +
+		`{"division":"scratch","elimination":null,"provisional_points":12,"rank":2,"ranked_count":7,"type":"wod"}` +
 		`],"week":2,"week_ends_at":"` + weekEnd.UTC().Format(time.RFC3339) + `"}`
 	if string(got) != want {
 		t.Fatalf("my_week\n%s\nwant\n%s", got, want)
