@@ -1872,6 +1872,8 @@ func TestServiceListBestResult(t *testing.T) {
 		finished("not frozen", &active),
 		finished("abandoned", &abandoned),
 		finished("creator only", nil),
+		// A CrossFit challenge has none (README §2.3): its results not asked.
+		{ID: "crossfit", ReferenceSport: crossFitSport, Timezone: "America/Toronto", MyStatus: &active, StartsAt: now.Add(-28 * day), EndsAt: now.Add(-day)},
 		{ID: "ongoing", MyStatus: &active, StartsAt: now.Add(-day), EndsAt: now.Add(13 * day)},
 	}
 	cats := []Category{{Type: CategoryCumulativeTime, Position: 1}, {Type: CategoryCumulativeDistance, Position: 2}, {Type: CategoryPoints, Position: 4}}
@@ -1891,6 +1893,7 @@ func TestServiceListBestResult(t *testing.T) {
 		"unranked": {{Type: CategoryCumulativeTime, RankedCount: 8}},
 		// Would be served if asked: an abandoned participant is not.
 		"abandoned": {{Type: CategoryCumulativeTime, Rank: 1, RankedCount: 8}},
+		"crossfit":  {{Type: CategoryAttendance, Rank: 1, RankedCount: 8}},
 	}}
 
 	page, err := NewService(repo, fakeProfiles{}, fakeCatalogue{}, standings, clock.NewFake(now)).List(t.Context(), actor, ScopeMine, "", 20, nil)

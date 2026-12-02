@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -1135,6 +1136,11 @@ func TestResults(t *testing.T) {
 				CategoryElimination: json.RawMessage(`{"entries":[{"user_id":"b","rank":1,"value":22000},` +
 					`{"user_id":"actor","rank":2,"value":5000,"eliminated_week":2},{"user_id":"c","rank":0,"abandoned":true}]}`),
 			},
+			// A CrossFit challenge has no best result (README §2.3).
+			"crossfit": {
+				CategoryAttendance: json.RawMessage(`{"entries":[{"user_id":"actor","rank":1,"value":9}]}`),
+				CategoryWOD:        json.RawMessage(`{"rankings":[{"division":"scratch","entries":[{"user_id":"actor","rank":1,"value":25}]}]}`),
+			},
 			// The elimination snapshot is missing: not all frozen.
 			"partial": {
 				CategoryCumulativeTime: json.RawMessage(`{"entries":[{"user_id":"actor","rank":1,"value":100}]}`),
@@ -1145,6 +1151,7 @@ func TestResults(t *testing.T) {
 	svc := NewService(&fakeChallenges{}, fakeProfiles{}, repo, clock.NewFake(time.Time{}), 24*time.Hour)
 	got, err := svc.Results(t.Context(), "actor", []Challenge{
 		{ID: "done", Categories: cat(CategoryCumulativeTime, CategoryElimination)},
+		{ID: "crossfit", Categories: cat(CategoryAttendance, CategoryWOD)},
 		{ID: "partial", Categories: cat(CategoryCumulativeTime, CategoryElimination)},
 		{ID: "pending", Categories: cat(CategoryCumulativeTime)},
 	})
@@ -1161,7 +1168,7 @@ func TestResults(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("Results() = %+v, want %+v", got, want)
 	}
-	if repo.snapshotsOfCalls != 1 || repo.deletedCalls != 1 || !reflect.DeepEqual(repo.snapshotsOfAsked, []string{"done", "partial", "pending"}) {
+	if repo.snapshotsOfCalls != 1 || repo.deletedCalls != 1 || !reflect.DeepEqual(repo.snapshotsOfAsked, []string{"done", "crossfit", "partial", "pending"}) {
 		t.Fatalf("%d snapshot reads of %v and %d account reads, want one of each for every challenge",
 			repo.snapshotsOfCalls, repo.snapshotsOfAsked, repo.deletedCalls)
 	}
@@ -1279,28 +1286,41 @@ func TestWODChallenge(t *testing.T) {
 	}
 }
 
-// TestDecodeFrozenLeavesTheWODComputed: a challenge with a WOD category is
-// not read frozen until SC-API-309, its snapshots there or not; the others
-// are.
-func TestDecodeFrozenLeavesTheWODComputed(t *testing.T) {
-	payloads := map[string]json.RawMessage{
-		CategoryCumulativeTime: json.RawMessage(`{"entries": []}`),
-		CategoryAttendance:     json.RawMessage(`{"entries": []}`),
-		CategoryWOD:            json.RawMessage(`{"rankings": []}`),
+// TestFrozenCrossFit: once frozen, a CrossFit challenge serves its
+// attendance then its three WOD rankings as stored; an account deleted since
+// is left out and the others move up, their points unchanged (README §2.2).
+func TestFrozenCrossFit(t *testing.T) {
+	c := twoWeeks(t)
+	c.Categories = []Category{{Type: CategoryAttendance}, {Type: CategoryWOD}}
+	line := func(user string, rank, value int) string {
+		return fmt.Sprintf(`{"user_id":%q,"rank":%d,"value":%d}`, user, rank, value)
 	}
-	for _, tt := range []struct {
-		types []string
-		want  bool
-	}{
-		{[]string{CategoryCumulativeTime}, true},
-		{[]string{CategoryAttendance, CategoryWOD}, false},
-	} {
-		cats := make([]Category, len(tt.types))
-		for i, typ := range tt.types {
-			cats[i] = Category{Type: typ}
+	snapshots := map[string]json.RawMessage{
+		CategoryAttendance: json.RawMessage(`{"entries":[` + line("gone", 1, 9) + `,` + line("b", 2, 5) + `,` + line("actor", 3, 4) + `]}`),
+		CategoryWOD: json.RawMessage(`{"rankings":[{"division":"men","entries":[]},` +
+			`{"division":"women","entries":[` + line("gone", 1, 25) + `,` + line("actor", 2, 18) + `]},` +
+			`{"division":"scratch","entries":[` + line("gone", 1, 25) + `,` + line("b", 2, 18) + `,` + line("actor", 2, 18) + `]}]}`),
+	}
+	repo := &fakeRepo{snapshots: snapshots, deleted: map[string]bool{"gone": true}}
+	svc := NewService(&fakeChallenges{c: c}, pseudos, repo, clock.NewFake(c.EndsAt.AddDate(0, 1, 0)), time.Hour)
+
+	board, err := svc.Get(t.Context(), auth.Actor{ID: "actor"}, "c1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, cat := range board.Categories {
+		for _, e := range cat.Entries {
+			got = append(got, fmt.Sprintf("%s/%s:%s#%d=%d", cat.Type, cat.Division, e.UserID, e.Rank, e.Value))
 		}
-		if _, ok, err := decodeFrozen(cats, payloads); err != nil || ok != tt.want {
-			t.Errorf("decodeFrozen(%v) = %v, %v, want %v", tt.types, ok, err, tt.want)
-		}
+	}
+	want := []string{"attendance/:b#1=5", "attendance/:actor#2=4", "wod/women:actor#1=18", "wod/scratch:b#1=18", "wod/scratch:actor#1=18"}
+	if !reflect.DeepEqual(got, want) || len(board.Categories) != 4 || repo.calls != 0 {
+		t.Fatalf("Get() = %v in %d rankings, %d activity reads; want %v in 4, none", got, len(board.Categories), repo.calls, want)
+	}
+	// A WOD frozen without its rankings is computed rather than lost.
+	empty := map[string]json.RawMessage{CategoryAttendance: snapshots[CategoryAttendance], CategoryWOD: json.RawMessage(`{"rankings":[]}`)}
+	if _, ok, err := decodeFrozen(c.Categories, empty); ok || err != nil {
+		t.Fatalf("decodeFrozen() of a WOD without rankings = %v, %v; want not frozen", ok, err)
 	}
 }

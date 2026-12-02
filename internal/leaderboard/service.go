@@ -358,18 +358,25 @@ func (s *Service) scorerOf(cat Category) (scoring.Scorer, error) {
 	}
 }
 
-// frozenRanking is the ranking of a category as the worker stored it.
+// frozenRanking is the ranking of a category as the worker stored it; the
+// WOD category has its three rankings instead, men, women then scratch.
 type frozenRanking struct {
-	Entries []struct {
-		UserID         string `json:"user_id"`
-		Rank           int    `json:"rank"`
-		Value          int    `json:"value"`
-		Abandoned      bool   `json:"abandoned"`
-		EliminatedWeek int    `json:"eliminated_week"`
-		// Weeks is the breakdown of the points category; nil in the other
-		// categories, and in results frozen before it was stored.
-		Weeks *[]frozenWeek `json:"weeks"`
-	} `json:"entries"`
+	Entries  []frozenEntry `json:"entries"`
+	Rankings []struct {
+		Division string        `json:"division"`
+		Entries  []frozenEntry `json:"entries"`
+	} `json:"rankings"`
+}
+
+type frozenEntry struct {
+	UserID         string `json:"user_id"`
+	Rank           int    `json:"rank"`
+	Value          int    `json:"value"`
+	Abandoned      bool   `json:"abandoned"`
+	EliminatedWeek int    `json:"eliminated_week"`
+	// Weeks is the breakdown of the points category; nil in the other
+	// categories, and in results frozen before it was stored.
+	Weeks *[]frozenWeek `json:"weeks"`
 }
 
 // frozenWeek is a week of the frozen breakdown of the points category.
@@ -414,14 +421,12 @@ func (s *Service) frozen(ctx context.Context, c Challenge) (Leaderboard, bool, e
 		return Leaderboard{}, false, fmt.Errorf("read names: %w", err)
 	}
 
-	board := Leaderboard{ComputedAt: createdAt, Categories: make([]CategoryRanking, len(c.Categories))}
+	board := Leaderboard{ComputedAt: createdAt, Categories: make([]CategoryRanking, 0, len(c.Categories)+2)}
 	for i, cat := range c.Categories {
-		entries := thaw(cat.Type, rankings[i], deleted)
-		ranked := make([]Ranked, len(entries))
-		for j, e := range entries {
-			ranked[j] = Ranked{Entry: e, Name: names[e.UserID]}
+		for _, r := range split(cat.Type, rankings[i]) {
+			entries := thaw(cat.Type, r.Entries, deleted)
+			board.Categories = append(board.Categories, CategoryRanking{Type: cat.Type, Division: r.Division, RankedCount: rankedCount(entries), Entries: named(entries, names)})
 		}
-		board.Categories[i] = CategoryRanking{Type: cat.Type, RankedCount: rankedCount(entries), Entries: ranked}
 	}
 	return board, true, nil
 }
@@ -431,7 +436,8 @@ func (s *Service) frozen(ctx context.Context, c Challenge) (Leaderboard, bool, e
 // challenge is over, deleted accounts left out and the participants after
 // them moving up. A line where actorID is not in the frozen ranking has a
 // zero entry (no rank). A challenge whose results are not all frozen yet is
-// left out. However many, the challenges are read in two queries.
+// left out, and so is a CrossFit one, which has no best result (README
+// §2.3). However many, the challenges are read in two queries.
 func (s *Service) Results(ctx context.Context, actorID string, challenges []Challenge) (map[string][]Place, error) {
 	out := make(map[string][]Place, len(challenges))
 	if len(challenges) == 0 {
@@ -452,7 +458,7 @@ func (s *Service) Results(ctx context.Context, actorID string, challenges []Chal
 		if err != nil {
 			return nil, err
 		}
-		if ok {
+		if ok && !slices.ContainsFunc(c.Categories, func(cat Category) bool { return cat.Type == CategoryWOD }) {
 			frozenOf[c.ID] = rankings
 			users = frozenUsers(users, rankings)
 		}
@@ -471,7 +477,7 @@ func (s *Service) Results(ctx context.Context, actorID string, challenges []Chal
 		}
 		places := make([]Place, len(c.Categories))
 		for i, cat := range c.Categories {
-			places[i] = placeOf(cat.Type, thaw(cat.Type, rankings[i], deleted), actorID)
+			places[i] = placeOf(cat.Type, thaw(cat.Type, rankings[i].Entries, deleted), actorID)
 		}
 		out[c.ID] = places
 	}
@@ -480,11 +486,9 @@ func (s *Service) Results(ctx context.Context, actorID string, challenges []Chal
 
 // decodeFrozen decodes the frozen ranking of each of categories, in their
 // order, from payloads by category type, and reports false when one is not
-// there yet, or when there is no category. The frozen WOD category is not
-// read yet (SC-API-309): its challenge is computed, the same but after an
-// account deleted since the freeze, whose scores no longer rank the others.
+// there yet, or when there is no category.
 func decodeFrozen(categories []Category, payloads map[string]json.RawMessage) ([]frozenRanking, bool, error) {
-	if len(categories) == 0 || slices.ContainsFunc(categories, func(cat Category) bool { return cat.Type == CategoryWOD }) {
+	if len(categories) == 0 {
 		return nil, false, nil
 	}
 	rankings := make([]frozenRanking, len(categories))
@@ -495,6 +499,10 @@ func decodeFrozen(categories []Category, payloads map[string]json.RawMessage) ([
 		}
 		if err := json.Unmarshal(payload, &rankings[i]); err != nil {
 			return nil, false, fmt.Errorf("decode snapshot of category %s: %w", cat.Type, err)
+		}
+		// A WOD frozen without its rankings is computed rather than lost.
+		if cat.Type == CategoryWOD && len(rankings[i].Rankings) == 0 {
+			return nil, false, nil
 		}
 	}
 	return rankings, true, nil
@@ -508,23 +516,50 @@ func frozenUsers(ids []string, rankings []frozenRanking) []string {
 		seen[id] = true
 	}
 	for _, r := range rankings {
-		for _, e := range r.Entries {
-			if !seen[e.UserID] {
-				seen[e.UserID] = true
-				ids = append(ids, e.UserID)
+		lists := [][]frozenEntry{r.Entries}
+		for _, d := range r.Rankings {
+			lists = append(lists, d.Entries)
+		}
+		for _, entries := range lists {
+			for _, e := range entries {
+				if !seen[e.UserID] {
+					seen[e.UserID] = true
+					ids = append(ids, e.UserID)
+				}
 			}
 		}
 	}
 	return ids
 }
 
-// thaw returns the entries of the frozen ranking r of a category of type
+// frozenDivision is a frozen ranking of a category: its only one, without
+// division, or one of the three of the WOD.
+type frozenDivision struct {
+	Division string
+	Entries  []frozenEntry
+}
+
+// split gives the frozen rankings of a category of type categoryType, in
+// order.
+func split(categoryType string, r frozenRanking) []frozenDivision {
+	if categoryType != CategoryWOD {
+		return []frozenDivision{{Entries: r.Entries}}
+	}
+	out := make([]frozenDivision, len(r.Rankings))
+	for i, d := range r.Rankings {
+		out[i] = frozenDivision{Division: d.Division, Entries: d.Entries}
+	}
+	return out
+}
+
+// thaw returns the frozen entries of a ranking of a category of type
 // categoryType without the deleted accounts: the ranks are given again, in
-// the frozen order, and equal ones still share a rank (1, 1, 3).
-func thaw(categoryType string, r frozenRanking, deleted map[string]bool) []scoring.Entry {
-	entries := make([]scoring.Entry, 0, len(r.Entries))
+// the frozen order, and equal ones still share a rank (1, 1, 3); the values
+// stay as frozen.
+func thaw(categoryType string, frozen []frozenEntry, deleted map[string]bool) []scoring.Entry {
+	entries := make([]scoring.Entry, 0, len(frozen))
 	var frozenRank, rank int
-	for _, e := range r.Entries {
+	for _, e := range frozen {
 		if deleted[e.UserID] {
 			continue
 		}

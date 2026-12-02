@@ -1068,6 +1068,17 @@ func TestChallengeWithCrossFit(t *testing.T) {
 		t.Fatalf("second run: result = %+v, err = %v, want nothing", got, err)
 	}
 
+	// The leaderboard reads them frozen, at the instant of the freeze.
+	ch := leaderboard.Challenge{
+		ID: id, Timezone: "America/Toronto", StartsAt: start.UTC(), EndsAt: start.AddDate(0, 0, 14).UTC(),
+		Categories: []leaderboard.Category{{Type: leaderboard.CategoryAttendance}, {Type: leaderboard.CategoryWOD}},
+	}
+	board := leaderboard.NewService(staticChallenge{ch}, noProfiles{}, leaderboard.NewRepository(gdb), clock.NewFake(lock.Add(time.Hour)), time.Hour)
+	page, err := board.Page(t.Context(), auth.Actor{ID: w}, id, leaderboard.PageRequest{Category: leaderboard.CategoryWOD, Division: scoring.DivisionWomen})
+	if err != nil || !page.ComputedAt.Equal(lock) || len(page.Categories) != 1 || page.Categories[0].Me == nil || page.Categories[0].Me.Rank != 1 {
+		t.Fatalf("women's WOD page = %+v, %v; want w first, frozen at %s", page, err, lock)
+	}
+
 	s.exec(`UPDATE result_snapshot SET payload = '{"rankings": []}' WHERE challenge_id = $1 AND category_type = 'wod'`, id)
 	err = db.InTx(t.Context(), gdb, func(ctx context.Context) error {
 		if err := db.LockWeeks(db.Conn(ctx, gdb)); err != nil {
