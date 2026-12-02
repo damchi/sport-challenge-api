@@ -1573,7 +1573,10 @@ paths:
             (`wod_other_week`), or for a part of a
             WOD the user already entered on another activity: a WOD is
             entered once, all its parts on one activity
-            (`wod_already_entered`).
+            (`wod_already_entered`), or the activity would carry a second WOD
+            of a challenge that day: one WOD a day in each challenge, the
+            local day of the challenge the activity starts on
+            (`wod_day_already_entered`).
           content:
             application/json:
               schema:
@@ -1645,7 +1648,7 @@ paths:
             when the user left a challenge (`week_locked`), or a score may
             not be carried by the activity as replaced, as at the creation
             (`scores_not_allowed`, `wod_part_unavailable`, `wod_other_week`,
-            `wod_already_entered`).
+            `wod_already_entered`, `wod_day_already_entered`).
           content:
             application/json:
               schema:
@@ -3210,6 +3213,7 @@ components:
         - wod_part_scored
         - wod_not_found
         - wod_already_entered
+        - wod_day_already_entered
         - scores_not_allowed
         - wod_part_unavailable
         - wod_other_week

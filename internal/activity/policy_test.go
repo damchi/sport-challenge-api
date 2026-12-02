@@ -392,3 +392,40 @@ func TestScoresRefusal(t *testing.T) {
 		})
 	}
 }
+
+// One WOD a day in each challenge, the local day there its activity starts on
+// (README §2.5, Q3), carried being the WODs of the author's other activities.
+func TestWODDayRefusal(t *testing.T) {
+	inToronto, utc := participation(t, [3]int{2026, 3, 2}, 3), participation(t, [3]int{2026, 3, 2}, 3)
+	inToronto.ChallengeID, utc.ChallengeID, utc.Location = "toronto", "utc", time.UTC
+	both := []Participation{inToronto, utc}
+	target := func(challengeID, day string) *ScoreTarget { return &ScoreTarget{ChallengeID: challengeID, Day: day} }
+	carried := func(challengeID, day string, startedAt time.Time) CarriedWOD {
+		return CarriedWOD{ChallengeID: challengeID, Day: day, StartedAt: startedAt}
+	}
+	evening := toronto(t, 2026, 3, 3, 19)
+	for _, tt := range []struct {
+		name    string
+		at      time.Time
+		targets []*ScoreTarget
+		carried []CarriedWOD
+		refused bool
+	}{
+		{name: "another WOD the same day", at: evening, targets: []*ScoreTarget{target("toronto", "2026-03-03")}, carried: []CarriedWOD{carried("toronto", "2026-03-02", toronto(t, 2026, 3, 3, 18))}, refused: true},
+		{name: "the same WOD, refused elsewhere (Q3)", at: evening, targets: []*ScoreTarget{target("toronto", "2026-03-02")}, carried: []CarriedWOD{carried("toronto", "2026-03-02", toronto(t, 2026, 3, 3, 18))}},
+		{name: "the next day", at: toronto(t, 2026, 3, 4, 7), targets: []*ScoreTarget{target("toronto", "2026-03-03")}, carried: []CarriedWOD{carried("toronto", "2026-03-02", evening)}},
+		{name: "23:30 then 0:30, two local days", at: toronto(t, 2026, 3, 4, 0).Add(30 * time.Minute), targets: []*ScoreTarget{target("toronto", "2026-03-03")}, carried: []CarriedWOD{carried("toronto", "2026-03-02", toronto(t, 2026, 3, 3, 23).Add(30*time.Minute))}},
+		{name: "one UTC day, two local days", at: toronto(t, 2026, 3, 4, 0), targets: []*ScoreTarget{target("toronto", "2026-03-04")}, carried: []CarriedWOD{carried("toronto", "2026-03-02", toronto(t, 2026, 3, 3, 23))}},
+		{name: "the same instants, one day in UTC", at: toronto(t, 2026, 3, 4, 0), targets: []*ScoreTarget{target("utc", "2026-03-04")}, carried: []CarriedWOD{carried("utc", "2026-03-02", toronto(t, 2026, 3, 3, 23))}, refused: true},
+		{name: "both 1:30 of the 25 h day", at: time.Date(2026, 11, 1, 6, 30, 0, 0, time.UTC), targets: []*ScoreTarget{target("toronto", "2026-11-01")}, carried: []CarriedWOD{carried("toronto", "2026-10-31", time.Date(2026, 11, 1, 5, 30, 0, 0, time.UTC))}, refused: true},
+		{name: "two WODs of a challenge on one activity", at: evening, targets: []*ScoreTarget{target("toronto", "2026-03-02"), target("toronto", "2026-03-03")}, refused: true},
+		{name: "two parts of a WOD and another challenge", at: evening, targets: []*ScoreTarget{target("toronto", "2026-03-02"), target("toronto", "2026-03-02"), target("utc", "2026-03-03")}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			err := WODDayRefusal(Activity{SportCode: "crossfit", StartedAt: tt.at}, tt.targets, both, tt.carried)
+			if refused := errors.Is(err, apperr.New(apperr.CodeWODDayAlreadyEntered, nil)); refused != tt.refused || (err != nil && !refused) {
+				t.Errorf("WODDayRefusal() = %v, refused %t", err, tt.refused)
+			}
+		})
+	}
+}

@@ -109,6 +109,10 @@ func (f *fakeRepository) Scores(_ context.Context, _ []string, challengeID *stri
 	return f.scores, nil
 }
 
+func (f *fakeRepository) CarriedWODs(context.Context, Activity) ([]CarriedWOD, error) {
+	return nil, nil
+}
+
 func (f *fakeRepository) Update(ctx context.Context, _, id string, a Activity, decide, attach func(context.Context, Activity) error) (Activity, error) {
 	current, err := f.find(ctx, id, decide)
 	if err != nil {
