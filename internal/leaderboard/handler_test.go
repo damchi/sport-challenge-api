@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -495,6 +496,74 @@ func TestGetLeaderboardWOD(t *testing.T) {
 	whole, err := Contract(board)
 	if err != nil || whole.Categories[0].Division != nil || whole.Categories[2].Division == nil || *whole.Categories[2].Division != api.CategoryRankingDivisionWomen {
 		t.Errorf("Contract() = %+v, %v, want the division of each WOD ranking alone", whole, err)
+	}
+}
+
+// TestGetWodPartLeaderboard: the rankings of a part, its ties and pages, and
+// the refusals.
+func TestGetWodPartLeaderboard(t *testing.T) {
+	const wodID, partID = "55555555-5555-4555-8555-555555555551", "55555555-5555-4555-8555-555555555552"
+	svc := wodService(t)
+	repo, challenges := svc.repo.(*fakeRepo), svc.challenges.(*fakeChallenges)
+	part := &repo.workouts[0].Parts[0]
+	repo.workouts[0].ID, part.ID = wodID, partID
+	repo.settings = map[string]PartSettings{partID: {ScoreType: scoring.ScoreTime}}
+	part.Scores[2].TimeSeconds = 200 // a tie with bob
+	part.Scores = append(part.Scores, scoring.PartScore{UserID: "44444444-4444-4444-8444-444444444442", TimeSeconds: 100})
+	base := "/api/v1/challenges/" + challengeID + "/wods/" + wodID + "/parts/" + partID + "/leaderboard"
+	scratch := base + "?division=scratch&limit=1"
+
+	// A member, then a reader who is not (an invited user, or anyone for a
+	// public challenge): the same ranks and points.
+	for _, member := range []bool{true, false} {
+		challenges.c.ReadsActivities = member
+		rec, body := getAs(t, svc, scratch, adminToken)
+		if rec.Code != http.StatusOK || !challenges.actor.Admin {
+			t.Fatalf("status %d (%s), actor %+v; want 200, the admin permission passed", rec.Code, rec.Body, challenges.actor)
+		}
+		ranking := body["categories"].([]any)[0].(map[string]any)
+		podium, entries := ranking["podium"].([]any), ranking["entries"].([]any)
+		if len(podium) != 3 || podium[1].(map[string]any)["rank"] != 2.0 || podium[2].(map[string]any)["rank"] != 2.0 || len(entries) != 1 {
+			t.Fatalf("ranking %v, want the tie at rank 2 on the podium, then one line", ranking)
+		}
+		if me := ranking["me"].(map[string]any); me["rank"] != 4.0 || me["value"] != 12.0 || me["provisional_points"] != nil {
+			t.Errorf("my line %v, want rank 4 and 12 points", me)
+		}
+		rec, body = get(t, svc, scratch+"&cursor="+ranking["next_cursor"].(string), true)
+		if rec.Code != http.StatusOK || body["categories"].([]any)[0].(map[string]any)["next_cursor"] != nil {
+			t.Errorf("next page: status %d (%s), want the last one", rec.Code, rec.Body)
+		}
+	}
+	if rec, body := get(t, svc, base, false); rec.Code != http.StatusUnauthorized || errorCode(body) != "unauthenticated" {
+		t.Errorf("no token: status %d (%s)", rec.Code, rec.Body)
+	}
+	if _, body := get(t, svc, base, true); len(body["categories"].([]any)) != 3 {
+		t.Errorf("without division: %v, want the three rankings", body)
+	}
+
+	_, general := get(t, svc, "/api/v1/challenges/"+challengeID+"/leaderboard?category=wod&division=scratch&limit=1", true)
+	cursor := general["categories"].([]any)[0].(map[string]any)["next_cursor"].(string)
+	for _, refusal := range []struct {
+		name, target string
+		status       int
+		code         string
+	}{
+		{"unknown division", base + "?division=kids", http.StatusBadRequest, "validation_failed"},
+		{"limit 0", base + "?limit=0", http.StatusBadRequest, "validation_failed"},
+		{"limit 101", base + "?limit=101", http.StatusBadRequest, "validation_failed"},
+		{"cursor without division", base + "?limit=1&cursor=" + cursor, http.StatusBadRequest, "validation_failed"},
+		{"cursor of another ranking", scratch + "&cursor=" + cursor, http.StatusBadRequest, "cursor_invalid"},
+		{"WOD id not a UUID", strings.Replace(base, wodID, "nope", 1), http.StatusBadRequest, "validation_failed"},
+		{"part id not a UUID", strings.Replace(base, partID, "nope", 1), http.StatusBadRequest, "validation_failed"},
+		{"unknown part", strings.Replace(base, partID, wodID, 1), http.StatusNotFound, "not_found"},
+	} {
+		if rec, body := get(t, svc, refusal.target, true); rec.Code != refusal.status || errorCode(body) != refusal.code {
+			t.Errorf("%s: status %d (%s), want %d %s", refusal.name, rec.Code, rec.Body, refusal.status, refusal.code)
+		}
+	}
+	challenges.err = apperr.New(apperr.CodeChallengeNotFound, nil)
+	if rec, body := get(t, svc, base, true); rec.Code != http.StatusNotFound || errorCode(body) != "challenge_not_found" {
+		t.Errorf("hidden challenge: status %d (%s)", rec.Code, rec.Body)
 	}
 }
 

@@ -34,7 +34,7 @@ func (s *Service) PartPage(ctx context.Context, actor auth.Actor, id, wodID, par
 	if req.Limit < 0 {
 		return Page{}, apperr.InvalidFields(nil, "limit")
 	}
-	if req.After != nil && (req.After.Category != CategoryWOD || req.After.Division != req.Division) {
+	if req.After != nil && (req.After.Category != CategoryWOD || req.After.Division != req.Division || req.After.Week != 0) {
 		return Page{}, apperr.InvalidFields(nil, "cursor")
 	}
 	c, err := s.challenges.Challenge(ctx, actor, id)
