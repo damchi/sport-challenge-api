@@ -2,6 +2,7 @@
   "ticket_prefix": "SC-API",
   "project": "Olympish",
   "auto_pr": true,
+  "epic_branches": ["crossfit"],
   "checks": [
     { "run": "make fmt && make lint && make test" },
     { "run": "make test-integration", "when": "le ticket touche au SQL, à un repository ou aux migrations" },
