@@ -76,6 +76,12 @@ type Standings interface {
 	Results(ctx context.Context, actorID string, challenges []Challenge) (map[string][]Ranking, error)
 }
 
+// WODs gives the local days (YYYY-MM-DD) of the WODs of a challenge, read in
+// the transaction ctx carries (module wod).
+type WODs interface {
+	Days(ctx context.Context, challengeID string) ([]string, error)
+}
+
 // Service holds the use cases of the challenges.
 type Service struct {
 	repo      repository
@@ -83,11 +89,21 @@ type Service struct {
 	catalogue Catalogue
 	standings Standings
 	clock     clock.Clock
+	wods      WODs // set by WithWODs
 }
 
 // NewService returns a Service.
 func NewService(repo repository, profiles Profiles, catalogue Catalogue, standings Standings, c clock.Clock) *Service {
 	return &Service{repo: repo, profiles: profiles, catalogue: catalogue, standings: standings, clock: c}
+}
+
+// WithWODs returns a copy of s that reads the WODs of the challenges, which
+// AdminUpdate needs for a CrossFit one. Not a parameter of NewService: the
+// module wod reads the challenges, so its service is built from s.
+func (s *Service) WithWODs(wods WODs) *Service {
+	withWODs := *s
+	withWODs.wods = wods
+	return &withWODs
 }
 
 // Create creates the challenge described by draft, with actorID as its

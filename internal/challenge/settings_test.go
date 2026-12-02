@@ -259,7 +259,7 @@ func TestServiceAdminUpdate(t *testing.T) {
 			if tt.crossfit {
 				repo.challenge = finishedCrossFit(t)
 			}
-			svc := NewService(repo, fakeProfiles{}, fakeCatalogue{factors: suggested()}, fakeStandings{}, clock.NewFake(now))
+			svc := NewService(repo, fakeProfiles{}, fakeCatalogue{factors: suggested()}, fakeStandings{}, clock.NewFake(now)).WithWODs(fakeWODs{})
 			change, err := svc.AdminUpdate(t.Context(), adminActor(), "c1", tt.changes)
 			if err != nil {
 				t.Fatal(err)
@@ -425,6 +425,52 @@ func TestServiceAdminUpdateWithoutCreator(t *testing.T) {
 			}
 			if err != nil || repo.settings == nil {
 				t.Fatalf("AdminUpdate() = %v, written %v, want the change written", err, repo.settings != nil)
+			}
+		})
+	}
+}
+
+// fakeWODs are the local days of the WODs of a challenge.
+type fakeWODs []string
+
+func (f fakeWODs) Days(context.Context, string) ([]string, error) { return f, nil }
+
+// TestServiceAdminUpdateKeepsWODs: a duration or a first day that leaves a
+// WOD outside a CrossFit challenge (README §2.12, Q12), of 4 weeks from
+// 2026-02-02, is refused, nothing written; the other challenges, which have
+// no WOD, do not read them.
+func TestServiceAdminUpdateKeepsWODs(t *testing.T) {
+	weeks := func(count int) *int { return &count }
+	text := func(value string) *string { return &value }
+	tests := []struct {
+		name    string
+		run     bool // finished, its WODs left aside
+		days    fakeWODs
+		changes SettingsChanges
+		refused bool
+	}{
+		{name: "shorter, a wod on the first day cut", days: fakeWODs{"2026-02-03", "2026-02-16"}, changes: SettingsChanges{Weeks: weeks(2)}, refused: true},
+		{name: "shorter, a wod on the last day kept", days: fakeWODs{"2026-02-03", "2026-02-15"}, changes: SettingsChanges{Weeks: weeks(2)}},
+		{name: "shorter, no wod", changes: SettingsChanges{Weeks: weeks(2)}},
+		{name: "later, a wod on the last day before", days: fakeWODs{"2026-02-08"}, changes: SettingsChanges{StartDate: text("2026-02-09")}, refused: true},
+		{name: "later, a wod on the new first day", days: fakeWODs{"2026-02-09"}, changes: SettingsChanges{StartDate: text("2026-02-09")}},
+		{name: "earlier, a wod in the last week", days: fakeWODs{"2026-02-23"}, changes: SettingsChanges{StartDate: text("2026-01-26")}, refused: true},
+		{name: "earlier and longer, the same wod", days: fakeWODs{"2026-02-23"}, changes: SettingsChanges{StartDate: text("2026-01-26"), Weeks: weeks(5)}},
+		{name: "longer, past the time change of March 8, a wod on the last day", days: fakeWODs{"2026-03-15"}, changes: SettingsChanges{Weeks: weeks(6)}},
+		{name: "the same, a wod the day after", days: fakeWODs{"2026-03-16"}, changes: SettingsChanges{Weeks: weeks(6)}, refused: true},
+		{name: "a run challenge", run: true, days: fakeWODs{"2026-02-16"}, changes: SettingsChanges{Weeks: weeks(2)}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo := &fakeRepository{challenge: finishedCrossFit(t)}
+			if tt.run {
+				repo.challenge = finished(t)
+			}
+			svc := NewService(repo, fakeProfiles{}, fakeCatalogue{factors: suggested()}, fakeStandings{}, clock.NewFake(now)).WithWODs(tt.days)
+			_, err := svc.AdminUpdate(t.Context(), adminActor(), "c1", tt.changes)
+			appErr, _ := errors.AsType[*apperr.Error](err)
+			if refused := appErr != nil && appErr.Code == apperr.CodeWODOutsideChallenge; refused != tt.refused || (repo.settings == nil) != tt.refused {
+				t.Fatalf("AdminUpdate() = %v, written %v, want refused %v", err, repo.settings != nil, tt.refused)
 			}
 		})
 	}

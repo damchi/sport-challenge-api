@@ -198,6 +198,21 @@ func (s *Service) List(ctx context.Context, actor auth.Actor, challengeID string
 	return wods, nil
 }
 
+// Days returns the local days (YYYY-MM-DD) of the WODs of challenge
+// challengeID, in the transaction ctx carries. It checks no rule: the admin
+// settings of the challenge (challenge.Service.AdminUpdate) do.
+func (s *Service) Days(ctx context.Context, challengeID string) ([]string, error) {
+	wods, err := s.repo.List(ctx, challengeID, "")
+	if err != nil {
+		return nil, fmt.Errorf("wod days: %w", err)
+	}
+	days := make([]string, len(wods))
+	for i, wod := range wods {
+		days[i] = wod.Day
+	}
+	return days, nil
+}
+
 // window is the window of challenge c at the clock's now.
 func (s *Service) window(c challenge.Challenge) (scoring.Window, error) {
 	loc, err := time.LoadLocation(c.Timezone)

@@ -1754,7 +1754,10 @@ paths:
         makes a challenge without any creator who still has an account
         upcoming or ongoing (its status read after the change) answers 422
         `no_creator`, `dry_run` included: the admin names a creator first
-        (README §2.12); one that leaves it finished goes through. The body is
+        (README §2.12); one that leaves it finished goes through. A new
+        duration or first day that would leave a WOD outside a CrossFit
+        challenge answers 422 `wod_outside_challenge`, `dry_run` included: the
+        admin deletes or moves the WOD first. The body is
         optional in the contract: without one, the missing `reason` answers
         400 `validation_failed` to an admin, 404 `not_found` to anyone else.
       tags: [admin]
@@ -1795,7 +1798,8 @@ paths:
         "422":
           description: |
             The change would make a challenge without any creator upcoming or
-            ongoing (`no_creator`).
+            ongoing (`no_creator`), or leave a WOD outside a CrossFit challenge
+            (`wod_outside_challenge`).
           content:
             application/json:
               schema:
@@ -3116,6 +3120,7 @@ components:
         - wod_scored
         - wod_not_found
         - wod_already_entered
+        - wod_outside_challenge
         - cursor_invalid
         - rate_limited
         - not_found
