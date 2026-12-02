@@ -390,6 +390,9 @@ func toCorrection(previews []ChallengePreview, dryRun bool) (api.AdminCorrection
 				return api.AdminCorrection{}, err
 			}
 			points[j] = api.AdminPointsChange{User: user, WeekNumber: pc.Week, Before: pc.Before, After: pc.After, Provisional: pc.Provisional}
+			if pc.Division != "" {
+				points[j].Division = new(api.AdminPointsChangeDivision(pc.Division))
+			}
 		}
 		var results *api.AdminChallengePreviewResults
 		if p.Results != "" {

@@ -1,11 +1,13 @@
 package admin
 
 import (
+	"cmp"
 	"maps"
 	"slices"
 	"time"
 
 	"github.com/damchi/sport-challenge-api/internal/leaderboard"
+	"github.com/damchi/sport-challenge-api/internal/scoring"
 )
 
 // What a change does to the frozen results of a challenge (resultsChange).
@@ -34,6 +36,7 @@ type WeekChange struct {
 // Provisional when the week is not locked after the change.
 type PointsChange struct {
 	User          UserRef
+	Division      string // of the WOD ranking, "" in the points category
 	Week          int
 	Before, After int
 	Provisional   bool
@@ -79,9 +82,8 @@ func preview(id string, before, after reading, now time.Time, lc lifecycle) Chal
 	p.Eliminations = eliminationChanges(before.state.Eliminations, after.state.Eliminations)
 	p.Results = resultsChange(before.state.Frozen, after.state.Frozen)
 	if before.board != nil && after.board != nil && before.weeks != nil && after.weeks != nil {
-		users := pointsUsers(*before.weeks, *after.weeks)
-		p.Weeks = weekChanges(before, after, users)
-		p.Points = pointsChanges(*before.board, *after.board, *before.weeks, *after.weeks, users)
+		p.Points = pointsChanges(*before.board, *after.board, *before.weeks, *after.weeks)
+		p.Weeks = weekChanges(before, after, p.Points)
 	}
 	return p
 }
@@ -105,16 +107,18 @@ func resultsChange(before, after bool) string {
 // before and after: their points or eliminations (judged in a locked week
 // only, so a week locked before and not after, its first day moved later,
 // loses them), or, for the week in progress, the elimination minimums.
-// users are the participants with points on either side (pointsUsers).
-func weekChanges(before, after reading, users []string) []WeekChange {
+// points are the points that change (pointsChanges).
+func weekChanges(before, after reading, points []PointsChange) []WeekChange {
 	// The last week begun has points even once over, before it locks (no
 	// week in progress then).
-	last := max(before.weeks.Locked, before.weeks.Current, after.weeks.Locked, after.weeks.Current,
-		lastPointsWeek(*before.weeks), lastPointsWeek(*after.weeks))
+	last := max(before.weeks.Locked, before.weeks.Current, after.weeks.Locked, after.weeks.Current)
+	for _, pc := range points {
+		last = max(last, pc.Week)
+	}
 	var out []WeekChange
 	for n := 1; n <= last; n++ {
 		locked := n <= after.weeks.Locked
-		changed := pointsDiffer(*before.weeks, *after.weeks, users, n) ||
+		changed := slices.ContainsFunc(points, func(pc PointsChange) bool { return pc.Week == n }) ||
 			eliminationsDiffer(before.state.Eliminations, after.state.Eliminations, n) ||
 			(!locked && n == after.weeks.Current && !maps.Equal(minimums(*before.board), minimums(*after.board)))
 		if changed {
@@ -122,17 +126,6 @@ func weekChanges(before, after reading, users []string) []WeekChange {
 		}
 	}
 	return out
-}
-
-// pointsDiffer tells whether one of users has other points in week n
-// before and after.
-func pointsDiffer(before, after leaderboard.Weeks, users []string, n int) bool {
-	for _, user := range users {
-		if before.Points[user][n] != after.Points[user][n] {
-			return true
-		}
-	}
-	return false
 }
 
 // eliminationsDiffer tells whether the eliminations judged in week n differ
@@ -167,53 +160,62 @@ func minimums(board leaderboard.Leaderboard) map[string]int {
 	return out
 }
 
-// pointsChanges lists, by week then participant ID, the points of a week
-// that differ between before and after, each participant named as in the
-// rankings (after the change first). users are the participants with
-// points on either side, sorted (pointsUsers).
-func pointsChanges(beforeBoard, afterBoard leaderboard.Leaderboard, before, after leaderboard.Weeks, users []string) []PointsChange {
+// pointsChanges lists, by week, participant ID then ranking (the points
+// category or the division, then the scratch), the points of a week that
+// differ between before and after, each participant named as in the
+// rankings (after the change first).
+func pointsChanges(beforeBoard, afterBoard leaderboard.Leaderboard, before, after leaderboard.Weeks) []PointsChange {
 	names := namesOf(beforeBoard)
 	for id, n := range namesOf(afterBoard) {
 		names[id] = n
 	}
-	last := max(lastPointsWeek(before), lastPointsWeek(after))
+	points := pointsOf(before, after)
+	order := []string{"", scoring.DivisionMen, scoring.DivisionWomen, scoring.RankingScratch}
 	var out []PointsChange
-	for n := 1; n <= last; n++ {
-		for _, user := range users {
-			was, is := before.Points[user][n], after.Points[user][n]
-			if was == is {
-				continue
-			}
-			ref := UserRef{ID: user}
-			if name, ok := names[user]; ok {
-				ref.Pseudo, ref.FirstName, ref.LastName = name.Pseudo, name.FirstName, name.LastName
-			}
-			out = append(out, PointsChange{User: ref, Week: n, Before: was, After: is, Provisional: n > after.Locked})
+	for _, k := range slices.SortedFunc(maps.Keys(points), func(a, b pointsKey) int {
+		return cmp.Or(cmp.Compare(a.week, b.week), cmp.Compare(a.user, b.user), cmp.Compare(slices.Index(order, a.division), slices.Index(order, b.division)))
+	}) {
+		was, is := points[k][0], points[k][1]
+		if was == is {
+			continue
 		}
+		ref := UserRef{ID: k.user}
+		if name, ok := names[k.user]; ok {
+			ref.Pseudo, ref.FirstName, ref.LastName = name.Pseudo, name.FirstName, name.LastName
+		}
+		out = append(out, PointsChange{User: ref, Division: k.division, Week: k.week, Before: was, After: is, Provisional: k.week > after.Locked})
 	}
 	return out
 }
 
-// lastPointsWeek is the last week with points in w, 0 for none.
-func lastPointsWeek(w leaderboard.Weeks) int {
-	last := 0
-	for _, weeks := range w.Points {
-		for n := range weeks {
-			last = max(last, n)
-		}
-	}
-	return last
+// pointsKey is the points of a participant in a week, of the points
+// category (division "") or of a ranking of the WOD.
+type pointsKey struct {
+	week           int
+	user, division string
 }
 
-// pointsUsers lists, sorted, the participants with points before or after.
-func pointsUsers(before, after leaderboard.Weeks) []string {
-	set := make(map[string]struct{}, max(len(before.Points), len(after.Points)))
-	for _, w := range []leaderboard.Weeks{before, after} {
-		for user := range w.Points {
-			set[user] = struct{}{}
+// pointsOf gives every points of the points category and of the WOD, before
+// then after; 0 on a side where not ranked.
+func pointsOf(before, after leaderboard.Weeks) map[pointsKey][2]int {
+	out := map[pointsKey][2]int{}
+	for side, w := range []leaderboard.Weeks{before, after} {
+		add := func(division string, points map[string]map[int]int) {
+			for user, weeks := range points {
+				for n, p := range weeks {
+					k := pointsKey{n, user, division}
+					v := out[k]
+					v[side] = p
+					out[k] = v
+				}
+			}
+		}
+		add("", w.Points)
+		for division, points := range w.WOD {
+			add(division, points)
 		}
 	}
-	return slices.Sorted(maps.Keys(set))
+	return out
 }
 
 // namesOf gives the name of every participant ranked in board, by ID.
