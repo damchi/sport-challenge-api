@@ -38,6 +38,40 @@ func (h *Handler) GetLeaderboard(ctx context.Context, req api.GetLeaderboardRequ
 	if err != nil {
 		return nil, err
 	}
+	out, err := toLeaderboard(page)
+	if err != nil {
+		return nil, err
+	}
+	return api.GetLeaderboard200JSONResponse(out), nil
+}
+
+// GetWodPartLeaderboard answers the three rankings of a part of a WOD, or
+// the division asked for, as GetLeaderboard answers those of the WOD.
+func (h *Handler) GetWodPartLeaderboard(ctx context.Context, req api.GetWodPartLeaderboardRequestObject) (api.GetWodPartLeaderboardResponseObject, error) {
+	actor, ok := auth.ActorFrom(ctx)
+	if !ok {
+		return nil, apperr.New(apperr.CodeUnauthenticated, nil)
+	}
+	category := api.GetLeaderboardParamsCategory(CategoryWOD)
+	pageReq, err := pageRequest(api.GetLeaderboardParams{
+		Category: &category, Division: (*api.GetLeaderboardParamsDivision)(req.Params.Division), Limit: req.Params.Limit, Cursor: req.Params.Cursor,
+	})
+	if err != nil {
+		return nil, err
+	}
+	page, err := h.service.PartPage(ctx, actor, req.ChallengeId.String(), req.WodId.String(), req.PartId.String(), pageReq)
+	if err != nil {
+		return nil, err
+	}
+	out, err := toLeaderboard(page)
+	if err != nil {
+		return nil, err
+	}
+	return api.GetWodPartLeaderboard200JSONResponse(out), nil
+}
+
+// toLeaderboard turns a page into its contract form.
+func toLeaderboard(page Page) (api.Leaderboard, error) {
 	out := api.Leaderboard{
 		ComputedAt: page.ComputedAt.UTC(),
 		Categories: make([]api.CategoryRanking, 0, len(page.Categories)),
@@ -45,11 +79,11 @@ func (h *Handler) GetLeaderboard(ctx context.Context, req api.GetLeaderboardRequ
 	for _, category := range page.Categories {
 		ranking, err := toRanking(category)
 		if err != nil {
-			return nil, err
+			return api.Leaderboard{}, err
 		}
 		out.Categories = append(out.Categories, ranking)
 	}
-	return api.GetLeaderboard200JSONResponse(out), nil
+	return out, nil
 }
 
 // GetParticipantPoints answers where the points of a participant come from

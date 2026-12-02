@@ -1417,6 +1417,85 @@ paths:
           $ref: "#/components/responses/RateLimited"
         "500":
           $ref: "#/components/responses/InternalError"
+  /api/v1/challenges/{challengeId}/wods/{wodId}/parts/{partId}/leaderboard:
+    get:
+      operationId: getWodPartLeaderboard
+      summary: Get the leaderboard of a part of a WOD
+      description: |
+        The three `wod` rankings (`men`, `women`, `scratch`) of a part, in the
+        form, at the instant and for the readers of the leaderboard of the
+        challenge (`getLeaderboard`: `division`, pages, `me`). `value` is the
+        points of the part, provisional until its week locks, and
+        `provisional_points` is null. A participant without a score is not
+        listed and has a null `me`; one who left after the week locked keeps
+        their line, `abandoned` false.
+      tags: [challenges]
+      parameters:
+        - name: challengeId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: wodId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: partId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: division
+          in: query
+          description: The ranking to answer alone; without, the three. Required with `cursor`, and that of the cursor.
+          schema:
+            type: string
+            enum: [men, women, scratch]
+        - name: limit
+          in: query
+          description: How many lines after the podium; without, every line. Required with `cursor`.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+        - name: cursor
+          in: query
+          description: The `next_cursor` of the previous page of the ranking, as is.
+          schema:
+            type: string
+            maxLength: 200
+      responses:
+        "200":
+          description: The rankings of the part.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Leaderboard"
+        "400":
+          description: As for the leaderboard of the challenge (`validation_failed`, `cursor_invalid`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          description: |
+            A missing, deleted or hidden challenge (`challenge_not_found`); no
+            `wod` category, no such part in that WOD of the challenge, or a
+            week not started, for everyone (`not_found`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
   /api/v1/invitations/open:
     post:
       operationId: openInvitation

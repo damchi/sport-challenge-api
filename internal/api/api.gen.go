@@ -1352,6 +1352,27 @@ func (e GetLeaderboardParamsDivision) Valid() bool {
 	}
 }
 
+// Defines values for GetWodPartLeaderboardParamsDivision.
+const (
+	GetWodPartLeaderboardParamsDivisionMen     GetWodPartLeaderboardParamsDivision = "men"
+	GetWodPartLeaderboardParamsDivisionScratch GetWodPartLeaderboardParamsDivision = "scratch"
+	GetWodPartLeaderboardParamsDivisionWomen   GetWodPartLeaderboardParamsDivision = "women"
+)
+
+// Valid indicates whether the value is a known member of the GetWodPartLeaderboardParamsDivision enum.
+func (e GetWodPartLeaderboardParamsDivision) Valid() bool {
+	switch e {
+	case GetWodPartLeaderboardParamsDivisionMen:
+		return true
+	case GetWodPartLeaderboardParamsDivisionScratch:
+		return true
+	case GetWodPartLeaderboardParamsDivisionWomen:
+		return true
+	default:
+		return false
+	}
+}
+
 // Activity defines model for Activity.
 type Activity struct {
 	// Contributions What the activity brings, now, to each challenge where it counts;
@@ -3635,6 +3656,21 @@ type ListParticipantActivitiesParams struct {
 	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
 }
 
+// GetWodPartLeaderboardParams defines parameters for GetWodPartLeaderboard.
+type GetWodPartLeaderboardParams struct {
+	// Division The ranking to answer alone; without, the three. Required with `cursor`, and that of the cursor.
+	Division *GetWodPartLeaderboardParamsDivision `form:"division,omitempty" json:"division,omitempty"`
+
+	// Limit How many lines after the podium; without, every line. Required with `cursor`.
+	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Cursor The `next_cursor` of the previous page of the ranking, as is.
+	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
+}
+
+// GetWodPartLeaderboardParamsDivision defines parameters for GetWodPartLeaderboard.
+type GetWodPartLeaderboardParamsDivision string
+
 // ListMyActivitiesParams defines parameters for ListMyActivities.
 type ListMyActivitiesParams struct {
 	// Sport Keeps the activities of this sport of the catalogue (`other` keeps
@@ -3896,6 +3932,9 @@ type ServerInterface interface {
 	// UpdateWod Change a WOD
 	// (PATCH /api/v1/challenges/{challengeId}/wods/{wodId})
 	UpdateWod(c *gin.Context, challengeId openapi_types.UUID, wodId openapi_types.UUID)
+	// GetWodPartLeaderboard Get the leaderboard of a part of a WOD
+	// (GET /api/v1/challenges/{challengeId}/wods/{wodId}/parts/{partId}/leaderboard)
+	GetWodPartLeaderboard(c *gin.Context, challengeId openapi_types.UUID, wodId openapi_types.UUID, partId openapi_types.UUID, params GetWodPartLeaderboardParams)
 	// AcceptInvitation Accept an invitation
 	// (POST /api/v1/invitations/accept)
 	AcceptInvitation(c *gin.Context)
@@ -5458,6 +5497,76 @@ func (siw *ServerInterfaceWrapper) UpdateWod(c *gin.Context) {
 	siw.Handler.UpdateWod(c, challengeId, wodId)
 }
 
+// GetWodPartLeaderboard operation middleware
+func (siw *ServerInterfaceWrapper) GetWodPartLeaderboard(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "challengeId" -------------
+	var challengeId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "challengeId", c.Param("challengeId"), &challengeId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter challengeId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "wodId" -------------
+	var wodId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "wodId", c.Param("wodId"), &wodId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter wodId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "partId" -------------
+	var partId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "partId", c.Param("partId"), &partId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter partId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetWodPartLeaderboardParams
+
+	// ------------- Optional query parameter "division" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "division", c.Request.URL.Query(), &params.Division, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter division: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", c.Request.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter limit: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", c.Request.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter cursor: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.GetWodPartLeaderboard(c, challengeId, wodId, partId, params)
+}
+
 // AcceptInvitation operation middleware
 func (siw *ServerInterfaceWrapper) AcceptInvitation(c *gin.Context) {
 
@@ -5754,6 +5863,7 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.POST(options.BaseURL+"/api/v1/challenges/:challengeId/wods", wrapper.CreateWod)
 	router.DELETE(options.BaseURL+"/api/v1/challenges/:challengeId/wods/:wodId", wrapper.DeleteWod)
 	router.PATCH(options.BaseURL+"/api/v1/challenges/:challengeId/wods/:wodId", wrapper.UpdateWod)
+	router.GET(options.BaseURL+"/api/v1/challenges/:challengeId/wods/:wodId/parts/:partId/leaderboard", wrapper.GetWodPartLeaderboard)
 	router.POST(options.BaseURL+"/api/v1/invitations/open", wrapper.OpenInvitation)
 	router.POST(options.BaseURL+"/api/v1/invitations/accept", wrapper.AcceptInvitation)
 	router.POST(options.BaseURL+"/api/v1/activities", wrapper.CreateActivity)
@@ -11186,6 +11296,107 @@ func (response UpdateWod500JSONResponse) VisitUpdateWodResponse(w http.ResponseW
 	return err
 }
 
+type GetWodPartLeaderboardRequestObject struct {
+	ChallengeId openapi_types.UUID `json:"challengeId"`
+	WodId       openapi_types.UUID `json:"wodId"`
+	PartId      openapi_types.UUID `json:"partId"`
+	Params      GetWodPartLeaderboardParams
+}
+
+type GetWodPartLeaderboardResponseObject interface {
+	VisitGetWodPartLeaderboardResponse(w http.ResponseWriter) error
+}
+
+type GetWodPartLeaderboard200JSONResponse Leaderboard
+
+func (response GetWodPartLeaderboard200JSONResponse) VisitGetWodPartLeaderboardResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetWodPartLeaderboard400JSONResponse Error
+
+func (response GetWodPartLeaderboard400JSONResponse) VisitGetWodPartLeaderboardResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetWodPartLeaderboard401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response GetWodPartLeaderboard401JSONResponse) VisitGetWodPartLeaderboardResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.WWWAuthenticate != nil {
+		w.Header().Set("WWW-Authenticate", fmt.Sprint(*response.Headers.WWWAuthenticate))
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetWodPartLeaderboard404JSONResponse Error
+
+func (response GetWodPartLeaderboard404JSONResponse) VisitGetWodPartLeaderboardResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetWodPartLeaderboard429JSONResponse struct{ RateLimitedJSONResponse }
+
+func (response GetWodPartLeaderboard429JSONResponse) VisitGetWodPartLeaderboardResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetWodPartLeaderboard500JSONResponse struct{ InternalErrorJSONResponse }
+
+func (response GetWodPartLeaderboard500JSONResponse) VisitGetWodPartLeaderboardResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type AcceptInvitationRequestObject struct {
 	Body *AcceptInvitationJSONRequestBody
 }
@@ -12216,6 +12427,9 @@ type StrictServerInterface interface {
 	// UpdateWod Change a WOD
 	// (PATCH /api/v1/challenges/{challengeId}/wods/{wodId})
 	UpdateWod(ctx context.Context, request UpdateWodRequestObject) (UpdateWodResponseObject, error)
+	// GetWodPartLeaderboard Get the leaderboard of a part of a WOD
+	// (GET /api/v1/challenges/{challengeId}/wods/{wodId}/parts/{partId}/leaderboard)
+	GetWodPartLeaderboard(ctx context.Context, request GetWodPartLeaderboardRequestObject) (GetWodPartLeaderboardResponseObject, error)
 	// AcceptInvitation Accept an invitation
 	// (POST /api/v1/invitations/accept)
 	AcceptInvitation(ctx context.Context, request AcceptInvitationRequestObject) (AcceptInvitationResponseObject, error)
@@ -13979,6 +14193,35 @@ func (sh *strictHandler) UpdateWod(ctx *gin.Context, challengeId openapi_types.U
 	}
 }
 
+// GetWodPartLeaderboard operation middleware
+func (sh *strictHandler) GetWodPartLeaderboard(ctx *gin.Context, challengeId openapi_types.UUID, wodId openapi_types.UUID, partId openapi_types.UUID, params GetWodPartLeaderboardParams) {
+	var request GetWodPartLeaderboardRequestObject
+
+	request.ChallengeId = challengeId
+	request.WodId = wodId
+	request.PartId = partId
+	request.Params = params
+
+	handler := func(ctx *gin.Context, request interface{}) (interface{}, error) {
+		return sh.ssi.GetWodPartLeaderboard(ctx, request.(GetWodPartLeaderboardRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetWodPartLeaderboard")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		sh.options.HandlerErrorFunc(ctx, err)
+	} else if validResponse, ok := response.(GetWodPartLeaderboardResponseObject); ok {
+		if err := validResponse.VisitGetWodPartLeaderboardResponse(ctx.Writer); err != nil {
+			sh.options.ResponseErrorHandlerFunc(ctx, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(ctx, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // AcceptInvitation operation middleware
 func (sh *strictHandler) AcceptInvitation(ctx *gin.Context) {
 	var request AcceptInvitationRequestObject
@@ -14842,50 +15085,55 @@ var swaggerSpec = []string{
 	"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",
-	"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",
+	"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",
+	"GrotgZaOfvv5t/9vAA==",
 }
 
 // decodeSpec returns the embedded OpenAPI spec as raw JSON bytes,
