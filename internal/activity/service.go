@@ -237,15 +237,20 @@ func (s *Service) EraseUser(ctx context.Context, userID string) error {
 }
 
 // Delete marks activity id of actorID deleted: it counts nowhere from then
-// on. As for Update, the activity of someone else gives 404
-// activity_not_found and a locked week (IsLocked) 422 week_locked.
+// on, and its WOD scores are deleted with it, in the same transaction (README
+// §5.4). As for Update, the activity of someone else gives 404
+// activity_not_found and a locked week (IsLocked) 422 week_locked: nothing is
+// deleted then.
 func (s *Service) Delete(ctx context.Context, actorID, id string) error {
 	// This instant is only the deleted_at stored: the lock is checked against
 	// the clock read in the transaction, once the week lock is held
 	// (changeable).
 	err := s.repo.Delete(ctx, actorID, id, s.clock.Now(), func(ctx context.Context, current Activity) error {
-		_, err := s.changeable(ctx, actorID, current)
-		return err
+		if _, err := s.changeable(ctx, actorID, current); err != nil {
+			return err
+		}
+		// No score is left to judge.
+		return s.wods.RecordScores(ctx, current.ID, actorID, nil, nil)
 	})
 	if err != nil {
 		return storageError(err)

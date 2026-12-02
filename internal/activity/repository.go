@@ -155,7 +155,8 @@ func (r *Repository) Update(ctx context.Context, actorID, id string, a Activity,
 }
 
 // Delete marks activity id deleted at at, as Update does: decide gets the
-// activity as stored and refuses with an error, nothing being written then.
+// activity as stored and refuses with an error, nothing being written then,
+// what decide itself wrote in the transaction of its ctx included.
 func (r *Repository) Delete(ctx context.Context, actorID, id string, at time.Time, decide func(ctx context.Context, current Activity) error) error {
 	err := r.change(ctx, actorID, id, decide, func(_ context.Context, tx *gorm.DB, _ Activity) error {
 		if err := tx.Exec("UPDATE activities SET deleted_at = ? WHERE id = ?", at, id).Error; err != nil {
