@@ -3444,11 +3444,10 @@ components:
         weeks:
           type: integer
           minimum: 1
-          maximum: 1000
+          maximum: 52
           description: |
-            Duration in whole weeks, one at least; 1,000 is a technical bound,
-            not a product rule. An elimination needs 2 weeks at least
-            (`validation_failed` on `categories.elimination`).
+            Duration in whole weeks, 1 to 52. An elimination needs 2 weeks at
+            least (`validation_failed` on `categories.elimination`).
         categories:
           description: |
             Replaces the optional categories as a whole, with their settings:
@@ -4481,11 +4480,10 @@ components:
         weeks:
           type: integer
           minimum: 1
-          maximum: 1000
+          maximum: 52
           description: |
-            Duration in whole weeks, one at least; 1,000 is a technical bound,
-            not a product rule. An elimination needs 2 weeks at least
-            (`validation_failed` on `categories.elimination`).
+            Duration in whole weeks, 1 to 52. An elimination needs 2 weeks at
+            least (`validation_failed` on `categories.elimination`).
         categories:
           $ref: "#/components/schemas/CategoriesCreate"
         reference_sport:

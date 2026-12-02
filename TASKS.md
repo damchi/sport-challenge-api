@@ -73,7 +73,7 @@ Chaque code est ajouté à `apperr` par le premier ticket qui le renvoie.
 |---|---|---|
 | D1 ✅ | Une activité est saisie **une seule fois** pour tous les challenges de l'utilisateur ; elle compte dans chaque challenge où il est participant actif et dont la fenêtre la contient. Elle est non modifiable dès que sa semaine est terminée dans **l'un** d'eux. Une activité hors de toute fenêtre est acceptée. Voir `docs/adr/0001-activity-scope.md` | 040, 043, 044, 045 |
 | D2 ✅ | Tout challenge a **toujours les 3 catégories** ; le créateur règle seulement l'incrément X. **Remplacée par D10** (2026-11-20) | 027, 029 |
-| D3 ✅ | ~~Durée = nombre **entier de semaines, de 2 à 52**~~ remplacé le 2026-12-01 (SC-API-296) : une semaine au minimum, sans maximum produit (borne technique de 1 000), l'élimination à partir de 2 semaines | 027 |
+| D3 ✅ | ~~Durée = nombre **entier de semaines, de 2 à 52**~~ remplacé le 2026-12-01 (SC-API-296, SC-API-299) : nombre entier de semaines, **de 1 à 52**, l'élimination à partir de 2 semaines | 027 |
 | D4 ✅ | Statut de la catégorie 3 : « objectif atteint » ; « à risque » s'il reste 24 h ou moins ; « en cours » avant | 053 |
 | D5 ✅ | Pseudo **unique sans tenir compte de la casse**, 3 à 20 caractères | 016, 021 |
 | D6 ✅ | Un utilisateur peut **saisir un sport à la main** s'il n'est pas proposé (sport « autre » avec libellé libre) | 024, 041, 042 |
