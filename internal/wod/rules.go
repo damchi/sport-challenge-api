@@ -39,12 +39,26 @@ type PartDraft struct {
 	LoadUnit       *string
 }
 
-// Validate checks draft for the challenge of window w at w.Now and returns
-// it with its title trimmed. Invalid fields answer validation_failed, naming
-// them (those of a part as parts.<index from 0>.<field>), a day out of the
-// challenge included (before its start is allowed, Q7); a valid WOD on a day
-// whose week is locked, where nobody could score it, week_locked.
+// Validate checks draft as validateDraft does; then a valid WOD on a day
+// whose week is locked at w.Now, where nobody could score it, answers
+// week_locked.
 func Validate(draft Draft, w scoring.Window) (Draft, error) {
+	draft, err := validateDraft(draft, w)
+	if err != nil {
+		return Draft{}, err
+	}
+	if weekLocked(w, draft.Day) {
+		return Draft{}, apperr.New(apperr.CodeWeekLocked, nil)
+	}
+	return draft, nil
+}
+
+// validateDraft checks draft for the challenge of window w, whatever the
+// time, and returns it with its title trimmed. Invalid fields answer
+// validation_failed, naming them (those of a part as
+// parts.<index from 0>.<field>), a day out of the challenge included (before
+// its start is allowed, Q7). An admin has no other check (README §2.12).
+func validateDraft(draft Draft, w scoring.Window) (Draft, error) {
 	var fields []string
 	if t := draft.Title; t != nil {
 		trimmed := strings.TrimSpace(*t)
@@ -70,9 +84,6 @@ func Validate(draft Draft, w scoring.Window) (Draft, error) {
 	if len(fields) > 0 {
 		slices.Sort(fields)
 		return Draft{}, apperr.InvalidFields(nil, fields...)
-	}
-	if weekLocked(w, draft.Day) {
-		return Draft{}, apperr.New(apperr.CodeWeekLocked, nil)
 	}
 	return draft, nil
 }

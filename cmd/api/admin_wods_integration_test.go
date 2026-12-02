@@ -16,6 +16,7 @@ import (
 	"github.com/damchi/sport-challenge-api/internal/platform/apperr"
 	"github.com/damchi/sport-challenge-api/internal/platform/auth"
 	"github.com/damchi/sport-challenge-api/internal/platform/buildinfo"
+	"github.com/damchi/sport-challenge-api/internal/wod"
 )
 
 // TestAdminDeletesAScoredWOD: in a finished and frozen challenge (README
@@ -81,6 +82,61 @@ func TestAdminDeletesAScoredWOD(t *testing.T) {
 			if len(p.Points) != 1 || p.Points[0].Before != 25 || p.Points[0].After != 0 || len(p.Weeks) != 1 || !p.Weeks[0].Locked || p.Results != admin.ResultsRefrozen || p.After.Categories[0].Entries[0].Value != 1 {
 				t.Errorf("%s: %+v, want 25 points lost, week 1 judged again, refrozen, the attendance kept", tt.name, p)
 			}
+		}
+	}
+}
+
+// TestAdminAddsAWOD: in a finished and frozen challenge, an admin adds a WOD
+// on a day whose week is locked (README §2.12, Q11), with the checks of a
+// creator but the locks: judged again, refrozen, no point changed, and in
+// the journal; a preview and a refusal write nothing.
+func TestAdminAddsAWOD(t *testing.T) {
+	fixture := newRecording(t)
+	logger := slog.New(slog.NewJSONHandler(io.Discard, nil))
+	svc := wire(fixture.gdb, fixture.clock, logger, deletedAtAuth0{}, 24*time.Hour, buildinfo.Get())
+	parts := fixture.crossFit([3]int{2026, 6, 1}, 3, "active", "2026-06-02")
+	var id string
+	if err := fixture.pool.QueryRow(t.Context(), `SELECT w.challenge_id FROM wods w JOIN wod_parts p ON p.wod_id = w.id WHERE p.id = $1`, parts[0]).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fixture.pool.Exec(t.Context(), `INSERT INTO categories (challenge_id, type, position) VALUES ($1, 'attendance', 6), ($1, 'wod', 7)`, id); err != nil {
+		t.Fatal(err)
+	}
+	fixture.clock.Set(toronto(t, 2026, 6, 23, 12))
+	if _, err := closure.NewService(closure.NewRepository(fixture.gdb), leaderboard.NewRepository(fixture.gdb), fixture.clock, logger).FinalizeChallenges(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	adminActor := auth.Actor{ID: fixture.newUser("admin"), Admin: true}
+	_, _, err := svc.wods.AdminCreate(t.Context(), auth.Actor{ID: fixture.user}, id, wod.Draft{})
+	if refusal, _ := errors.AsType[*apperr.Error](err); refusal == nil || refusal.Code != apperr.CodeNotFound {
+		t.Errorf("AdminCreate() by its creator, not an admin = %v, want 404 not_found", err)
+	}
+	for _, tt := range []struct {
+		name, challenge, day, reason string
+		dryRun                       bool
+		want                         apperr.Code
+		stored                       string // WODs, journal lines
+	}{
+		{"without a reason", id, "2026-06-04", "", false, apperr.CodeValidationFailed, "1 0"},
+		{"a deleted challenge", fixture.challenge([3]int{2026, 6, 1}, 3, "active", true), "2026-06-04", "WOD oublié", false, apperr.CodeChallengeNotFound, "1 0"},
+		{"not a CrossFit challenge", fixture.challenge([3]int{2026, 6, 1}, 3, "active", false), "2026-06-04", "WOD oublié", false, apperr.CodeNotCrossFitChallenge, "1 0"},
+		{"a day outside the challenge", id, "2026-06-22", "WOD oublié", false, apperr.CodeValidationFailed, "1 0"},
+		{"a day already taken", id, "2026-06-02", "WOD oublié", false, apperr.CodeWODDayTaken, "1 0"},
+		{"a preview without a reason", id, "2026-06-04", "", true, "", "1 0"},
+		{"the addition, in a locked week", id, "2026-06-04", "WOD oublié", false, "", "2 1"},
+	} {
+		draft := wod.Draft{Day: tt.day, Description: "Cindy", Parts: []wod.PartDraft{{Description: "AMRAP", ScoreType: "reps"}}}
+		previews, err := svc.wodCorrections.Create(t.Context(), adminActor, tt.challenge, draft, tt.reason, tt.dryRun)
+		refusal, _ := errors.AsType[*apperr.Error](err)
+		if tt.want == "" && (err != nil || len(previews) != 1 || previews[0].Results != admin.ResultsRefrozen || len(previews[0].Points) != 0) || tt.want != "" && (refusal == nil || refusal.Code != tt.want) {
+			t.Fatalf("%s: Create() = %+v, %v, want %q", tt.name, previews, err, tt.want)
+		}
+		var stored string
+		if err := fixture.pool.QueryRow(t.Context(), `SELECT concat_ws(' ', (SELECT count(*) FROM wods WHERE challenge_id = $1),
+			(SELECT count(*) FROM admin_actions a JOIN wods w ON w.id = a.target_id WHERE a.action = 'wod.create' AND a.target_type = 'wod'
+				AND a.challenge_ids = ARRAY[$1::uuid] AND a.old_value IS NULL AND a.new_value = $2))`, id, `{"day": "2026-06-04", "title": null, "description": "Cindy",
+			"parts": [{"description": "AMRAP", "score_type": "reps", "time_cap_seconds": null, "load_unit": null}]}`).Scan(&stored); err != nil || stored != tt.stored {
+			t.Errorf("%s: stored %s, %v, want %s", tt.name, stored, err, tt.stored)
 		}
 	}
 }
