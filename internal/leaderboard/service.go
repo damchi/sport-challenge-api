@@ -377,6 +377,11 @@ type frozenEntry struct {
 	// Weeks is the breakdown of the points category; nil in the other
 	// categories, and in results frozen before it was stored.
 	Weeks *[]frozenWeek `json:"weeks"`
+	// WODWeeks is the detail of a line of the WOD, by week.
+	WODWeeks []struct {
+		Week   int `json:"week"`
+		Points int `json:"points"`
+	} `json:"wod_weeks"`
 }
 
 // frozenWeek is a week of the frozen breakdown of the points category.
@@ -396,18 +401,45 @@ type frozenWeek struct {
 // are read now, and an account deleted since is left out: the participants
 // after it move up.
 func (s *Service) frozen(ctx context.Context, c Challenge) (Leaderboard, bool, error) {
+	f, ok, err := s.loadFrozen(ctx, c)
+	if err != nil || !ok {
+		return Leaderboard{}, false, err
+	}
+	board := Leaderboard{ComputedAt: f.at, Categories: make([]CategoryRanking, 0, len(c.Categories)+2)}
+	for i, cat := range c.Categories {
+		for _, r := range split(cat.Type, f.rankings[i]) {
+			entries := thaw(cat.Type, r.Entries, f.deleted)
+			board.Categories = append(board.Categories, CategoryRanking{Type: cat.Type, Division: r.Division, RankedCount: rankedCount(entries), Entries: named(entries, f.names)})
+		}
+	}
+	return board, true, nil
+}
+
+// thawed is what the frozen results of a challenge are served from: the
+// rankings of its categories, in their order, frozen at at, the accounts
+// deleted since, and the names of the others.
+type thawed struct {
+	rankings []frozenRanking
+	at       time.Time
+	deleted  map[string]bool
+	names    map[string]Name
+}
+
+// loadFrozen reads the frozen results of challenge c, and reports false
+// when they are not all there yet.
+func (s *Service) loadFrozen(ctx context.Context, c Challenge) (thawed, bool, error) {
 	payloads, createdAt, err := s.repo.Snapshots(ctx, c.ID)
 	if err != nil {
-		return Leaderboard{}, false, err
+		return thawed{}, false, err
 	}
 	rankings, ok, err := decodeFrozen(c.Categories, payloads)
 	if err != nil || !ok {
-		return Leaderboard{}, false, err
+		return thawed{}, false, err
 	}
 	ids := frozenUsers(nil, rankings)
 	deleted, err := s.repo.DeletedAccounts(ctx, ids)
 	if err != nil {
-		return Leaderboard{}, false, err
+		return thawed{}, false, err
 	}
 	// The names of the deleted accounts are not even asked for.
 	kept := make([]string, 0, len(ids))
@@ -418,17 +450,18 @@ func (s *Service) frozen(ctx context.Context, c Challenge) (Leaderboard, bool, e
 	}
 	names, err := s.profiles.Names(ctx, kept)
 	if err != nil {
-		return Leaderboard{}, false, fmt.Errorf("read names: %w", err)
+		return thawed{}, false, fmt.Errorf("read names: %w", err)
 	}
+	return thawed{rankings: rankings, at: createdAt, deleted: deleted, names: names}, true, nil
+}
 
-	board := Leaderboard{ComputedAt: createdAt, Categories: make([]CategoryRanking, 0, len(c.Categories)+2)}
-	for i, cat := range c.Categories {
-		for _, r := range split(cat.Type, rankings[i]) {
-			entries := thaw(cat.Type, r.Entries, deleted)
-			board.Categories = append(board.Categories, CategoryRanking{Type: cat.Type, Division: r.Division, RankedCount: rankedCount(entries), Entries: named(entries, names)})
-		}
+// wod is the frozen WOD of categories, its three rankings in order; none
+// without a WOD category.
+func (f thawed) wod(categories []Category) []frozenDivision {
+	if i := slices.IndexFunc(categories, func(cat Category) bool { return cat.Type == CategoryWOD }); i >= 0 {
+		return split(CategoryWOD, f.rankings[i])
 	}
-	return board, true, nil
+	return nil
 }
 
 // Results returns actorID's line in each category of the frozen results of

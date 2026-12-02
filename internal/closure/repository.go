@@ -313,19 +313,27 @@ func (r *Repository) SaveSnapshots(ctx context.Context, challengeID string, crea
 }
 
 // checkRanked fails with errRankedAccountDeleted when a participant ranked
-// in snapshots is not among the participants locked, whose account is not
-// deleted.
+// in snapshots, the WOD rankings included, is not among the participants
+// locked, whose account is not deleted.
 func checkRanked(snapshots []Snapshot, locked []string) error {
 	active := make(map[string]bool, len(locked))
 	for _, id := range locked {
 		active[id] = true
 	}
 	for _, s := range snapshots {
-		var p payload
+		// Every category but the WOD has its entries; the WOD, its rankings.
+		var p struct {
+			payload
+			wodPayload
+		}
 		if err := json.Unmarshal(s.Payload, &p); err != nil {
 			return fmt.Errorf("decode snapshot of category %s: %w", s.CategoryID, err)
 		}
-		for _, e := range p.Entries {
+		entries := p.Entries
+		for _, r := range p.Rankings {
+			entries = append(entries, r.Entries...)
+		}
+		for _, e := range entries {
 			if !active[e.UserID] {
 				return errRankedAccountDeleted
 			}
