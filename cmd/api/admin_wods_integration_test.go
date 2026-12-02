@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/damchi/sport-challenge-api/internal/admin"
+	"github.com/damchi/sport-challenge-api/internal/challenge"
 	"github.com/damchi/sport-challenge-api/internal/closure"
 	"github.com/damchi/sport-challenge-api/internal/leaderboard"
 	"github.com/damchi/sport-challenge-api/internal/platform/apperr"
@@ -81,5 +82,36 @@ func TestAdminDeletesAScoredWOD(t *testing.T) {
 				t.Errorf("%s: %+v, want 25 points lost, week 1 judged again, refrozen, the attendance kept", tt.name, p)
 			}
 		}
+	}
+}
+
+// TestAdminSettingsKeepWODs: wired as in production, a challenge is not cut
+// before one of its WODs, preview included, until that WOD is deleted.
+func TestAdminSettingsKeepWODs(t *testing.T) {
+	r := newRecording(t)
+	svc := wire(r.gdb, r.clock, slog.New(slog.NewJSONHandler(io.Discard, nil)), deletedAtAuth0{}, 24*time.Hour, buildinfo.Get())
+	parts := r.crossFit([3]int{2026, 6, 1}, 3, "active", "2026-06-16")
+	var id, wodID string
+	if err := r.pool.QueryRow(t.Context(), `SELECT w.challenge_id, w.id FROM wods w JOIN wod_parts p ON p.wod_id = w.id WHERE p.id = $1`, parts[0]).Scan(&id, &wodID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.pool.Exec(t.Context(), `INSERT INTO categories (challenge_id, type, position) VALUES ($1, 'attendance', 6), ($1, 'wod', 7)`, id); err != nil {
+		t.Fatal(err)
+	}
+	actor, two := auth.Actor{ID: r.newUser("admin"), Admin: true}, 2
+	shorten := func(dryRun bool) error {
+		_, err := svc.challengeCorrections.UpdateSettings(t.Context(), actor, id, challenge.SettingsChanges{Weeks: &two}, "Trop long", dryRun)
+		return err
+	}
+	for _, dryRun := range []bool{true, false} {
+		if e, _ := errors.AsType[*apperr.Error](shorten(dryRun)); e == nil || e.Code != apperr.CodeWODOutsideChallenge {
+			t.Errorf("UpdateSettings(dry run %v) = %v, want wod_outside_challenge", dryRun, e)
+		}
+	}
+	if _, err := svc.wodCorrections.Delete(t.Context(), actor, id, wodID, "Trop long", false); err != nil {
+		t.Fatal(err)
+	}
+	if err := shorten(false); err != nil {
+		t.Errorf("UpdateSettings() without the WOD = %v", err)
 	}
 }

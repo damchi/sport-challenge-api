@@ -18,6 +18,7 @@ import (
 	"github.com/damchi/sport-challenge-api/internal/api"
 	"github.com/damchi/sport-challenge-api/internal/api/apitest"
 	"github.com/damchi/sport-challenge-api/internal/leaderboard"
+	"github.com/damchi/sport-challenge-api/internal/platform/apperr"
 	"github.com/damchi/sport-challenge-api/internal/platform/auth"
 	"github.com/damchi/sport-challenge-api/internal/platform/buildinfo"
 	"github.com/damchi/sport-challenge-api/internal/platform/clock"
@@ -302,5 +303,18 @@ func TestAdminPreviewWithoutAReason(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestAdminSettingsRefusal: the refusal of a WOD left outside its challenge
+// (README §2.12) answers as the contract says.
+func TestAdminSettingsRefusal(t *testing.T) {
+	log := &correctionLog{}
+	settings := &fakeSettings{log: log, err: apperr.New(apperr.CodeWODOutsideChallenge, nil)}
+	corrections := NewCorrections(log, NewJournal(&journalLog{log: log}, clock.NewFake(statsAt)), log, uncategorizedBoards{})
+	h := NewHandler(nil, NewChallengeCorrections(corrections, settings, settings), nil, nil, nil)
+	rec, got := serveWith(t, h, adminToken, http.MethodPatch, "/api/v1/admin/challenges/"+challengeID, `{"weeks": 4, "dry_run": true}`, io.Discard)
+	if e, _ := got["error"].(map[string]any); rec.Code != http.StatusUnprocessableEntity || e["code"] != "wod_outside_challenge" {
+		t.Fatalf("got %d %v, want 422 wod_outside_challenge", rec.Code, got)
 	}
 }

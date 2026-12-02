@@ -71,8 +71,10 @@ var errReferenceChanged = errors.New("reference sport changed meanwhile")
 // The categories are written again (categoriesOf), the cumulative time
 // always among them. A change after which a challenge without any creator
 // with an account is upcoming or ongoing answers 422 no_creator
-// (AdminNoCreatorRefusal): the admin names a creator first. A missing or
-// deleted challenge answers 404 challenge_not_found.
+// (AdminNoCreatorRefusal): the admin names a creator first. One that leaves
+// a WOD outside a CrossFit challenge answers 422 wod_outside_challenge
+// (AdminWODsRefusal). A missing or deleted challenge answers 404
+// challenge_not_found.
 //
 // It writes in the transaction ctx carries, under the lock of the
 // challenge, and judges nothing: the caller (admin.ChallengeCorrections)
@@ -123,6 +125,14 @@ func (s *Service) AdminUpdate(ctx context.Context, actor auth.Actor, id string, 
 		if err != nil {
 			return Challenge{}, err
 		}
+		if c.ReferenceSport == crossFitSport {
+			// A WOD is stored under the week lock, which this transaction
+			// holds alone: none is stored meanwhile. One that waits for it
+			// is still judged on the former window (SC-API-317).
+			if err := s.keepsWODs(ctx, id, draft.Timezone, window); err != nil {
+				return Challenge{}, err
+			}
+		}
 		var factors map[string]float64
 		if draft.usesFactors() {
 			factors = maps.Clone(factorsOf(cats))
@@ -166,6 +176,20 @@ func (s *Service) AdminUpdate(ctx context.Context, actor auth.Actor, id string, 
 		return SettingsChange{}, challengeErr(err)
 	}
 	return out, nil
+}
+
+// keepsWODs refuses a window of challenge id, in timezone, that leaves one of
+// its WODs outside (AdminWODsRefusal).
+func (s *Service) keepsWODs(ctx context.Context, id, timezone string, window Window) error {
+	loc, err := location(timezone)
+	if err != nil {
+		return fmt.Errorf("challenge time zone %q: %w", timezone, err)
+	}
+	days, err := s.wods.Days(ctx, id)
+	if err != nil {
+		return fmt.Errorf("read wod days: %w", err)
+	}
+	return AdminWODsRefusal(scoring.Window{Start: window.StartsAt, End: window.EndsAt, Location: loc}, days)
 }
 
 // apply returns d with changes made.

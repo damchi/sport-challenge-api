@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/damchi/sport-challenge-api/internal/platform/apperr"
+	"github.com/damchi/sport-challenge-api/internal/scoring"
 )
 
 // Visibilities of a challenge.
@@ -537,6 +538,19 @@ func AdminDivisionRefusal(found Challenge, target Membership) error {
 func AdminNoCreatorRefusal(status string, creators int) error {
 	if creators == 0 && status != StatusFinished {
 		return apperr.New(apperr.CodeNoCreator, nil)
+	}
+	return nil
+}
+
+// AdminWODsRefusal is the rule that a WOD stays in its challenge (README
+// §2.12, Q12): an admin change after which one of wodDays, local days
+// (YYYY-MM-DD), is not a day of window answers 422 wod_outside_challenge,
+// the admin deleting or moving the WOD first.
+func AdminWODsRefusal(window scoring.Window, wodDays []string) error {
+	// The end is the midnight that starts the day after the last one.
+	first, end := window.Start.In(window.Location).Format(startDateLayout), window.End.In(window.Location).Format(startDateLayout)
+	if slices.ContainsFunc(wodDays, func(day string) bool { return day < first || day >= end }) {
+		return apperr.New(apperr.CodeWODOutsideChallenge, nil)
 	}
 	return nil
 }
