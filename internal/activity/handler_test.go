@@ -199,6 +199,29 @@ func TestCreateActivityScores(t *testing.T) {
 	}
 }
 
+// A change replaces the scores, those left out of the body being removed
+// (SC-API-265).
+func TestUpdateActivityScores(t *testing.T) {
+	for _, tt := range []struct {
+		name, body string
+		want       []Score
+	}{
+		{name: "sent", body: crossFitBody(`[{"part_id":"` + partID + `","rx":true}]`), want: []Score{{PartID: partID, Rx: true}}},
+		{name: "empty", body: crossFitBody("[]")},
+		{name: "left out", body: runBody},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			wods := &recordedScores{scores: []Score{{PartID: "before"}}}
+			repo := &fakeRepository{stored: map[string]Activity{activityID: storedRun(t)}}
+			svc := NewService(repo, fakeProfiles{}, catalogue, fakeParticipations{t: t}, nil, wods, clock.NewFake(recordNow))
+			rec, _ := serve(t, svc, http.MethodPatch, activityTarget, tt.body, nil)
+			if rec.Code != http.StatusOK || !reflect.DeepEqual(wods.scores, tt.want) {
+				t.Errorf("got %d, scores %+v, want 200 and %+v", rec.Code, wods.scores, tt.want)
+			}
+		})
+	}
+}
+
 func TestActivityScoresRefusals(t *testing.T) {
 	score := `{"part_id":"` + partID + `","rx":true,"reps":12}`
 	tests := []struct {
@@ -211,8 +234,9 @@ func TestActivityScoresRefusals(t *testing.T) {
 		{name: "part_id in uppercase", scores: `[{"part_id":"` + strings.ToUpper(partID) + `","rx":true}]`, status: 400, code: "validation_failed", fields: "scores.0.part_id"},
 		{name: "rx missing", scores: `[{"part_id":"` + partID + `"}]`, status: 400, code: "validation_failed", fields: "scores.0.rx"},
 		{name: "101 scores", scores: "[" + strings.Repeat(score+",", 100) + score + "]", status: 400, code: "validation_failed", fields: "scores"},
-		{name: "change with scores", method: http.MethodPatch, scores: "[" + score + "]", status: 400, code: "validation_failed", fields: "scores"},
-		{name: "change with no score", method: http.MethodPatch, scores: "[]", status: 400, code: "validation_failed", fields: "scores"},
+		{name: "change, 101 scores", method: http.MethodPatch, scores: "[" + strings.Repeat(score+",", 100) + score + "]", status: 400, code: "validation_failed", fields: "scores"},
+		{name: "change, other week", method: http.MethodPatch, scores: "[" + score + "]", refusal: apperr.CodeWODOtherWeek, status: 422, code: "wod_other_week"},
+		{name: "change, already entered", method: http.MethodPatch, scores: "[" + score + "]", refusal: apperr.CodeScoreAlreadyEntered, status: 409, code: "score_already_entered"},
 		{name: "not CrossFit", scores: "[" + score + "]", refusal: apperr.CodeScoresNotAllowed, status: 422, code: "scores_not_allowed"},
 		{name: "part unavailable", scores: "[" + score + "]", refusal: apperr.CodeWODPartUnavailable, status: 422, code: "wod_part_unavailable"},
 		{name: "other week", scores: "[" + score + "]", refusal: apperr.CodeWODOtherWeek, status: 422, code: "wod_other_week"},

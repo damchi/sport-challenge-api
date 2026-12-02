@@ -150,6 +150,70 @@ func TestOneWODOneActivity(t *testing.T) {
 	}
 }
 
+// A change replaces the scores of an activity, those left out removed, judged
+// on its new start and sport (README §2.5, Q13); a refusal changes nothing.
+func TestUpdateScores(t *testing.T) {
+	harness := newRecording(t)
+	parts := harness.crossFit([3]int{2026, 6, 1}, 4, "active", "2026-06-09")
+	elsewhere := harness.crossFit([3]int{2026, 6, 1}, 4, "active", "2026-06-10")
+	// Monday of week 3, before week 2 locks at 7 am.
+	harness.clock.Set(toronto(t, 2026, 6, 15, 5))
+	seconds, faster, kg := 300, 250, 100.0
+	timed := activity.Score{PartID: parts[0], TimeSeconds: &seconds}
+	loaded := activity.Score{PartID: parts[1], Load: &kg}
+	draft := func(sport string, day, hour int, scores ...activity.Score) activity.Draft {
+		return activity.Draft{SportCode: sport, StartedAt: toronto(t, 2026, 6, day, hour), DurationSeconds: 3600, Scores: scores}
+	}
+	recorded, err := harness.activities.Record(t.Context(), harness.user, nil, draft("crossfit", 10, 6, timed, loaded))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := harness.activities.Record(t.Context(), harness.user, nil, draft("crossfit", 11, 6, activity.Score{PartID: elsewhere[0], TimeSeconds: &seconds})); err != nil {
+		t.Fatal(err)
+	}
+	stored := func() (out string) {
+		t.Helper()
+		if err := harness.pool.QueryRow(t.Context(), `SELECT concat_ws(' ', a.sport_code, to_char(a.started_at AT TIME ZONE 'America/Toronto', 'DD'),
+			(SELECT string_agg(concat_ws(' ', score_type, time_seconds, load_grams), ', ' ORDER BY score_type) FROM wod_scores WHERE activity_id = a.id))
+			FROM activities a WHERE a.id = $1`, recorded.ID).Scan(&out); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	for _, tt := range []struct {
+		name  string
+		draft activity.Draft
+		want  apperr.Code // "" when changed
+		after string
+	}{
+		{name: "another week, kept", draft: draft("crossfit", 15, 1, timed), want: apperr.CodeWODOtherWeek, after: "crossfit 10 load 100000, time 300"},
+		{name: "another sport, kept", draft: draft("strength", 10, 6, timed), want: apperr.CodeScoresNotAllowed, after: "crossfit 10 load 100000, time 300"},
+		{name: "a locked week", draft: draft("crossfit", 3, 6), want: apperr.CodeWeekLocked, after: "crossfit 10 load 100000, time 300"},
+		{name: "a part scored elsewhere", draft: draft("crossfit", 10, 6, activity.Score{PartID: elsewhere[0], TimeSeconds: &seconds}), want: apperr.CodeScoreAlreadyEntered, after: "crossfit 10 load 100000, time 300"},
+		{name: "a wod entered elsewhere", draft: draft("crossfit", 10, 6, activity.Score{PartID: elsewhere[1], Load: &kg}), want: apperr.CodeWODAlreadyEntered, after: "crossfit 10 load 100000, time 300"},
+		{name: "replaced, a part left out", draft: draft("crossfit", 9, 6, activity.Score{PartID: parts[0], TimeSeconds: &faster}), after: "crossfit 09 time 250"},
+		{name: "another week, removed", draft: draft("crossfit", 15, 1), after: "crossfit 15"},
+		{name: "another sport, removed", draft: draft("strength", 10, 6), after: "strength 10"},
+		{name: "back, entered again", draft: draft("crossfit", 10, 6, timed), after: "crossfit 10 time 300"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := harness.activities.Update(t.Context(), harness.user, recorded.ID, tt.draft)
+			var appErr *apperr.Error
+			if tt.want == "" && err != nil || tt.want != "" && (!errors.As(err, &appErr) || appErr.Code != tt.want) {
+				t.Errorf("Update() = %v, want %q", err, tt.want)
+			}
+			if got := stored(); got != tt.after {
+				t.Errorf("stored %q, want %q", got, tt.after)
+			}
+		})
+	}
+	harness.clock.Set(toronto(t, 2026, 6, 15, 8)) // the current week is locked
+	_, err = harness.activities.Update(t.Context(), harness.user, recorded.ID, draft("crossfit", 15, 1))
+	if appErr, _ := errors.AsType[*apperr.Error](err); appErr == nil || appErr.Code != apperr.CodeWeekLocked || stored() != "crossfit 10 time 300" {
+		t.Errorf("out of a locked week: %v, stored %q, want week_locked and nothing changed", err, stored())
+	}
+}
+
 // The lists read the scores of an activity (README §2.5, Q14): all of them
 // in my activities, those of a deleted challenge left out; those of the WODs
 // of the challenge only in its lists.

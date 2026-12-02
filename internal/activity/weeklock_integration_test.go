@@ -40,7 +40,7 @@ func (p *weekLockProbe) Participations(ctx context.Context, userID string) ([]Pa
 func TestWritesShareTheWeekLock(t *testing.T) {
 	f := setupRecord(t)
 	probe := &weekLockProbe{staticParticipations: staticParticipations{challengeOf(t, "c1")}, gdb: f.gdb}
-	svc := NewService(NewRepository(f.gdb), fakeProfiles{complete: true}, catalogue, probe, nil, nil, clock.NewFake(recordNow))
+	svc := NewService(NewRepository(f.gdb), fakeProfiles{complete: true}, catalogue, probe, nil, &recordedScores{}, clock.NewFake(recordNow))
 
 	rec, err := svc.Record(t.Context(), f.user, nil, run(toronto(t, 2026, 6, 10, 7)))
 	if err != nil {

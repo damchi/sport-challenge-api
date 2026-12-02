@@ -127,7 +127,7 @@ func TestChangeActivityWeekLocked(t *testing.T) {
 	// Week 2 ends on Monday 2026-06-15 and locks at 7 am that day: from then
 	// on, nothing changes.
 	at := func(now time.Time) *Service {
-		return NewService(NewRepository(f.gdb), fakeProfiles{complete: true}, catalogue, staticParticipations{challengeOf(t, "c1")}, nil, nil, clock.NewFake(now))
+		return NewService(NewRepository(f.gdb), fakeProfiles{complete: true}, catalogue, staticParticipations{challengeOf(t, "c1")}, nil, &recordedScores{}, clock.NewFake(now))
 	}
 	locked := at(toronto(t, 2026, 6, 15, 7))
 	_, err = locked.Update(t.Context(), f.user, rec.ID, run(toronto(t, 2026, 6, 10, 9)))

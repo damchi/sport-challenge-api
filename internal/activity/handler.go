@@ -52,8 +52,7 @@ func (h *Handler) CreateActivity(ctx context.Context, req api.CreateActivityRequ
 	return api.CreateActivity201JSONResponse(out), nil
 }
 
-// UpdateActivity replaces an activity of the authenticated user. Scores, even
-// an empty list, are refused: a change does not replace them yet (SC-API-265).
+// UpdateActivity replaces an activity of the authenticated user.
 func (h *Handler) UpdateActivity(ctx context.Context, req api.UpdateActivityRequestObject) (api.UpdateActivityResponseObject, error) {
 	actorID, ok := auth.UserID(ctx)
 	if !ok {
@@ -61,9 +60,6 @@ func (h *Handler) UpdateActivity(ctx context.Context, req api.UpdateActivityRequ
 	}
 	if req.Body == nil {
 		return nil, apperr.InvalidFields(nil)
-	}
-	if req.Body.Scores != nil {
-		return nil, apperr.InvalidFields(nil, "scores")
 	}
 	rec, err := h.service.Update(ctx, actorID, req.ActivityId.String(), toDraft(*req.Body))
 	if err != nil {

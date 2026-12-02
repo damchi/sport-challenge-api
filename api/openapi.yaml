@@ -1605,8 +1605,9 @@ paths:
         already locked when the user left a challenge (as at the creation),
         and
         (`activity_overlap`) when it would overlap another activity of the
-        user. `scores` cannot be changed yet: sent, even empty, it is refused
-        (`validation_failed`, `params.fields` = `scores`).
+        user. `scores` replaces the WOD scores it carries, judged with the new
+        sport and `started_at` as at the creation: left out or empty, they are
+        removed.
       tags: [activities]
       requestBody:
         required: true
@@ -1627,6 +1628,12 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/ActivityNotFound"
+        "409":
+          description: The user already entered a score for one of the parts of `scores` on another activity (`score_already_entered`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
         "422":
           description: |
             The sport needs a distance (`distance_required`) or takes none
@@ -1635,7 +1642,10 @@ paths:
             would overlap another activity of the user (`activity_overlap`),
             or the week of the current or the new `started_at` is locked in
             a challenge where the activity counts, or was already locked
-            when the user left a challenge (`week_locked`).
+            when the user left a challenge (`week_locked`), or a score may
+            not be carried by the activity as replaced, as at the creation
+            (`scores_not_allowed`, `wod_part_unavailable`, `wod_other_week`,
+            `wod_already_entered`).
           content:
             application/json:
               schema:
@@ -5620,8 +5630,8 @@ components:
           maxItems: 100
           description: |
             WOD scores the activity carries, one per part (a part sent twice
-            is refused, `validation_failed`); `crossfit` only. At the
-            creation only, for now. 100 is a technical bound.
+            is refused, `validation_failed`); `crossfit` only. On a change,
+            leaving it out removes them. 100 is a technical bound.
           items:
             $ref: "#/components/schemas/ScoreCreate"
     ScoreCreate:

@@ -277,6 +277,15 @@ func (r *Repository) EnteredElsewhere(ctx context.Context, userID, activityID st
 	return len(found) > 0 && found[0], nil
 }
 
+// DeleteScores deletes the scores of activity activityID, if any, in the
+// transaction of ctx.
+func (r *Repository) DeleteScores(ctx context.Context, activityID string) error {
+	if err := db.Conn(ctx, r.db).Exec("DELETE FROM wod_scores WHERE activity_id = ?", activityID).Error; err != nil {
+		return fmt.Errorf("delete wod scores: %w", err)
+	}
+	return nil
+}
+
 // InsertScores inserts scores in the transaction of ctx; the caller locked
 // their parts (Targets). A part its user already scored, even by an
 // insertion running at the same time, gives errScoreEntered.

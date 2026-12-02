@@ -108,7 +108,8 @@ func (s *Service) AdminUpdate(ctx context.Context, actor auth.Actor, id string, 
 	return AdminWrite{
 		Touched: Touched(ps, current.StartedAt, a.StartedAt),
 		Write: func(ctx context.Context) (AdminChange, error) {
-			stored, err := s.repo.Update(ctx, current.UserID, id, a, anyActivity)
+			// Its WOD scores stay as they are until SC-API-267.
+			stored, err := s.repo.Update(ctx, current.UserID, id, a, anyActivity, anyActivity)
 			if err != nil {
 				return AdminChange{}, storageError(err)
 			}
