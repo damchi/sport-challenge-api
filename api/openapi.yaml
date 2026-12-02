@@ -1513,7 +1513,9 @@ paths:
         request sent again with the same key answers 200 with the activity
         recorded first, as it is now (replaced since, maybe), even if the
         body differs; once that activity is deleted, it answers 404
-        `activity_not_found` and records nothing.
+        `activity_not_found` and records nothing. A CrossFit activity may
+        carry WOD scores (`scores`), recorded with it: a refused score
+        records nothing. The response does not show them.
       tags: [activities]
       parameters:
         - name: Idempotency-Key
@@ -1548,6 +1550,12 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/ActivityNotFound"
+        "409":
+          description: The user already entered a score for one of the parts of `scores` (`score_already_entered`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
         "422":
           description: |
             The profile is incomplete (`profile_incomplete`), the sport needs
@@ -1557,7 +1565,12 @@ paths:
             activity overlaps another of the user (`activity_overlap`), or
             the week of `started_at` is locked in a challenge where the
             activity counts, or was already locked when the user left a
-            challenge (`week_locked`), or a score is entered for a part of a
+            challenge (`week_locked`), or scores are sent for a sport other
+            than `crossfit` (`scores_not_allowed`), or a score is entered for
+            a part that is unknown or of a challenge where the activity does
+            not count (`wod_part_unavailable`, alike), for a WOD whose day is
+            not in the week of its challenge `started_at` is in
+            (`wod_other_week`), or for a part of a
             WOD the user already entered on another activity: a WOD is
             entered once, all its parts on one activity
             (`wod_already_entered`).
@@ -1592,7 +1605,8 @@ paths:
         already locked when the user left a challenge (as at the creation),
         and
         (`activity_overlap`) when it would overlap another activity of the
-        user.
+        user. `scores` cannot be changed yet: sent, even empty, it is refused
+        (`validation_failed`, `params.fields` = `scores`).
       tags: [activities]
       requestBody:
         required: true
@@ -3186,6 +3200,10 @@ components:
         - wod_part_scored
         - wod_not_found
         - wod_already_entered
+        - scores_not_allowed
+        - wod_part_unavailable
+        - wod_other_week
+        - score_already_entered
         - wod_outside_challenge
         - cursor_invalid
         - rate_limited
@@ -5597,6 +5615,64 @@ components:
             badge). Refused (`elevation_not_allowed`)
             when the sport's `elevation_allowed` is false or the activity has
             no distance. On a change, leaving it out removes it.
+        scores:
+          type: array
+          maxItems: 100
+          description: |
+            WOD scores the activity carries, one per part (a part sent twice
+            is refused, `validation_failed`); `crossfit` only. At the
+            creation only, for now. 100 is a technical bound.
+          items:
+            $ref: "#/components/schemas/ScoreCreate"
+    ScoreCreate:
+      type: object
+      required: [part_id, rx]
+      additionalProperties: false
+      description: |
+        Score of a part of a WOD, with the values its `score_type` takes and
+        no other (`validation_failed` on `scores.<index>.<field>`): `time`,
+        `time_seconds`, or `reps` instead when the part has a time cap and it
+        was not finished; `rounds_reps`, `rounds` and `reps`, one of them at
+        least 1; `reps`, `calories` and `load`, the field of that name;
+        `height_distance`, `height_distance_meters`. Every other value is
+        strictly positive.
+      properties:
+        part_id:
+          type: string
+          format: uuid
+          pattern: "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          description: Part of a WOD (`WODPart.id`), in lowercase.
+        rx:
+          type: boolean
+          description: Done as prescribed (Rx); false is Scaled.
+        time_seconds:
+          type: integer
+          minimum: 1
+          maximum: 14400
+          description: At most the time cap of the part; equal to it, the part is finished.
+        rounds:
+          type: integer
+          minimum: 0
+          maximum: 10000
+          description: Full rounds done.
+        reps:
+          type: integer
+          minimum: 0
+          maximum: 10000
+          description: Reps done; for `rounds_reps`, those after the last full round.
+        calories:
+          type: integer
+          minimum: 1
+          maximum: 10000
+          description: Calories done.
+        load:
+          type: number
+          format: double
+          description: In the `load_unit` of the part, rounded to the gram, 500 kg at most.
+        height_distance_meters:
+          type: number
+          format: double
+          description: Rounded to the centimetre, 10000 m at most.
     Activity:
       type: object
       required: [id, sport_code, sport_label, started_at, duration_seconds, distance_meters, elevation_gain_meters, source, speed_mps, pace_seconds_per_km, contributions, locked]

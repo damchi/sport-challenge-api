@@ -52,7 +52,8 @@ func (h *Handler) CreateActivity(ctx context.Context, req api.CreateActivityRequ
 	return api.CreateActivity201JSONResponse(out), nil
 }
 
-// UpdateActivity replaces an activity of the authenticated user.
+// UpdateActivity replaces an activity of the authenticated user. Scores, even
+// an empty list, are refused: a change does not replace them yet (SC-API-265).
 func (h *Handler) UpdateActivity(ctx context.Context, req api.UpdateActivityRequestObject) (api.UpdateActivityResponseObject, error) {
 	actorID, ok := auth.UserID(ctx)
 	if !ok {
@@ -60,6 +61,9 @@ func (h *Handler) UpdateActivity(ctx context.Context, req api.UpdateActivityRequ
 	}
 	if req.Body == nil {
 		return nil, apperr.InvalidFields(nil)
+	}
+	if req.Body.Scores != nil {
+		return nil, apperr.InvalidFields(nil, "scores")
 	}
 	rec, err := h.service.Update(ctx, actorID, req.ActivityId.String(), toDraft(*req.Body))
 	if err != nil {
@@ -296,7 +300,7 @@ func toPage(page Page) (api.ActivityPage, error) {
 }
 
 func toDraft(b api.ActivityCreate) Draft {
-	return Draft{
+	draft := Draft{
 		SportCode:           b.SportCode,
 		SportLabel:          b.SportLabel,
 		StartedAt:           b.StartedAt,
@@ -304,6 +308,22 @@ func toDraft(b api.ActivityCreate) Draft {
 		DistanceMeters:      b.DistanceMeters,
 		ElevationGainMeters: b.ElevationGainMeters,
 	}
+	if b.Scores == nil {
+		return draft
+	}
+	for _, score := range *b.Scores {
+		draft.Scores = append(draft.Scores, Score{
+			PartID:         score.PartId.String(),
+			Rx:             score.Rx,
+			TimeSeconds:    score.TimeSeconds,
+			Rounds:         score.Rounds,
+			Reps:           score.Reps,
+			Calories:       score.Calories,
+			Load:           score.Load,
+			HeightDistance: score.HeightDistanceMeters,
+		})
+	}
+	return draft
 }
 
 func toAPI(rec Recorded) (api.Activity, error) {
