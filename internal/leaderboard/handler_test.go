@@ -502,24 +502,25 @@ func TestGetLeaderboardWOD(t *testing.T) {
 // TestGetWodPartLeaderboard: the rankings of a part, its ties and pages, and
 // the refusals.
 func TestGetWodPartLeaderboard(t *testing.T) {
-	const wodID, partID = "55555555-5555-4555-8555-555555555551", "55555555-5555-4555-8555-555555555552"
+	const wodID, partID, otherPartID = "55555555-5555-4555-8555-555555555551", "55555555-5555-4555-8555-555555555552", "55555555-5555-4555-8555-555555555553"
 	svc := wodService(t)
 	repo, challenges := svc.repo.(*fakeRepo), svc.challenges.(*fakeChallenges)
 	part := &repo.workouts[0].Parts[0]
 	repo.workouts[0].ID, part.ID = wodID, partID
+	repo.workouts[1].Parts[0].ID = otherPartID
 	repo.settings = map[string]PartSettings{partID: {ScoreType: scoring.ScoreTime}}
 	part.Scores[2].TimeSeconds = 200 // a tie with bob
 	part.Scores = append(part.Scores, scoring.PartScore{UserID: "44444444-4444-4444-8444-444444444442", TimeSeconds: 100})
 	base := "/api/v1/challenges/" + challengeID + "/wods/" + wodID + "/parts/" + partID + "/leaderboard"
 	scratch := base + "?division=scratch&limit=1"
 
-	// A member, then a reader who is not (an invited user, or anyone for a
-	// public challenge): the same ranks and points.
-	for _, member := range []bool{true, false} {
-		challenges.c.ReadsActivities = member
-		rec, body := getAs(t, svc, scratch, adminToken)
-		if rec.Code != http.StatusOK || !challenges.actor.Admin {
-			t.Fatalf("status %d (%s), actor %+v; want 200, the admin permission passed", rec.Code, rec.Body, challenges.actor)
+	// An admin, then a reader who is not a member (an invited user, or anyone
+	// for a public challenge): the same ranks and points.
+	for token, admin := range map[string]bool{adminToken: true, "some.access.token": false} {
+		challenges.c.ReadsActivities = admin
+		rec, body := getAs(t, svc, scratch, token)
+		if rec.Code != http.StatusOK || challenges.actor.Admin != admin {
+			t.Fatalf("status %d (%s), actor %+v; want 200, admin %v", rec.Code, rec.Body, challenges.actor, admin)
 		}
 		ranking := body["categories"].([]any)[0].(map[string]any)
 		podium, entries := ranking["podium"].([]any), ranking["entries"].([]any)
@@ -555,6 +556,7 @@ func TestGetWodPartLeaderboard(t *testing.T) {
 		{"cursor of another ranking", scratch + "&cursor=" + cursor, http.StatusBadRequest, "cursor_invalid"},
 		{"WOD id not a UUID", strings.Replace(base, wodID, "nope", 1), http.StatusBadRequest, "validation_failed"},
 		{"part id not a UUID", strings.Replace(base, partID, "nope", 1), http.StatusBadRequest, "validation_failed"},
+		{"part of another WOD", strings.Replace(base, partID, otherPartID, 1), http.StatusNotFound, "not_found"},
 		{"unknown part", strings.Replace(base, partID, wodID, 1), http.StatusNotFound, "not_found"},
 	} {
 		if rec, body := get(t, svc, refusal.target, true); rec.Code != refusal.status || errorCode(body) != refusal.code {

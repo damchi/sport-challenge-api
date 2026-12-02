@@ -137,6 +137,7 @@ func TestPartPageRefusals(t *testing.T) {
 		{"an unknown division", "w1", "p1", "division", svc, PageRequest{Division: "kids"}, apperr.CodeValidationFailed},
 		{"a negative limit", "w1", "p1", "limit", svc, PageRequest{Limit: -1}, apperr.CodeValidationFailed},
 		{"a cursor of another division", "w1", "p1", "cursor", svc, PageRequest{Division: scoring.DivisionWomen, Limit: 1, After: men}, apperr.CodeValidationFailed},
+		{"a cursor of a week", "w1", "p1", "cursor", svc, PageRequest{Division: scoring.DivisionMen, Limit: 1, After: &Position{Category: CategoryWOD, Division: scoring.DivisionMen, Week: 1, Offset: 1, Version: "x"}}, apperr.CodeValidationFailed},
 	} {
 		for _, member := range []bool{false, true} {
 			tt.svc.challenges.(*fakeChallenges).c.ReadsActivities = member
