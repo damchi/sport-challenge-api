@@ -19,7 +19,7 @@ import (
 type repository interface {
 	Create(ctx context.Context, build func(ctx context.Context) (WOD, error)) (WOD, error)
 	List(ctx context.Context, challengeID, before string) ([]WOD, error)
-	Delete(ctx context.Context, challengeID, id string, decide func(day string, parts []StoredPart) error) error
+	Delete(ctx context.Context, challengeID, id string, decide func(ctx context.Context, day string, parts []StoredPart) error) error
 	Update(ctx context.Context, w WOD, decide func(ctx context.Context, day string, parts []StoredPart) error) (WOD, error)
 	Targets(ctx context.Context, ids []string) ([]Target, error)
 	EnteredElsewhere(ctx context.Context, userID, activityID string, wodIDs, partIDs []string) (bool, error)
@@ -97,22 +97,20 @@ func newWOD(challengeID, userID string, draft Draft) WOD {
 // Checks, in this order: the rights (WriteRefusal: 404, 403, 422
 // not_crossfit_challenge), the WOD itself (404 wod_not_found, one of another
 // challenge included), then DeleteRefusal (422 week_locked, wod_scored) on
-// its scores read under the lock of its row and the clock read once the week
-// lock is held.
+// its scores read under the lock of its row. The rights are checked again,
+// with the challenge and the clock read once the week lock is held: an admin
+// may have changed its days or its creators meanwhile.
 func (s *Service) Delete(ctx context.Context, actorID, challengeID, wodID string) error {
-	c, m, err := s.challenges.WithMembership(ctx, actorID, challengeID)
+	found, _, err := s.writable(ctx, actorID, challengeID)
 	if err != nil {
 		return fmt.Errorf("delete wod: %w", err)
 	}
-	if err := WriteRefusal(m, c.Visibility, c.ReferenceSport == scoring.CrossFitSport); err != nil {
-		return err
-	}
-	err = s.repo.Delete(ctx, c.ID, wodID, func(day string, parts []StoredPart) error {
-		w, err := s.window(c)
+	err = s.repo.Delete(ctx, found.ID, wodID, func(ctx context.Context, day string, parts []StoredPart) error {
+		_, window, err := s.writable(ctx, actorID, challengeID)
 		if err != nil {
 			return err
 		}
-		return DeleteRefusal(w, day, parts)
+		return DeleteRefusal(window, day, parts)
 	})
 	if errors.Is(err, errWODNotFound) {
 		return apperr.New(apperr.CodeWODNotFound, err)

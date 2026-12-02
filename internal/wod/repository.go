@@ -124,10 +124,11 @@ func (r *Repository) List(ctx context.Context, challengeID, before string) ([]WO
 // activity write does (db.ShareWeekLock), then the row of the WOD FOR
 // UPDATE, so that a score written at the same time, which locks it too,
 // is either seen by decide or written after the deletion, never deleted
-// by its cascade. decide gets its day, YYYY-MM-DD, and its parts in order,
-// each telling only whether it is Scored. A WOD of another challenge gives
-// errWODNotFound, as a missing one does.
-func (r *Repository) Delete(ctx context.Context, challengeID, id string, decide func(day string, parts []StoredPart) error) error {
+// by its cascade. decide gets the context of the transaction, the day of the
+// WOD, YYYY-MM-DD, and its parts in order, each telling only whether it is
+// Scored. A WOD of another challenge gives errWODNotFound, as a missing one
+// does.
+func (r *Repository) Delete(ctx context.Context, challengeID, id string, decide func(ctx context.Context, day string, parts []StoredPart) error) error {
 	return db.InTx(ctx, r.db, func(ctx context.Context) error {
 		tx := db.Conn(ctx, r.db)
 		if err := db.ShareWeekLock(tx); err != nil {
@@ -151,7 +152,7 @@ func (r *Repository) Delete(ctx context.Context, challengeID, id string, decide 
 		for i, s := range scored {
 			parts[i].Scored = s
 		}
-		if err := decide(days[0], parts); err != nil {
+		if err := decide(ctx, days[0], parts); err != nil {
 			return err
 		}
 		// The parts go with it (ON DELETE CASCADE).
