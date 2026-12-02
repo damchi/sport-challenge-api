@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/damchi/sport-challenge-api/internal/platform/apperr"
 	"github.com/damchi/sport-challenge-api/internal/platform/auth"
 	"github.com/damchi/sport-challenge-api/internal/scoring"
 )
@@ -105,6 +106,9 @@ func (s *Service) AdminUpdate(ctx context.Context, actor auth.Actor, id string, 
 
 	var out SettingsChange
 	err = s.repo.UpdateSettings(ctx, id, actor.ID, s.clock.Now(), func(c Challenge, cats []Category, creators int) (Challenge, error) {
+		if fields := crossFitLocks(c, changes); len(fields) > 0 {
+			return Challenge{}, apperr.InvalidFields(nil, fields...)
+		}
 		before, err := draftOf(c, cats)
 		if err != nil {
 			return Challenge{}, err

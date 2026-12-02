@@ -34,7 +34,7 @@ const (
 	// creator chose none.
 	defaultReferenceSport = "run"
 	// crossFitSport is the reference sport of a CrossFit challenge (README
-	// §2.1); the admin settings still refuse it, until SC-API-275.
+	// §2.1).
 	crossFitSport = scoring.CrossFitSport
 	// distanceRequired and distanceNone are the distance modes a reference
 	// sport may have (README §2.1).
@@ -172,7 +172,7 @@ func Validate(draft Draft, now time.Time, distanceSports map[string]bool, refere
 // ValidateSettings checks the settings an admin gives a challenge (README
 // §2.12) with the rules of the creation (Validate), but the first day, which
 // may be in the past: the admin moves a challenge in progress or finished.
-// It is still at most a year ahead, and CrossFit refused (until SC-API-275).
+// It is still at most a year ahead.
 func ValidateSettings(draft Draft, now time.Time, distanceSports map[string]bool, referenceMode string) (Window, error) {
 	return validate(draft, now, distanceSports, referenceMode, true)
 }
@@ -200,8 +200,6 @@ func validate(draft Draft, now time.Time, distanceSports map[string]bool, refere
 		fields = append(fields, invalidPoints(*p)...)
 	}
 	if referenceMode != distanceRequired && referenceMode != distanceNone {
-		fields = append(fields, "reference_sport")
-	} else if pastAllowed && draft.reference() == crossFitSport {
 		fields = append(fields, "reference_sport")
 	}
 	noDistance := referenceMode == distanceNone
@@ -347,6 +345,26 @@ func crossFitChoices(draft Draft) []string {
 		if chosen {
 			fields = append(fields, field)
 		}
+	}
+	return fields
+}
+
+// crossFitLocks returns the fields of changes to c an admin may not make
+// (README §2.12, SC-API-275): a challenge does not enter CrossFit nor leave
+// it (reference_sport), and a CrossFit one keeps its categories: none is
+// chosen (categories), and its time zone (timezone). A value that changes
+// nothing passes.
+func crossFitLocks(c Challenge, changes SettingsChanges) []string {
+	var fields []string
+	crossFit := c.ReferenceSport == crossFitSport
+	if cc := changes.Categories; crossFit && cc != nil && *cc != (CategoryChoice{}) {
+		fields = append(fields, "categories")
+	}
+	if r := changes.ReferenceSport; r != nil && (*r == crossFitSport) != crossFit {
+		fields = append(fields, "reference_sport")
+	}
+	if tz := changes.Timezone; crossFit && tz != nil && *tz != c.Timezone {
+		fields = append(fields, "timezone")
 	}
 	return fields
 }
