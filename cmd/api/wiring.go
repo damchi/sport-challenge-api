@@ -34,6 +34,7 @@ type services struct {
 	memberCorrections    *admin.MemberCorrections
 	activityCorrections  *admin.ActivityCorrections
 	accountCorrections   *admin.AccountCorrections
+	wodCorrections       *admin.WODCorrections
 }
 
 // wire builds the services of the API on gdb. It reads neither the
@@ -78,6 +79,7 @@ func wire(gdb *gorm.DB, clk clock.Clock, logger *slog.Logger, identities user.Id
 	s.memberCorrections = admin.NewMemberCorrections(corrections, s.challenges)
 	s.activityCorrections = admin.NewActivityCorrections(corrections, s.activities)
 	s.accountCorrections = admin.NewAccountCorrections(corrections, s.users)
+	s.wodCorrections = admin.NewWODCorrections(corrections, s.wods)
 	s.admin = admin.NewService(adminRepo, s.activities, clk, build)
 	return s
 }

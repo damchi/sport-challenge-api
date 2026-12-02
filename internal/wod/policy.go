@@ -29,6 +29,15 @@ func WriteRefusal(m challenge.Membership, visibility string, crossFit bool) erro
 	return nil
 }
 
+// AdminRefusal lets an admin change the WODs of any challenge, at any time
+// (README §2.12); anyone else gets 404 not_found, as on every admin route.
+func AdminRefusal(admin bool) error {
+	if !admin {
+		return apperr.New(apperr.CodeNotFound, nil)
+	}
+	return nil
+}
+
 // ReadRefusal is the rule to list the WODs of a challenge of that
 // visibility (README §2.5, §5.7, Q8) for a user with membership m, admin
 // telling whether their token carries the admin permission. A challenge

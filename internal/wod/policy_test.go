@@ -22,6 +22,12 @@ func code(err error) apperr.Code {
 	return ""
 }
 
+func TestAdminRefusal(t *testing.T) {
+	if refused, allowed := AdminRefusal(false), AdminRefusal(true); code(refused) != apperr.CodeNotFound || allowed != nil {
+		t.Errorf("AdminRefusal() = %v, an admin %v; want 404 not_found, nil", refused, allowed)
+	}
+}
+
 func TestWriteRefusal(t *testing.T) {
 	creator := challenge.Membership{Creator: true, Participant: challenge.ParticipantActive}
 	tests := []struct {

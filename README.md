@@ -538,7 +538,7 @@ sport-challenge-api/
 │   ├── wod/                         (cible, défi CrossFit, SC-API-259 et suivants) WODs d'un défi CrossFit (§2.5)
 │   │   ├── rules.go                 validation pure d'un WOD, de ses parties et d'un score selon le type de sa partie
 │   │   ├── policy.go                écrire : créateurs (abandon compris) ; lire : membres et admins, semaines visibles
-│   │   └── model.go · service.go · repository.go · handler.go
+│   │   └── model.go · service.go · admin.go · repository.go · handler.go
 │   │                                cas d'usage des créateurs, et cas d'usage admin à tout moment (§2.12)
 │   │
 │   ├── scoring/                     Go pur, sans dépendance : testé sans base de données
@@ -588,6 +588,7 @@ sport-challenge-api/
 │   │   ├── challenge_members.go     ajout, retrait, réintégration des participants ; créateurs
 │   │   ├── accounts.go              modification, blocage, déblocage et suppression d'un compte
 │   │   ├── activity_corrections.go  ajout, modification et suppression de l'activité d'un compte
+│   │   ├── wod_corrections.go       suppression d'un WOD d'un défi CrossFit
 │   │   └── handler.go               routes /admin/* (voir « Routes par module »)
 │   │
 │   ├── badge/                       (cible, V1.1)

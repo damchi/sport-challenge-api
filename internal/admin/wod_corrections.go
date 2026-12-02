@@ -1,0 +1,44 @@
+package admin
+
+import (
+	"context"
+
+	"github.com/damchi/sport-challenge-api/internal/platform/auth"
+)
+
+// ActionWODDelete is the journal code of the deletion of a WOD.
+const ActionWODDelete = "wod.delete"
+
+// WODWriter is module wod, in the transaction ctx carries; it gives the journal the fields changed.
+type WODWriter interface {
+	AdminDelete(ctx context.Context, actor auth.Actor, challengeID, wodID string) (map[string]any, error)
+}
+
+// WODCorrections are the admin changes of the WODs of a challenge, at any
+// time (README §2.12), each with its journal line (the WOD as the target)
+// and the recompute, in one transaction (Corrections.Run).
+type WODCorrections struct {
+	corrections *Corrections
+	wods        WODWriter
+}
+
+// NewWODCorrections returns WODCorrections.
+func NewWODCorrections(corrections *Corrections, wods WODWriter) *WODCorrections {
+	return &WODCorrections{corrections: corrections, wods: wods}
+}
+
+// Delete deletes WOD wodID of challenge id, and its scores.
+func (s *WODCorrections) Delete(ctx context.Context, actor auth.Actor, id, wodID, reason string, dryRun bool) ([]ChallengePreview, error) {
+	return s.corrections.Run(ctx, actor, Correction{
+		Touched: func(context.Context) ([]string, error) { return []string{id}, nil },
+		Apply: func(ctx context.Context) (Entry, error) {
+			old, err := s.wods.AdminDelete(ctx, actor, id, wodID)
+			if err != nil {
+				return Entry{}, err
+			}
+			return Entry{Action: ActionWODDelete, TargetType: TargetWOD, TargetID: wodID, OldValue: old}, nil
+		},
+		Reason: reason,
+		DryRun: dryRun,
+	})
+}
