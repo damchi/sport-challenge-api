@@ -766,6 +766,14 @@ paths:
         activities of the moment; null once every started week is locked,
         and in the frozen results.
 
+        In a CrossFit challenge, the `wod` category has three rankings, three
+        items of `categories` in a row, each with its `division`: `men`,
+        `women`, then `scratch` (everyone). `value` is the points of the
+        locked weeks and `provisional_points` those of the others, as in
+        `points`. `me` is the line of the user in their division and in
+        `scratch`, null in the other division, and in both for a participant
+        without a division.
+
         Pagination after the podium (the apps show 10, 50 or every line, the
         podium always). Without `limit`, every category comes whole in
         `entries`, `podium` and `next_cursor` null. With `limit`, each
@@ -774,9 +782,10 @@ paths:
         nobody has scored), then in `entries` up to `limit` lines
         after it (ranked ones, then those who abandoned), and `next_cursor`
         for the rest, null at the end. The next page of a category is asked
-        with `category`, the same `limit` or another, and `cursor`: it gives
-        that category alone, its podium again. `category` alone gives that
-        category alone. Only a null `next_cursor` ends a list. In every
+        with `category` (and `division` for `wod`), the same `limit` or
+        another, and `cursor`: it gives that ranking alone, its podium
+        again. `category` alone gives that category alone. Only a null
+        `next_cursor` ends a list. In every
         case, `me` is the line of the user in the category, wherever it is,
         null when they are not a participant.
 
@@ -800,7 +809,17 @@ paths:
             `cursor`, and the category of the cursor.
           schema:
             type: string
-            enum: [cumulative_time, cumulative_distance, elimination, points, cumulative_elevation, attendance]
+            enum: [cumulative_time, cumulative_distance, elimination, points, cumulative_elevation, attendance, wod]
+        - name: division
+          in: query
+          description: |
+            The ranking of the `wod` category to answer alone; without, the
+            three. Only with `category=wod` (otherwise 400
+            `validation_failed` on `division`). Required there with `cursor`,
+            and the division of the cursor.
+          schema:
+            type: string
+            enum: [men, women, scratch]
         - name: limit
           in: query
           description: How many lines after the podium; without, every line. Required with `cursor`.
@@ -810,7 +829,7 @@ paths:
             maximum: 100
         - name: cursor
           in: query
-          description: The `next_cursor` of the previous page of the category, as is.
+          description: The `next_cursor` of the previous page of the ranking, as is.
           schema:
             type: string
             maxLength: 200
@@ -824,8 +843,8 @@ paths:
         "400":
           description: |
             The request does not match the contract (`validation_failed`,
-            `params.fields` listing `category`, `limit` or `cursor`), or the
-            ranking of the category changed since the cursor was given
+            `params.fields` listing `category`, `division`, `limit` or
+            `cursor`), or the ranking changed since the cursor was given
             (`cursor_invalid`: start again from the first page).
           content:
             application/json:
@@ -4987,7 +5006,11 @@ components:
       properties:
         type:
           type: string
-          enum: [cumulative_time, cumulative_distance, elimination, points, cumulative_elevation, attendance]
+          enum: [cumulative_time, cumulative_distance, elimination, points, cumulative_elevation, attendance, wod]
+        division:
+          type: string
+          enum: [men, women, scratch]
+          description: The ranking of the `wod` category; absent in the other categories.
         ranked_count:
           type: integer
           minimum: 0
@@ -5007,13 +5030,15 @@ components:
         entries:
           type: array
           description: |
-            Without `limit`, every participant but the deleted accounts; with
+            Without `limit`, every participant but the deleted accounts (those
+            of the `division` for the `men` and `women` rankings); with
             `limit`, a page of the lines after the podium. Ranked ones first,
             best first; abandoned ones last. `value` is in seconds for
             `cumulative_time`, in meters for `cumulative_distance`,
             `elimination` and `cumulative_elevation`, in points acquired for
             `points`, in CrossFit sessions for `attendance` (a CrossFit
-            challenge: one mixed ranking, every session counted).
+            challenge: one mixed ranking, every session counted), in points
+            acquired for `wod`.
           items:
             $ref: "#/components/schemas/LeaderboardEntry"
         me:
@@ -5024,7 +5049,7 @@ components:
           description: |
             The line of the user in the category (abandoned included),
             wherever it is in the ranking; null when they are not a
-            participant.
+            participant, or not of the `division` of a `wod` ranking.
         next_cursor:
           type: string
           nullable: true
@@ -5160,9 +5185,9 @@ components:
           minimum: 0
           nullable: true
           description: |
-            Only in the `points` category: the points of the weeks started but
-            not locked yet, not counted in `value` nor in the rank. Null in the
-            other categories, for a participant who abandoned, once every
+            Only in the `points` and `wod` categories: the points of the weeks
+            started but not locked yet, not counted in `value` nor in the
+            rank. Null in the other categories, for a participant who abandoned, once every
             started week is locked, and in the frozen results.
     LeaderboardUser:
       type: object
