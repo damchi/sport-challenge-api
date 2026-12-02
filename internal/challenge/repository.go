@@ -880,6 +880,20 @@ SET payload = jsonb_set(rs.payload, '{entries}', COALESCE(
 WHERE rs.challenge_id IN (SELECT challenge_id FROM participants WHERE user_id = CAST(@user AS uuid))
 	AND rs.payload->'entries' @> jsonb_build_array(jsonb_build_object('user_id', CAST(@user AS text)))`
 
+// eraseWODSnapshotEntriesQuery is eraseSnapshotEntriesQuery for the frozen
+// WOD category, whose entries are in each of its rankings.
+const eraseWODSnapshotEntriesQuery = `UPDATE result_snapshot rs
+SET payload = jsonb_set(rs.payload, '{rankings}', COALESCE(
+	(SELECT jsonb_agg(jsonb_set(r, '{entries}', COALESCE(
+		(SELECT jsonb_agg(e ORDER BY n) FROM jsonb_array_elements(r->'entries') WITH ORDINALITY AS t(e, n)
+			WHERE e->>'user_id' <> CAST(@user AS text)),
+		'[]'::jsonb)) ORDER BY m)
+	FROM jsonb_array_elements(rs.payload->'rankings') WITH ORDINALITY AS u(r, m)),
+	'[]'::jsonb))
+WHERE rs.challenge_id IN (SELECT challenge_id FROM participants WHERE user_id = CAST(@user AS uuid))
+	AND EXISTS (SELECT 1 FROM jsonb_array_elements(rs.payload->'rankings') r, jsonb_array_elements(r->'entries') e
+		WHERE e->>'user_id' = CAST(@user AS text))`
+
 // EraseUser deletes every row of userID in the challenge tables: their
 // entries in the frozen results, eliminations, creator roles and
 // participations, in that order (an elimination references its
@@ -889,6 +903,7 @@ func (r *Repository) EraseUser(ctx context.Context, userID string) error {
 	tx := db.Conn(ctx, r.db)
 	steps := []struct{ name, query string }{
 		{"erase result snapshot entries", eraseSnapshotEntriesQuery},
+		{"erase frozen wod entries", eraseWODSnapshotEntriesQuery},
 		{"delete eliminations", "DELETE FROM elimination WHERE user_id = CAST(@user AS uuid)"},
 		{"delete creator roles", "DELETE FROM challenge_creators WHERE user_id = CAST(@user AS uuid)"},
 		{"delete participations", "DELETE FROM participants WHERE user_id = CAST(@user AS uuid)"},

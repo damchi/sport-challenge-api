@@ -480,9 +480,11 @@ func (s *Service) Results(ctx context.Context, actorID string, challenges []Chal
 
 // decodeFrozen decodes the frozen ranking of each of categories, in their
 // order, from payloads by category type, and reports false when one is not
-// there yet, or when there is no category.
+// there yet, or when there is no category. The frozen WOD category is not
+// read yet (SC-API-309): its challenge is computed, the same but after an
+// account deleted since the freeze, whose scores no longer rank the others.
 func decodeFrozen(categories []Category, payloads map[string]json.RawMessage) ([]frozenRanking, bool, error) {
-	if len(categories) == 0 {
+	if len(categories) == 0 || slices.ContainsFunc(categories, func(cat Category) bool { return cat.Type == CategoryWOD }) {
 		return nil, false, nil
 	}
 	rankings := make([]frozenRanking, len(categories))

@@ -100,9 +100,10 @@ type PointsRead struct {
 // with weeklySport summed per week, the groups of a points category whose
 // minimum session is minSessionSeconds (0 without such a category), and the
 // elevation gains summed when elevation (the cumulative elevation category,
-// or the weekly elevation criterion of the points category).
-func (r *Repository) Activities(ctx context.Context, challengeID string, w scoring.Window, weeklySport string, minSessionSeconds int, elevation bool) ([]scoring.Activity, error) {
-	sc := Scope{ChallengeID: challengeID, Window: w, WeeklySport: weeklySport, Elevation: elevation}
+// or the weekly elevation criterion of the points category), and the
+// sessions counted when attendance (the attendance category).
+func (r *Repository) Activities(ctx context.Context, challengeID string, w scoring.Window, weeklySport string, minSessionSeconds int, elevation, attendance bool) ([]scoring.Activity, error) {
+	sc := Scope{ChallengeID: challengeID, Window: w, WeeklySport: weeklySport, Elevation: elevation, Attendance: attendance}
 	if minSessionSeconds > 0 {
 		sc.Points = &PointsRead{MinSessionSeconds: minSessionSeconds}
 	}
@@ -303,6 +304,15 @@ func (r *Repository) ActivitiesOf(ctx context.Context, scopes []Scope) (map[stri
 		out[row.ChallengeID] = append(out[row.ChallengeID], a)
 	}
 	return out, nil
+}
+
+// Workouts is WODsOf for challenge challengeID alone, in window w.
+func (r *Repository) Workouts(ctx context.Context, challengeID string, w scoring.Window) ([]scoring.Workout, error) {
+	byChallenge, err := r.WODsOf(ctx, []Scope{{ChallengeID: challengeID, Window: w}})
+	if err != nil {
+		return nil, err
+	}
+	return byChallenge[challengeID], nil
 }
 
 // WODsOf returns, in one query, the WODs of each challenge of scopes, by day,
