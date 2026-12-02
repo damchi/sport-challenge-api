@@ -164,10 +164,14 @@ func (f *fakeData) Participants(context.Context, string) ([]scoring.Participant,
 	return f.participants, nil
 }
 
-func (f *fakeData) Activities(_ context.Context, _ string, _ scoring.Window, weeklySport string, minSessionSeconds int, elevation bool) ([]scoring.Activity, error) {
+func (f *fakeData) Activities(_ context.Context, _ string, _ scoring.Window, weeklySport string, minSessionSeconds int, elevation, _ bool) ([]scoring.Activity, error) {
 	f.loads++
 	f.weekly, f.minSession, f.elevation = weeklySport, minSessionSeconds, elevation
 	return f.activities, nil
+}
+
+func (f *fakeData) Workouts(context.Context, string, scoring.Window) ([]scoring.Workout, error) {
+	return nil, nil
 }
 
 func discard() *slog.Logger { return slog.New(slog.NewJSONHandler(io.Discard, nil)) }

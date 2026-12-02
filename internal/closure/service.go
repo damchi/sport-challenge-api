@@ -71,6 +71,8 @@ const (
 	categoryElimination        = "elimination"
 	categoryPoints             = "points"
 	categoryElevation          = "cumulative_elevation"
+	categoryAttendance         = "attendance"
+	categoryWOD                = "wod"
 )
 
 // Activities gives the participants of a challenge and, in one query, the
@@ -83,7 +85,10 @@ const (
 // gains of each total (module leaderboard, which ranks from the same data).
 type Activities interface {
 	Participants(ctx context.Context, challengeID string) ([]scoring.Participant, error)
-	Activities(ctx context.Context, challengeID string, w scoring.Window, weeklySport string, minSessionSeconds int, elevation bool) ([]scoring.Activity, error)
+	Activities(ctx context.Context, challengeID string, w scoring.Window, weeklySport string, minSessionSeconds int, elevation, attendance bool) ([]scoring.Activity, error)
+	// Workouts gives the WODs of a challenge, by day, with the scores that
+	// count.
+	Workouts(ctx context.Context, challengeID string, w scoring.Window) ([]scoring.Workout, error)
 }
 
 // Service holds the use cases of the closure.
@@ -205,7 +210,7 @@ func (s *Service) closeChallenge(ctx context.Context, c Challenge, now time.Time
 	if err != nil {
 		return 0, 0, err
 	}
-	activities, err := s.data.Activities(ctx, c.ID, w, c.Sport, 0, false)
+	activities, err := s.data.Activities(ctx, c.ID, w, c.Sport, 0, false, false)
 	if err != nil {
 		return 0, 0, err
 	}
@@ -397,12 +402,25 @@ func (s *Service) freeze(ctx context.Context, c EndedChallenge, w scoring.Window
 	if err != nil {
 		return false, err
 	}
-	activities, err := s.data.Activities(ctx, c.ID, w, eliminationSport(c.Categories), minSessionSeconds(c.Categories), hasElevation(c.Categories))
+	attendance := slices.ContainsFunc(c.Categories, func(cat Category) bool { return cat.Type == categoryAttendance })
+	activities, err := s.data.Activities(ctx, c.ID, w, eliminationSport(c.Categories), minSessionSeconds(c.Categories), hasElevation(c.Categories), attendance)
 	if err != nil {
 		return false, err
 	}
 	snapshots := make([]Snapshot, len(c.Categories))
 	for i, cat := range c.Categories {
+		if cat.Type == categoryWOD {
+			workouts, err := s.data.Workouts(ctx, c.ID, w)
+			if err != nil {
+				return false, err
+			}
+			payload, err := json.Marshal(wodPayloadOf(scoring.WOD{Workouts: workouts}, w, participants))
+			if err != nil {
+				return false, fmt.Errorf("encode rankings of category %s: %w", cat.ID, err)
+			}
+			snapshots[i] = Snapshot{CategoryID: cat.ID, Type: cat.Type, Payload: payload}
+			continue
+		}
 		scorer, err := scorerOf(cat)
 		if err != nil {
 			return false, err
@@ -481,6 +499,8 @@ func scorerOf(cat Category) (scoring.Scorer, error) {
 		return scoring.Points{Criteria: cat.Criteria, Podium: cat.Podium, Factors: cat.Factors}, nil
 	case categoryElevation:
 		return scoring.Elevation{}, nil
+	case categoryAttendance:
+		return scoring.Attendance{}, nil
 	default:
 		return nil, fmt.Errorf("unknown category type %q", cat.Type)
 	}
@@ -545,6 +565,28 @@ func newPayload(entries []scoring.Entry) payload {
 		if e.Progress != nil && e.Progress.Status == scoring.StatusEliminated {
 			p.Entries[i].EliminatedWeek = e.Progress.EliminatedWeek
 		}
+	}
+	return p
+}
+
+// wodPayload is the stored rankings of the WOD category: men, women and
+// scratch, in that order. Every participant of it is in the attendance
+// snapshot too, which SaveSnapshots checks.
+type wodPayload struct {
+	Rankings []wodRanking `json:"rankings"`
+}
+
+type wodRanking struct {
+	Division string         `json:"division"`
+	Entries  []payloadEntry `json:"entries"`
+}
+
+// wodPayloadOf ranks the WOD category c of window w, every week locked.
+func wodPayloadOf(c scoring.WOD, w scoring.Window, participants []scoring.Participant) wodPayload {
+	rankings := c.Score(w, participants)
+	var p wodPayload
+	for _, r := range []string{scoring.DivisionMen, scoring.DivisionWomen, scoring.RankingScratch} {
+		p.Rankings = append(p.Rankings, wodRanking{Division: r, Entries: newPayload(rankings[r]).Entries})
 	}
 	return p
 }
