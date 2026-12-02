@@ -64,6 +64,10 @@ type fakeRepo struct {
 	// its calls, also counted in calls.
 	workouts  []scoring.Workout
 	wodsCalls int
+	// settings are what PartSettings gives, by part ID; settingsCalls counts
+	// its calls, not counted in calls.
+	settings      map[string]PartSettings
+	settingsCalls int
 }
 
 func (f *fakeRepo) ParticipantsOf(_ context.Context, ids []string) (map[string][]scoring.Participant, error) {
@@ -100,6 +104,12 @@ func (f *fakeRepo) WODsOf(_ context.Context, scopes []Scope) (map[string][]scori
 		out[sc.ChallengeID] = f.workouts
 	}
 	return out, f.err
+}
+
+func (f *fakeRepo) PartSettings(_ context.Context, _, _, partID string) (PartSettings, bool, error) {
+	f.settingsCalls++
+	settings, ok := f.settings[partID]
+	return settings, ok, f.err
 }
 
 func (f *fakeRepo) Snapshots(context.Context, string) (map[string]json.RawMessage, time.Time, error) {

@@ -394,6 +394,21 @@ func (r *Repository) WODsOf(ctx context.Context, scopes []Scope) (map[string][]s
 	return out, nil
 }
 
+// PartSettings returns the settings of part partID of WOD wodID of challenge
+// challengeID, and false when the challenge has no such part.
+func (r *Repository) PartSettings(ctx context.Context, challengeID, wodID, partID string) (PartSettings, bool, error) {
+	var settings PartSettings
+	result := db.Conn(ctx, r.db).Raw(
+		`SELECT pt.score_type, COALESCE(pt.load_unit, '') AS load_unit
+		FROM wod_parts pt
+		JOIN wods d ON d.id = pt.wod_id
+		WHERE pt.id = ? AND d.id = ? AND d.challenge_id = ?`, partID, wodID, challengeID).Scan(&settings)
+	if result.Error != nil {
+		return PartSettings{}, false, fmt.Errorf("read wod part settings: %w", result.Error)
+	}
+	return settings, result.RowsAffected > 0, nil
+}
+
 // DeletedAccounts returns which of ids are deleted (anonymized) accounts.
 func (r *Repository) DeletedAccounts(ctx context.Context, ids []string) (map[string]bool, error) {
 	out := make(map[string]bool)
