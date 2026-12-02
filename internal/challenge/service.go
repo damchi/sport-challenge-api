@@ -37,11 +37,12 @@ type repository interface {
 	// Restore serves the admin restore of a deleted challenge, in the
 	// transaction ctx carries.
 	Restore(ctx context.Context, id string, decide func(c Challenge, creators int) error) (time.Time, error)
-	// LockAccount, Reinstate and RemoveCreator serve the admin changes of
+	// The next four serve the admin changes of
 	// the members, in the transaction ctx carries.
 	LockAccount(ctx context.Context, id string) error
 	Reinstate(ctx context.Context, id, userID string, now time.Time, decide func(Challenge, Membership) (bool, error)) error
 	RemoveCreator(ctx context.Context, id, userID string, now time.Time, decide func(c Challenge, m Membership, otherCreators int) (bool, error)) error
+	SetDivision(ctx context.Context, id, userID, division string, now time.Time, decide func(found Challenge, target Membership, current *string) error) error
 	Participants(ctx context.Context, id string, limit int, after *ParticipantPosition) ([]Participant, error)
 	ParticipantMemberships(ctx context.Context, id string) (map[string]Membership, error)
 	LastCreatorChallenges(ctx context.Context, userID string, now time.Time) ([]string, error)

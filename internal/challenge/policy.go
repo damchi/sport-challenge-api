@@ -515,6 +515,20 @@ func AdminRemoveCreatorRefusal(target Membership, otherCreators int, challengeID
 	}
 }
 
+// AdminDivisionRefusal is the rule for an admin to set the division of the
+// participation of target in found, active or not, at any time: only a
+// CrossFit challenge has divisions (422 not_crossfit_challenge); someone who
+// never joined, or a deleted account, has no participation (404 not_found).
+func AdminDivisionRefusal(found Challenge, target Membership) error {
+	if !copiesDivision(found) {
+		return apperr.New(apperr.CodeNotCrossFitChallenge, nil)
+	}
+	if target.AccountDeleted || (target.Participant != ParticipantActive && target.Participant != ParticipantAbandoned) {
+		return apperr.New(apperr.CodeNotFound, nil)
+	}
+	return nil
+}
+
 // AdminNoCreatorRefusal is the rule that a challenge always keeps a
 // creator (README §2.12): an admin change after which the challenge is
 // upcoming or ongoing (status, read after the change) with no creator who

@@ -51,6 +51,10 @@ func (f *fakeMembers) AdminRemoveCreator(_ context.Context, actor auth.Actor, id
 	return f.do("remove creator", actor, id, userID)
 }
 
+func (f *fakeMembers) AdminSetDivision(_ context.Context, actor auth.Actor, id, userID, division string) (challenge.MemberChange, error) {
+	return f.do("set division "+division, actor, id, userID)
+}
+
 // memberCorrectionFunc is one of the methods of MemberCorrections.
 type memberCorrectionFunc func(s *MemberCorrections, ctx context.Context, actor auth.Actor, id, userID, reason string, dryRun bool) ([]ChallengePreview, error)
 
@@ -67,6 +71,9 @@ var memberCorrections = []struct {
 	{name: "exclude", run: (*MemberCorrections).ExcludeParticipant, step: "exclude", action: ActionParticipantExclude},
 	{name: "add creator", run: (*MemberCorrections).AddCreator, step: "add creator", action: ActionCreatorAdd},
 	{name: "remove creator", run: (*MemberCorrections).RemoveCreator, step: "remove creator", action: ActionCreatorRemove},
+	{name: "set division", run: func(corrections *MemberCorrections, ctx context.Context, actor auth.Actor, id, userID, reason string, dryRun bool) ([]ChallengePreview, error) {
+		return corrections.SetDivision(ctx, actor, id, userID, "women", reason, dryRun)
+	}, step: "set division women", action: ActionParticipantDivision},
 }
 
 // TestMemberCorrections: each change of a member runs in the transaction

@@ -14,6 +14,7 @@ const (
 	ActionParticipantExclude   = "participant.exclude"
 	ActionCreatorAdd           = "creator.add"
 	ActionCreatorRemove        = "creator.remove"
+	ActionParticipantDivision  = "participant.division"
 )
 
 // ChallengeMembers changes the members of a challenge as an admin, in the
@@ -25,6 +26,7 @@ type ChallengeMembers interface {
 	AdminExcludeParticipant(ctx context.Context, actor auth.Actor, id, userID string) (challenge.MemberChange, error)
 	AdminAddCreator(ctx context.Context, actor auth.Actor, id, userID string) (challenge.MemberChange, error)
 	AdminRemoveCreator(ctx context.Context, actor auth.Actor, id, userID string) (challenge.MemberChange, error)
+	AdminSetDivision(ctx context.Context, actor auth.Actor, id, userID, division string) (challenge.MemberChange, error)
 }
 
 // MemberCorrections are the admin changes of the members of a challenge
@@ -69,6 +71,15 @@ func (s *MemberCorrections) AddCreator(ctx context.Context, actor auth.Actor, id
 // RemoveCreator removes the creator role of userID in challenge id.
 func (s *MemberCorrections) RemoveCreator(ctx context.Context, actor auth.Actor, id, userID, reason string, dryRun bool) ([]ChallengePreview, error) {
 	return s.run(ctx, actor, id, userID, ActionCreatorRemove, s.members.AdminRemoveCreator, reason, dryRun)
+}
+
+// SetDivision sets the division of the participation of userID in CrossFit
+// challenge id.
+func (s *MemberCorrections) SetDivision(ctx context.Context, actor auth.Actor, id, userID, division, reason string, dryRun bool) ([]ChallengePreview, error) {
+	change := func(ctx context.Context, actor auth.Actor, id, userID string) (challenge.MemberChange, error) {
+		return s.members.AdminSetDivision(ctx, actor, id, userID, division)
+	}
+	return s.run(ctx, actor, id, userID, ActionParticipantDivision, change, reason, dryRun)
 }
 
 // run makes change on userID in challenge id as actor, in Corrections.Run,

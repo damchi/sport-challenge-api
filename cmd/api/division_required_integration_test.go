@@ -4,14 +4,17 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/damchi/sport-challenge-api/internal/activity"
 	"github.com/damchi/sport-challenge-api/internal/challenge"
 	"github.com/damchi/sport-challenge-api/internal/platform/apperr"
+	"github.com/damchi/sport-challenge-api/internal/platform/auth"
 	"github.com/damchi/sport-challenge-api/internal/platform/buildinfo"
 	"github.com/damchi/sport-challenge-api/internal/platform/clock"
 	"github.com/damchi/sport-challenge-api/internal/platform/db"
@@ -94,5 +97,77 @@ func TestNewAccountNeedsADivision(t *testing.T) {
 	}
 	if _, err := activities.Record(t.Context(), newcomer.ID, nil, run); err != nil {
 		t.Fatalf("Record() with a division: %v", err)
+	}
+}
+
+// TestAdminSetsTheDivisionOfAParticipation: the points of both divisions are
+// computed again, the scratch unchanged, the challenge ongoing, then
+// finished and frozen, the profile kept (README §2.12, Q16, Q19).
+func TestAdminSetsTheDivisionOfAParticipation(t *testing.T) {
+	r := newRecording(t)
+	logger := slog.New(slog.NewJSONHandler(io.Discard, nil))
+	svc := wire(r.gdb, r.clock, logger, deletedAtAuth0{}, 24*time.Hour, buildinfo.Get())
+	r.crossFit([3]int{2026, 6, 1}, 3, "active", "2026-06-02")
+	var id string
+	if err := r.pool.QueryRow(t.Context(), "SELECT challenge_id FROM wods").Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	// Second behind the user, who has no division yet.
+	second := r.newUser("second")
+	r.join(id, second, "active")
+	for _, sql := range []string{
+		`INSERT INTO categories (challenge_id, type, position) VALUES ($1, 'attendance', 6), ($1, 'wod', 7)`,
+		`UPDATE participants SET division = 'women' WHERE challenge_id = $1 AND user_id <> (SELECT created_by FROM challenges WHERE id = $1)`,
+		`WITH a AS (INSERT INTO activities (user_id, sport_code, started_at, duration_seconds)
+			SELECT user_id, 'crossfit', '2026-06-02 22:00Z', 3600 FROM participants WHERE challenge_id = $1 RETURNING id, user_id)
+			INSERT INTO wod_scores (activity_id, user_id, wod_part_id, score_type, time_seconds, rx)
+			SELECT a.id, a.user_id, p.id, 'time', CASE WHEN a.user_id = c.created_by THEN 300 ELSE 400 END, true
+			FROM a, wod_parts p JOIN wods w ON w.id = p.wod_id JOIN challenges c ON c.id = w.challenge_id WHERE p.position = 1`,
+	} {
+		if _, err := r.pool.Exec(t.Context(), sql, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	actor, finished := auth.Actor{ID: r.newUser("admin"), Admin: true}, toronto(t, 2026, 6, 23, 12)
+	for _, tt := range []struct {
+		name, user, division string
+		dryRun               bool
+		at                   time.Time
+		want                 apperr.Code
+		points               []string // user, division, before, after
+		stored               string   // division, journal lines, women frozen in the WOD, values of the last line
+	}{
+		{name: "someone who never joined", user: actor.ID, division: "men", at: recordNow, want: apperr.CodeNotFound, stored: "none 0 0"},
+		{name: "an unknown division", user: r.user, division: "scratch", at: recordNow, want: apperr.CodeValidationFailed, stored: "none 0 0"},
+		{name: "a preview", user: r.user, division: "women", dryRun: true, at: recordNow, points: []string{"first women 0 25", "second women 25 18"}, stored: "none 0 0"},
+		{name: "a first division", user: r.user, division: "women", at: recordNow, points: []string{"first women 0 25", "second women 25 18"}, stored: `women 1 0 {"division": null} {"division": "women"}`},
+		{name: "unchanged", user: r.user, division: "women", at: recordNow.Add(time.Minute), stored: "women 2 0 {} {}"},
+		{name: "changed once finished", user: r.user, division: "men", at: finished, points: []string{"first men 0 25", "first women 25 0", "second women 18 25"}, stored: `men 3 1 {"division": "women"} {"division": "men"}`},
+		{name: "changed once frozen", user: r.user, division: "women", at: finished.Add(time.Minute), points: []string{"first men 25 0", "first women 0 25", "second women 25 18"}, stored: `women 4 2 {"division": "men"} {"division": "women"}`},
+	} {
+		r.clock.Set(tt.at)
+		previews, err := svc.memberCorrections.SetDivision(t.Context(), actor, id, tt.user, tt.division, "Division mal choisie", tt.dryRun)
+		refusal, _ := errors.AsType[*apperr.Error](err)
+		if tt.want == "" && (err != nil || len(previews) != 1) || tt.want != "" && (refusal == nil || refusal.Code != tt.want) {
+			t.Fatalf("%s: SetDivision() = %+v, %v, want %q", tt.name, previews, err, tt.want)
+		}
+		var points []string
+		for _, preview := range previews {
+			for _, change := range preview.Points {
+				name := map[string]string{r.user: "first", second: "second"}[change.User.ID]
+				points = append(points, fmt.Sprint(name, " ", change.Division, " ", change.Before, " ", change.After))
+			}
+		}
+		slices.Sort(points)
+		if !slices.Equal(points, tt.points) {
+			t.Errorf("%s: points %q, want %q", tt.name, points, tt.points)
+		}
+		var stored string
+		if err := r.pool.QueryRow(t.Context(), `SELECT concat_ws(' ', coalesce(division, 'none'), (SELECT count(*) FROM admin_actions), coalesce((SELECT jsonb_path_query_first(payload, '$.rankings[*] ? (@.division == "women").entries.size()') FROM result_snapshot WHERE category_type = 'wod'), '0'),
+			(SELECT concat_ws(' ', old_value, new_value) FROM admin_actions WHERE action = 'participant.division' AND target_type = 'participant'
+				AND target_id = $2 AND challenge_ids = ARRAY[$1::uuid] ORDER BY created_at DESC, id DESC LIMIT 1))
+			FROM participants WHERE challenge_id = $1 AND user_id = $2 AND (SELECT division FROM users WHERE id = $2) = 'women'`, id, r.user).Scan(&stored); err != nil || stored != tt.stored {
+			t.Errorf("%s: stored %s, %v, want %s", tt.name, stored, err, tt.stored)
+		}
 	}
 }
