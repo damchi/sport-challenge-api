@@ -499,6 +499,99 @@ func TestGetLeaderboardWOD(t *testing.T) {
 	}
 }
 
+// TestGetLeaderboardWeek: the rankings of a week of the WOD, locked or
+// provisional, for a reader who is not a participant too, and the refusals.
+func TestGetLeaderboardWeek(t *testing.T) {
+	svc := wodService(t)
+	challenges := svc.challenges.(*fakeChallenges)
+	base := "/api/v1/challenges/" + challengeID + "/leaderboard"
+	week := base + "?category=wod&week="
+	ranked := func(target string) (map[string]any, []any) {
+		t.Helper()
+		rec, body := get(t, svc, target, true)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s: status %d (%s), want 200", target, rec.Code, rec.Body)
+		}
+		return body, body["categories"].([]any)
+	}
+
+	for _, want := range []struct {
+		query               string
+		number              float64
+		locked              bool
+		men, scratchEntries int
+		myPoints            float64
+	}{
+		{"1", 1, true, 3, 5, 18},
+		{"2", 2, false, 2, 4, 25}, // "d" left before week 2 locked
+	} {
+		body, rankings := ranked(week + want.query)
+		shown, _ := body["week"].(map[string]any)
+		if shown["number"] != want.number || shown["locked"] != want.locked || len(rankings) != 3 {
+			t.Fatalf("week %s: %v, want the week, locked %v, and its three rankings", want.query, body, want.locked)
+		}
+		men, women, scratch := rankings[0].(map[string]any), rankings[1].(map[string]any), rankings[2].(map[string]any)
+		if len(men["entries"].([]any)) != want.men || len(scratch["entries"].([]any)) != want.scratchEntries || women["me"] != nil {
+			t.Errorf("week %s: %v, want %d men, %d in the scratch", want.query, rankings, want.men, want.scratchEntries)
+		}
+		if me := men["me"].(map[string]any); me["value"] != want.myPoints || me["provisional_points"] != nil {
+			t.Errorf("week %s: my line %v, want %v points", want.query, me, want.myPoints)
+		}
+	}
+	if body, _ := ranked(base + "?category=wod"); body["week"] != nil {
+		t.Errorf("general rankings: week %v, want null", body["week"])
+	}
+
+	scratch := week + "1&division=scratch&limit=1"
+	_, first := ranked(scratch)
+	cursor, _ := first[0].(map[string]any)["next_cursor"].(string)
+	if _, next := ranked(scratch + "&cursor=" + cursor); len(next) != 1 || next[0].(map[string]any)["next_cursor"] != nil {
+		t.Errorf("next page %v, want the last one of the scratch", next)
+	}
+
+	refused := func(target, field string) {
+		t.Helper()
+		rec, body := get(t, svc, target, true)
+		refusal, _ := body["error"].(map[string]any)
+		params, _ := refusal["params"].(map[string]any)
+		if rec.Code != http.StatusBadRequest || errorCode(body) != "validation_failed" || params["fields"] != field {
+			t.Errorf("%s: status %d (%s), want 400 validation_failed on %s", target, rec.Code, rec.Body, field)
+		}
+	}
+	refused(base+"?week=1", "week")
+	refused(base+"?category=attendance&week=1", "week")
+	refused(week+"0", "week")
+	refused(week+"3", "week")
+	refused(week+"2&division=scratch&limit=1&cursor="+cursor, "cursor")
+	refused(base+"?category=wod&division=scratch&limit=1&cursor="+cursor, "cursor")
+
+	repo := svc.repo.(*fakeRepo)
+	// ann left when "d" did, after week 1 locked and before week 2 did.
+	repo.participants[0].Abandoned, repo.participants[0].AbandonedAt = true, repo.participants[3].AbandonedAt
+	svc = NewService(challenges, fakeProfiles{}, repo, svc.clock, 24*time.Hour)
+	_, rankings := ranked(week + "1&division=scratch")
+	if me, _ := rankings[0].(map[string]any)["me"].(map[string]any); me["abandoned"] != false || me["value"] != 12.0 {
+		t.Errorf("left after the lock: my line %v, want 12 points, not marked abandoned", me)
+	}
+	if _, rankings := ranked(week + "2&division=scratch"); rankings[0].(map[string]any)["me"] != nil {
+		t.Errorf("left before the lock: %v, want no line of mine", rankings)
+	}
+
+	repo.participants = repo.participants[1:] // ann no longer takes part
+	svc = NewService(challenges, fakeProfiles{}, repo, svc.clock, 24*time.Hour)
+	if _, rankings := ranked(week + "1&division=scratch"); rankings[0].(map[string]any)["me"] != nil || len(rankings[0].(map[string]any)["entries"].([]any)) != 4 {
+		t.Errorf("not a participant: %v, want the 4 others and no line of mine", rankings)
+	}
+
+	challenges.c = twoWeeks(t)
+	svc = NewService(challenges, fakeProfiles{}, &fakeRepo{}, svc.clock, 24*time.Hour)
+	refused(week+"1", "category")
+	challenges.err = apperr.New(apperr.CodeChallengeNotFound, nil)
+	if rec, body := get(t, svc, week+"1", true); rec.Code != http.StatusNotFound || errorCode(body) != "challenge_not_found" {
+		t.Errorf("hidden challenge: status %d (%s)", rec.Code, rec.Body)
+	}
+}
+
 // TestGetWodPartLeaderboard: the rankings of a part, its ties and pages, and
 // the refusals.
 func TestGetWodPartLeaderboard(t *testing.T) {
