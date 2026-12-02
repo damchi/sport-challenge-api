@@ -54,7 +54,22 @@ type Ranked struct {
 	// Score is, in the ranking of a part of a WOD only (PartPage, where
 	// Value is the points), the score ranked; nil for a reader who may not
 	// see the values.
-	Score *scoring.PartScore
+	Score *Score
+}
+
+// Score is the score of a participant on a part of a WOD as it was entered:
+// the values the score type of the part takes, the others nil, the load in
+// the unit of the part and the height or distance in meters.
+type Score struct {
+	Rx                                  bool
+	TimeSeconds, Rounds, Reps, Calories *int
+	Load, HeightDistance                *float64
+}
+
+// PartSettings is what the scores of a part of a WOD are given back with:
+// its score type, and for a load its unit, kg or lbs (empty otherwise).
+type PartSettings struct {
+	ScoreType, LoadUnit string
 }
 
 // Name is what a user shows the others: never the e-mail. Each field is nil

@@ -20,7 +20,7 @@ func partLines(lines []Ranked) string {
 	for i, l := range lines {
 		score := "-"
 		if l.Score != nil {
-			score = fmt.Sprint(l.Score.TimeSeconds)
+			score = fmt.Sprint(*l.Score.TimeSeconds)
 		}
 		s[i] = fmt.Sprintf("%s:%d:%d:%s", l.UserID, l.Rank, l.Value, score)
 	}
@@ -36,6 +36,7 @@ func TestPartPage(t *testing.T) {
 	repo.participants = append(repo.participants, scoring.Participant{UserID: "e", Division: scoring.DivisionMen})
 	repo.workouts[0].Parts[0].Scores = append(repo.workouts[0].Parts[0].Scores, scoring.PartScore{UserID: "e", Rx: true, TimeSeconds: 300})
 	c.ReadsActivities = true
+	repo.settings = map[string]PartSettings{"p1": {ScoreType: scoring.ScoreTime}}
 	challenges := &fakeChallenges{c: c}
 	svc := NewService(challenges, pseudos, repo, clock.NewFake(now), 24*time.Hour)
 	board, err := svc.Get(t.Context(), auth.Actor{ID: "a"}, "c1")
@@ -76,9 +77,37 @@ func TestPartPage(t *testing.T) {
 
 	// A reader who is not a member, from the same ranking kept: the ranks and the points alone.
 	challenges.c.ReadsActivities = false
+	repo.settingsCalls = 0
 	hidden, err := svc.PartPage(t.Context(), auth.Actor{ID: "x"}, "c1", "w1", "p1", PageRequest{Division: scoring.RankingScratch})
-	if err != nil || partLines(hidden.Categories[0].Entries) != "d:1:25:- b:2:18:- c:3:15:- a:4:12:- e:4:12:-" || hidden.Categories[0].Me != nil || repo.calls != 3 {
-		t.Errorf("non member: %+v, %v; want no score", hidden, err)
+	if err != nil || partLines(hidden.Categories[0].Entries) != "d:1:25:- b:2:18:- c:3:15:- a:4:12:- e:4:12:-" || hidden.Categories[0].Me != nil || repo.calls != 3 || repo.settingsCalls != 0 {
+		t.Errorf("non member: %+v, %v; want no score, and the settings of the part not read", hidden, err)
+	}
+}
+
+// TestPartSettingsEntered: a score is given back as it was entered, the
+// values its type does not take null (README §2.3, Q4).
+func TestPartSettingsEntered(t *testing.T) {
+	number := func(value int) *int { return &value }
+	decimal := func(value float64) *float64 { return &value }
+	for _, tt := range []struct {
+		name, scoreType, loadUnit string
+		score                     scoring.PartScore
+		want                      Score
+	}{
+		{"a time", scoring.ScoreTime, "", scoring.PartScore{Rx: true, TimeSeconds: 300}, Score{Rx: true, TimeSeconds: number(300)}},
+		{"stopped at the cap", scoring.ScoreTime, "", scoring.PartScore{Reps: 50}, Score{Reps: number(50)}},
+		{"rounds without more reps", scoring.ScoreRoundsReps, "", scoring.PartScore{Rounds: 5}, Score{Rounds: number(5), Reps: number(0)}},
+		{"reps before a full round", scoring.ScoreRoundsReps, "", scoring.PartScore{Reps: 7}, Score{Rounds: number(0), Reps: number(7)}},
+		{"reps", scoring.ScoreReps, "", scoring.PartScore{Reps: 30}, Score{Reps: number(30)}},
+		{"calories", scoring.ScoreCalories, "", scoring.PartScore{Value: 45}, Score{Calories: number(45)}},
+		{"a load in kg", scoring.ScoreLoad, "kg", scoring.PartScore{Value: 62500}, Score{Load: decimal(62.5)}},
+		{"a load in lbs, 225 kept to the gram", scoring.ScoreLoad, "lbs", scoring.PartScore{Value: 102058}, Score{Load: decimal(225)}},
+		{"a height", scoring.ScoreHeightDistance, "", scoring.PartScore{Value: 155}, Score{HeightDistance: decimal(1.55)}},
+	} {
+		settings := PartSettings{ScoreType: tt.scoreType, LoadUnit: tt.loadUnit}
+		if got := settings.entered(tt.score); !reflect.DeepEqual(*got, tt.want) {
+			t.Errorf("%s: %+v, want %+v", tt.name, *got, tt.want)
+		}
 	}
 }
 
@@ -87,6 +116,7 @@ func TestPartPageRefusals(t *testing.T) {
 	loc := toronto(t)
 	// w2, of week 2: started at now, not on the last day of week 1 (early).
 	repo.workouts = append(repo.workouts, scoring.Workout{ID: "w2", Day: scoring.StartOfDay(2026, 6, 9, loc), Parts: []scoring.WODPart{{ID: "p2", ScoreType: scoring.ScoreReps}}})
+	repo.settings = map[string]PartSettings{"p2": {ScoreType: scoring.ScoreReps}}
 	svc := NewService(&fakeChallenges{c: c}, pseudos, repo, clock.NewFake(now), 24*time.Hour)
 	early := NewService(&fakeChallenges{c: c}, pseudos, repo, clock.NewFake(time.Date(2026, 6, 7, 12, 0, 0, 0, loc)), 24*time.Hour)
 	actor := auth.Actor{ID: "a"}
@@ -108,8 +138,11 @@ func TestPartPageRefusals(t *testing.T) {
 		{"a negative limit", "w1", "p1", "limit", svc, PageRequest{Limit: -1}, apperr.CodeValidationFailed},
 		{"a cursor of another division", "w1", "p1", "cursor", svc, PageRequest{Division: scoring.DivisionWomen, Limit: 1, After: men}, apperr.CodeValidationFailed},
 	} {
-		if _, err := tt.svc.PartPage(t.Context(), actor, "c1", tt.wodID, tt.partID, tt.req); !isCode(err, tt.code, tt.fields) {
-			t.Errorf("%s: err = %v, want %s %s", tt.name, err, tt.code, tt.fields)
+		for _, member := range []bool{false, true} {
+			tt.svc.challenges.(*fakeChallenges).c.ReadsActivities = member
+			if _, err := tt.svc.PartPage(t.Context(), actor, "c1", tt.wodID, tt.partID, tt.req); !isCode(err, tt.code, tt.fields) {
+				t.Errorf("%s, member %v: err = %v, want %s %s", tt.name, member, err, tt.code, tt.fields)
+			}
 		}
 	}
 }
@@ -137,7 +170,8 @@ func TestFrozenPartPage(t *testing.T) {
 		return fmt.Sprintf(`{"division":%q,"entries":[%s]}`, division, strings.Join(lines, ","))
 	}
 	frozenAt := c.EndsAt.Add(7 * time.Hour)
-	repo := &fakeRepo{frozenAt: frozenAt, deleted: map[string]bool{"gone": true}, snapshots: map[string]json.RawMessage{
+	settings := map[string]PartSettings{"p1": {ScoreType: scoring.ScoreTime}, "p2": {ScoreType: scoring.ScoreLoad, LoadUnit: "lbs"}}
+	repo := &fakeRepo{frozenAt: frozenAt, settings: settings, deleted: map[string]bool{"gone": true}, snapshots: map[string]json.RawMessage{
 		CategoryAttendance: json.RawMessage(`{"entries":[]}`),
 		CategoryWOD: json.RawMessage(`{"rankings":[` +
 			ranking(scoring.DivisionMen, line("m", 1, 25), line("none", 0, 0)) + `,` +
@@ -160,8 +194,8 @@ func TestFrozenPartPage(t *testing.T) {
 			t.Errorf("ranking %d = %q (%d ranked), want %q", i, line, cat.RankedCount, want[i])
 		}
 	}
-	if m := got.Categories[2].Entries[3]; m.Score.Division != scoring.DivisionMen || !m.Score.Rx || m.UserID != "m" {
-		t.Errorf("m's scratch line %+v, want their score, of the men", m)
+	if m := got.Categories[2].Entries[3]; !m.Score.Rx || m.UserID != "m" {
+		t.Errorf("m's scratch line %+v, want their score, Rx", m)
 	}
 	if me := got.Categories[1].Me; me == nil || me.Rank != 1 {
 		t.Errorf("w's line in the women's = %+v, want first", me)
@@ -175,8 +209,8 @@ func TestFrozenPartPage(t *testing.T) {
 
 	// The other part, in week 2, from the same detail.
 	other, err := svc.PartPage(t.Context(), auth.Actor{ID: "w"}, "c1", "w2", "p2", PageRequest{Division: scoring.DivisionMen})
-	if err != nil || len(other.Categories) != 1 || len(other.Categories[0].Entries) != 2 || other.Categories[0].Entries[1].Score.Value != 9 {
-		t.Errorf("part p2 of the men = %+v, %v; want m and none first with 9", other, err)
+	if err != nil || len(other.Categories) != 1 || len(other.Categories[0].Entries) != 2 || *other.Categories[0].Entries[1].Score.Load != 0.02 {
+		t.Errorf("part p2 of the men = %+v, %v; want m and none first with 9 g, in lbs", other, err)
 	}
 
 	// A reader who is not a member: the ranks and the points alone.

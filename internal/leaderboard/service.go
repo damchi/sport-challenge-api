@@ -32,6 +32,9 @@ type repository interface {
 	// WODsOf gives, in one query, the WODs of each challenge with their
 	// parts and the scores that count.
 	WODsOf(ctx context.Context, scopes []Scope) (map[string][]scoring.Workout, error)
+	// PartSettings gives the settings of part partID of WOD wodID of the
+	// challenge; false when it has no such part.
+	PartSettings(ctx context.Context, challengeID, wodID, partID string) (PartSettings, bool, error)
 	// Snapshots gives the frozen results of the challenge by category type,
 	// and when they were frozen; none until the worker has finalized it.
 	Snapshots(ctx context.Context, challengeID string) (map[string]json.RawMessage, time.Time, error)

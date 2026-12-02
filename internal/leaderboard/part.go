@@ -3,6 +3,7 @@ package leaderboard
 import (
 	"cmp"
 	"context"
+	"math"
 	"slices"
 
 	"github.com/damchi/sport-challenge-api/internal/platform/apperr"
@@ -16,9 +17,9 @@ import (
 // Page cuts a category (req.Category is not read). A line is a participant
 // with a score in the part, its rank and its points (Value), ranked as the
 // WOD category ranks the part (scoring.WOD.Part), from the leaderboard kept
-// or computed at the same instant; its score only for a reader who may see
-// the activities (README §2.3, Q15); once the challenge is over and frozen,
-// from its frozen results (thawed.part). A challenge without a WOD
+// or computed at the same instant; its score, as entered, only for a reader
+// who may see the activities (README §2.3, Q15); once the challenge is over
+// and frozen, from its frozen results (thawed.part). A challenge without a WOD
 // category, a part not in that WOD of the challenge, or in a week not
 // started, answers 404 not_found; an unknown division, a negative limit or
 // a cursor of another division, 400 validation_failed.
@@ -43,6 +44,18 @@ func (s *Service) PartPage(ctx context.Context, actor auth.Actor, id, wodID, par
 	if !slices.ContainsFunc(c.Categories, func(cat Category) bool { return cat.Type == CategoryWOD }) {
 		return Page{}, apperr.New(apperr.CodeNotFound, nil)
 	}
+	// Nil for a reader who may not see the scores.
+	var settings *PartSettings
+	if c.ReadsActivities {
+		read, found, err := s.repo.PartSettings(ctx, id, wodID, partID)
+		if err != nil {
+			return Page{}, err
+		}
+		if !found {
+			return Page{}, apperr.New(apperr.CodeNotFound, nil)
+		}
+		settings = &read
+	}
 	w, scorers, err := s.prepare(c, s.clock.Now())
 	if err != nil {
 		return Page{}, err
@@ -53,7 +66,7 @@ func (s *Service) PartPage(ctx context.Context, actor auth.Actor, id, wodID, par
 			return Page{}, err
 		}
 		if ok {
-			byDivision, found := f.part(c.Categories, wodID, partID, c.ReadsActivities)
+			byDivision, found := f.part(c.Categories, wodID, partID, settings)
 			if !found {
 				return Page{}, apperr.New(apperr.CodeNotFound, nil)
 			}
@@ -80,9 +93,8 @@ func (s *Service) PartPage(ctx context.Context, actor auth.Actor, id, wodID, par
 		cat := CategoryRanking{Type: CategoryWOD, Division: d, RankedCount: len(byDivision[d]), Entries: make([]Ranked, len(byDivision[d]))}
 		for j, l := range byDivision[d] {
 			cat.Entries[j] = Ranked{Entry: scoring.Entry{UserID: l.UserID, Rank: l.Rank, Value: l.Points}, Name: live.names[l.UserID]}
-			if c.ReadsActivities {
-				score := scores[l.UserID]
-				cat.Entries[j].Score = &score
+			if settings != nil {
+				cat.Entries[j].Score = settings.entered(scores[l.UserID])
 			}
 		}
 		if page.Categories[i], err = paginate(cat, actor.ID, req.Limit, req.After); err != nil {
@@ -92,27 +104,49 @@ func (s *Service) PartPage(ctx context.Context, actor auth.Actor, id, wodID, par
 	return page, nil
 }
 
+// entered gives score as it was entered in a part with settings p: a 0 is a
+// value for rounds and reps alone, and a load in lbs, kept in grams, is
+// rounded to 0.01 lbs as module activity gives it.
+func (p PartSettings) entered(score scoring.PartScore) *Score {
+	out := &Score{Rx: score.Rx}
+	switch p.ScoreType {
+	case scoring.ScoreTime:
+		if score.TimeSeconds > 0 {
+			out.TimeSeconds = &score.TimeSeconds
+		} else { // stopped at the cap
+			out.Reps = &score.Reps
+		}
+	case scoring.ScoreRoundsReps:
+		out.Rounds, out.Reps = &score.Rounds, &score.Reps
+	case scoring.ScoreReps:
+		out.Reps = &score.Reps
+	case scoring.ScoreCalories:
+		out.Calories = &score.Value
+	case scoring.ScoreLoad:
+		load := float64(score.Value) / 1000
+		if p.LoadUnit == "lbs" {
+			load = math.Round(float64(score.Value)/scoring.GramsPerPound*100) / 100
+		}
+		out.Load = &load
+	case scoring.ScoreHeightDistance:
+		meters := float64(score.Value) / 100
+		out.HeightDistance = &meters
+	}
+	return out
+}
+
 // part gives, in each frozen ranking of the WOD by division, the lines of
 // part partID of workout wodID that have a score, as scoring.WOD.Part ranks
 // them: by their frozen rank, ranked again without the accounts deleted
-// since (1, 1, 3), their points unchanged; with scores, the score of each.
+// since (1, 1, 3), their points unchanged; with settings, each score as entered.
 // It reports false for a part the frozen detail does not have.
-func (f thawed) part(categories []Category, wodID, partID string, scores bool) (map[string]CategoryRanking, bool) {
+func (f thawed) part(categories []Category, wodID, partID string, settings *PartSettings) (map[string]CategoryRanking, bool) {
 	rankings := f.wod(categories)
-	// The division of a participant is the men's or the women's ranking it is in.
-	division := make(map[string]string)
-	for _, r := range rankings {
-		if r.Division != scoring.RankingScratch {
-			for _, e := range r.Entries {
-				division[e.UserID] = r.Division
-			}
-		}
-	}
 	out := make(map[string]CategoryRanking, len(rankings))
 	found := false
 	for _, r := range rankings {
 		var lines []frozenEntry
-		scoreOf := make(map[string]*scoring.PartScore)
+		scoreOf := make(map[string]scoring.PartScore)
 		for _, e := range r.Entries {
 			for _, wk := range e.WODWeeks {
 				for _, p := range wk.Parts {
@@ -122,7 +156,7 @@ func (f thawed) part(categories []Category, wodID, partID string, scores bool) (
 					found = true
 					if sc := p.Score; sc != nil && !f.deleted[e.UserID] {
 						lines = append(lines, frozenEntry{UserID: e.UserID, Rank: p.Rank, Value: p.Points})
-						scoreOf[e.UserID] = &scoring.PartScore{UserID: e.UserID, Division: division[e.UserID], Rx: sc.Rx, TimeSeconds: sc.TimeSeconds, Rounds: sc.Rounds, Reps: sc.Reps, Value: sc.Value}
+						scoreOf[e.UserID] = scoring.PartScore{Rx: sc.Rx, TimeSeconds: sc.TimeSeconds, Rounds: sc.Rounds, Reps: sc.Reps, Value: sc.Value}
 					}
 				}
 			}
@@ -133,9 +167,9 @@ func (f thawed) part(categories []Category, wodID, partID string, scores bool) (
 		})
 		entries := thaw(CategoryWOD, lines, nil)
 		cat := CategoryRanking{Type: CategoryWOD, Division: r.Division, RankedCount: len(entries), Entries: named(entries, f.names)}
-		if scores {
+		if settings != nil {
 			for i := range cat.Entries {
-				cat.Entries[i].Score = scoreOf[cat.Entries[i].UserID]
+				cat.Entries[i].Score = settings.entered(scoreOf[cat.Entries[i].UserID])
 			}
 		}
 		out[r.Division] = cat
