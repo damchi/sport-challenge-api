@@ -543,8 +543,14 @@ func TestServiceUpdateRefusals(t *testing.T) {
 func TestServiceDelete(t *testing.T) {
 	c1 := challengeOf(t, "c1")
 	repo := &fakeRepository{stored: map[string]Activity{activityID: storedRun(t)}}
-	if err := newService(t, repo, fakeParticipations{challenges: []Participation{c1}}).Delete(t.Context(), actor, activityID); err != nil {
+	service := newService(t, repo, fakeParticipations{challenges: []Participation{c1}})
+	wods := &recordedScores{scores: []Score{{PartID: partID}}}
+	service.wods = wods
+	if err := service.Delete(t.Context(), actor, activityID); err != nil {
 		t.Fatal(err)
+	}
+	if len(wods.scores) != 0 {
+		t.Errorf("scores %+v left, want none", wods.scores)
 	}
 	if repo.deleted != activityID || !repo.deletedAt.Equal(recordNow) {
 		t.Fatalf("deleted %q at %v, want %s at the clock's now", repo.deleted, repo.deletedAt, activityID)
@@ -582,10 +588,13 @@ func TestServiceDeleteRefusals(t *testing.T) {
 			if ps.challenges == nil {
 				ps.challenges = []Participation{challengeOf(t, "c1")}
 			}
-			err := newService(t, repo, ps).Delete(t.Context(), actor, activityID)
+			service := newService(t, repo, ps)
+			wods := &recordedScores{scores: []Score{{PartID: partID}}}
+			service.wods = wods
+			err := service.Delete(t.Context(), actor, activityID)
 			checkError(t, err, tt.code, tt.wantErr)
-			if repo.deleted != "" {
-				t.Fatalf("deleted %q, want nothing written", repo.deleted)
+			if repo.deleted != "" || len(wods.scores) != 1 {
+				t.Fatalf("deleted %q, scores %+v left, want nothing written", repo.deleted, wods.scores)
 			}
 		})
 	}

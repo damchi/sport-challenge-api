@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"slices"
 	"testing"
 	"time"
@@ -12,6 +13,8 @@ import (
 	"github.com/damchi/sport-challenge-api/internal/activity"
 	"github.com/damchi/sport-challenge-api/internal/platform/apperr"
 	"github.com/damchi/sport-challenge-api/internal/platform/auth"
+	"github.com/damchi/sport-challenge-api/internal/platform/buildinfo"
+	"github.com/damchi/sport-challenge-api/internal/wod"
 )
 
 // crossFit inserts a CrossFit challenge as challenge does, and on day its WOD
@@ -272,6 +275,88 @@ func TestOneWODADay(t *testing.T) {
 	go func() { _, err := record(draft(10, 8, activity.Score{PartID: third, Reps: &reps})); errs <- err }()
 	if one, two := <-errs, <-errs; (one == nil) == (two == nil) || !refused(errors.Join(one, two)) {
 		t.Errorf("two records at the same time: %v and %v, want one passed and one wod_day_already_entered", one, two)
+	}
+}
+
+// The scores of an activity go with it when its author deletes it (README
+// §5.4): its WOD is entered again elsewhere, changed (Q10) or deleted, and its
+// day takes another WOD. A refusal deletes none.
+func TestDeleteActivityScores(t *testing.T) {
+	harness := newRecording(t)
+	wods := wire(harness.gdb, harness.clock, slog.New(slog.DiscardHandler), deletedAtAuth0{}, 24*time.Hour, buildinfo.Get()).wods
+	parts := harness.crossFit([3]int{2026, 6, 1}, 3, "active", "2026-06-09")
+	lockedParts := harness.crossFit([3]int{2026, 6, 1}, 3, "active", "2026-06-02")
+	var challengeID, wodID string
+	if err := harness.pool.QueryRow(t.Context(), "SELECT w.challenge_id, w.id FROM wod_parts p JOIN wods w ON w.id = p.wod_id WHERE p.id = $1", parts[0]).Scan(&challengeID, &wodID); err != nil {
+		t.Fatal(err)
+	}
+	grace, err := wods.Create(t.Context(), harness.user, challengeID, wod.Draft{Day: "2026-06-10", Description: "Grace", Parts: []wod.PartDraft{{Description: "30 reps", ScoreType: "reps"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	seconds, reps, kg := 300, 30, 100.0
+	record := func(day, hour int, scores ...activity.Score) (string, error) {
+		recorded, err := harness.activities.Record(t.Context(), harness.user, nil, activity.Draft{SportCode: "crossfit", StartedAt: toronto(t, 2026, 6, day, hour), DurationSeconds: 3600, Scores: scores})
+		return recorded.ID, err
+	}
+	mustRecord := func(day, hour int, scores ...activity.Score) string {
+		t.Helper()
+		id, err := record(day, hour, scores...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	wantScores := func(activityID string, want int) {
+		t.Helper()
+		var got int
+		if err := harness.pool.QueryRow(t.Context(), "SELECT count(*) FROM wod_scores WHERE activity_id = $1", activityID).Scan(&got); err != nil || got != want {
+			t.Errorf("%d scores, %v, want %d", got, err, want)
+		}
+	}
+	wantRefused := func(err error, want apperr.Code) {
+		t.Helper()
+		if !errors.Is(err, apperr.New(want, nil)) {
+			t.Errorf("error %v, want %s", err, want)
+		}
+	}
+
+	harness.clock.Set(toronto(t, 2026, 6, 3, 12))
+	locked := mustRecord(2, 6, activity.Score{PartID: lockedParts[0], TimeSeconds: &seconds})
+	harness.clock.Set(recordNow)
+	wantRefused(harness.activities.Delete(t.Context(), harness.user, locked), apperr.CodeWeekLocked)
+	wantScores(locked, 1)
+
+	fran := []activity.Score{{PartID: parts[0], TimeSeconds: &seconds}, {PartID: parts[1], Load: &kg}}
+	thirtyReps := activity.Score{PartID: grace.Parts[0].ID, Reps: &reps}
+	changed := wod.Draft{Day: "2026-06-09", Description: "Fran", Parts: []wod.PartDraft{{Description: "21-15-9", ScoreType: "time"}, {Description: "Row", ScoreType: "calories"}}}
+	first := mustRecord(9, 6, fran...)
+	_, err = record(9, 8, thirtyReps)
+	wantRefused(err, apperr.CodeWODDayAlreadyEntered)
+	_, err = wods.Update(t.Context(), harness.user, challengeID, wodID, changed)
+	wantRefused(err, apperr.CodeWODPartScored)
+	wantRefused(harness.activities.Delete(t.Context(), harness.newUser("mate"), first), apperr.CodeActivityNotFound)
+	wantScores(first, 2)
+
+	if err := harness.activities.Delete(t.Context(), harness.user, first); err != nil {
+		t.Fatal(err)
+	}
+	wantScores(first, 0)
+	wantScores(locked, 1)
+	second := mustRecord(9, 8, thirtyReps)
+	again := mustRecord(10, 6, fran...)
+	wantRefused(wods.Delete(t.Context(), harness.user, challengeID, grace.ID), apperr.CodeWODScored)
+	if err := harness.activities.Delete(t.Context(), harness.user, second); err != nil {
+		t.Fatal(err)
+	}
+	if err := wods.Delete(t.Context(), harness.user, challengeID, grace.ID); err != nil {
+		t.Errorf("a WOD without score left: %v, want it deleted", err)
+	}
+	if err := harness.activities.Delete(t.Context(), harness.user, again); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := wods.Update(t.Context(), harness.user, challengeID, wodID, changed); err != nil {
+		t.Errorf("a part without score left: %v, want it changed", err)
 	}
 }
 

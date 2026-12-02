@@ -239,7 +239,8 @@ func (s *Service) window(c challenge.Challenge) (scoring.Window, error) {
 // of the activities of userID, which activity.Repository holds; then
 // the former scores are deleted and the new ones inserted, a part userID
 // scored on another activity giving 409 score_already_entered. It checks no
-// actor: only activity.Service.Record and Update call it, for the author.
+// actor: only activity.Service.Record, Update and Delete call it, for the
+// author.
 func (s *Service) RecordScores(ctx context.Context, activityID, userID string, scores []ScoreEntry, judge func(targets []*Target) error) error {
 	if len(scores) == 0 {
 		return s.repo.DeleteScores(ctx, activityID)
