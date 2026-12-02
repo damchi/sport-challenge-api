@@ -875,3 +875,15 @@ func TestCloseWeeksOneWeek(t *testing.T) {
 		t.Fatalf("CloseWeeks() = %+v, %v, closed %v; want nothing closed", got, err, repo.closed["c1"])
 	}
 }
+
+// TestCheckRankedReadsTheWODRankings: an account no longer among the
+// participants is caught in the rankings of the WOD too.
+func TestCheckRankedReadsTheWODRankings(t *testing.T) {
+	wod := Snapshot{Payload: json.RawMessage(`{"rankings":[{"division":"scratch","entries":[{"user_id":"a"},{"user_id":"gone"}]}]}`)}
+	if err := checkRanked([]Snapshot{wod}, []string{"a", "gone"}); err != nil {
+		t.Fatalf("checkRanked() = %v, want nil: both still participants", err)
+	}
+	if err := checkRanked([]Snapshot{wod}, []string{"a"}); !errors.Is(err, errRankedAccountDeleted) {
+		t.Fatalf("checkRanked() = %v, want errRankedAccountDeleted", err)
+	}
+}

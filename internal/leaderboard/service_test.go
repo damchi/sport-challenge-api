@@ -1293,7 +1293,9 @@ func TestFrozenCrossFit(t *testing.T) {
 	c := twoWeeks(t)
 	c.Categories = []Category{{Type: CategoryAttendance}, {Type: CategoryWOD}}
 	line := func(user string, rank, value int) string {
-		return fmt.Sprintf(`{"user_id":%q,"rank":%d,"value":%d}`, user, rank, value)
+		// In week 1, the points of part p1 of WOD w1, at its frozen rank.
+		return fmt.Sprintf(`{"user_id":%q,"rank":%d,"value":%d,"wod_weeks":[{"week":1,"points":%[3]d,"parts":[`+
+			`{"wod_id":"w1","part_id":"p1","rank":%[2]d,"points":%[3]d,"score":{"rx":true,"time_seconds":%d}}]}]}`, user, rank, value, 1000-value)
 	}
 	snapshots := map[string]json.RawMessage{
 		CategoryAttendance: json.RawMessage(`{"entries":[` + line("gone", 1, 9) + `,` + line("b", 2, 5) + `,` + line("actor", 3, 4) + `]}`),
@@ -1317,6 +1319,14 @@ func TestFrozenCrossFit(t *testing.T) {
 	want := []string{"attendance/:b#1=5", "attendance/:actor#2=4", "wod/women:actor#1=18", "wod/scratch:b#1=18", "wod/scratch:actor#1=18"}
 	if !reflect.DeepEqual(got, want) || len(board.Categories) != 4 || repo.calls != 0 {
 		t.Fatalf("Get() = %v in %d rankings, %d activity reads; want %v in 4, none", got, len(board.Categories), repo.calls, want)
+	}
+	// The week, as frozen: b and actor tie once gone is left out.
+	week, err := svc.Page(t.Context(), auth.Actor{ID: "actor"}, "c1", PageRequest{Category: CategoryWOD, Division: scoring.RankingScratch, Week: 1})
+	if err != nil || week.Week == nil || !week.Week.Locked || len(week.Categories[0].Entries) != 2 || week.Categories[0].Entries[1].Rank != 1 || week.Categories[0].Entries[1].Value != 18 {
+		t.Fatalf("week 1 at scratch = %+v, %v; want b and actor first with 18, locked", week, err)
+	}
+	if _, err := svc.Page(t.Context(), auth.Actor{ID: "actor"}, "c1", PageRequest{Category: CategoryWOD, Week: 3}); err == nil {
+		t.Fatal("frozen week 3 of a 2-week challenge served, want 400 on week")
 	}
 	// A WOD frozen without its rankings is computed rather than lost.
 	empty := map[string]json.RawMessage{CategoryAttendance: snapshots[CategoryAttendance], CategoryWOD: json.RawMessage(`{"rankings":[]}`)}
