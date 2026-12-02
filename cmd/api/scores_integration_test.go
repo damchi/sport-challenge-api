@@ -360,6 +360,69 @@ func TestDeleteActivityScores(t *testing.T) {
 	}
 }
 
+// The scores of an activity an admin deletes go with it, in a locked week too,
+// and stay in its journal line (README §2.12); a preview deletes none.
+func TestAdminDeleteActivityScores(t *testing.T) {
+	harness := newRecording(t)
+	corrections := wire(harness.gdb, harness.clock, slog.New(slog.DiscardHandler), deletedAtAuth0{}, 24*time.Hour, buildinfo.Get()).activityCorrections
+	parts := harness.crossFit([3]int{2026, 6, 1}, 3, "active", "2026-06-09")
+	lockedParts := harness.crossFit([3]int{2026, 6, 1}, 3, "active", "2026-06-02")
+	deletedParts := harness.crossFit([3]int{2026, 6, 1}, 3, "active", "2026-06-09")
+	if _, err := harness.pool.Exec(t.Context(), `INSERT INTO categories (challenge_id, type, position)
+		SELECT id, type, position FROM challenges, (VALUES ('attendance', 6), ('wod', 7)) AS c (type, position)`); err != nil {
+		t.Fatal(err)
+	}
+	seconds, kg := 300, 100.5
+	record := func(day, hour int, scores ...activity.Score) (string, error) {
+		recorded, err := harness.activities.Record(t.Context(), harness.user, nil, activity.Draft{SportCode: "crossfit", StartedAt: toronto(t, 2026, 6, day, hour), DurationSeconds: 3600, Scores: scores})
+		return recorded.ID, err
+	}
+	fran := []activity.Score{{PartID: parts[0], Rx: true, TimeSeconds: &seconds}, {PartID: parts[1], Load: &kg}}
+	open, err := record(9, 6, append(fran, activity.Score{PartID: deletedParts[0], TimeSeconds: &seconds})...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := harness.pool.Exec(t.Context(), `UPDATE challenges SET deleted_at = now()
+		WHERE id = (SELECT w.challenge_id FROM wod_parts p JOIN wods w ON w.id = p.wod_id WHERE p.id = $1)`, deletedParts[0]); err != nil {
+		t.Fatal(err)
+	}
+	harness.clock.Set(toronto(t, 2026, 6, 3, 12))
+	locked, err := record(2, 6, activity.Score{PartID: lockedParts[0], TimeSeconds: &seconds})
+	if err != nil {
+		t.Fatal(err)
+	}
+	harness.clock.Set(recordNow)
+	actor := auth.Actor{ID: harness.newUser("admin"), Admin: true}
+	for _, tt := range []struct {
+		name, id   string
+		dryRun     bool
+		wantScores int
+	}{
+		{"a preview", locked, true, 1},
+		{"in a locked week", locked, false, 0},
+		{"in an open week", open, false, 0},
+	} {
+		previews, err := corrections.Delete(t.Context(), actor, tt.id, "Séance en double", tt.dryRun)
+		var scores int
+		if scanErr := harness.pool.QueryRow(t.Context(), "SELECT count(*) FROM wod_scores WHERE activity_id = $1", tt.id).Scan(&scores); scanErr != nil {
+			t.Fatal(scanErr)
+		}
+		if err != nil || len(previews) != 2 || scores != tt.wantScores {
+			t.Errorf("%s: %d challenges judged again, %v, %d scores left, want 2 and %d", tt.name, len(previews), err, scores, tt.wantScores)
+		}
+	}
+	var journaled string
+	if err := harness.pool.QueryRow(t.Context(), `SELECT string_agg(concat_ws(' ', score->>'rx', score->>'time_seconds', score->>'load_grams'), ', '
+			ORDER BY array_position($2::text[], score->>'part_id'))
+		FROM admin_actions, jsonb_array_elements(old_value->'scores') AS score
+		WHERE target_id = $1`, open, []string{parts[0], parts[1], deletedParts[0]}).Scan(&journaled); err != nil || journaled != "true 300, false 100500, false 300" {
+		t.Errorf("scores in the journal line: %q, %v, want the three, that of a deleted challenge included", journaled, err)
+	}
+	if _, err := record(10, 6, fran...); err != nil {
+		t.Errorf("the same WOD entered again: %v", err)
+	}
+}
+
 // The lists read the scores of an activity (README §2.5, Q14): all of them
 // in my activities, those of a deleted challenge left out; those of the WODs
 // of the challenge only in its lists.

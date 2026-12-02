@@ -20,6 +20,7 @@ type repository interface {
 	Delete(ctx context.Context, actorID, id string, at time.Time, decide func(ctx context.Context, current Activity) error) error
 	List(ctx context.Context, q ListQuery) ([]Activity, error)
 	Scores(ctx context.Context, ids []string, challengeID *string) ([]WODScore, error)
+	JournalScores(ctx context.Context, id string) ([]JournalScore, error)
 	CarriedWODs(ctx context.Context, candidate Activity) ([]CarriedWOD, error)
 	DayTotals(ctx context.Context, userID string, bounds []time.Time) ([]Totals, error)
 	SportCounts(ctx context.Context, userID string) ([]SportCount, int, error)
