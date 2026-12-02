@@ -51,6 +51,9 @@ const (
 	// CodeWODOutsideChallenge refuses an admin change of the duration or the
 	// first day that would leave a WOD outside its challenge (README §2.12).
 	CodeWODOutsideChallenge Code = "wod_outside_challenge"
+	// CodeWODSessionSeparated refuses an admin change of the first day that would
+	// take a session out of the week of a WOD it scores (README §2.12).
+	CodeWODSessionSeparated Code = "wod_session_separated"
 	// CodeChallengeEnded refuses a change to a finished challenge.
 	CodeChallengeEnded Code = "challenge_ended"
 	// CodeDistanceRequired refuses an activity without distance for a sport
@@ -163,6 +166,8 @@ func definitionOf(code Code) (definition, bool) {
 		return definition{http.StatusUnprocessableEntity, "Challenge without a creator"}, true
 	case CodeWODOutsideChallenge:
 		return definition{http.StatusUnprocessableEntity, "A WOD outside the challenge"}, true
+	case CodeWODSessionSeparated:
+		return definition{http.StatusUnprocessableEntity, "A session out of the week of its WOD"}, true
 	case CodeChallengeEnded:
 		return definition{http.StatusUnprocessableEntity, "Challenge ended"}, true
 	case CodeDistanceRequired:

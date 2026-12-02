@@ -444,6 +444,8 @@ type fakeWODs []string
 
 func (f fakeWODs) Days(context.Context, string) ([]string, error) { return f, nil }
 
+func (f fakeWODs) Sessions(context.Context, string) ([]WODSession, error) { return nil, nil }
+
 // TestServiceAdminUpdateKeepsWODs: a duration or a first day that leaves a
 // WOD outside a CrossFit challenge (README §2.12, Q12), of 4 weeks from
 // 2026-02-02, is refused, nothing written; the other challenges, which have

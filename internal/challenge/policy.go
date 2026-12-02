@@ -1,6 +1,7 @@
 package challenge
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -551,6 +552,31 @@ func AdminWODsRefusal(window scoring.Window, wodDays []string) error {
 	first, end := window.Start.In(window.Location).Format(startDateLayout), window.End.In(window.Location).Format(startDateLayout)
 	if slices.ContainsFunc(wodDays, func(day string) bool { return day < first || day >= end }) {
 		return apperr.New(apperr.CodeWODOutsideChallenge, nil)
+	}
+	return nil
+}
+
+// WODSession is the start of an activity that carries a score of a WOD, and
+// the local day (YYYY-MM-DD) of that WOD.
+type WODSession struct {
+	Day       string
+	StartedAt time.Time
+}
+
+// AdminSessionsRefusal is the rule that a scored WOD and its sessions stay
+// together (README §2.12): an admin change after which one of sessions is
+// not in the week of window of the day of its WOD, or is outside the
+// challenge, answers 422 wod_session_separated.
+func AdminSessionsRefusal(window scoring.Window, sessions []WODSession) error {
+	for _, session := range sessions {
+		day, err := time.Parse(time.DateOnly, session.Day)
+		if err != nil {
+			return fmt.Errorf("wod day %q: %w", session.Day, err)
+		}
+		week := window.WeekOf(session.StartedAt)
+		if week == 0 || week != window.WeekOf(scoring.StartOfDay(day.Year(), day.Month(), day.Day(), window.Location)) {
+			return apperr.New(apperr.CodeWODSessionSeparated, nil)
+		}
 	}
 	return nil
 }

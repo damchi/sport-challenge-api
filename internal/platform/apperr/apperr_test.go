@@ -31,6 +31,7 @@ func TestNew(t *testing.T) {
 		{CodeLastCreator, http.StatusUnprocessableEntity},
 		{CodeNoCreator, http.StatusUnprocessableEntity},
 		{CodeWODOutsideChallenge, http.StatusUnprocessableEntity},
+		{CodeWODSessionSeparated, http.StatusUnprocessableEntity},
 		{CodeActivityOverlap, http.StatusUnprocessableEntity},
 		{CodeNotActiveParticipant, http.StatusUnprocessableEntity},
 		{CodeDistanceRequired, http.StatusUnprocessableEntity},

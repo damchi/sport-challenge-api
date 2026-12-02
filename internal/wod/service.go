@@ -19,6 +19,7 @@ import (
 type repository interface {
 	Create(ctx context.Context, build func(ctx context.Context) (WOD, error)) (WOD, error)
 	List(ctx context.Context, challengeID, before string) ([]WOD, error)
+	Sessions(ctx context.Context, challengeID string) ([]challenge.WODSession, error)
 	Delete(ctx context.Context, challengeID, id string, authorize func(ctx context.Context) error, decide func(day string, parts []StoredPart) error) error
 	Update(ctx context.Context, w WOD, authorize func(ctx context.Context) error, decide func(day string, parts []StoredPart) error) (WOD, error)
 	Targets(ctx context.Context, ids []string) ([]Target, error)
@@ -214,6 +215,16 @@ func (s *Service) Days(ctx context.Context, challengeID string) ([]string, error
 		days[i] = wod.Day
 	}
 	return days, nil
+}
+
+// Sessions returns the sessions that carry a score of a WOD of challenge
+// challengeID, as Days does its days.
+func (s *Service) Sessions(ctx context.Context, challengeID string) ([]challenge.WODSession, error) {
+	sessions, err := s.repo.Sessions(ctx, challengeID)
+	if err != nil {
+		return nil, fmt.Errorf("wod sessions: %w", err)
+	}
+	return sessions, nil
 }
 
 // writable returns challenge challengeID, read by read (WithMembership, or
