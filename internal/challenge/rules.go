@@ -34,11 +34,8 @@ const (
 	// creator chose none.
 	defaultReferenceSport = "run"
 	// crossFitSport is the reference sport of a CrossFit challenge (README
-	// §2.1).
+	// §2.1); the admin settings still refuse it, until SC-API-275.
 	crossFitSport = scoring.CrossFitSport
-	// withheldReferenceSport is refused as reference sport until its own
-	// challenge ships (README §2.1, decision of 2026-11-30).
-	withheldReferenceSport = crossFitSport
 	// distanceRequired and distanceNone are the distance modes a reference
 	// sport may have (README §2.1).
 	distanceRequired     = "required"
@@ -160,7 +157,8 @@ type Window struct {
 // (empty when the catalogue has no such sport): required or none. Without
 // distance, the categories and criteria that need one are refused, and so
 // are the distance factors (README §2.1 and §2.4); with one, the factors are
-// refused without a category that uses them (usesFactors).
+// refused without a category that uses them (usesFactors), and in CrossFit
+// every chosen category (crossFitChoices).
 // It returns the window of the challenge: from the first instant of the
 // first local day (midnight, or the end of the skipped hour where a time
 // change skips midnight: scoring.StartOfDay), for a whole number of weeks
@@ -174,7 +172,7 @@ func Validate(draft Draft, now time.Time, distanceSports map[string]bool, refere
 // ValidateSettings checks the settings an admin gives a challenge (README
 // §2.12) with the rules of the creation (Validate), but the first day, which
 // may be in the past: the admin moves a challenge in progress or finished.
-// It is still at most a year ahead.
+// It is still at most a year ahead, and CrossFit refused (until SC-API-275).
 func ValidateSettings(draft Draft, now time.Time, distanceSports map[string]bool, referenceMode string) (Window, error) {
 	return validate(draft, now, distanceSports, referenceMode, true)
 }
@@ -203,13 +201,16 @@ func validate(draft Draft, now time.Time, distanceSports map[string]bool, refere
 	}
 	if referenceMode != distanceRequired && referenceMode != distanceNone {
 		fields = append(fields, "reference_sport")
-	} else if draft.reference() == withheldReferenceSport {
+	} else if pastAllowed && draft.reference() == crossFitSport {
 		fields = append(fields, "reference_sport")
 	}
 	noDistance := referenceMode == distanceNone
-	if noDistance {
+	switch {
+	case noDistance && draft.reference() == crossFitSport:
+		fields = append(fields, crossFitChoices(draft)...)
+	case noDistance:
 		fields = append(fields, withoutDistance(draft)...)
-	} else if draft.Elimination != nil && draft.Weeks == 1 {
+	case draft.Elimination != nil && draft.Weeks == 1:
 		// No week s+1 to compare week s with: no one could be eliminated.
 		fields = append(fields, "categories.elimination")
 	}
@@ -329,6 +330,23 @@ func withoutDistance(draft Draft) []string {
 		return slices.Contains(distanceCriteria, c)
 	}) {
 		fields = append(fields, "categories.points.criteria")
+	}
+	return fields
+}
+
+// crossFitChoices returns the fields of the categories chosen in draft, all
+// refused in a CrossFit challenge: it has the attendance and the WOD only
+// (README §2.1, SC-API-274).
+func crossFitChoices(draft Draft) []string {
+	var fields []string
+	// In any order: validate sorts the fields.
+	for field, chosen := range map[string]bool{
+		"categories.cumulative_distance": draft.Distance, "categories.cumulative_elevation": draft.Elevation,
+		"categories.elimination": draft.Elimination != nil, "categories.points": draft.Points != nil,
+	} {
+		if chosen {
+			fields = append(fields, field)
+		}
 	}
 	return fields
 }

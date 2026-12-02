@@ -102,17 +102,7 @@ func TestCreatingACrossFitChallengeCopiesTheDivision(t *testing.T) {
 	if _, err := pool.Exec(t.Context(), "UPDATE users SET division = 'women' WHERE id = $1", creator); err != nil {
 		t.Fatal(err)
 	}
-	// The service still refuses a CrossFit challenge (SC-API-245): the
-	// repository is called as the service would.
-	gdb, err := db.NewGorm(pool, slog.New(slog.NewJSONHandler(io.Discard, nil)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	c, err := NewRepository(gdb).Create(t.Context(), Challenge{
-		Title: "WOD", Visibility: "public", Timezone: "America/Toronto", ReferenceSport: crossFitSport,
-		StartsAt: now, EndsAt: now.AddDate(0, 0, 42), CreatedBy: creator,
-		Categories: []Category{{Type: CategoryCumulativeTime, Position: positionTime}},
-	}, now)
+	c, err := svc.Create(t.Context(), creator, noDistance(crossFitSport, nil))
 	if err != nil {
 		t.Fatal(err)
 	}
