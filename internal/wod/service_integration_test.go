@@ -393,21 +393,25 @@ func TestUpdateRace(t *testing.T) {
 	}
 }
 
-// An admin shortens the challenge, or removes the creator, while that creator
-// adds or moves a WOD: the write, on a pool of one connection, waits for the
-// week lock, then is judged on the challenge as changed.
+// An admin changes the days of the challenge, or removes the creator, while
+// that creator adds, moves or deletes a WOD: the write, on a pool of one
+// connection, waits for the week lock, then is judged on the challenge as
+// changed.
 func TestWriteRacesAdminChange(t *testing.T) {
 	for _, change := range []struct {
 		name, sql string
+		actions   []string
 		want      apperr.Code
 	}{
-		{"shorter challenge", "UPDATE challenges SET ends_at = '2026-03-16 04:00Z' WHERE id = ?", apperr.CodeValidationFailed},
-		{"creator removed", "DELETE FROM challenge_creators WHERE challenge_id = ?", apperr.CodeForbidden},
+		{"shorter challenge", "UPDATE challenges SET ends_at = '2026-03-16 04:00Z' WHERE id = ?", []string{"create", "update"}, apperr.CodeValidationFailed},
+		// Week 1 then ends with 2026-03-02 and locks at the clock's now.
+		{"earlier first day", "UPDATE challenges SET starts_at = '2026-02-24 05:00Z' WHERE id = ?", []string{"delete"}, apperr.CodeWeekLocked},
+		{"creator removed", "DELETE FROM challenge_creators WHERE challenge_id = ?", []string{"create", "update", "delete"}, apperr.CodeForbidden},
 	} {
-		for _, action := range []string{"create", "update"} {
+		for _, action := range change.actions {
 			t.Run(change.name+", "+action, func(t *testing.T) {
 				svc, pool, users, ids := setup(t, "crossfit", "crossfit")
-				stored := create(t, svc, users["creator"], ids[0], "2026-03-04")
+				stored := create(t, svc, users["creator"], ids[0], "2026-03-02")
 				logger := slog.New(slog.NewJSONHandler(io.Discard, nil))
 				admin, err := db.NewGorm(pool, logger)
 				if err != nil {
@@ -437,10 +441,13 @@ func TestWriteRacesAdminChange(t *testing.T) {
 					}
 					go func() {
 						var err error
-						if action == "create" {
+						switch action {
+						case "create":
 							_, err = svc.Create(ctx, users["creator"], ids[0], draft)
-						} else {
+						case "update":
 							_, err = svc.Update(ctx, users["creator"], ids[0], stored.ID, draft)
+						case "delete":
+							err = svc.Delete(ctx, users["creator"], ids[0], stored.ID)
 						}
 						done <- err
 					}()
@@ -455,7 +462,7 @@ func TestWriteRacesAdminChange(t *testing.T) {
 					t.Errorf("%s = %v, want %s", action, err, change.want)
 				}
 				if days, err := svc.Days(ctx, ids[0]); err != nil || !slices.Equal(days, []string{stored.Day}) {
-					t.Errorf("days = %v (%v), want the stored WOD alone, not moved", days, err)
+					t.Errorf("days = %v (%v), want the stored WOD alone, neither moved nor deleted", days, err)
 				}
 			})
 		}
@@ -494,7 +501,7 @@ func TestWritesHoldWeekLock(t *testing.T) {
 			return err
 		},
 		"delete": func(ctx context.Context, r *Repository, w WOD, check func()) error {
-			return r.Delete(ctx, w.ChallengeID, w.ID, func(string, []StoredPart) error {
+			return r.Delete(ctx, w.ChallengeID, w.ID, func(context.Context, string, []StoredPart) error {
 				check()
 				return nil
 			})
