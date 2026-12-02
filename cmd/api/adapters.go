@@ -307,7 +307,7 @@ func toRankings(places []leaderboard.Place) []challenge.Ranking {
 	out := make([]challenge.Ranking, len(places))
 	for i, p := range places {
 		out[i] = challenge.Ranking{
-			Type: p.Type, Rank: p.Entry.Rank, RankedCount: p.RankedCount, Progress: p.Entry.Progress, Provisional: p.Entry.Provisional,
+			Type: p.Type, Division: p.Division, Rank: p.Entry.Rank, RankedCount: p.RankedCount, Progress: p.Entry.Progress, Provisional: p.Entry.Provisional,
 		}
 	}
 	return out

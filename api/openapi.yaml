@@ -5495,17 +5495,29 @@ components:
           description: End of the current week.
         rankings:
           type: array
-          description: The user's line in each category of the challenge, in their order.
+          description: |
+            The user's line in each category of the challenge, in their order.
+            The `wod` category of a CrossFit challenge gives one line per
+            ranking: the user's division then `scratch`, or `scratch` alone
+            for a participant without a division. So the lines do not match
+            `categories` by position: read `type` and `division`.
           items:
             $ref: "#/components/schemas/MyRanking"
     MyRanking:
       type: object
-      required: [type, rank, ranked_count, elimination, provisional_points]
+      required: [type, division, rank, ranked_count, elimination, provisional_points]
       additionalProperties: false
       properties:
         type:
           type: string
-          enum: [cumulative_time, cumulative_distance, elimination, points, cumulative_elevation]
+          enum: [cumulative_time, cumulative_distance, elimination, points, cumulative_elevation, attendance, wod]
+        division:
+          type: string
+          nullable: true
+          enum: [men, women, scratch]
+          description: |
+            The ranking of the `wod` category: the user's division (`men` or
+            `women`), or `scratch` (everyone); null in the other categories.
         rank:
           type: integer
           minimum: 1
@@ -5525,9 +5537,9 @@ components:
           minimum: 0
           nullable: true
           description: |
-            Only in the `points` category, as in the leaderboard: the points of
-            the weeks started but not locked yet; null in the other categories
-            and once every started week is locked.
+            Only in the `points` and `wod` categories, as in the leaderboard:
+            the points of the weeks started but not locked yet; null in the
+            other categories and once every started week is locked.
     ChallengeDetail:
       type: object
       required: [id, title, description, visibility, members_can_invite, timezone, reference_sport, starts_at, ends_at, categories, participant_count, my_role, my_status, status, can_join, registration_deadline, current_week, week_ends_at, week_count, weeks]
