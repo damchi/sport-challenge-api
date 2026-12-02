@@ -151,8 +151,8 @@ func TestJournalRecordStoreError(t *testing.T) {
 // TestTargetsMatchTheContract: the targets of the journal are those the
 // contract knows.
 func TestTargetsMatchTheContract(t *testing.T) {
-	targets := []string{TargetChallenge, TargetParticipant, TargetActivity, TargetUser}
-	contract := []api.AdminActionTargetType{api.AdminActionTargetTypeChallenge, api.AdminActionTargetTypeParticipant, api.AdminActionTargetTypeActivity, api.AdminActionTargetTypeUser}
+	targets := []string{TargetChallenge, TargetParticipant, TargetActivity, TargetUser, TargetWOD}
+	contract := []api.AdminActionTargetType{api.AdminActionTargetTypeChallenge, api.AdminActionTargetTypeParticipant, api.AdminActionTargetTypeActivity, api.AdminActionTargetTypeUser, api.AdminActionTargetTypeWod}
 	for i, target := range targets {
 		if string(contract[i]) != target {
 			t.Errorf("target %q, contract has %q", target, contract[i])
