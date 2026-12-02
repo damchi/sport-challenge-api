@@ -40,6 +40,7 @@
       "Bash(gh pr list:*)",
       "Bash(ticket config)",
       "Bash(ticket size)",
+      "Bash(ticket reviews)",
       "Bash(ticket new:*)",
       "Bash(ticket epic:*)",
       "Bash(ticket base:*)",
