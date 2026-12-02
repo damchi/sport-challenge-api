@@ -156,6 +156,94 @@ func TestActivityRepetitionsRefused(t *testing.T) {
 	}
 }
 
+// recordedScores records the scores RecordScores gets, or refuses them with
+// err.
+type recordedScores struct {
+	scores []Score
+	err    error
+}
+
+func (r *recordedScores) RecordScores(_ context.Context, _, _ string, scores []Score, _ func([]*ScoreTarget) error) error {
+	r.scores = scores
+	return r.err
+}
+
+const partID = "3c9e5a7b-2d4f-4a6c-8e1b-5f7a9c0d2e4b"
+
+// crossFitBody is a CrossFit activity carrying scores, a JSON array.
+func crossFitBody(scores string) string {
+	return `{"sport_code":"crossfit","started_at":"2026-06-10T11:00:00Z","duration_seconds":3600,"scores":` + scores + `}`
+}
+
+// The scores reach module wod as entered; the response does not show them
+// (SC-API-298).
+func TestCreateActivityScores(t *testing.T) {
+	wods := &recordedScores{}
+	svc := NewService(&fakeRepository{}, fakeProfiles{complete: true}, catalogue, fakeParticipations{t: t}, nil, wods, clock.NewFake(recordNow))
+	rec, body := postActivity(t, svc, crossFitBody(`[
+		{"part_id":"`+partID+`","rx":true,"time_seconds":300,"rounds":4,"reps":12,"calories":50,"load":102.5,"height_distance_meters":1.25},
+		{"part_id":"4c9e5a7b-2d4f-4a6c-8e1b-5f7a9c0d2e4b","rx":false}]`), nil)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("status %d (%s), want 201", rec.Code, rec.Body)
+	}
+	if _, present := body["scores"]; present {
+		t.Errorf("body %v, want no scores", body)
+	}
+	seconds, rounds, reps, calories, load, height := 300, 4, 12, 50, 102.5, 1.25
+	want := []Score{
+		{PartID: partID, Rx: true, TimeSeconds: &seconds, Rounds: &rounds, Reps: &reps, Calories: &calories, Load: &load, HeightDistance: &height},
+		{PartID: "4c9e5a7b-2d4f-4a6c-8e1b-5f7a9c0d2e4b"},
+	}
+	if !reflect.DeepEqual(wods.scores, want) {
+		t.Errorf("scores %+v, want %+v", wods.scores, want)
+	}
+}
+
+func TestActivityScoresRefusals(t *testing.T) {
+	score := `{"part_id":"` + partID + `","rx":true,"reps":12}`
+	tests := []struct {
+		name, method, scores string
+		refusal              apperr.Code // of module wod
+		status               int
+		code, fields         string
+	}{
+		{name: "part_id not a UUID", scores: `[{"part_id":"part","rx":true}]`, status: 400, code: "validation_failed", fields: "scores.0.part_id"},
+		{name: "part_id in uppercase", scores: `[{"part_id":"` + strings.ToUpper(partID) + `","rx":true}]`, status: 400, code: "validation_failed", fields: "scores.0.part_id"},
+		{name: "rx missing", scores: `[{"part_id":"` + partID + `"}]`, status: 400, code: "validation_failed", fields: "scores.0.rx"},
+		{name: "101 scores", scores: "[" + strings.Repeat(score+",", 100) + score + "]", status: 400, code: "validation_failed", fields: "scores"},
+		{name: "change with scores", method: http.MethodPatch, scores: "[" + score + "]", status: 400, code: "validation_failed", fields: "scores"},
+		{name: "change with no score", method: http.MethodPatch, scores: "[]", status: 400, code: "validation_failed", fields: "scores"},
+		{name: "not CrossFit", scores: "[" + score + "]", refusal: apperr.CodeScoresNotAllowed, status: 422, code: "scores_not_allowed"},
+		{name: "part unavailable", scores: "[" + score + "]", refusal: apperr.CodeWODPartUnavailable, status: 422, code: "wod_part_unavailable"},
+		{name: "other week", scores: "[" + score + "]", refusal: apperr.CodeWODOtherWeek, status: 422, code: "wod_other_week"},
+		{name: "already entered", scores: "[" + score + "]", refusal: apperr.CodeScoreAlreadyEntered, status: 409, code: "score_already_entered"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			wods := &recordedScores{}
+			if tt.refusal != "" {
+				wods.err = apperr.New(tt.refusal, nil)
+			}
+			repo := &fakeRepository{stored: map[string]Activity{activityID: storedRun(t)}}
+			svc := NewService(repo, fakeProfiles{complete: true}, catalogue, fakeParticipations{t: t}, nil, wods, clock.NewFake(recordNow))
+			method, target := http.MethodPost, "/api/v1/activities"
+			if tt.method == http.MethodPatch {
+				method, target = tt.method, activityTarget
+			}
+			rec, body := serve(t, svc, method, target, crossFitBody(tt.scores), nil)
+			if rec.Code != tt.status || errorCode(body) != tt.code {
+				t.Fatalf("got %d %v, want %d %s", rec.Code, body, tt.status, tt.code)
+			}
+			if tt.fields != "" && !strings.Contains(rec.Body.String(), `"fields":"`+tt.fields+`"`) {
+				t.Errorf("body %s, want fields %s", rec.Body, tt.fields)
+			}
+			if repo.recorded != nil || repo.updated != nil {
+				t.Error("written despite the refusal")
+			}
+		})
+	}
+}
+
 // The elevation gain is shown as entered; null when not entered
 // (SC-API-149).
 func TestCreateActivityElevationGain(t *testing.T) {
