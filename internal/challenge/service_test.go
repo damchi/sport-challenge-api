@@ -1976,3 +1976,21 @@ func TestServiceListCountsAndWeekCount(t *testing.T) {
 		})
 	}
 }
+
+func TestLockWithMembership(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		repo *fakeRepository
+		want apperr.Code
+	}{
+		{"an account deleted", &fakeRepository{err: fmt.Errorf("lock: %w", errAccountDeleted)}, apperr.CodeAccountDeleted},
+		{"a missing challenge", &fakeRepository{}, apperr.CodeChallengeNotFound},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			svc := NewService(tt.repo, fakeProfiles{complete: true}, fakeCatalogue{}, fakeStandings{}, clock.NewFake(now))
+			if _, _, err := svc.LockWithMembership(t.Context(), actor, "challenge"); !errors.Is(err, apperr.New(tt.want, nil)) {
+				t.Errorf("LockWithMembership() = %v, want %s", err, tt.want)
+			}
+		})
+	}
+}

@@ -483,6 +483,49 @@ func TestWriteRacesAdminChange(t *testing.T) {
 	}
 }
 
+// A creator deletes the challenge while a change or a deletion of a WOD,
+// already authorized, waits for the row of the WOD: the challenge stays locked
+// until that write commits, then is deleted.
+func TestChallengeDeletionAwaitsWrite(t *testing.T) {
+	for name, write := range map[string]func(ctx context.Context, svc *Service, creator string, stored WOD) error{
+		"update": func(ctx context.Context, svc *Service, creator string, stored WOD) error {
+			_, err := svc.Update(ctx, creator, stored.ChallengeID, stored.ID, valid())
+			return err
+		},
+		"delete": func(ctx context.Context, svc *Service, creator string, stored WOD) error {
+			return svc.Delete(ctx, creator, stored.ChallengeID, stored.ID)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			svc, pool, users, ids := setup(t, "crossfit", "crossfit")
+			stored := create(t, svc, users["creator"], ids[0], "2026-03-04")
+			tx, err := pool.Begin(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = tx.Rollback(context.WithoutCancel(t.Context())) }()
+			var pid int
+			if err := tx.QueryRow(t.Context(), "SELECT pg_backend_pid() FROM wods WHERE id = $1 FOR SHARE", stored.ID).Scan(&pid); err != nil {
+				t.Fatal(err)
+			}
+			written, deleted := make(chan error, 1), make(chan error, 1)
+			go func() { written <- write(t.Context(), svc, users["creator"], stored) }()
+			awaitWaiting(t, pool, written, "$1 = ANY(pg_blocking_pids(pid))", pid)
+			go func() { deleted <- svc.challenges.(*challenge.Service).Delete(t.Context(), users["creator"], ids[0]) }()
+			awaitWaiting(t, pool, deleted, "pg_blocking_pids(pid) && ARRAY(SELECT writer.pid FROM pg_stat_activity writer WHERE $1 = ANY(pg_blocking_pids(writer.pid)))", pid)
+			if err := tx.Commit(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			if err := <-written; err != nil {
+				t.Errorf("%s = %v, want it done before the deletion of the challenge", name, err)
+			}
+			if err := <-deleted; err != nil {
+				t.Errorf("deletion of the challenge = %v", err)
+			}
+		})
+	}
+}
+
 // awaitWaiting returns once a session of the database is waiting for a lock
 // and matches where (on pg_stat_activity, with args), and fails if done,
 // which that session reports on, ends first.
