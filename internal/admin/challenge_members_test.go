@@ -174,6 +174,10 @@ func (f memberUpdaterFunc) RemoveCreator(_ context.Context, actor auth.Actor, id
 	return f("remove creator", actor, id, userID, reason, dryRun)
 }
 
+func (f memberUpdaterFunc) SetDivision(_ context.Context, actor auth.Actor, id, userID, division, reason string, dryRun bool) ([]ChallengePreview, error) {
+	return f("set division "+division, actor, id, userID, reason, dryRun)
+}
+
 // TestAdminMemberRoutes: each route passes the challenge, the account, the
 // reason and dry_run to its change and answers its preview; without the
 // permission, 404 not_found; a refusal keeps its code.
@@ -204,6 +208,7 @@ func TestAdminMemberRoutes(t *testing.T) {
 		{name: "exclude", method: http.MethodDelete, target: member, body: `{`, wantMethod: "exclude"},
 		{name: "add creator", method: http.MethodPut, target: creator, body: `{`, wantMethod: "add creator"},
 		{name: "remove creator", method: http.MethodDelete, target: creator, body: `{`, wantMethod: "remove creator"},
+		{name: "set division", method: http.MethodPut, target: member + "/division", body: `{"division": "women", `, wantMethod: "set division women"},
 	}
 	for _, r := range routes {
 		t.Run(r.name, func(t *testing.T) {
@@ -232,6 +237,39 @@ func TestAdminMemberRoutes(t *testing.T) {
 			rec, body = serveWith(t, h, adminToken, r.method, r.target, r.body+`"reason": "", "dry_run": true}`, io.Discard)
 			if e, _ := body["error"].(map[string]any); rec.Code != http.StatusBadRequest || e["code"] != "validation_failed" {
 				t.Fatalf("empty reason: got %d %v, want 400 validation_failed", rec.Code, body)
+			}
+		})
+	}
+}
+
+// TestSetAdminParticipantDivisionRefusals: the division is men or women,
+// never absent nor null; a participant not found and a challenge that is not
+// a CrossFit one keep their code.
+func TestSetAdminParticipantDivisionRefusals(t *testing.T) {
+	tests := []struct {
+		name, body string
+		refusal    apperr.Code // of the change
+		wantStatus int
+		wantCode   apperr.Code
+	}{
+		{name: "no division", body: `{"dry_run": true}`, wantStatus: http.StatusBadRequest, wantCode: apperr.CodeValidationFailed},
+		{name: "null division", body: `{"division": null, "dry_run": true}`, wantStatus: http.StatusBadRequest, wantCode: apperr.CodeValidationFailed},
+		{name: "unknown division", body: `{"division": "scratch", "dry_run": true}`, wantStatus: http.StatusBadRequest, wantCode: apperr.CodeValidationFailed},
+		{name: "never joined", body: `{"division": "men", "dry_run": true}`, refusal: apperr.CodeNotFound, wantStatus: http.StatusNotFound, wantCode: apperr.CodeNotFound},
+		{name: "not a CrossFit challenge", body: `{"division": "men", "dry_run": true}`, refusal: apperr.CodeNotCrossFitChallenge, wantStatus: http.StatusUnprocessableEntity, wantCode: apperr.CodeNotCrossFitChallenge},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			members := memberUpdaterFunc(func(string, auth.Actor, string, string, string, bool) ([]ChallengePreview, error) {
+				if tt.refusal == "" {
+					t.Error("changed with an invalid division")
+				}
+				return nil, apperr.New(tt.refusal, nil)
+			})
+			handler := NewHandler(NewService(&fakeRepo{}, nil, clock.NewFake(statsAt), buildinfo.Info{}), nil, members, nil, nil)
+			rec, body := serveWith(t, handler, adminToken, http.MethodPut, "/api/v1/admin/challenges/"+challengeID+"/participants/"+bobID+"/division", tt.body, io.Discard)
+			if refused, _ := body["error"].(map[string]any); rec.Code != tt.wantStatus || refused["code"] != string(tt.wantCode) {
+				t.Fatalf("got %d %v, want %d %s", rec.Code, body, tt.wantStatus, tt.wantCode)
 			}
 		})
 	}

@@ -2115,6 +2115,64 @@ paths:
           $ref: "#/components/responses/InternalError"
         "503":
           $ref: "#/components/responses/Busy"
+  /api/v1/admin/challenges/{challengeId}/participants/{userId}/division:
+    put:
+      operationId: setAdminParticipantDivision
+      summary: Set the division of a participant of a CrossFit challenge, for an admin
+      description: |
+        Admin only (404 `not_found` otherwise). Sets the division of a
+        participation in a CrossFit challenge, at any time (README §2.12),
+        one without a division or who abandoned included; a division is never
+        removed, and the profile stays as it is. The division it has already
+        answers 200 and changes nothing but the journal and the judgement.
+        Someone who never joined, or a deleted account, answers 404
+        `not_found`. Judged again, journal and `dry_run` as for
+        `POST …/participants`.
+      tags: [admin]
+      parameters:
+        - name: challengeId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: userId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdminParticipantDivision"
+      responses:
+        "200":
+          description: What the change did, or would do with `dry_run`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminCorrection"
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/AdminParticipantNotFound"
+        "422":
+          description: Not a CrossFit challenge (`not_crossfit_challenge`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/Busy"
   /api/v1/admin/challenges/{challengeId}/creators/{userId}:
     put:
       operationId: addAdminCreator
@@ -3576,6 +3634,21 @@ components:
           type: string
           format: uuid
           description: The account to add.
+    AdminParticipantDivision:
+      type: object
+      required: [division]
+      additionalProperties: false
+      properties:
+        reason:
+          allOf:
+            - $ref: "#/components/schemas/AdminReason"
+          description: Required, except with `dry_run` (a preview writes nothing); checked whenever present.
+          x-go-type-skip-optional-pointer: true
+        dry_run:
+          type: boolean
+          description: Preview the change, writing nothing. `false` when absent.
+        division:
+          $ref: "#/components/schemas/Division"
     AdminActivityWrite:
       type: object
       required: [sport_code, started_at, duration_seconds]

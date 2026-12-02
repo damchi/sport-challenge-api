@@ -184,6 +184,10 @@ func (unimplemented) ReinstateAdminParticipant(context.Context, api.ReinstateAdm
 	return nil, errNotImplemented
 }
 
+func (unimplemented) SetAdminParticipantDivision(context.Context, api.SetAdminParticipantDivisionRequestObject) (api.SetAdminParticipantDivisionResponseObject, error) {
+	return nil, errNotImplemented
+}
+
 func (unimplemented) AddAdminCreator(context.Context, api.AddAdminCreatorRequestObject) (api.AddAdminCreatorResponseObject, error) {
 	return nil, errNotImplemented
 }
