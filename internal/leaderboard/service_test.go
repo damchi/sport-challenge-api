@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/damchi/sport-challenge-api/internal/platform/apperr"
 	"github.com/damchi/sport-challenge-api/internal/platform/auth"
 	"github.com/damchi/sport-challenge-api/internal/platform/clock"
 	"github.com/damchi/sport-challenge-api/internal/scoring"
@@ -1325,8 +1326,9 @@ func TestFrozenCrossFit(t *testing.T) {
 	if err != nil || week.Week == nil || !week.Week.Locked || len(week.Categories[0].Entries) != 2 || week.Categories[0].Entries[1].Rank != 1 || week.Categories[0].Entries[1].Value != 18 {
 		t.Fatalf("week 1 at scratch = %+v, %v; want b and actor first with 18, locked", week, err)
 	}
-	if _, err := svc.Page(t.Context(), auth.Actor{ID: "actor"}, "c1", PageRequest{Category: CategoryWOD, Week: 3}); err == nil {
-		t.Fatal("frozen week 3 of a 2-week challenge served, want 400 on week")
+	_, err = svc.Page(t.Context(), auth.Actor{ID: "actor"}, "c1", PageRequest{Category: CategoryWOD, Week: 3})
+	if e := (*apperr.Error)(nil); !errors.As(err, &e) || e.Code != apperr.CodeValidationFailed || e.Params[apperr.FieldsParam] != "week" {
+		t.Fatalf("frozen week 3 of a 2-week challenge: %v, want 400 validation_failed on week", err)
 	}
 	// A WOD frozen without its rankings is computed rather than lost.
 	empty := map[string]json.RawMessage{CategoryAttendance: snapshots[CategoryAttendance], CategoryWOD: json.RawMessage(`{"rankings":[]}`)}
