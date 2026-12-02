@@ -16,6 +16,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"gorm.io/gorm"
 
 	"github.com/damchi/sport-challenge-api/internal/challenge"
 	"github.com/damchi/sport-challenge-api/internal/platform/apperr"
@@ -392,6 +393,75 @@ func TestUpdateRace(t *testing.T) {
 	}
 }
 
+// An admin shortens the challenge, or removes the creator, while that creator
+// adds or moves a WOD: the write, on a pool of one connection, waits for the
+// week lock, then is judged on the challenge as changed.
+func TestWriteRacesAdminChange(t *testing.T) {
+	for _, change := range []struct {
+		name, sql string
+		want      apperr.Code
+	}{
+		{"shorter challenge", "UPDATE challenges SET ends_at = '2026-03-16 04:00Z' WHERE id = ?", apperr.CodeValidationFailed},
+		{"creator removed", "DELETE FROM challenge_creators WHERE challenge_id = ?", apperr.CodeForbidden},
+	} {
+		for _, action := range []string{"create", "update"} {
+			t.Run(change.name+", "+action, func(t *testing.T) {
+				svc, pool, users, ids := setup(t, "crossfit", "crossfit")
+				stored := create(t, svc, users["creator"], ids[0], "2026-03-04")
+				logger := slog.New(slog.NewJSONHandler(io.Discard, nil))
+				admin, err := db.NewGorm(pool, logger)
+				if err != nil {
+					t.Fatal(err)
+				}
+				config := pool.Config()
+				config.MaxConns = 1
+				single, err := pgxpool.NewWithConfig(t.Context(), config)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer single.Close()
+				gdb, err := db.NewGorm(single, logger)
+				if err != nil {
+					t.Fatal(err)
+				}
+				challenges := challenge.NewService(challenge.NewRepository(gdb), nil, nil, nil, svc.clock)
+				svc = NewService(challenges, NewRepository(gdb), svc.clock)
+				ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+				defer cancel()
+				draft := valid()
+				draft.Day = "2026-03-17" // week 3
+				done := make(chan error, 1)
+				err = db.WithTx(ctx, admin, func(tx *gorm.DB) error {
+					if err := db.LockWeeks(tx); err != nil {
+						return err
+					}
+					go func() {
+						var err error
+						if action == "create" {
+							_, err = svc.Create(ctx, users["creator"], ids[0], draft)
+						} else {
+							_, err = svc.Update(ctx, users["creator"], ids[0], stored.ID, draft)
+						}
+						done <- err
+					}()
+					awaitWaiting(t, pool, done, "wait_event = 'advisory'")
+					return tx.Exec(change.sql, ids[0]).Error
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				err = <-done
+				if code(err) != change.want || (change.want == apperr.CodeValidationFailed && outcome(err) != "day") {
+					t.Errorf("%s = %v, want %s", action, err, change.want)
+				}
+				if days, err := svc.Days(ctx, ids[0]); err != nil || !slices.Equal(days, []string{stored.Day}) {
+					t.Errorf("days = %v (%v), want the stored WOD alone, not moved", days, err)
+				}
+			})
+		}
+	}
+}
+
 // awaitWaiting returns once a session of the database is waiting for a lock
 // and matches where (on pg_stat_activity, with args), and fails if done,
 // which that session reports on, ends first.
@@ -416,7 +486,7 @@ func awaitWaiting(t *testing.T, pool *pgxpool.Pool, done <-chan error, where str
 func TestWritesHoldWeekLock(t *testing.T) {
 	for name, write := range map[string]func(ctx context.Context, r *Repository, w WOD, check func()) error{
 		"create": func(ctx context.Context, r *Repository, w WOD, check func()) error {
-			_, err := r.Create(ctx, func() (WOD, error) {
+			_, err := r.Create(ctx, func(context.Context) (WOD, error) {
 				check()
 				w.Day = "2026-03-05" // 2026-03-04 has the WOD setup created
 				return w, nil
@@ -430,7 +500,7 @@ func TestWritesHoldWeekLock(t *testing.T) {
 			})
 		},
 		"update": func(ctx context.Context, repo *Repository, stored WOD, check func()) error {
-			_, err := repo.Update(ctx, stored, func(string, []StoredPart) error {
+			_, err := repo.Update(ctx, stored, func(context.Context, string, []StoredPart) error {
 				check()
 				return nil
 			})

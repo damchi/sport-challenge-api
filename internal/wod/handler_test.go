@@ -60,11 +60,11 @@ func (f fakeRepository) Delete(_ context.Context, _, _ string, decide func(strin
 }
 
 // Update is as Delete, the first part for reps, and stores the WOD given.
-func (f fakeRepository) Update(_ context.Context, changed WOD, decide func(string, []StoredPart) error) (WOD, error) {
+func (f fakeRepository) Update(ctx context.Context, changed WOD, decide func(context.Context, string, []StoredPart) error) (WOD, error) {
 	if f.err != nil {
 		return WOD{}, f.err
 	}
-	if err := decide(f.day, []StoredPart{{PartDraft: PartDraft{ScoreType: "reps"}, Scored: f.scored}, {}}); err != nil {
+	if err := decide(ctx, f.day, []StoredPart{{PartDraft: PartDraft{ScoreType: "reps"}, Scored: f.scored}, {}}); err != nil {
 		return WOD{}, err
 	}
 	for index := range changed.Parts {
@@ -88,8 +88,8 @@ func (f fakeRepository) List(_ context.Context, _, before string) ([]WOD, error)
 	return out, f.err
 }
 
-func (f fakeRepository) Create(_ context.Context, build func() (WOD, error)) (WOD, error) {
-	w, err := build()
+func (f fakeRepository) Create(ctx context.Context, build func(context.Context) (WOD, error)) (WOD, error) {
+	w, err := build(ctx)
 	if err != nil {
 		return WOD{}, err
 	}
