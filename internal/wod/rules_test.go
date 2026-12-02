@@ -103,3 +103,12 @@ func TestValidate(t *testing.T) {
 		})
 	}
 }
+
+func TestValidateDraftIgnoresTheWeekLock(t *testing.T) { // README §2.12: an admin has no other check
+	draft := valid()
+	draft.Day = "2026-03-08"
+	lock := window(t, time.Time{}).WeekLocksAt(1)
+	if _, err := validateDraft(draft, window(t, lock)); err != nil {
+		t.Errorf("validateDraft() on a locked week = %v, want nil", err)
+	}
+}

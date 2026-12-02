@@ -322,7 +322,11 @@ func TestAdminSettingsRefusal(t *testing.T) {
 
 // fakeWODs fakes the WODWriter of module wod: it deletes actionID of
 // challengeID, or answers refusal.
-type fakeWODs struct{ refusal apperr.Code }
+type fakeWODs struct {
+	// WODWriter gives AdminCreate, no route calls it: unset, it panics.
+	WODWriter
+	refusal apperr.Code
+}
 
 func (f fakeWODs) AdminDelete(_ context.Context, _ auth.Actor, id, wodID string) (map[string]any, error) {
 	if f.refusal != "" || id != challengeID || wodID != actionID {

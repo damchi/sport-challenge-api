@@ -68,10 +68,10 @@ func (s *Service) Create(ctx context.Context, actorID, challengeID string, draft
 		if err != nil {
 			return WOD{}, err
 		}
-		built := WOD{ChallengeID: c.ID, Day: checked.Day, Title: checked.Title, Description: checked.Description, CreatedBy: actorID}
-		for i, p := range checked.Parts {
+		built := newWOD(c.ID, actorID, checked)
+		for index := range built.Parts {
 			// A new part has no score, in a week Validate found not locked.
-			built.Parts = append(built.Parts, Part{Position: i + 1, Description: p.Description, ScoreType: p.ScoreType, TimeCapSeconds: p.TimeCapSeconds, LoadUnit: p.LoadUnit, Editable: true})
+			built.Parts[index].Editable = true
 		}
 		return built, nil
 	})
@@ -82,6 +82,16 @@ func (s *Service) Create(ctx context.Context, actorID, challengeID string, draft
 		return WOD{}, fmt.Errorf("create wod: %w", err)
 	}
 	return wod, nil
+}
+
+// newWOD is the WOD draft, already validated, describes for challenge
+// challengeID, created by userID.
+func newWOD(challengeID, userID string, draft Draft) WOD {
+	built := WOD{ChallengeID: challengeID, Day: draft.Day, Title: draft.Title, Description: draft.Description, CreatedBy: userID}
+	for index, part := range draft.Parts {
+		built.Parts = append(built.Parts, Part{Position: index + 1, Description: part.Description, ScoreType: part.ScoreType, TimeCapSeconds: part.TimeCapSeconds, LoadUnit: part.LoadUnit})
+	}
+	return built
 }
 
 // Delete deletes WOD wodID of challenge challengeID on behalf of actorID.
