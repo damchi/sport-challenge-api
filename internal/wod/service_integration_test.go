@@ -348,6 +348,10 @@ func TestUpdate(t *testing.T) {
 	if err != nil || got.Parts[0].ID != scored.Parts[0].ID || got.Parts[0].Editable || !got.Parts[1].Editable {
 		t.Errorf("Update(scored) = %+v, %v, want its parts kept, the scored one not editable", got, err)
 	}
+	var scores int
+	if err := pool.QueryRow(t.Context(), "SELECT count(*) FROM wod_scores WHERE wod_part_id = $1", scored.Parts[0].ID).Scan(&scores); err != nil || scores != 1 {
+		t.Errorf("%d scores of the part corrected, %v, want 1", scores, err)
+	}
 	if _, err := svc.Update(t.Context(), users["creator"], ids[0], free.ID, draft("2026-03-06", func(d *Draft) { d.Parts = d.Parts[:1] })); err != nil {
 		t.Errorf("Update(free) = %v", err)
 	}
@@ -406,8 +410,8 @@ func awaitWaiting(t *testing.T, pool *pgxpool.Pool, done <-chan error, where str
 	}
 }
 
-// A creation and a deletion hold the week lock shared until they end: the
-// worker does not judge a week (db.AwaitWeekWrites) while a write that
+// A creation, a deletion and a change hold the week lock shared until they
+// end: the worker does not judge a week (db.AwaitWeekWrites) while a write that
 // checked its lock is not committed.
 func TestWritesHoldWeekLock(t *testing.T) {
 	for name, write := range map[string]func(ctx context.Context, r *Repository, w WOD, check func()) error{
@@ -424,6 +428,13 @@ func TestWritesHoldWeekLock(t *testing.T) {
 				check()
 				return nil
 			})
+		},
+		"update": func(ctx context.Context, repo *Repository, stored WOD, check func()) error {
+			_, err := repo.Update(ctx, stored, func(string, []StoredPart) error {
+				check()
+				return nil
+			})
+			return err
 		},
 	} {
 		t.Run(name, func(t *testing.T) {

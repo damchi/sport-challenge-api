@@ -31,12 +31,7 @@ func (h *Handler) CreateWod(ctx context.Context, req api.CreateWodRequestObject)
 	if !ok {
 		return nil, apperr.New(apperr.CodeUnauthenticated, nil)
 	}
-	b := req.Body
-	draft := Draft{Day: b.Day.String(), Title: b.Title, Description: b.Description}
-	for _, p := range b.Parts {
-		draft.Parts = append(draft.Parts, PartDraft{Description: p.Description, ScoreType: string(p.ScoreType), TimeCapSeconds: p.TimeCapSeconds, LoadUnit: (*string)(p.LoadUnit)})
-	}
-	w, err := h.service.Create(ctx, actorID, req.ChallengeId.String(), draft)
+	w, err := h.service.Create(ctx, actorID, req.ChallengeId.String(), toDraft(*req.Body))
 	if err != nil {
 		return nil, err
 	}
@@ -45,6 +40,24 @@ func (h *Handler) CreateWod(ctx context.Context, req api.CreateWodRequestObject)
 		return nil, err
 	}
 	return api.CreateWod201JSONResponse(out), nil
+}
+
+// UpdateWod replaces a WOD of a challenge on behalf of the authenticated
+// user. The contract requires the body, as for CreateWod.
+func (h *Handler) UpdateWod(ctx context.Context, req api.UpdateWodRequestObject) (api.UpdateWodResponseObject, error) {
+	actorID, ok := auth.UserID(ctx)
+	if !ok {
+		return nil, apperr.New(apperr.CodeUnauthenticated, nil)
+	}
+	updated, err := h.service.Update(ctx, actorID, req.ChallengeId.String(), req.WodId.String(), toDraft(*req.Body))
+	if err != nil {
+		return nil, err
+	}
+	out, err := toAPI(updated)
+	if err != nil {
+		return nil, err
+	}
+	return api.UpdateWod200JSONResponse(out), nil
 }
 
 // DeleteWod deletes a WOD of a challenge on behalf of the authenticated user.
@@ -78,6 +91,15 @@ func (h *Handler) ListWods(ctx context.Context, req api.ListWodsRequestObject) (
 		out.Wods = append(out.Wods, a)
 	}
 	return api.ListWods200JSONResponse(out), nil
+}
+
+// toDraft converts a request body to a Draft, not validated yet.
+func toDraft(body api.WODCreate) Draft {
+	draft := Draft{Day: body.Day.String(), Title: body.Title, Description: body.Description}
+	for _, part := range body.Parts {
+		draft.Parts = append(draft.Parts, PartDraft{Description: part.Description, ScoreType: string(part.ScoreType), TimeCapSeconds: part.TimeCapSeconds, LoadUnit: (*string)(part.LoadUnit)})
+	}
+	return draft
 }
 
 // toAPI gives w in the shape of the contract.
