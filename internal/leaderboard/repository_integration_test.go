@@ -514,6 +514,95 @@ func BenchmarkActivities5000(b *testing.B) {
 	})
 }
 
+// BenchmarkActivities5000CrossFit measures the WOD ranking of one leaderboard
+// read of a CrossFit challenge of 5 000 participants, half of them in each
+// division, over 12 weeks: 5 CrossFit activities a week each, a WOD of two
+// parts (for time, for load) on each of those days, every part scored
+// (300 000 activities, 600 000 scores): a maximum, nobody having left. It
+// reads the WODs and their scores, then ranks the men, the women and the
+// scratch, every week locked; the attendance is not measured. Run on demand:
+//
+//	go test -tags integration -run '^$' -bench Activities5000CrossFit -benchtime 10x ./internal/leaderboard/
+func BenchmarkActivities5000CrossFit(b *testing.B) {
+	pool := testdb.New(b)
+	gdb, err := db.NewGorm(pool, slog.New(slog.DiscardHandler))
+	if err != nil {
+		b.Fatal(err)
+	}
+	loc, err := time.LoadLocation("America/Toronto")
+	if err != nil {
+		b.Fatal(err)
+	}
+	start := scoring.StartOfDay(2026, 3, 2, loc)
+	end := scoring.StartOfDay(2026, 5, 25, loc)
+	var challengeID string
+	if err := pool.QueryRow(b.Context(), `WITH u AS (
+			INSERT INTO users (auth_subject, pseudo) SELECT 'bench|' || g, 'bench_' || g FROM generate_series(1, 5000) g RETURNING id)
+		INSERT INTO challenges (title, visibility, timezone, starts_at, ends_at, created_by, reference_sport)
+		SELECT 'Bench', 'public', 'America/Toronto', $1, $2, (SELECT id FROM u LIMIT 1), 'crossfit' RETURNING id`, start, end).Scan(&challengeID); err != nil {
+		b.Fatal(err)
+	}
+	for _, statement := range []struct {
+		sql  string
+		args []any
+	}{
+		{`INSERT INTO participants (challenge_id, user_id, joined_at, division)
+			SELECT $1::uuid, id, $2::timestamptz, CASE WHEN row_number() OVER (ORDER BY id) % 2 = 0 THEN 'men' ELSE 'women' END FROM users`, []any{challengeID, start}},
+		{`INSERT INTO wods (challenge_id, day, description, created_by)
+			SELECT id, '2026-03-02'::date + week * 7 + day, 'Bench', created_by FROM challenges, generate_series(0, 11) week, generate_series(0, 4) day`, nil},
+		{`INSERT INTO wod_parts (wod_id, position, description, score_type, load_unit)
+			SELECT id, position, 'Part', score_type, load_unit FROM wods, (VALUES (1, 'time', NULL), (2, 'load', 'kg')) AS part (position, score_type, load_unit)`, nil},
+		{`INSERT INTO activities (user_id, sport_code, started_at, duration_seconds)
+			SELECT u.id, 'crossfit', (w.day + time '07:00') AT TIME ZONE 'America/Toronto', 3600 FROM users u, wods w`, nil},
+		// The values differ between users and WODs, some of them equal.
+		{`INSERT INTO wod_scores (activity_id, user_id, wod_part_id, score_type, rx, time_seconds, load_grams)
+			SELECT a.id, a.user_id, p.id, p.score_type, abs(hashtext(a.id::text)) % 3 > 0,
+				CASE p.score_type WHEN 'time' THEN 300 + abs(hashtext(a.id::text)) % 1200 END,
+				CASE p.score_type WHEN 'load' THEN 40000 + abs(hashtext(a.id::text)) % 200 * 500 END
+			FROM activities a
+			JOIN wods w ON w.day = (a.started_at AT TIME ZONE 'America/Toronto')::date
+			JOIN wod_parts p ON p.wod_id = w.id`, nil},
+		{`ANALYZE`, nil},
+	} {
+		if _, err := pool.Exec(b.Context(), statement.sql, statement.args...); err != nil {
+			b.Fatal(err)
+		}
+	}
+	repo := NewRepository(gdb)
+	window := scoring.Window{Start: start, End: end, Location: loc, Now: end.AddDate(0, 0, 1)}
+	participants, err := repo.Participants(b.Context(), challengeID)
+	if err != nil {
+		b.Fatal(err)
+	}
+	workouts, err := repo.Workouts(b.Context(), challengeID, window)
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.Run("wods and scores", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			byChallenge, err := repo.WODsOf(b.Context(), []Scope{{ChallengeID: challengeID, Window: window}})
+			if err != nil {
+				b.Fatal(err)
+			}
+			rows := 0
+			for _, workout := range byChallenge[challengeID] {
+				for _, part := range workout.Parts {
+					rows += len(part.Scores)
+				}
+			}
+			b.ReportMetric(float64(rows), "rows")
+		}
+	})
+	b.Run("three wod rankings", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			rankings := scoring.WOD{Workouts: workouts}.Score(window, participants)
+			b.ReportMetric(float64(len(rankings[scoring.RankingScratch])), "ranked")
+		}
+	})
+}
+
 // TestActivitiesOfKeepsEachChallengeInItsWindow checks that one query over
 // challenges with their own windows, weeks, time zones and participants
 // gives each the totals it gets alone.
