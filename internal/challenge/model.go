@@ -11,13 +11,15 @@ import (
 )
 
 // Category types, at most one of each per challenge, in this position order;
-// only the cumulative time is always there.
+// the cumulative time is always there but in a CrossFit challenge (§2.1).
 const (
 	CategoryCumulativeTime     = "cumulative_time"
 	CategoryCumulativeDistance = "cumulative_distance"
 	CategoryElimination        = "elimination"
 	CategoryPoints             = "points"
 	CategoryElevation          = "cumulative_elevation"
+	CategoryAttendance         = "attendance"
+	CategoryWOD                = "wod"
 )
 
 // Positions of the categories, fixed by type: a missing category leaves a
@@ -28,6 +30,8 @@ const (
 	positionElimination = 3
 	positionPoints      = 4
 	positionElevation   = 5
+	positionAttendance  = 6
+	positionWOD         = 7
 )
 
 // Challenge is a row of the challenges table with its categories.

@@ -82,6 +82,9 @@ func TestValidate(t *testing.T) {
 		// pastAllowed: valid for an admin (ValidateSettings), whose first
 		// day may be in the past; every other case is judged alike.
 		pastAllowed bool
+		// adminFields: the fields ValidateSettings refuses, when they
+		// differ (CrossFit, until SC-API-275).
+		adminFields string
 	}{
 		{name: "valid", draft: valid()},
 		{name: "private, members can invite", draft: with(func(d *Draft) { d.Visibility = "private"; d.MembersCanInvite = true })},
@@ -263,11 +266,23 @@ func TestValidate(t *testing.T) {
 		// Reference sport: a sport of the catalogue whose distance is
 		// required or none (SC-API-212), run when none is given.
 		{name: "ride as the reference", draft: with(func(d *Draft) { d.ReferenceSport = sportCode("ride") })},
-		// CrossFit is refused until its own challenge ships (README §2.1,
-		// SC-API-245), at creation as in the admin settings; the other
-		// sports without distance stay.
-		{name: "crossfit as the reference", draft: noDistance("crossfit", nil), referenceMode: "none", wantFields: "reference_sport"},
-		{name: "crossfit with an elimination", draft: noDistance("crossfit", func(d *Draft) { d.Elimination = &EliminationDraft{StepMeters: 2000} }), referenceMode: "none", wantFields: "categories.elimination,reference_sport"},
+		// CrossFit is accepted at creation, its categories fixed: every
+		// chosen one is refused (README §2.1, SC-API-274). The admin settings
+		// still refuse it until SC-API-275.
+		{name: "crossfit as the reference", draft: noDistance("crossfit", nil), referenceMode: "none", adminFields: "reference_sport"},
+		{name: "crossfit with an elimination", draft: noDistance("crossfit", func(d *Draft) { d.Elimination = &EliminationDraft{StepMeters: 2000} }), referenceMode: "none", wantFields: "categories.elimination", adminFields: "categories.elimination,reference_sport"},
+		// The points are refused whole, even with criteria a sport without
+		// distance allows.
+		{name: "crossfit with points", draft: noDistance("crossfit", func(d *Draft) {
+			d.Points = points(scoring.CriterionLongestDuration, scoring.CriterionSessionCount)
+		}), referenceMode: "none", wantFields: "categories.points", adminFields: "categories.points,reference_sport"},
+		{name: "crossfit with points needing a distance: the category only", draft: noDistance("crossfit", func(d *Draft) { d.Points = points(scoring.CriterionFastestRun) }), referenceMode: "none", wantFields: "categories.points", adminFields: "categories.points,reference_sport"},
+		{name: "crossfit with factors", draft: noDistance("crossfit", func(d *Draft) { d.DistanceFactors = map[string]float64{"ride": 0.25} }), referenceMode: "none", wantFields: "distance_factors", adminFields: "distance_factors,reference_sport"},
+		{name: "crossfit with every category, sorted", draft: noDistance("crossfit", func(d *Draft) {
+			d.Distance, d.Elevation = true, true
+			d.Elimination = &EliminationDraft{StepMeters: 2000}
+			d.Points = points(scoring.CriterionSessionCount)
+		}), referenceMode: "none", wantFields: "categories.cumulative_distance,categories.cumulative_elevation,categories.elimination,categories.points", adminFields: "categories.cumulative_distance,categories.cumulative_elevation,categories.elimination,categories.points,reference_sport"},
 		{name: "strength as the reference", draft: noDistance("strength", nil), referenceMode: "none"},
 		{name: "yoga as the reference, with points", draft: noDistance("yoga", func(d *Draft) {
 			d.Points = points(scoring.CriterionLongestDuration, scoring.CriterionSessionCount)
@@ -332,6 +347,9 @@ func TestValidate(t *testing.T) {
 			adminFields := tt.wantFields
 			if tt.pastAllowed {
 				adminFields = ""
+			}
+			if tt.adminFields != "" {
+				adminFields = tt.adminFields
 			}
 			for _, v := range []struct {
 				name     string

@@ -155,6 +155,9 @@ func TestCreateChallengeOptionalCategories(t *testing.T) {
 		{"every category", `"categories":{"cumulative_distance":{},"elimination":{"step_meters":1500},"points":{"criteria":["session_count"],"podium":5},"cumulative_elevation":{}},`, []string{
 			"cumulative_time@1", "cumulative_distance@2", "elimination@3", "points@4", "cumulative_elevation@5",
 		}},
+		// CrossFit: its two fixed categories, no cumulative time (README §2.1).
+		{"crossfit", `"reference_sport":"crossfit",`, []string{"attendance@6", "wod@7"}},
+		{"crossfit, no category chosen", `"reference_sport":"crossfit","categories":{},`, []string{"attendance@6", "wod@7"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -285,9 +288,9 @@ func TestCreateChallengeRefusals(t *testing.T) {
 			wantStatus: 400, wantCode: "validation_failed", wantFields: "categories.elimination,categories.elimination.step_meters",
 		},
 		{
-			// Refused until its own challenge ships (README §2.1, SC-API-245).
-			name: "crossfit as the reference", complete: true, body: `{"title":"CrossFit spring","visibility":"public","timezone":"America/Toronto","start_date":"2026-03-04","weeks":6,"reference_sport":"crossfit","categories":{}}`,
-			wantStatus: 400, wantCode: "validation_failed", wantFields: "reference_sport",
+			// Its categories are fixed: none is chosen (README §2.1, SC-API-274).
+			name: "crossfit with points", complete: true, body: `{"title":"CrossFit spring","visibility":"public","timezone":"America/Toronto","start_date":"2026-03-04","weeks":6,"reference_sport":"crossfit","categories":{"points":{"criteria":["session_count"],"podium":5}}}`,
+			wantStatus: 400, wantCode: "validation_failed", wantFields: "categories.points",
 		},
 		{name: "elimination without step", complete: true, body: strings.Replace(validBody, `{"step_meters":2000}`, `{}`, 1), wantStatus: 400, wantCode: "validation_failed", wantFields: "categories.elimination.step_meters"},
 		{name: "null categories", complete: true, body: strings.Replace(validBody, `"categories":{"cumulative_distance":{},"elimination":{"step_meters":2000}}`, `"categories":null`, 1), wantStatus: 400, wantCode: "validation_failed", wantFields: "categories"},

@@ -428,3 +428,57 @@ func TestElevationGainLeavesTheLeaderboard(t *testing.T) {
 		t.Fatalf("Get() with elevation gain = %+v, want %+v", after, before)
 	}
 }
+
+// TestCrossFitChallengeFromCreationToItsEmptyLeaderboard: a CrossFit
+// challenge has the attendance and the WOD alone (README §2.1, SC-API-274),
+// in its detail, in the list and in its leaderboard, empty yet.
+func TestCrossFitChallengeFromCreationToItsEmptyLeaderboard(t *testing.T) {
+	f := newLeaderboardFixture(t)
+	if _, err := f.pool.Exec(t.Context(), "UPDATE users SET division = 'women' WHERE id = $1", f.runner); err != nil {
+		t.Fatal(err)
+	}
+	crossfit := scoring.CrossFitSport
+	created, err := f.challenges.Create(t.Context(), f.runner, challenge.Draft{
+		Title: "WOD spring", Visibility: challenge.VisibilityPublic, Timezone: "America/Toronto",
+		StartDate: "2026-06-11", Weeks: 2, ReferenceSport: &crossfit,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	detail, err := f.challenges.Get(t.Context(), auth.Actor{ID: f.stranger}, created.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	page, err := f.challenges.List(t.Context(), f.runner, challenge.ScopeMine, "", 20, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	board, err := f.svc.Get(t.Context(), auth.Actor{ID: f.stranger}, created.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, c := range detail.Categories {
+		got = append(got, fmt.Sprintf("%s@%d", c.Type, c.Position))
+	}
+	for _, it := range page.Items {
+		if it.ID == created.ID && it.MyWeek != nil {
+			for _, r := range it.MyWeek.Rankings {
+				got = append(got, "mine:"+r.Type)
+			}
+		}
+	}
+	for _, c := range board.Categories {
+		got = append(got, c.Type+"/"+c.Division)
+		for _, e := range c.Entries {
+			if e.Value != 0 {
+				t.Fatalf("%s %s: %+v, want nothing scored yet", c.Type, c.Division, e)
+			}
+		}
+	}
+	// The list gives the WOD in the runner's division, then at scratch.
+	want := []string{"attendance@6", "wod@7", "mine:attendance", "mine:wod", "mine:wod", "attendance/", "wod/men", "wod/women", "wod/scratch"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("categories %v, want %v", got, want)
+	}
+}

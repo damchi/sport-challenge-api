@@ -3461,8 +3461,8 @@ components:
           description: |
             As at creation; a new one starts again from the suggested factors.
             `crossfit` is refused (400 `validation_failed` on `reference_sport`)
-            until its own challenge ships, and so is any change to a challenge
-            that has it, the challenge being checked again in full.
+            until SC-API-275, and so is any change to a challenge that has it,
+            the challenge being checked again in full.
             Moving to a sport without distance is refused while the challenge
             keeps a category or a criterion that needs one (send `categories`
             without them).
@@ -4494,9 +4494,12 @@ components:
             Code of the sport the distances are brought back to and the
             elimination is run in: a sport of the catalogue whose distance is
             required or none (`distance_mode` `required` or `none`), otherwise
-            400 `validation_failed` on `reference_sport`; `crossfit` is refused
-            the same way until its own challenge ships (README §2.1). Without
-            distance, 400 `validation_failed` names each choice that needs one:
+            400 `validation_failed` on `reference_sport`. `crossfit` gives the
+            `attendance` and `wod` categories alone: 400 `validation_failed`
+            names each category chosen (`categories.cumulative_distance`,
+            `categories.cumulative_elevation`, `categories.elimination`,
+            `categories.points`) and `distance_factors` (README §2.1). Else,
+            without distance, 400 `validation_failed` names each choice that needs one:
             `categories.cumulative_distance`, `categories.cumulative_elevation`,
             `categories.elimination`, `categories.points.criteria` (with
             `longest_distance`, `weekly_elevation` or `fastest_run`) and
@@ -4529,7 +4532,9 @@ components:
       description: |
         The optional categories the creator chooses, each present to be
         part of the challenge; the cumulative time is always there. Absent,
-        the challenge has the cumulative time only. Frozen at creation.
+        the challenge has the cumulative time only. Frozen at creation. A
+        CrossFit challenge (`reference_sport` `crossfit`) has the attendance
+        and the WOD instead, and takes none of these (absent or empty).
       properties:
         cumulative_distance:
           $ref: "#/components/schemas/CumulativeDistanceCreate"
@@ -4640,12 +4645,15 @@ components:
       properties:
         type:
           type: string
-          enum: [cumulative_time, cumulative_distance, elimination, points, cumulative_elevation]
+          enum: [cumulative_time, cumulative_distance, elimination, points, cumulative_elevation, attendance, wod]
+          description: |
+            A CrossFit challenge has `attendance` then `wod`, and no other
+            category; every other challenge has `cumulative_time`.
         position:
           type: integer
           minimum: 1
-          maximum: 5
-          description: Fixed by type, gaps left by the missing categories (cumulative_time 1, cumulative_distance 2, elimination 3, points 4, cumulative_elevation 5).
+          maximum: 7
+          description: Fixed by type, gaps left by the missing categories (cumulative_time 1, cumulative_distance 2, elimination 3, points 4, cumulative_elevation 5, attendance 6, wod 7).
         params:
           $ref: "#/components/schemas/CategoryParams"
     CategoryParams:
