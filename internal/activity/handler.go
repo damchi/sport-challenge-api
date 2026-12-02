@@ -355,6 +355,45 @@ func toAPI(rec Recorded) (api.Activity, error) {
 			DurationSeconds: c.DurationSeconds,
 		})
 	}
+	if rec.Scores != nil { // read by the lists only
+		scores, err := toWODScores(rec.Scores)
+		if err != nil {
+			return api.Activity{}, err
+		}
+		out.Scores = &scores
+	}
+	return out, nil
+}
+
+func toWODScores(scores []WODScore) ([]api.WODScore, error) {
+	out := make([]api.WODScore, 0, len(scores))
+	for _, score := range scores {
+		challengeID, err := uuid.Parse(score.ChallengeID)
+		if err != nil {
+			return nil, fmt.Errorf("score challenge id: %w", err)
+		}
+		wodID, err := uuid.Parse(score.WODID)
+		if err != nil {
+			return nil, fmt.Errorf("score wod id: %w", err)
+		}
+		partID, err := uuid.Parse(score.PartID)
+		if err != nil {
+			return nil, fmt.Errorf("score part id: %w", err)
+		}
+		out = append(out, api.WODScore{
+			ChallengeId:          challengeID,
+			WodId:                wodID,
+			Day:                  openapi_types.Date{Time: score.Day},
+			PartId:               partID,
+			Rx:                   score.Rx,
+			TimeSeconds:          score.TimeSeconds,
+			Rounds:               score.Rounds,
+			Reps:                 score.Reps,
+			Calories:             score.Calories,
+			Load:                 score.Load,
+			HeightDistanceMeters: score.HeightDistance,
+		})
+	}
 	return out, nil
 }
 
@@ -364,6 +403,10 @@ func toChallengeActivity(it Authored) (api.ChallengeActivity, error) {
 	a, err := toAPI(it.Recorded)
 	if err != nil {
 		return api.ChallengeActivity{}, err
+	}
+	scores := []api.WODScore{}
+	if a.Scores != nil {
+		scores = *a.Scores
 	}
 	userID, err := uuid.Parse(it.UserID)
 	if err != nil {
@@ -382,6 +425,7 @@ func toChallengeActivity(it Authored) (api.ChallengeActivity, error) {
 		PaceSecondsPerKm:    a.PaceSecondsPerKm,
 		Contributions:       a.Contributions,
 		Locked:              a.Locked,
+		Scores:              scores,
 		User:                api.LeaderboardUser{Id: userID, Pseudo: it.Author.Pseudo, FirstName: it.Author.FirstName, LastName: it.Author.LastName},
 	}, nil
 }
