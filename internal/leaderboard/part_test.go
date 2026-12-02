@@ -167,6 +167,12 @@ func TestFrozenPartPage(t *testing.T) {
 		t.Errorf("w's line in the women's = %+v, want first", me)
 	}
 
+	// Pages cut it as the computed one: the podium holds the ties, then m alone.
+	first, err := svc.PartPage(t.Context(), auth.Actor{ID: "w"}, "c1", "w1", "p1", PageRequest{Division: scoring.RankingScratch, Limit: 1})
+	if err != nil || partLines(first.Categories[0].Podium) != "v:1:18:120 w:1:18:120 u:3:12:140" || partLines(first.Categories[0].Entries) != "m:4:10:150" || first.Categories[0].Next != nil {
+		t.Errorf("first frozen page %+v, %v; want the podium then m, last", first, err)
+	}
+
 	// The other part, in week 2, from the same detail.
 	other, err := svc.PartPage(t.Context(), auth.Actor{ID: "w"}, "c1", "w2", "p2", PageRequest{Division: scoring.DivisionMen})
 	if err != nil || len(other.Categories) != 1 || len(other.Categories[0].Entries) != 2 || other.Categories[0].Entries[1].Score.Value != 9 {
