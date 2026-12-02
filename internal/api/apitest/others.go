@@ -220,6 +220,10 @@ func (unimplemented) RestoreAdminChallenge(context.Context, api.RestoreAdminChal
 	return nil, errNotImplemented
 }
 
+func (unimplemented) CreateAdminWod(context.Context, api.CreateAdminWodRequestObject) (api.CreateAdminWodResponseObject, error) {
+	return nil, errNotImplemented
+}
+
 func (unimplemented) DeleteAdminWod(context.Context, api.DeleteAdminWodRequestObject) (api.DeleteAdminWodResponseObject, error) {
 	return nil, errNotImplemented
 }

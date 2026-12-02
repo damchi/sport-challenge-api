@@ -31,7 +31,7 @@ func (h *Handler) CreateWod(ctx context.Context, req api.CreateWodRequestObject)
 	if !ok {
 		return nil, apperr.New(apperr.CodeUnauthenticated, nil)
 	}
-	w, err := h.service.Create(ctx, actorID, req.ChallengeId.String(), toDraft(*req.Body))
+	w, err := h.service.Create(ctx, actorID, req.ChallengeId.String(), DraftOf(*req.Body))
 	if err != nil {
 		return nil, err
 	}
@@ -49,7 +49,7 @@ func (h *Handler) UpdateWod(ctx context.Context, req api.UpdateWodRequestObject)
 	if !ok {
 		return nil, apperr.New(apperr.CodeUnauthenticated, nil)
 	}
-	updated, err := h.service.Update(ctx, actorID, req.ChallengeId.String(), req.WodId.String(), toDraft(*req.Body))
+	updated, err := h.service.Update(ctx, actorID, req.ChallengeId.String(), req.WodId.String(), DraftOf(*req.Body))
 	if err != nil {
 		return nil, err
 	}
@@ -93,8 +93,8 @@ func (h *Handler) ListWods(ctx context.Context, req api.ListWodsRequestObject) (
 	return api.ListWods200JSONResponse(out), nil
 }
 
-// toDraft converts a request body to a Draft, not validated yet.
-func toDraft(body api.WODCreate) Draft {
+// DraftOf converts a request body to a Draft, not validated yet.
+func DraftOf(body api.WODCreate) Draft {
 	draft := Draft{Day: body.Day.String(), Title: body.Title, Description: body.Description}
 	for _, part := range body.Parts {
 		draft.Parts = append(draft.Parts, PartDraft{Description: part.Description, ScoreType: string(part.ScoreType), TimeCapSeconds: part.TimeCapSeconds, LoadUnit: (*string)(part.LoadUnit)})
