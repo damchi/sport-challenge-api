@@ -4162,7 +4162,7 @@ components:
           description: The reason the admin gave.
     AdminActionTargetType:
       type: string
-      enum: [challenge, participant, activity, user]
+      enum: [challenge, participant, activity, user, wod]
     Health:
       type: object
       required: [status, version, commit]

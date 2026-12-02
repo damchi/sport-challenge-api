@@ -28,6 +28,7 @@ const (
 	TargetParticipant = "participant"
 	TargetActivity    = "activity"
 	TargetUser        = "user"
+	TargetWOD         = "wod"
 )
 
 // Entry is an admin change to record.
