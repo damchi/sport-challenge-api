@@ -443,12 +443,14 @@ func TestWriteRacesAdminChange(t *testing.T) {
 				draft.Day = "2026-03-17" // week 3
 				done := make(chan error, 1)
 				err = db.WithTx(ctx, admin, func(tx *gorm.DB) error {
-					// A deletion by a creator does not take the week lock.
-					if change.name == "challenge deleted" {
-						if err := tx.Exec("SELECT 1 FROM challenges WHERE id = ? FOR UPDATE", ids[0]).Error; err != nil {
-							return err
+					lock := db.LockWeeks
+					if change.name == "challenge deleted" { // by a creator: without the week lock
+						lock = func(tx *gorm.DB) error {
+							return tx.Exec("SELECT 1 FROM challenges WHERE id = ? FOR UPDATE", ids[0]).Error
 						}
-					} else if err := db.LockWeeks(tx); err != nil {
+					}
+					var pid int
+					if err := errors.Join(lock(tx), tx.Raw("SELECT pg_backend_pid()").Scan(&pid).Error); err != nil {
 						return err
 					}
 					go func() {
@@ -463,7 +465,7 @@ func TestWriteRacesAdminChange(t *testing.T) {
 						}
 						done <- err
 					}()
-					awaitWaiting(t, pool, done, "true")
+					awaitWaiting(t, pool, done, "$1 = ANY(pg_blocking_pids(pid))", pid)
 					return tx.Exec(change.sql, ids[0]).Error
 				})
 				if err != nil {
