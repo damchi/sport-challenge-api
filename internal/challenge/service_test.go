@@ -1872,7 +1872,7 @@ func TestServiceListBestResult(t *testing.T) {
 		finished("not frozen", &active),
 		finished("abandoned", &abandoned),
 		finished("creator only", nil),
-		// A CrossFit challenge has none (README §2.1): its results not asked.
+		// A CrossFit challenge has none (README §2.3): its results not asked.
 		{ID: "crossfit", ReferenceSport: crossFitSport, Timezone: "America/Toronto", MyStatus: &active, StartsAt: now.Add(-28 * day), EndsAt: now.Add(-day)},
 		{ID: "ongoing", MyStatus: &active, StartsAt: now.Add(-day), EndsAt: now.Add(13 * day)},
 	}

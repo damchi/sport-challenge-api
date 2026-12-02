@@ -1136,7 +1136,7 @@ func TestResults(t *testing.T) {
 				CategoryElimination: json.RawMessage(`{"entries":[{"user_id":"b","rank":1,"value":22000},` +
 					`{"user_id":"actor","rank":2,"value":5000,"eliminated_week":2},{"user_id":"c","rank":0,"abandoned":true}]}`),
 			},
-			// A CrossFit challenge has no best result (README §2.1).
+			// A CrossFit challenge has no best result (README §2.3).
 			"crossfit": {
 				CategoryAttendance: json.RawMessage(`{"entries":[{"user_id":"actor","rank":1,"value":9}]}`),
 				CategoryWOD:        json.RawMessage(`{"rankings":[{"division":"scratch","entries":[{"user_id":"actor","rank":1,"value":25}]}]}`),

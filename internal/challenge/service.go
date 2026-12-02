@@ -256,7 +256,7 @@ func (s *Service) List(ctx context.Context, actorID, scope, status string, limit
 
 // addRankings sets, on the challenges of items where actorID is an active
 // participant, MyWeek on the ongoing ones, at now, the instant of their
-// status, and BestResult on the finished ones but CrossFit ones (README §2.1):
+// status, and BestResult on the finished ones but CrossFit ones (README §2.3):
 // the categories, the standings and the results each read once for all.
 func (s *Service) addRankings(ctx context.Context, actorID string, items []Summary, now time.Time) error {
 	var running, finished []Challenge
