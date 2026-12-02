@@ -187,6 +187,43 @@ func ScoresRefusal(a Activity, targets []*ScoreTarget, challenges []Participatio
 	return nil
 }
 
+// CarriedWOD is a WOD, of local day Day (YYYY-MM-DD, at most one a day in its
+// challenge), that an activity started at StartedAt carries.
+type CarriedWOD struct {
+	ChallengeID string
+	Day         string
+	StartedAt   time.Time
+}
+
+// WODDayRefusal tells why candidate may not carry a score for each of targets,
+// all accepted by ScoresRefusal, carried being the WODs of the other activities
+// of its author: one WOD a day in each challenge, the local day candidate starts
+// on there (README §2.5, Q3; 422 wod_day_already_entered). Module wod refuses the
+// same WOD on two activities.
+func WODDayRefusal(candidate Activity, targets []*ScoreTarget, challenges []Participation, carried []CarriedWOD) error {
+	for index, target := range targets {
+		refused := slices.ContainsFunc(targets[:index], func(other *ScoreTarget) bool {
+			return other.ChallengeID == target.ChallengeID && other.Day != target.Day
+		}) || slices.ContainsFunc(carried, func(other CarriedWOD) bool {
+			return other.ChallengeID == target.ChallengeID && other.Day != target.Day && sameLocalDay(candidate.StartedAt, other.StartedAt, target.ChallengeID, challenges)
+		})
+		if refused {
+			return apperr.New(apperr.CodeWODDayAlreadyEntered, nil)
+		}
+	}
+	return nil
+}
+
+// sameLocalDay reports whether both are one day in challengeID, which ScoresRefusal found.
+func sameLocalDay(first, second time.Time, challengeID string, challenges []Participation) bool {
+	index := slices.IndexFunc(challenges, func(participation Participation) bool { return participation.ChallengeID == challengeID })
+	if index < 0 || challenges[index].Location == nil {
+		return false
+	}
+	location := challenges[index].Location
+	return first.In(location).Format(time.DateOnly) == second.In(location).Format(time.DateOnly)
+}
+
 // counts reports whether an activity started at startedAt counts in c.
 func counts(c Participation, startedAt time.Time) bool {
 	return c.Active && window(c).Contains(startedAt)

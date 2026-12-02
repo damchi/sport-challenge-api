@@ -214,6 +214,67 @@ func TestUpdateScores(t *testing.T) {
 	}
 }
 
+// One WOD a day in each challenge (README §2.5, Q3), at the creation, at a
+// change, and when two records run at the same time.
+func TestOneWODADay(t *testing.T) {
+	harness := newRecording(t)
+	first := harness.crossFit([3]int{2026, 6, 1}, 3, "active", "2026-06-08")
+	other := harness.crossFit([3]int{2026, 6, 1}, 3, "active", "2026-06-08")
+	var second, third, challengeID string // parts of two more WODs of the challenge of first
+	for day, part := range map[string]*string{"2026-06-09": &second, "2026-06-10": &third} {
+		if err := harness.pool.QueryRow(t.Context(), `WITH w AS (INSERT INTO wods (challenge_id, day, description, created_by)
+			SELECT w.challenge_id, $2, 'Grace', w.created_by FROM wod_parts p JOIN wods w ON w.id = p.wod_id WHERE p.id = $1 RETURNING id, challenge_id)
+			INSERT INTO wod_parts (wod_id, position, description, score_type) SELECT id, 1, '30 reps', 'reps' FROM w RETURNING id, (SELECT challenge_id FROM w)`, first[0], day).Scan(part, &challengeID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	seconds, reps := 300, 30
+	draft := func(day, hour int, scores ...activity.Score) activity.Draft {
+		return activity.Draft{SportCode: "crossfit", StartedAt: toronto(t, 2026, 6, day, hour), DurationSeconds: 3600, Scores: scores}
+	}
+	record := func(draft activity.Draft) (activity.Recorded, error) {
+		return harness.activities.Record(t.Context(), harness.user, nil, draft)
+	}
+	refused := func(err error) bool { return errors.Is(err, apperr.New(apperr.CodeWODDayAlreadyEntered, nil)) }
+	grace := activity.Score{PartID: second, Reps: &reps}
+	if _, err := record(draft(8, 6, activity.Score{PartID: first[0], TimeSeconds: &seconds})); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := record(draft(8, 8, grace)); !refused(err) {
+		t.Errorf("a second WOD the same day: %v, want wod_day_already_entered", err)
+	}
+	mate := harness.newUser("mate")
+	harness.join(challengeID, mate, "active")
+	if _, err := harness.activities.Record(t.Context(), mate, nil, draft(8, 8, grace)); err != nil {
+		t.Errorf("another WOD the same day by another participant: %v", err)
+	}
+	if _, err := record(draft(8, 10)); err != nil {
+		t.Errorf("a session without WOD the same day: %v", err)
+	}
+	if _, err := record(draft(8, 12, activity.Score{PartID: other[0], TimeSeconds: &seconds})); err != nil {
+		t.Errorf("the WOD of another challenge the same day: %v", err)
+	}
+	moved, err := record(draft(9, 6, grace))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := harness.activities.Update(t.Context(), harness.user, moved.ID, draft(8, 14, grace)); !refused(err) {
+		t.Errorf("moved onto a day with a WOD: %v, want wod_day_already_entered", err)
+	}
+	if _, err := harness.activities.Update(t.Context(), harness.user, moved.ID, draft(9, 7, activity.Score{PartID: third, Reps: &reps})); err != nil {
+		t.Errorf("its WOD replaced by another the same day: %v", err)
+	}
+	if _, err := harness.activities.Update(t.Context(), harness.user, moved.ID, draft(9, 7)); err != nil {
+		t.Fatal(err)
+	}
+	errs := make(chan error, 2)
+	go func() { _, err := record(draft(10, 6, grace)); errs <- err }()
+	go func() { _, err := record(draft(10, 8, activity.Score{PartID: third, Reps: &reps})); errs <- err }()
+	if one, two := <-errs, <-errs; (one == nil) == (two == nil) || !refused(errors.Join(one, two)) {
+		t.Errorf("two records at the same time: %v and %v, want one passed and one wod_day_already_entered", one, two)
+	}
+}
+
 // The lists read the scores of an activity (README §2.5, Q14): all of them
 // in my activities, those of a deleted challenge left out; those of the WODs
 // of the challenge only in its lists.

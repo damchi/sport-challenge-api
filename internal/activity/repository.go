@@ -297,6 +297,24 @@ func (r *Repository) Scores(ctx context.Context, ids []string, challengeID *stri
 	return rows, nil
 }
 
+// CarriedWODs returns, in the transaction of ctx, the WODs the other activities
+// of the author of candidate carry, deleted ones left out, started within two
+// days of it: more than any local day, which WODDayRefusal narrows.
+func (r *Repository) CarriedWODs(ctx context.Context, candidate Activity) ([]CarriedWOD, error) {
+	var rows []CarriedWOD
+	err := db.Conn(ctx, r.db).Raw(`SELECT DISTINCT w.challenge_id, to_char(w.day, 'YYYY-MM-DD') AS day, o.started_at
+		FROM activities o
+		JOIN wod_scores s ON s.activity_id = o.id
+		JOIN wod_parts p ON p.id = s.wod_part_id
+		JOIN wods w ON w.id = p.wod_id
+		WHERE o.user_id = ? AND o.id <> ? AND o.deleted_at IS NULL AND o.started_at >= ? AND o.started_at < ?`,
+		candidate.UserID, candidate.ID, candidate.StartedAt.AddDate(0, 0, -2), candidate.StartedAt.AddDate(0, 0, 2)).Scan(&rows).Error
+	if err != nil {
+		return nil, fmt.Errorf("read carried wods: %w", err)
+	}
+	return rows, nil
+}
+
 // DayTotals returns the totals of the activities of userID, deleted ones
 // left out, started on each day of bounds: item i sums those started in
 // [bounds[i], bounds[i+1]), so it has one item less than bounds (at least

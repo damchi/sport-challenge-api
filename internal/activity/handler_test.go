@@ -244,6 +244,7 @@ func TestActivityScoresRefusals(t *testing.T) {
 		{name: "not CrossFit", scores: "[" + score + "]", refusal: apperr.CodeScoresNotAllowed, status: 422, code: "scores_not_allowed"},
 		{name: "part unavailable", scores: "[" + score + "]", refusal: apperr.CodeWODPartUnavailable, status: 422, code: "wod_part_unavailable"},
 		{name: "other week", scores: "[" + score + "]", refusal: apperr.CodeWODOtherWeek, status: 422, code: "wod_other_week"},
+		{name: "another wod that day", scores: "[" + score + "]", refusal: apperr.CodeWODDayAlreadyEntered, status: 422, code: "wod_day_already_entered"},
 		{name: "already entered", scores: "[" + score + "]", refusal: apperr.CodeScoreAlreadyEntered, status: 409, code: "score_already_entered"},
 	}
 	for _, tt := range tests {

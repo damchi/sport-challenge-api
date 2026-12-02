@@ -20,6 +20,7 @@ type repository interface {
 	Delete(ctx context.Context, actorID, id string, at time.Time, decide func(ctx context.Context, current Activity) error) error
 	List(ctx context.Context, q ListQuery) ([]Activity, error)
 	Scores(ctx context.Context, ids []string, challengeID *string) ([]WODScore, error)
+	CarriedWODs(ctx context.Context, candidate Activity) ([]CarriedWOD, error)
 	DayTotals(ctx context.Context, userID string, bounds []time.Time) ([]Totals, error)
 	SportCounts(ctx context.Context, userID string) ([]SportCount, int, error)
 	Weeks(ctx context.Context, q WeekQuery) ([]WeekTotals, error)
@@ -98,7 +99,7 @@ func NewService(repo repository, profiles Profiles, catalogue Catalogue, partici
 // nowhere (ADR 0001). With idempotencyKey, an activity of the actor recorded
 // before with the same key is returned instead, nothing being written, or 404
 // activity_not_found once deleted. Its WOD scores, if any, are recorded once
-// it is, in the same transaction (WODs), judged by ScoresRefusal on the
+// it is, in the same transaction (WODs), judged by scoresJudge on the
 // participations read there: a refusal writes neither.
 func (s *Service) Record(ctx context.Context, actorID string, idempotencyKey *string, draft Draft) (Recorded, error) {
 	complete, err := s.profiles.ProfileComplete(ctx, actorID)
@@ -131,9 +132,7 @@ func (s *Service) Record(ctx context.Context, actorID string, idempotencyKey *st
 		if len(draft.Scores) == 0 {
 			return nil
 		}
-		return s.wods.RecordScores(ctx, stored.ID, actorID, draft.Scores, func(targets []*ScoreTarget) error {
-			return ScoresRefusal(stored, targets, challenges)
-		})
+		return s.wods.RecordScores(ctx, stored.ID, actorID, draft.Scores, s.scoresJudge(ctx, stored, challenges))
 	})
 	if err != nil {
 		return Recorded{}, storageError(err)
@@ -159,7 +158,7 @@ func (s *Service) Record(ctx context.Context, actorID string, idempotencyKey *st
 // is refused with 422 week_locked when the week of its current start, or of
 // the new one, is locked (IsLocked), checked in the
 // transaction of the write. Its WOD scores are always replaced there, those
-// left out removed, judged by ScoresRefusal on the activity as replaced: a
+// left out removed, judged by scoresJudge on the activity as replaced: a
 // refusal changes nothing (Q13). The profile is not checked again: the activity
 // was recorded with a complete one. A badge won stays won (README §2.7,
 // V1.1).
@@ -185,9 +184,7 @@ func (s *Service) Update(ctx context.Context, actorID, id string, draft Draft) (
 		challenges = ps
 		return nil
 	}, func(ctx context.Context, stored Activity) error {
-		return s.wods.RecordScores(ctx, stored.ID, actorID, draft.Scores, func(targets []*ScoreTarget) error {
-			return ScoresRefusal(stored, targets, challenges)
-		})
+		return s.wods.RecordScores(ctx, stored.ID, actorID, draft.Scores, s.scoresJudge(ctx, stored, challenges))
 	})
 	if err != nil {
 		return Recorded{}, storageError(err)
@@ -197,6 +194,22 @@ func (s *Service) Update(ctx context.Context, actorID, id string, draft Draft) (
 		Contributions: Contributions(stored, challenges),
 		Locked:        IsLocked(s.clock.Now(), stored.StartedAt, challenges),
 	}, nil
+}
+
+// scoresJudge judges the parts the scores of candidate target: ScoresRefusal,
+// then WODDayRefusal on the WODs its author carries elsewhere, read in the
+// transaction of ctx under the lock of their activities.
+func (s *Service) scoresJudge(ctx context.Context, candidate Activity, challenges []Participation) func(targets []*ScoreTarget) error {
+	return func(targets []*ScoreTarget) error {
+		if err := ScoresRefusal(candidate, targets, challenges); err != nil {
+			return err
+		}
+		carried, err := s.repo.CarriedWODs(ctx, candidate)
+		if err != nil {
+			return fmt.Errorf("judge scores: %w", err)
+		}
+		return WODDayRefusal(candidate, targets, challenges, carried)
+	}
 }
 
 // draftActivity is the activity of draft, its fields entered only.
