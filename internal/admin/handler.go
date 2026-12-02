@@ -65,6 +65,7 @@ type memberUpdater interface {
 	ExcludeParticipant(ctx context.Context, actor auth.Actor, id, userID, reason string, dryRun bool) ([]ChallengePreview, error)
 	AddCreator(ctx context.Context, actor auth.Actor, id, userID, reason string, dryRun bool) ([]ChallengePreview, error)
 	RemoveCreator(ctx context.Context, actor auth.Actor, id, userID, reason string, dryRun bool) ([]ChallengePreview, error)
+	SetDivision(ctx context.Context, actor auth.Actor, id, userID, division, reason string, dryRun bool) ([]ChallengePreview, error)
 }
 
 // activityUpdater changes the activity of anyone as an admin
@@ -237,6 +238,24 @@ func (h *Handler) RemoveAdminCreator(ctx context.Context, req api.RemoveAdminCre
 		return nil, err
 	}
 	return api.RemoveAdminCreator200JSONResponse(out), nil
+}
+
+// SetAdminParticipantDivision sets the division of a participant of a
+// CrossFit challenge, or previews it with dry_run.
+func (h *Handler) SetAdminParticipantDivision(ctx context.Context, req api.SetAdminParticipantDivisionRequestObject) (api.SetAdminParticipantDivisionResponseObject, error) {
+	// The contract requires the body: an empty one is refused there.
+	body := req.Body
+	if body == nil {
+		body = &api.AdminParticipantDivision{}
+	}
+	change := func(ctx context.Context, actor auth.Actor, id, userID, reason string, dryRun bool) ([]ChallengePreview, error) {
+		return h.members.SetDivision(ctx, actor, id, userID, string(body.Division), reason, dryRun)
+	}
+	out, err := memberCorrection(ctx, change, req.ChallengeId, req.UserId, &api.AdminCorrectionReason{Reason: body.Reason, DryRun: body.DryRun})
+	if err != nil {
+		return nil, err
+	}
+	return api.SetAdminParticipantDivision200JSONResponse(out), nil
 }
 
 // memberCorrection runs change, one of the methods of memberUpdater, on

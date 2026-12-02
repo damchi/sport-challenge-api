@@ -254,6 +254,7 @@ func TestAdminPreviewWithoutAReason(t *testing.T) {
 		{name: "settings", method: http.MethodPatch, target: "/api/v1/admin/challenges/" + challengeID, body: `{"title": "Printemps", `},
 		{name: "challenge deletion", method: http.MethodDelete, target: "/api/v1/admin/challenges/" + challengeID, body: `{`},
 		{name: "participant", method: http.MethodPost, target: "/api/v1/admin/challenges/" + challengeID + "/participants", body: `{"user_id": "` + bobID + `", `},
+		{name: "division", method: http.MethodPut, target: "/api/v1/admin/challenges/" + challengeID + "/participants/" + bobID + "/division", body: `{"division": "men", `},
 		{
 			name: "activity", method: http.MethodPost, target: "/api/v1/admin/users/" + bobID + "/activities",
 			body: `{"sport_code": "run", "started_at": "2026-06-03T11:00:00Z", "duration_seconds": 1500, `,
