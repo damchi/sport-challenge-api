@@ -169,6 +169,11 @@ func (r *recordedScores) RecordScores(_ context.Context, _, _ string, scores []S
 	return r.err
 }
 
+func (r *recordedScores) DeleteScores(context.Context, string) error {
+	r.scores = nil
+	return r.err
+}
+
 const partID = "3c9e5a7b-2d4f-4a6c-8e1b-5f7a9c0d2e4b"
 
 // crossFitBody is a CrossFit activity carrying scores, a JSON array.

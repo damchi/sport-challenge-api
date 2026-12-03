@@ -322,8 +322,24 @@ func (r *Repository) EnteredElsewhere(ctx context.Context, userID, activityID st
 	return len(found) > 0 && found[0], nil
 }
 
-// DeleteScores deletes the scores of activity activityID, if any, in the
-// transaction of ctx.
+// DeleteReplacedScores deletes, in the transaction of ctx, the scores of
+// activity activityID that a change of it replaces: those of a deleted
+// challenge stay, to come back with it if it is restored (README §2.5), except
+// those of partIDs, written again: their challenge, not locked, may have been
+// deleted since Targets read it.
+func (r *Repository) DeleteReplacedScores(ctx context.Context, activityID string, partIDs []string) error {
+	err := db.Conn(ctx, r.db).Exec(`DELETE FROM wod_scores s
+		USING wod_parts p, wods w, challenges c
+		WHERE s.activity_id = ? AND p.id = s.wod_part_id AND w.id = p.wod_id AND c.id = w.challenge_id
+			AND (c.deleted_at IS NULL OR p.id = ANY(CAST(? AS uuid[])))`, activityID, db.UUIDs(partIDs)).Error
+	if err != nil {
+		return fmt.Errorf("delete replaced wod scores: %w", err)
+	}
+	return nil
+}
+
+// DeleteScores deletes the scores of activity activityID, if any, those of a
+// deleted challenge included, in the transaction of ctx.
 func (r *Repository) DeleteScores(ctx context.Context, activityID string) error {
 	if err := db.Conn(ctx, r.db).Exec("DELETE FROM wod_scores WHERE activity_id = ?", activityID).Error; err != nil {
 		return fmt.Errorf("delete wod scores: %w", err)

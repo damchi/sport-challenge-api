@@ -24,6 +24,7 @@ type repository interface {
 	Update(ctx context.Context, w WOD, authorize func(ctx context.Context) error, decide func(day string, parts []StoredPart) error) (WOD, error)
 	Targets(ctx context.Context, ids []string) ([]Target, error)
 	EnteredElsewhere(ctx context.Context, userID, activityID string, wodIDs, partIDs []string) (bool, error)
+	DeleteReplacedScores(ctx context.Context, activityID string, partIDs []string) error
 	DeleteScores(ctx context.Context, activityID string) error
 	InsertScores(ctx context.Context, scores []StoredScore) error
 }
@@ -262,8 +263,9 @@ func (s *Service) window(c challenge.Challenge) (scoring.Window, error) {
 // RecordScores replaces the scores of activity activityID of userID with
 // scores, possibly none, in the transaction of ctx (README §2.5), which
 // already holds the week lock, shared, and the activity: those left out are
-// removed, their WODs not locked: a change of one that still sees them is only
-// refused (Q10). A part targeted twice gives 400
+// removed, except those of a deleted challenge
+// (Repository.DeleteReplacedScores), their WODs not locked: a change of one
+// that still sees them is only refused (Q10). A part targeted twice gives 400
 // validation_failed on scores.<i>.part_id, the second. Then, in this order:
 // the parts are read with their WODs FOR SHARE (Repository.Targets), so that
 // none is deleted nor changed until the transaction ends; judge gets them,
@@ -275,11 +277,10 @@ func (s *Service) window(c challenge.Challenge) (scoring.Window, error) {
 // of the activities of userID, which activity.Repository holds; then
 // the former scores are deleted and the new ones inserted, a part userID
 // scored on another activity giving 409 score_already_entered. It checks no
-// actor: only activity.Service calls it, for the author (Record, Update,
-// Delete) or an admin (AdminDelete).
+// actor: only activity.Service calls it, for the author (Record, Update).
 func (s *Service) RecordScores(ctx context.Context, activityID, userID string, scores []ScoreEntry, judge func(targets []*Target) error) error {
 	if len(scores) == 0 {
-		return s.repo.DeleteScores(ctx, activityID)
+		return s.repo.DeleteReplacedScores(ctx, activityID, nil)
 	}
 	ids := make([]string, len(scores))
 	for i, e := range scores {
@@ -321,7 +322,7 @@ func (s *Service) RecordScores(ctx context.Context, activityID, userID string, s
 	if elsewhere {
 		return apperr.New(apperr.CodeWODAlreadyEntered, nil)
 	}
-	if err := s.repo.DeleteScores(ctx, activityID); err != nil {
+	if err := s.repo.DeleteReplacedScores(ctx, activityID, ids); err != nil {
 		return fmt.Errorf("record scores: %w", err)
 	}
 	err = s.repo.InsertScores(ctx, rows)
@@ -330,6 +331,18 @@ func (s *Service) RecordScores(ctx context.Context, activityID, userID string, s
 	}
 	if err != nil {
 		return fmt.Errorf("record scores: %w", err)
+	}
+	return nil
+}
+
+// DeleteScores deletes every score of activity activityID, which is being
+// deleted, in the transaction of ctx: those of a deleted challenge too, or they
+// would refuse its WOD on another activity once it is restored. It checks no
+// actor: only activity.Service calls it, for the author (Delete) or an admin
+// (AdminDelete).
+func (s *Service) DeleteScores(ctx context.Context, activityID string) error {
+	if err := s.repo.DeleteScores(ctx, activityID); err != nil {
+		return fmt.Errorf("delete scores: %w", err)
 	}
 	return nil
 }

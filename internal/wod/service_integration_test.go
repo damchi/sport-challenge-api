@@ -827,3 +827,50 @@ func TestRecordScores(t *testing.T) {
 		t.Errorf("wod_scores = %q, %v", rows, err)
 	}
 }
+
+// A change of the scores of an activity: one sent replaces that of its part,
+// even when its challenge is deleted once the parts are read (Targets); an
+// empty list removes them, nothing judged, and their part is editable again
+// by its creator (Q10).
+func TestReplaceScores(t *testing.T) {
+	svc, pool, users, ids := setup(t, "crossfit", "crossfit")
+	gdb, err := db.NewGorm(pool, slog.New(slog.NewJSONHandler(io.Discard, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	workout := create(t, svc, users["creator"], ids[0], "2026-03-04")
+	score(t, pool, users["participant"], workout.Parts[0].ID)
+	setDeleted := func(deleted bool) error {
+		_, err := pool.Exec(t.Context(), "UPDATE challenges SET deleted_at = CASE WHEN $2 THEN now() END WHERE id = $1", ids[0], deleted)
+		return err
+	}
+	replace := func(want string, judge func([]*Target) error, scores ...ScoreEntry) {
+		t.Helper()
+		err := db.InTx(t.Context(), gdb, func(ctx context.Context) error {
+			var activityID string
+			if err := db.Conn(ctx, gdb).Raw("SELECT id FROM activities").Scan(&activityID).Error; err != nil {
+				return err
+			}
+			return svc.RecordScores(ctx, activityID, users["participant"], scores, judge)
+		})
+		var stored string
+		if scanErr := pool.QueryRow(t.Context(), "SELECT COALESCE(string_agg(time_seconds::text, ', '), '') FROM wod_scores").Scan(&stored); err != nil || scanErr != nil || stored != want {
+			t.Errorf("RecordScores() = %v, stored %q, %v, want %q", err, stored, scanErr, want)
+		}
+	}
+	changed := valid()
+	changed.Day = workout.Day
+	changed.Parts[0] = PartDraft{Description: "Row", ScoreType: "calories"}
+
+	replace("250", func([]*Target) error { return setDeleted(true) }, ScoreEntry{PartID: workout.Parts[0].ID, ScoreDraft: ScoreDraft{TimeSeconds: ptr(250)}})
+	if err := setDeleted(false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Update(t.Context(), users["creator"], ids[0], workout.ID, changed); code(err) != apperr.CodeWODPartScored {
+		t.Errorf("Update() of a scored part = %v, want wod_part_scored", err)
+	}
+	replace("", nil)
+	if _, err := svc.Update(t.Context(), users["creator"], ids[0], workout.ID, changed); err != nil {
+		t.Errorf("Update() of a part without score left = %v, want it changed", err)
+	}
+}

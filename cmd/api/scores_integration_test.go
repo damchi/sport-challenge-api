@@ -217,6 +217,82 @@ func TestUpdateScores(t *testing.T) {
 	}
 }
 
+// A change keeps the scores of a deleted challenge, which come back with it
+// (README §2.5); the deletion of the activity removes them too.
+func TestUpdateKeepsScoresOfDeletedChallenge(t *testing.T) {
+	harness := newRecording(t)
+	open := harness.crossFit([3]int{2026, 6, 1}, 3, "active", "2026-06-09")
+	deleted := harness.crossFit([3]int{2026, 6, 1}, 3, "active", "2026-06-09")
+	seconds, faster, kg := 300, 250, 100.0
+	draft := func(hour int, scores ...activity.Score) activity.Draft {
+		return activity.Draft{SportCode: "crossfit", StartedAt: toronto(t, 2026, 6, 9, hour), DurationSeconds: 3600, Scores: scores}
+	}
+	setDeleted := func(at *time.Time) {
+		t.Helper()
+		if _, err := harness.pool.Exec(t.Context(), `UPDATE challenges SET deleted_at = $1
+			WHERE id = (SELECT w.challenge_id FROM wod_parts p JOIN wods w ON w.id = p.wod_id WHERE p.id = $2)`, at, deleted[0]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	recorded, err := harness.activities.Record(t.Context(), harness.user, nil, draft(6,
+		activity.Score{PartID: open[0], TimeSeconds: &seconds}, activity.Score{PartID: deleted[0], TimeSeconds: &seconds}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantStored := func(step, want string) {
+		t.Helper()
+		var got string
+		if err := harness.pool.QueryRow(t.Context(), `SELECT COALESCE(string_agg(CASE WHEN wod_part_id = ANY($2::uuid[]) THEN 'open ' ELSE 'deleted ' END || time_seconds, ', ' ORDER BY time_seconds), '')
+			FROM wod_scores WHERE activity_id = $1`, recorded.ID, open[:]).Scan(&got); err != nil || got != want {
+			t.Errorf("%s: stored %q, %v, want %q", step, got, err, want)
+		}
+	}
+	update := func(draft activity.Draft) error {
+		_, err := harness.activities.Update(t.Context(), harness.user, recorded.ID, draft)
+		return err
+	}
+	now := harness.clock.Now()
+	setDeleted(&now)
+	if err := update(draft(6, activity.Score{PartID: open[0], TimeSeconds: &faster})); err != nil {
+		t.Fatal(err)
+	}
+	if err := update(draft(6, activity.Score{PartID: deleted[0], TimeSeconds: &faster})); !errors.Is(err, apperr.New(apperr.CodeWODPartUnavailable, nil)) {
+		t.Errorf("a part of the deleted challenge sent: %v, want wod_part_unavailable", err)
+	}
+	wantStored("replaced", "open 250, deleted 300")
+	if err := update(draft(6)); err != nil {
+		t.Fatal(err)
+	}
+	wantStored("removed", "deleted 300")
+
+	// Restored: the score is there, so its WOD is still entered, once.
+	setDeleted(nil)
+	for _, tt := range []struct {
+		name  string
+		score activity.Score
+		want  apperr.Code
+	}{
+		{"the same part", activity.Score{PartID: deleted[0], TimeSeconds: &faster}, apperr.CodeScoreAlreadyEntered},
+		{"another part", activity.Score{PartID: deleted[1], Load: &kg}, apperr.CodeWODAlreadyEntered},
+	} {
+		next := draft(8, tt.score)
+		next.StartedAt = toronto(t, 2026, 6, 10, 6)
+		if _, err := harness.activities.Record(t.Context(), harness.user, nil, next); !errors.Is(err, apperr.New(tt.want, nil)) {
+			t.Errorf("%s on another activity: %v, want %s", tt.name, err, tt.want)
+		}
+	}
+	if err := update(draft(6, activity.Score{PartID: deleted[0], TimeSeconds: &faster})); err != nil {
+		t.Fatal(err)
+	}
+	wantStored("replaced once restored", "deleted 250")
+
+	setDeleted(&now)
+	if err := harness.activities.Delete(t.Context(), harness.user, recorded.ID); err != nil {
+		t.Fatal(err)
+	}
+	wantStored("activity deleted", "")
+}
+
 // One WOD a day in each challenge (README §2.5, Q3), at the creation, at a
 // change, and when two records run at the same time.
 func TestOneWODADay(t *testing.T) {
