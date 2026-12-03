@@ -207,7 +207,7 @@ func TestListAdminUserActivities(t *testing.T) {
 		{ChallengeID: challengeID, ChallengeTitle: "Défi", DistanceMeters: ptr(5000), DurationSeconds: 1800},
 		{ChallengeID: bobID, ChallengeTitle: "Dénivelé", DurationSeconds: 1800},
 	}
-	scores := []activity.WODScore{{ActivityID: inviteID, ChallengeID: challengeID, WODID: bobID, PartID: annID, Day: listAt, Rx: true, TimeSeconds: ptr(300)}}
+	scores := []activity.WODScore{{ActivityID: inviteID, ChallengeID: challengeID, WODID: bobID, PartID: annID, Day: listAt, PartPosition: 1, ScoreType: "time", Rx: true, TimeSeconds: ptr(300)}}
 	places := &fakePlaces{byID: map[string]activity.Recorded{inviteID: {Contributions: timeOnly, Locked: true, Scores: scores}}}
 	rec, got := serve(t, NewService(repo, places, clock.NewFake(listAt), buildinfo.Info{}), adminToken, userPath+"/activities?limit=3")
 	if rec.Code != http.StatusOK || repo.id != annID || repo.activityQuery.Limit != 4 {
@@ -226,6 +226,7 @@ func TestListAdminUserActivities(t *testing.T) {
 			},
 			"scores": []any{map[string]any{
 				"challenge_id": challengeID, "wod_id": bobID, "day": "2026-11-23", "part_id": annID, "rx": true, "time_seconds": 300.0,
+				"wod_title": nil, "part_position": 1.0, "score_type": "time", "load_unit": nil,
 				"rounds": nil, "reps": nil, "calories": nil, "load": nil, "height_distance_meters": nil,
 			}},
 			// The admin by its id only.

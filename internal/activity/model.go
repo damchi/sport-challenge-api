@@ -50,11 +50,16 @@ type Recorded struct {
 }
 
 // WODScore is a WOD score an activity carries, as the lists read it: its
-// part, its WOD (challenge, local day), the load in the unit of the part and
-// the height or distance in metres, each value nil when not set.
+// part (position from 1, score type, unit of a load), its WOD (challenge,
+// title, local day), the load in the unit of the part and the height or
+// distance in metres, each value nil when not set.
 type WODScore struct {
 	ActivityID, ChallengeID, WODID, PartID string
+	WODTitle                               *string
 	Day                                    time.Time
+	PartPosition                           int
+	ScoreType                              string
+	LoadUnit                               *string
 	Rx                                     bool
 	TimeSeconds, Rounds, Reps, Calories    *int
 	Load, HeightDistance                   *float64

@@ -6280,12 +6280,13 @@ components:
             $ref: "#/components/schemas/WODScore"
     WODScore:
       type: object
-      required: [challenge_id, wod_id, day, part_id, rx, time_seconds, rounds, reps, calories, load, height_distance_meters]
+      required: [challenge_id, wod_id, wod_title, day, part_id, part_position, score_type, load_unit, rx, time_seconds, rounds, reps, calories, load, height_distance_meters]
       additionalProperties: false
       description: |
         Score of a part of a WOD, with the values of `ScoreCreate`, each null
         when not entered. To send it back as a `ScoreCreate`, leave out the
-        null ones, `challenge_id`, `wod_id` and `day`.
+        null ones, `challenge_id`, `wod_id`, `wod_title`, `day`,
+        `part_position`, `score_type` and `load_unit`.
       properties:
         challenge_id:
           type: string
@@ -6293,6 +6294,10 @@ components:
         wod_id:
           type: string
           format: uuid
+        wod_title:
+          type: string
+          nullable: true
+          description: Null when the WOD has no title.
         day:
           type: string
           format: date
@@ -6300,6 +6305,18 @@ components:
         part_id:
           type: string
           format: uuid
+        part_position:
+          type: integer
+          minimum: 1
+          description: Position of the part in its WOD, from 1.
+        score_type:
+          $ref: "#/components/schemas/ScoreType"
+        load_unit:
+          type: string
+          nullable: true
+          description: Unit of `load`; null when the part is not scored for `load`.
+          allOf:
+            - $ref: "#/components/schemas/LoadUnit"
         rx:
           type: boolean
           description: Done as prescribed (Rx); false is Scaled.
