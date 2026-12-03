@@ -331,7 +331,10 @@ func checkSettingsRefusal(t *testing.T, refusal apperr.Code) {
 
 // fakeWODs fakes the WODWriter of module wod: it adds actionID to
 // challengeID, or deletes it, or answers refusal.
-type fakeWODs struct{ refusal apperr.Code }
+type fakeWODs struct {
+	WODWriter // gives AdminUpdate, no route calls it: unset, it panics
+	refusal   apperr.Code
+}
 
 // AdminCreate gives the journal the draft it got.
 func (f fakeWODs) AdminCreate(_ context.Context, _ auth.Actor, id string, draft wod.Draft) (string, map[string]any, error) {

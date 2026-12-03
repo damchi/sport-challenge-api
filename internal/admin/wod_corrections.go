@@ -11,12 +11,14 @@ import (
 const (
 	ActionWODCreate = "wod.create"
 	ActionWODDelete = "wod.delete"
+	ActionWODUpdate = "wod.update"
 )
 
 // WODWriter is module wod, in the transaction ctx carries; it gives the journal the fields changed.
 type WODWriter interface {
 	AdminCreate(ctx context.Context, actor auth.Actor, challengeID string, draft wod.Draft) (id string, created map[string]any, err error)
 	AdminDelete(ctx context.Context, actor auth.Actor, challengeID, wodID string) (map[string]any, error)
+	AdminUpdate(ctx context.Context, actor auth.Actor, challengeID, wodID string, draft wod.Draft) (former, updated map[string]any, err error)
 }
 
 // WODCorrections are the admin changes of the WODs of a challenge, at any
@@ -42,6 +44,22 @@ func (s *WODCorrections) Create(ctx context.Context, actor auth.Actor, id string
 				return Entry{}, err
 			}
 			return Entry{Action: ActionWODCreate, TargetType: TargetWOD, TargetID: wodID, NewValue: created}, nil
+		},
+		Reason: reason,
+		DryRun: dryRun,
+	})
+}
+
+// Update replaces WOD wodID of challenge id with draft.
+func (s *WODCorrections) Update(ctx context.Context, actor auth.Actor, id, wodID string, draft wod.Draft, reason string, dryRun bool) ([]ChallengePreview, error) {
+	return s.corrections.Run(ctx, actor, Correction{
+		Touched: func(context.Context) ([]string, error) { return []string{id}, nil },
+		Apply: func(ctx context.Context) (Entry, error) {
+			former, updated, err := s.wods.AdminUpdate(ctx, actor, id, wodID, draft)
+			if err != nil {
+				return Entry{}, err
+			}
+			return Entry{Action: ActionWODUpdate, TargetType: TargetWOD, TargetID: wodID, OldValue: former, NewValue: updated}, nil
 		},
 		Reason: reason,
 		DryRun: dryRun,
