@@ -304,6 +304,61 @@ func TestWODPart(t *testing.T) {
 	}
 }
 
+// TestWODUnscored: until the week of the workout locks, the active
+// participants without a score in the part, in their division and in the
+// scratch (in the scratch alone without a division); nobody from the lock.
+func TestWODUnscored(t *testing.T) {
+	w, c, lock := wodFixture(t)
+	abandoned := wodParticipants()
+	abandoned[0].Abandoned, abandoned[0].AbandonedAt = true, at(lock(1).Add(-time.Hour))
+	tests := []struct {
+		name                string
+		now                 time.Time
+		participants        []Participant
+		wodID, partID       string
+		men, women, scratch string
+	}{
+		{name: "p3, the last instant of its week", now: lock(1).Add(-time.Nanosecond), participants: wodParticipants(), wodID: "d6", partID: "p3", men: "m1", women: "w1", scratch: "m1 w1 n1"},
+		{name: "p3 at the lock of its week", now: lock(1), participants: wodParticipants(), wodID: "d6", partID: "p3"},
+		{name: "p3, m1 abandoned", now: lock(1).Add(-time.Nanosecond), participants: abandoned, wodID: "d6", partID: "p3", women: "w1", scratch: "w1 n1"},
+		{name: "p4, only n1 without a score", now: lock(2).Add(-time.Nanosecond), participants: wodParticipants(), wodID: "d7", partID: "p4", scratch: "n1"},
+		{name: "p4, its week not started", now: StartOfDay(2026, 1, 12, w.Location).Add(-time.Nanosecond), participants: wodParticipants(), wodID: "d7", partID: "p4"},
+		{name: "unknown part", now: lock(1).Add(-time.Nanosecond), participants: wodParticipants(), wodID: "d6", partID: "nope"},
+		{name: "p2, scorers m1 and w1 left out", now: lock(1).Add(-time.Nanosecond), participants: wodParticipants(), wodID: "d6", partID: "p2", men: "m2", scratch: "m2 n1"},
+		{name: "p4, a scorer not in the list is not listed", now: lock(2).Add(-time.Nanosecond), participants: wodParticipants()[3:], wodID: "d7", partID: "p4", scratch: "n1"},
+		{name: "workout before the window", now: lock(1).Add(-time.Nanosecond), participants: wodParticipants(), wodID: "d-1", partID: "p0"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w.Now = tt.now
+			got := c.Unscored(w, tt.participants, tt.wodID, tt.partID)
+			for ranking, want := range map[string]string{DivisionMen: tt.men, DivisionWomen: tt.women, RankingScratch: tt.scratch} {
+				if users := strings.Join(got[ranking], " "); users != want {
+					t.Errorf("%s = %q, want %q", ranking, users, want)
+				}
+			}
+		})
+	}
+}
+
+// TestWODUnscoredLockAcrossDST: the lock is local midnight, 23 hours after
+// the start of the last day when the clocks spring forward that Sunday.
+func TestWODUnscoredLockAcrossDST(t *testing.T) {
+	w := window(t, "America/Toronto", [3]int{2026, 3, 2}, 1)
+	c := WOD{Workouts: []Workout{{ID: "d", Day: StartOfDay(2026, 3, 8, w.Location), Parts: []WODPart{{ID: "empty", ScoreType: ScoreReps}}}}}
+	lock := w.WeekLocksAt(1)
+	for _, tt := range []struct {
+		now  time.Time
+		want string
+	}{{lock.Add(-time.Nanosecond), "m1 n1"}, {lock, ""}} {
+		w.Now = tt.now
+		got := c.Unscored(w, []Participant{wodParticipants()[0], wodParticipants()[3]}, "d", "empty")
+		if users := strings.Join(got[RankingScratch], " "); users != tt.want {
+			t.Errorf("now %v: %q, want %q", tt.now, users, tt.want)
+		}
+	}
+}
+
 // TestWODPartMatchesBreakdown: every part of a started week ranks as in
 // Breakdown, Now at the lock of week 2 and exactly at its start.
 func TestWODPartMatchesBreakdown(t *testing.T) {
