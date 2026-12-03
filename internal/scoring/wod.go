@@ -288,31 +288,69 @@ func (c WOD) Week(w Window, participants []Participant, n int) (map[string][]Ent
 // for a part not in that workout, and for a workout outside the window or in
 // a week not started at Now, which ranks nobody yet.
 func (c WOD) Part(w Window, participants []Participant, wodID, partID string) (PartRankings, map[string]PartScore, bool) {
-	for _, wo := range c.Workouts {
-		if wo.ID != wodID {
+	part, week, ok := c.startedPart(w, wodID, partID)
+	if !ok {
+		return PartRankings{}, nil, false
+	}
+	division := make(map[string]string, len(participants))
+	for _, i := range rankedIn(w, week, participants, nil) {
+		division[participants[i].UserID] = participants[i].Division
+	}
+	scores := counted(part, division)
+	byUser := make(map[string]PartScore, len(scores))
+	for _, s := range scores {
+		byUser[s.UserID] = s
+	}
+	return RankWODPart(part.ScoreType, scores), byUser, true
+}
+
+// Unscored gives, by ranking (DivisionMen, DivisionWomen, RankingScratch),
+// the participants who have not left and have no score in part partID of
+// workout wodID, in participants order: each in their division and in the
+// scratch, in the scratch alone without a division (README §2.3). Nobody
+// once the week of the workout is locked, when no score can be entered any
+// more, nor for a part Part does not find. A ranking with nobody has no key.
+func (c WOD) Unscored(w Window, participants []Participant, wodID, partID string) map[string][]string {
+	part, week, ok := c.startedPart(w, wodID, partID)
+	if !ok || !w.Now.Before(w.WeekLocksAt(week)) {
+		return nil
+	}
+	scored := make(map[string]bool, len(part.Scores))
+	for _, score := range part.Scores {
+		scored[score.UserID] = true
+	}
+	out := make(map[string][]string, 3)
+	for _, participant := range participants {
+		if participant.Abandoned || scored[participant.UserID] {
 			continue
 		}
-		n := w.WeekOf(wo.Day)
-		if n <= 0 || n > startedWeeks(w) {
-			return PartRankings{}, nil, false
-		}
-		for _, part := range wo.Parts {
-			if part.ID != partID {
-				continue
-			}
-			division := make(map[string]string, len(participants))
-			for _, i := range rankedIn(w, n, participants, nil) {
-				division[participants[i].UserID] = participants[i].Division
-			}
-			scores := counted(part, division)
-			byUser := make(map[string]PartScore, len(scores))
-			for _, s := range scores {
-				byUser[s.UserID] = s
-			}
-			return RankWODPart(part.ScoreType, scores), byUser, true
+		out[RankingScratch] = append(out[RankingScratch], participant.UserID)
+		if participant.Division != "" {
+			out[participant.Division] = append(out[participant.Division], participant.UserID)
 		}
 	}
-	return PartRankings{}, nil, false
+	return out
+}
+
+// startedPart finds part partID of workout wodID and the week of the
+// workout; false for a part not in that workout, and for a workout outside
+// the window or in a week not started at Now.
+func (c WOD) startedPart(w Window, wodID, partID string) (WODPart, int, bool) {
+	for _, workout := range c.Workouts {
+		if workout.ID != wodID {
+			continue
+		}
+		week := w.WeekOf(workout.Day)
+		if week <= 0 || week > startedWeeks(w) {
+			return WODPart{}, 0, false
+		}
+		for _, part := range workout.Parts {
+			if part.ID == partID {
+				return part, week, true
+			}
+		}
+	}
+	return WODPart{}, 0, false
 }
 
 // counted keeps the scores of part whose user is in division (the
