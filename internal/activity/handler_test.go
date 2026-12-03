@@ -722,7 +722,7 @@ func TestListChallengeActivities(t *testing.T) {
 func TestListsShowScores(t *testing.T) {
 	c1 := challengeOf(t, "8a0c2f4e-1b3d-4e5f-9a7b-6c8d0e2f4a6b")
 	const wodID = "2b8d4f6a-1c3e-4d5f-8a7b-9c0d1e2f3a4b"
-	load := 102.5
+	load, title, unit := 102.5, "Fran", "kg"
 	run := storedRun(t)
 	run.UserID = participant
 	bare := run
@@ -730,6 +730,7 @@ func TestListsShowScores(t *testing.T) {
 	repo := &fakeRepository{listing: []Activity{run, bare}, scores: []WODScore{{
 		ActivityID: activityID, ChallengeID: c1.ChallengeID, WODID: wodID, PartID: partID,
 		Day: time.Date(2026, 6, 9, 0, 0, 0, 0, time.UTC), Rx: true, Load: &load,
+		WODTitle: &title, PartPosition: 2, ScoreType: "load", LoadUnit: &unit,
 	}}}
 	scope := fakeChallenges{scope: c1, members: map[string]Participation{participant: c1}}
 	pseudo := "lea"
@@ -737,6 +738,7 @@ func TestListsShowScores(t *testing.T) {
 	svc := NewService(repo, profiles, catalogue, fakeParticipations{}, scope, nil, clock.NewFake(recordNow))
 	want := []any{map[string]any{
 		"challenge_id": c1.ChallengeID, "wod_id": wodID, "day": "2026-06-09", "part_id": partID, "rx": true, "load": 102.5,
+		"wod_title": "Fran", "part_position": 2.0, "score_type": "load", "load_unit": "kg",
 		"time_seconds": nil, "rounds": nil, "reps": nil, "calories": nil, "height_distance_meters": nil,
 	}}
 	for _, target := range []string{"/api/v1/me/activities", participantActivities, challengeActivities} {

@@ -392,8 +392,12 @@ func ToWODScores(scores []WODScore) ([]api.WODScore, error) {
 		out = append(out, api.WODScore{
 			ChallengeId:          challengeID,
 			WodId:                wodID,
+			WodTitle:             score.WODTitle,
 			Day:                  openapi_types.Date{Time: score.Day},
 			PartId:               partID,
+			PartPosition:         score.PartPosition,
+			ScoreType:            api.ScoreType(score.ScoreType),
+			LoadUnit:             (*api.LoadUnit)(score.LoadUnit),
 			Rx:                   score.Rx,
 			TimeSeconds:          score.TimeSeconds,
 			Rounds:               score.Rounds,

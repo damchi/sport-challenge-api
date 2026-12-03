@@ -282,7 +282,8 @@ func (r *Repository) List(ctx context.Context, q ListQuery) ([]Activity, error) 
 // to 0.01 lbs (scoring.GramsPerPound, as module wod converts it).
 func (r *Repository) Scores(ctx context.Context, ids []string, challengeID *string) ([]WODScore, error) {
 	var rows []WODScore
-	err := r.db.WithContext(ctx).Raw(`SELECT s.activity_id, w.challenge_id, w.id AS wod_id, s.wod_part_id AS part_id, w.day,
+	err := r.db.WithContext(ctx).Raw(`SELECT s.activity_id, w.challenge_id, w.id AS wod_id, w.title AS wod_title, w.day,
+			s.wod_part_id AS part_id, p.position AS part_position, p.score_type, p.load_unit,
 			s.rx, s.time_seconds, s.rounds, s.reps, s.calories,
 			CASE p.load_unit WHEN 'lbs' THEN round(s.load_grams / CAST(? AS numeric), 2) ELSE s.load_grams / 1000.0 END::float8 AS load,
 			(s.height_distance_cm / 100.0)::float8 AS height_distance

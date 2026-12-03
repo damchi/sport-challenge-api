@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -680,7 +681,7 @@ func TestReadScores(t *testing.T) {
 	first := r.crossFit([3]int{2026, 6, 1}, 3, "active", "2026-06-09")
 	second := r.crossFit([3]int{2026, 6, 8}, 2, "active", "2026-06-10")
 	deleted := r.crossFit([3]int{2026, 6, 1}, 3, "active", "2026-06-10")
-	seconds, kg, lbs, meters := 300, 100.5, 102.75, 1.25
+	seconds, capReps, kg, lbs, meters := 300, 92, 100.5, 102.75, 1.25
 	var height string // a third part, for height or distance, kept in cm
 	if err := r.pool.QueryRow(t.Context(), "INSERT INTO wod_parts (wod_id, position, description, score_type) SELECT wod_id, 3, 'Box jump', 'height_distance' FROM wod_parts WHERE id = $1 RETURNING id", first[0]).Scan(&height); err != nil {
 		t.Fatal(err)
@@ -688,8 +689,12 @@ func TestReadScores(t *testing.T) {
 	if _, err := r.pool.Exec(t.Context(), "UPDATE wod_parts SET load_unit = 'lbs' WHERE id = $1", second[1]); err != nil {
 		t.Fatal(err)
 	}
+	// The WOD of first has a title, that of second none.
+	if _, err := r.pool.Exec(t.Context(), "UPDATE wods SET title = 'Fran' WHERE id = (SELECT wod_id FROM wod_parts WHERE id = $1)", first[0]); err != nil {
+		t.Fatal(err)
+	}
 	rec, err := r.activities.Record(t.Context(), r.user, nil, activity.Draft{SportCode: "crossfit", StartedAt: toronto(t, 2026, 6, 10, 6), DurationSeconds: 3600, Scores: []activity.Score{
-		{PartID: second[0], TimeSeconds: &seconds}, {PartID: second[1], Load: &lbs}, {PartID: first[1], Load: &kg}, {PartID: first[0], Rx: true, TimeSeconds: &seconds}, {PartID: deleted[0], TimeSeconds: &seconds}, {PartID: height, Rx: true, HeightDistance: &meters},
+		{PartID: second[0], Reps: &capReps}, {PartID: second[1], Load: &lbs}, {PartID: first[1], Load: &kg}, {PartID: first[0], Rx: true, TimeSeconds: &seconds}, {PartID: deleted[0], TimeSeconds: &seconds}, {PartID: height, Rx: true, HeightDistance: &meters},
 	}})
 	if err != nil {
 		t.Fatal(err)
@@ -722,6 +727,24 @@ func TestReadScores(t *testing.T) {
 	}
 	if got := mine.Items[0].Scores[4].Load; got == nil || *got != lbs {
 		t.Errorf("load %v, want %v lbs back from grams", got, lbs)
+	}
+	described := make([]string, len(mine.Items[0].Scores))
+	for index, score := range mine.Items[0].Scores {
+		title, unit := "untitled", "no unit"
+		if score.WODTitle != nil {
+			title = *score.WODTitle
+		}
+		if score.LoadUnit != nil {
+			unit = *score.LoadUnit
+		}
+		described[index] = fmt.Sprintf("%s %d %s %s", title, score.PartPosition, score.ScoreType, unit)
+	}
+	if want := []string{"Fran 1 time no unit", "Fran 2 load kg", "Fran 3 height_distance no unit", "untitled 1 time no unit", "untitled 2 load lbs"}; !slices.Equal(described, want) {
+		t.Errorf("scores of %q, want %q", described, want)
+	}
+	// Stopped at the time cap: reps in a part for time.
+	if got := mine.Items[0].Scores[3]; got.TimeSeconds != nil || got.Reps == nil || *got.Reps != capReps {
+		t.Errorf("score at the cap %+v, want %d reps and no time", got, capReps)
 	}
 	// An admin reads them as their author does, that of a deleted challenge left out.
 	adminReads := wire(r.gdb, r.clock, slog.New(slog.DiscardHandler), deletedAtAuth0{}, 24*time.Hour, buildinfo.Get()).admin
