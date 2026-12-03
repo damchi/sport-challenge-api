@@ -220,6 +220,15 @@ func toRanking(c CategoryPage) (api.CategoryRanking, error) {
 		}
 		out.NextCursor = &cursor
 	}
+	if c.Unscored != nil {
+		unscored := make([]api.LeaderboardUser, len(c.Unscored))
+		for index, participant := range c.Unscored {
+			if unscored[index], err = toUser(participant.UserID, participant.Name); err != nil {
+				return api.CategoryRanking{}, err
+			}
+		}
+		out.Unscored = &unscored
+	}
 	return out, nil
 }
 
@@ -249,15 +258,11 @@ func toEntries(lines []Ranked) ([]api.LeaderboardEntry, error) {
 // participant has no rank, no value, no elimination progress and no
 // provisional points.
 func toEntry(r Ranked) (api.LeaderboardEntry, error) {
-	id, err := uuid.Parse(r.UserID)
+	user, err := toUser(r.UserID, r.Name)
 	if err != nil {
-		return api.LeaderboardEntry{}, fmt.Errorf("participant id: %w", err)
+		return api.LeaderboardEntry{}, err
 	}
-	// Avatar stays null in V1: the avatar upload comes with SC-API-023.
-	entry := api.LeaderboardEntry{
-		User:      api.LeaderboardUser{Id: id, Pseudo: r.Name.Pseudo, FirstName: r.Name.FirstName, LastName: r.Name.LastName},
-		Abandoned: r.Abandoned,
-	}
+	entry := api.LeaderboardEntry{User: user, Abandoned: r.Abandoned}
 	if r.Abandoned {
 		return entry, nil
 	}
@@ -272,6 +277,16 @@ func toEntry(r Ranked) (api.LeaderboardEntry, error) {
 		}
 	}
 	return entry, nil
+}
+
+// toUser turns a participant and their name into their contract form.
+func toUser(userID string, name Name) (api.LeaderboardUser, error) {
+	id, err := uuid.Parse(userID)
+	if err != nil {
+		return api.LeaderboardUser{}, fmt.Errorf("participant id: %w", err)
+	}
+	// Avatar stays null in V1: the avatar upload comes with SC-API-023.
+	return api.LeaderboardUser{Id: id, Pseudo: name.Pseudo, FirstName: name.FirstName, LastName: name.LastName}, nil
 }
 
 // toProgress turns the live situation into its contract form, zero values
