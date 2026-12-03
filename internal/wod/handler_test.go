@@ -52,6 +52,8 @@ type fakeRepository struct {
 	// day and scored are the stored WOD Delete and Update decide on.
 	day    string
 	scored bool
+	// created, when set, receives the WOD Create stores.
+	created *WOD
 }
 
 // Delete gives decide the WOD of f, of two parts, the first scored when
@@ -106,6 +108,9 @@ func (f fakeRepository) Create(ctx context.Context, build func(context.Context) 
 	w.ID = "c4ca4238-a0b9-4382-8dcc-509a6f75849b"
 	for i := range w.Parts {
 		w.Parts[i].ID = fmt.Sprintf("c81e728d-9d4c-4f63-ae5b-0c0b6b9b6c0%d", i)
+	}
+	if f.created != nil && f.err == nil {
+		*f.created = w
 	}
 	return w, f.err
 }
