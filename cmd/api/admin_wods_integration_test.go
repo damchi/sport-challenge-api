@@ -274,41 +274,63 @@ func TestAdminSettingsKeepWODs(t *testing.T) {
 
 // TestAdminSettingsKeepSessions: wired as in production, a first day that puts
 // a scored WOD of June 9 and its session of June 12 in two weeks is refused,
-// preview included; not a deleted session, a shift of 7 days nor the same day.
+// preview included, as is one that leaves the session outside; not a deleted
+// session, a shift of 7 days nor the same day. That session also carries a score
+// of a second challenge, which only looks at its own WOD.
 func TestAdminSettingsKeepSessions(t *testing.T) {
 	fixture := newRecording(t)
 	svc := wire(fixture.gdb, fixture.clock, slog.New(slog.NewJSONHandler(io.Discard, nil)), deletedAtAuth0{}, 24*time.Hour, buildinfo.Get())
 	parts := fixture.crossFit([3]int{2026, 6, 1}, 3, "active", "2026-06-09")
-	var id string
-	if err := fixture.pool.QueryRow(t.Context(), `SELECT w.challenge_id FROM wods w JOIN wod_parts p ON p.wod_id = w.id WHERE p.id = $1`, parts[0]).Scan(&id); err != nil {
+	secondParts := fixture.crossFit([3]int{2026, 6, 8}, 2, "active", "2026-06-12")
+	var id, secondID string
+	if err := fixture.pool.QueryRow(t.Context(), `SELECT (SELECT w.challenge_id FROM wods w JOIN wod_parts p ON p.wod_id = w.id WHERE p.id = $1),
+		(SELECT w.challenge_id FROM wods w JOIN wod_parts p ON p.wod_id = w.id WHERE p.id = $2)`, parts[0], secondParts[0]).Scan(&id, &secondID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := fixture.pool.Exec(t.Context(), `WITH c AS (INSERT INTO categories (challenge_id, type, position) VALUES ($1, 'attendance', 6), ($1, 'wod', 7)),
+	// The activity carries the first part of both WODs.
+	if _, err := fixture.pool.Exec(t.Context(), `WITH c AS (INSERT INTO categories (challenge_id, type, position)
+			SELECT id, 'attendance', 6 FROM challenges UNION ALL SELECT id, 'wod', 7 FROM challenges),
 		a AS (INSERT INTO activities (user_id, sport_code, started_at, duration_seconds)
 			SELECT user_id, 'crossfit', '2026-06-12 22:00Z', 3600 FROM participants WHERE challenge_id = $1 RETURNING id, user_id)
 		INSERT INTO wod_scores (activity_id, user_id, wod_part_id, score_type, time_seconds, rx) SELECT a.id, a.user_id, p.id, 'time', 300, true FROM a, wod_parts p WHERE p.position = 1`, id); err != nil {
 		t.Fatal(err)
 	}
 	adminActor := auth.Actor{ID: fixture.newUser("admin"), Admin: true}
-	move := func(startDate string, dryRun bool) error {
-		_, err := svc.challengeCorrections.UpdateSettings(t.Context(), adminActor, id, challenge.SettingsChanges{StartDate: &startDate}, "Mauvais jour", dryRun)
+	move := func(challengeID, startDate string, dryRun bool) error {
+		_, err := svc.challengeCorrections.UpdateSettings(t.Context(), adminActor, challengeID, challenge.SettingsChanges{StartDate: &startDate}, "Mauvais jour", dryRun)
 		return err
 	}
+	separated := apperr.New(apperr.CodeWODSessionSeparated, nil)
 	for _, dryRun := range []bool{true, false} {
-		if err := move("2026-06-04", dryRun); !errors.Is(err, apperr.New(apperr.CodeWODSessionSeparated, nil)) {
+		if err := move(id, "2026-06-04", dryRun); !errors.Is(err, separated) {
 			t.Errorf("3 days later (dry run %v) = %v, want wod_session_separated", dryRun, err)
 		}
 	}
-	for _, tt := range []struct{ name, sql, startDate string }{
-		{"7 days later", "SELECT 1", "2026-06-08"},
-		{"already separated, the same first day", "UPDATE activities SET started_at = '2026-06-16 22:00Z'", "2026-06-01"},
-		{"the session deleted, 3 days later", "UPDATE activities SET deleted_at = now()", "2026-06-04"},
+	// Its own WOD, of June 12, stays with the session: the one of the first
+	// challenge, of June 9 and so before this first day, is left aside.
+	if err := move(secondID, "2026-06-11", true); err != nil {
+		t.Errorf("the second challenge 3 days later = %v, want it accepted", err)
+	}
+	// In order: each case starts from the sessions the one before left.
+	for _, tt := range []struct {
+		name, sql, startDate string
+		want                 error
+	}{
+		{"7 days later", "SELECT 1", "2026-06-08", nil},
+		{"12 days earlier, over on June 9", "SELECT 1", "2026-05-20", separated},
+		{"3 days later, a deleted session of the day of the WOD too", `WITH a AS (INSERT INTO activities (user_id, sport_code, started_at, duration_seconds, deleted_at)
+				SELECT user_id, sport_code, '2026-06-09 22:00Z', duration_seconds, now() FROM activities WHERE started_at = '2026-06-12 22:00Z' RETURNING id, user_id)
+			INSERT INTO wod_scores (activity_id, user_id, wod_part_id, score_type, load_grams, rx)
+			SELECT a.id, a.user_id, p.id, 'load', 100000, true FROM a, wod_parts p JOIN wods w ON w.id = p.wod_id WHERE p.position = 2 AND w.day = '2026-06-09'`, "2026-06-04", separated},
+		{"3 days later, the session of June 12 deleted instead", "UPDATE activities SET deleted_at = CASE WHEN started_at = '2026-06-12 22:00Z' THEN now() END", "2026-06-04", nil},
+		{"already separated, the same first day", "UPDATE activities SET started_at = '2026-06-16 22:00Z'", "2026-06-01", nil},
+		{"every session deleted, 3 days later", "UPDATE activities SET deleted_at = now()", "2026-06-04", nil},
 	} {
 		if _, err := fixture.pool.Exec(t.Context(), tt.sql); err != nil {
 			t.Fatal(err)
 		}
-		if err := move(tt.startDate, true); err != nil {
-			t.Errorf("%s = %v, want it accepted", tt.name, err)
+		if err := move(id, tt.startDate, true); !errors.Is(err, tt.want) {
+			t.Errorf("%s = %v, want %v", tt.name, err, tt.want)
 		}
 	}
 }

@@ -487,6 +487,64 @@ func TestServiceAdminUpdateKeepsWODs(t *testing.T) {
 	}
 }
 
+// fakeSessions are fakeWODs with the sessions that carry their scores, or the
+// failure of their reading, and tell whether they were read.
+type fakeSessions struct {
+	fakeWODs
+	sessions []WODSession
+	err      error
+	read     bool
+}
+
+func (f *fakeSessions) Sessions(context.Context, string) ([]WODSession, error) {
+	f.read = true
+	return f.sessions, f.err
+}
+
+// TestServiceAdminUpdateKeepsSessions: a first day that separates the WOD of
+// Tuesday 2026-02-10 from its session of Friday 13 (README §2.12) is refused,
+// nothing written. The sessions are only read for a CrossFit challenge whose
+// first day moves.
+func TestServiceAdminUpdateKeepsSessions(t *testing.T) {
+	storage := errors.New("connection refused")
+	separated := apperr.New(apperr.CodeWODSessionSeparated, nil)
+	tests := []struct {
+		name      string
+		run       bool // finished, not a CrossFit challenge
+		startDate string
+		readErr   error
+		wantRead  bool
+		want      error
+	}{
+		{name: "3 days later, another week", startDate: "2026-02-05", wantRead: true, want: separated},
+		{name: "7 days later, the same week", startDate: "2026-02-09", wantRead: true},
+		{name: "the sessions cannot be read", startDate: "2026-02-09", readErr: storage, wantRead: true, want: storage},
+		{name: "the same first day", startDate: "2026-02-02"},
+		{name: "a run challenge, 3 days later", run: true, startDate: "2026-02-05"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo := &fakeRepository{challenge: finishedCrossFit(t)}
+			if tt.run {
+				repo.challenge = finished(t)
+			}
+			wods := &fakeSessions{
+				fakeWODs: fakeWODs{"2026-02-10"},
+				sessions: []WODSession{{Day: "2026-02-10", StartedAt: time.Date(2026, 2, 13, 17, 0, 0, 0, time.UTC)}},
+				err:      tt.readErr,
+			}
+			svc := NewService(repo, fakeProfiles{}, fakeCatalogue{factors: suggested()}, fakeStandings{}, clock.NewFake(now)).WithWODs(wods)
+			_, err := svc.AdminUpdate(t.Context(), adminActor(), "c1", SettingsChanges{StartDate: &tt.startDate})
+			if !errors.Is(err, tt.want) || (repo.settings == nil) != (tt.want != nil) {
+				t.Errorf("AdminUpdate() = %v, written %v, want %v", err, repo.settings != nil, tt.want)
+			}
+			if wods.read != tt.wantRead {
+				t.Errorf("sessions read %v, want %v", wods.read, tt.wantRead)
+			}
+		})
+	}
+}
+
 // TestServiceAdminUpdateWithoutEffect: the categories as the database gives
 // them (decoded from JSON), the points among them, show no false change
 // when nothing changes: the journal values stay empty.
