@@ -363,7 +363,7 @@ func toAPI(rec Recorded) (api.Activity, error) {
 		})
 	}
 	if rec.Scores != nil { // read by the lists only
-		scores, err := toWODScores(rec.Scores)
+		scores, err := ToWODScores(rec.Scores)
 		if err != nil {
 			return api.Activity{}, err
 		}
@@ -372,7 +372,9 @@ func toAPI(rec Recorded) (api.Activity, error) {
 	return out, nil
 }
 
-func toWODScores(scores []WODScore) ([]api.WODScore, error) {
+// ToWODScores are scores as the contract gives them; module admin gives those of
+// its own lists with it.
+func ToWODScores(scores []WODScore) ([]api.WODScore, error) {
 	out := make([]api.WODScore, 0, len(scores))
 	for _, score := range scores {
 		challengeID, err := uuid.Parse(score.ChallengeID)

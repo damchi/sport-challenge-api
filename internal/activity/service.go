@@ -469,17 +469,9 @@ func (s *Service) page(ctx context.Context, q ListQuery, limit int, scoresOf *st
 	if err != nil {
 		return Page{}, err
 	}
-	ids := make([]string, len(rows))
-	for i, a := range rows {
-		ids[i] = a.ID
-	}
-	scores, err := s.repo.Scores(ctx, ids, scoresOf)
+	scores, err := s.pageScores(ctx, rows, scoresOf)
 	if err != nil {
-		return Page{}, fmt.Errorf("read scores: %w", err)
-	}
-	byActivity := make(map[string][]WODScore, len(rows))
-	for _, sc := range scores {
-		byActivity[sc.ActivityID] = append(byActivity[sc.ActivityID], sc)
+		return Page{}, err
 	}
 	now := s.clock.Now()
 	for _, a := range rows {
@@ -488,10 +480,28 @@ func (s *Service) page(ctx context.Context, q ListQuery, limit int, scoresOf *st
 			Activity:      a,
 			Contributions: Contributions(a, ps),
 			Locked:        IsLocked(now, a.StartedAt, ps),
-			Scores:        append([]WODScore{}, byActivity[a.ID]...),
+			Scores:        scores[a.ID],
 		})
 	}
 	return page, nil
+}
+
+// pageScores returns the WOD scores of each activity of rows, by its id, an
+// empty list without any, read in one query (Repository.Scores).
+func (s *Service) pageScores(ctx context.Context, rows []Activity, scoresOf *string) (map[string][]WODScore, error) {
+	ids := make([]string, len(rows))
+	byActivity := make(map[string][]WODScore, len(rows))
+	for index, row := range rows {
+		ids[index], byActivity[row.ID] = row.ID, []WODScore{}
+	}
+	scores, err := s.repo.Scores(ctx, ids, scoresOf)
+	if err != nil {
+		return nil, fmt.Errorf("read scores: %w", err)
+	}
+	for _, score := range scores {
+		byActivity[score.ActivityID] = append(byActivity[score.ActivityID], score)
+	}
+	return byActivity, nil
 }
 
 // validate checks draft against the catalogue at the instant of the clock

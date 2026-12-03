@@ -4623,7 +4623,7 @@ components:
           description: Pass it as `cursor` for the next page; null on the last page.
     AdminActivity:
       type: object
-      required: [id, sport_code, sport_label, started_at, duration_seconds, distance_meters, elevation_gain_meters, source, speed_mps, pace_seconds_per_km, created_at, contributions, locked, admin_change]
+      required: [id, sport_code, sport_label, started_at, duration_seconds, distance_meters, elevation_gain_meters, source, speed_mps, pace_seconds_per_km, created_at, contributions, locked, scores, admin_change]
       additionalProperties: false
       description: An activity as stored, with where it counts now.
       properties:
@@ -4680,6 +4680,15 @@ components:
             in a challenge where it counts, or was already locked when the
             author left a challenge (abandoned or excluded). An admin can
             still change it.
+        scores:
+          type: array
+          description: |
+            The WOD scores the activity carries, possibly none, those of a
+            deleted challenge left out, as in the activities of its author.
+            `updateAdminActivity` removes those not sent back; `WODScore`
+            tells how to send one.
+          items:
+            $ref: "#/components/schemas/WODScore"
         admin_change:
           type: object
           nullable: true

@@ -291,9 +291,13 @@ func TestAdminPlaces(t *testing.T) {
 	open := Activity{ID: "a2", UserID: author, SportCode: "run", StartedAt: toronto(t, 2026, 6, 10, 7), DurationSeconds: 60}
 	locked := Activity{ID: "a1", UserID: author, SportCode: "run", StartedAt: toronto(t, 2026, 6, 3, 7), DurationSeconds: 60}
 	nowhere := Activity{ID: "a0", UserID: author, SportCode: "run", StartedAt: toronto(t, 2026, 3, 2, 7), DurationSeconds: 60}
-	got, err := adminService(t, &fakeRepository{}, true, c1, c2).AdminPlaces(t.Context(), admin, author, []Activity{open, locked, nowhere})
+	repo := &fakeRepository{scores: []WODScore{{ActivityID: "a1", PartID: partID}}}
+	got, err := adminService(t, repo, true, c1, c2).AdminPlaces(t.Context(), admin, author, []Activity{open, locked, nowhere})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if repo.scoresReads != 1 || repo.scoresOf != nil || !reflect.DeepEqual([][]WODScore{got[0].Scores, got[1].Scores, got[2].Scores}, [][]WODScore{{}, repo.scores, {}}) {
+		t.Errorf("scores %v, %v, %v of challenge %v, read %d times; want none, %v, none, of every challenge, read once", got[0].Scores, got[1].Scores, got[2].Scores, repo.scoresOf, repo.scoresReads, repo.scores)
 	}
 	want := []struct {
 		ids    []string
@@ -309,16 +313,21 @@ func TestAdminPlaces(t *testing.T) {
 func TestAdminPlacesRefused(t *testing.T) {
 	calls := 0
 	ps := fakeParticipations{t: t, user: author, calls: &calls}
-	s := NewService(&fakeRepository{}, fakeProfiles{}, catalogue, ps, nil, nil, clock.NewFake(recordNow))
+	repo := &fakeRepository{}
+	s := NewService(repo, fakeProfiles{}, catalogue, ps, nil, nil, clock.NewFake(recordNow))
 	_, err := s.AdminPlaces(t.Context(), auth.Actor{ID: actor}, author, []Activity{{ID: "a1"}})
 	checkError(t, err, apperr.CodeNotFound, nil)
-	if calls != 0 {
-		t.Fatalf("non-admin: %d reads, want none", calls)
+	if calls != 0 || repo.scoresReads != 0 {
+		t.Fatalf("non-admin: %d reads, %d of scores, want none", calls, repo.scoresReads)
 	}
-	if got, err := s.AdminPlaces(t.Context(), admin, author, nil); err != nil || got != nil || calls != 0 {
+	if got, err := s.AdminPlaces(t.Context(), admin, author, nil); err != nil || got != nil || calls != 0 || repo.scoresReads != 0 {
 		t.Fatalf("no activity: %v, %v, %d reads, want nothing read", got, err, calls)
 	}
 	storage := errors.New("connection reset")
+	repo.scoresErr = storage
+	if _, err := s.AdminPlaces(t.Context(), admin, author, []Activity{{ID: "a1"}}); !errors.Is(err, storage) {
+		t.Fatalf("scores fail: error = %v, want the cause kept", err)
+	}
 	ps.err = storage
 	s = NewService(&fakeRepository{}, fakeProfiles{}, catalogue, ps, nil, nil, clock.NewFake(recordNow))
 	if _, err := s.AdminPlaces(t.Context(), admin, author, []Activity{{ID: "a1"}}); !errors.Is(err, storage) {
