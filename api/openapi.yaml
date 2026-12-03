@@ -1784,11 +1784,11 @@ paths:
       summary: Delete an activity
       description: |
         Author only, as for the update (404 `activity_not_found`). The
-        activity stops counting at once; it is refused (`week_locked`) when
-        its week is locked in a challenge where it counts, or was already
-        locked when the user left a challenge (as at the creation). Deleting
-        it again
-        answers 404.
+        activity stops counting at once and its WOD scores are deleted with
+        it, those of a deleted challenge included; it is refused
+        (`week_locked`) when its week is locked in a challenge where it
+        counts, or was already locked when the user left a challenge (as at
+        the creation). Deleting it again answers 404.
       tags: [activities]
       responses:
         "204":
