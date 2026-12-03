@@ -296,19 +296,26 @@ func toPage(page Page) (api.ActivityPage, error) {
 }
 
 func toDraft(b api.ActivityCreate) Draft {
-	draft := Draft{
+	return Draft{
 		SportCode:           b.SportCode,
 		SportLabel:          b.SportLabel,
 		StartedAt:           b.StartedAt,
 		DurationSeconds:     b.DurationSeconds,
 		DistanceMeters:      b.DistanceMeters,
 		ElevationGainMeters: b.ElevationGainMeters,
+		Scores:              ToScores(b.Scores),
 	}
-	if b.Scores == nil {
-		return draft
+}
+
+// ToScores are the WOD scores of a body, none when left out; module admin
+// reads those of its own bodies with it.
+func ToScores(entered *[]api.ScoreCreate) []Score {
+	if entered == nil {
+		return nil
 	}
-	for _, score := range *b.Scores {
-		draft.Scores = append(draft.Scores, Score{
+	var scores []Score
+	for _, score := range *entered {
+		scores = append(scores, Score{
 			PartID:         score.PartId.String(),
 			Rx:             score.Rx,
 			TimeSeconds:    score.TimeSeconds,
@@ -319,7 +326,7 @@ func toDraft(b api.ActivityCreate) Draft {
 			HeightDistance: score.HeightDistanceMeters,
 		})
 	}
-	return draft
+	return scores
 }
 
 func toAPI(rec Recorded) (api.Activity, error) {

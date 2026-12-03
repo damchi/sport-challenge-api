@@ -6,11 +6,15 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/damchi/sport-challenge-api/internal/activity"
+	"github.com/damchi/sport-challenge-api/internal/admin"
 	"github.com/damchi/sport-challenge-api/internal/platform/apperr"
 	"github.com/damchi/sport-challenge-api/internal/platform/auth"
 	"github.com/damchi/sport-challenge-api/internal/platform/buildinfo"
@@ -616,6 +620,54 @@ func TestAdminCorrectsScores(t *testing.T) {
 		}
 		if _, err := corrections.Record(t.Context(), actor, harness.user, nil, draft(4, 6, timed(parts[0], &faster)), "Oubli du participant", false); !errors.Is(err, apperr.New(tt.added, nil)) {
 			t.Errorf("%s: Record() = %v, want %q", tt.name, err, tt.added)
+		}
+	}
+}
+
+// An admin corrects a score through the route, in a locked week; left out, it
+// is removed. Without the permission, 404 not_found and nothing changes.
+func TestAdminCorrectsScoreByRoute(t *testing.T) {
+	harness := newRecording(t)
+	services := wire(harness.gdb, harness.clock, slog.New(slog.DiscardHandler), deletedAtAuth0{}, 24*time.Hour, buildinfo.Get())
+	parts := harness.crossFit([3]int{2026, 6, 1}, 3, "active", "2026-06-02")
+	if _, err := harness.pool.Exec(t.Context(), `INSERT INTO categories (challenge_id, type, position)
+		SELECT id, type, position FROM challenges, (VALUES ('attendance', 6), ('wod', 7)) AS c (type, position)`); err != nil {
+		t.Fatal(err)
+	}
+	harness.clock.Set(toronto(t, 2026, 6, 3, 12))
+	seconds := 300
+	recorded, err := harness.activities.Record(t.Context(), harness.user, nil, activity.Draft{
+		SportCode: "crossfit", StartedAt: toronto(t, 2026, 6, 2, 6), DurationSeconds: 3600, Scores: []activity.Score{{PartID: parts[0], TimeSeconds: &seconds}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	harness.clock.Set(recordNow) // week 1 locked on 2026-06-08
+	adminID := harness.newUser("admin")
+	handlers := testHandlers()
+	handlers.adminHandler = admin.NewHandler(services.admin, services.challengeCorrections, services.memberCorrections, services.activityCorrections, services.accountCorrections, services.wodCorrections)
+	options := routerOptions{allowedOrigins: []string{webOrigin}, ipLimiter: testLimiter(1000), userLimiter: testLimiter(1000)}
+	resolve := func(context.Context, auth.Claims, string) (string, error) { return adminID, nil }
+	corrected := `, "scores": [{"part_id": "` + parts[0] + `", "rx": true, "time_seconds": 250}]`
+	for _, tt := range []struct {
+		name, scores string
+		verifier     auth.TokenVerifier
+		status       int
+		code, want   string
+	}{
+		{"without the permission", corrected, acceptingVerifier{}, http.StatusNotFound, "not_found", "300 false"},
+		{"corrected", corrected, adminVerifier{}, http.StatusOK, "", "250 true"},
+		{"left out", "", adminVerifier{}, http.StatusOK, "", ""},
+	} {
+		router := newTestRouterWith(t, options, handlers, tt.verifier, resolve)
+		request := httptest.NewRequest(http.MethodPatch, "/api/v1/admin/activities/"+recorded.ID, strings.NewReader(
+			`{"sport_code": "crossfit", "started_at": "2026-06-02T10:00:00Z", "duration_seconds": 3600, "reason": "Score mal saisi"`+tt.scores+`}`))
+		request.Header.Set("Authorization", "Bearer some.access.token")
+		request.Header.Set("Content-Type", "application/json")
+		status, code := serve(t, router, request)
+		var stored string
+		if err := harness.pool.QueryRow(t.Context(), "SELECT COALESCE(string_agg(time_seconds || ' ' || rx, ', '), '') FROM wod_scores WHERE activity_id = $1", recorded.ID).Scan(&stored); err != nil || status != tt.status || code != tt.code || stored != tt.want {
+			t.Errorf("%s: got %d %q, stored %q, %v; want %d %q and %q", tt.name, status, code, stored, err, tt.status, tt.code, tt.want)
 		}
 	}
 }
