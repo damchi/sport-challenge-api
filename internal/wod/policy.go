@@ -78,10 +78,14 @@ func visibleBefore(w scoring.Window) string {
 }
 
 // StoredPart is a part of a WOD as stored, in its order, and whether it
-// has a score now: a part whose scores all disappeared has none (Q10).
+// has a score now: a part whose scores all disappeared has none (Q10). Of a
+// part for time, LongestSeconds is its longest time, nil without one, and
+// Stopped tells whether a score is the reps done at the cap.
 type StoredPart struct {
 	PartDraft
-	Scored bool
+	Scored         bool
+	LongestSeconds *int
+	Stopped        bool
 }
 
 // DeleteRefusal is the rule to delete a WOD stored on day with parts, in
@@ -128,6 +132,36 @@ func ChangeRefusal(w scoring.Window, day string, parts []StoredPart, draft Draft
 		}
 	}
 	return nil
+}
+
+// AdminChangeRefusal is the rule for an admin to change a WOD stored on day
+// with parts into draft, valid (validateDraft), at any time (README §2.12): the
+// same parts, by id and in order (400 validation_failed); once scored, a day in
+// the same week (422 wod_session_separated), the type of a scored part and a
+// cap its scores fit in (422 wod_part_scored), any unit: loads are in grams.
+func AdminChangeRefusal(w scoring.Window, day string, parts []StoredPart, draft Draft) error {
+	if !slices.EqualFunc(parts, draft.Parts, func(part StoredPart, changed PartDraft) bool { return part.ID == changed.ID }) {
+		return apperr.InvalidFields(nil, "parts")
+	}
+	if scored(parts) && weekOf(w, draft.Day) != weekOf(w, day) {
+		return apperr.New(apperr.CodeWODSessionSeparated, nil)
+	}
+	for index, part := range parts {
+		changed := draft.Parts[index]
+		if part.Scored && (changed.ScoreType != part.ScoreType || !fitsCap(part, changed.TimeCapSeconds)) {
+			return apperr.New(apperr.CodeWODPartScored, nil)
+		}
+	}
+	return nil
+}
+
+// fitsCap reports whether the scores of part stay valid (ValidateScore) with
+// timeCap, nil for none.
+func fitsCap(part StoredPart, timeCap *int) bool {
+	if timeCap == nil {
+		return !part.Stopped
+	}
+	return part.LongestSeconds == nil || *part.LongestSeconds <= *timeCap
 }
 
 // samePtr reports whether a and b are both nil or point to equal values.

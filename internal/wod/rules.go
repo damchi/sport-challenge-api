@@ -31,8 +31,10 @@ type Draft struct {
 }
 
 // PartDraft is a part of a WOD. TimeCapSeconds is optional, for a part for
-// time only; LoadUnit, "kg" or "lbs", is set for a part for load only.
+// time only; LoadUnit, "kg" or "lbs", is set for a part for load only. ID is
+// that of the stored part, for an admin change only (AdminChangeRefusal).
 type PartDraft struct {
+	ID             string
 	Description    string
 	ScoreType      string
 	TimeCapSeconds *int
@@ -57,7 +59,7 @@ func Validate(draft Draft, w scoring.Window) (Draft, error) {
 // time, and returns it with its title trimmed. Invalid fields answer
 // validation_failed, naming them (those of a part as
 // parts.<index from 0>.<field>), a day out of the challenge included (before
-// its start is allowed, Q7). An admin has no other check (README §2.12).
+// its start is allowed, Q7). An admin adds a WOD with no other check (§2.12).
 func validateDraft(draft Draft, w scoring.Window) (Draft, error) {
 	var fields []string
 	if t := draft.Title; t != nil {

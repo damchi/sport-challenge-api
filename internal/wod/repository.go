@@ -211,21 +211,16 @@ func (r *Repository) Update(ctx context.Context, w WOD, authorize func(ctx conte
 		if len(days) == 0 {
 			return errWODNotFound
 		}
-		var stored []struct {
-			ID string
-			StoredPart
-		}
+		var stored []StoredPart
 		err = tx.Raw(`SELECT p.id, p.description, p.score_type, p.time_cap_seconds, p.load_unit,
-			EXISTS (SELECT 1 FROM wod_scores s WHERE s.wod_part_id = p.id) AS scored
-			FROM wod_parts p WHERE p.wod_id = ? ORDER BY p.position`, w.ID).Scan(&stored).Error
+			count(s.wod_part_id) > 0 AS scored, max(s.time_seconds) AS longest_seconds,
+			COALESCE(bool_or(s.score_type = 'time' AND s.reps IS NOT NULL), false) AS stopped
+			FROM wod_parts p LEFT JOIN wod_scores s ON s.wod_part_id = p.id
+			WHERE p.wod_id = ? GROUP BY p.id ORDER BY p.position`, w.ID).Scan(&stored).Error
 		if err != nil {
 			return fmt.Errorf("read wod parts: %w", err)
 		}
-		parts := make([]StoredPart, len(stored))
-		for i, p := range stored {
-			parts[i] = p.StoredPart
-		}
-		if err := decide(days[0], parts); err != nil {
+		if err := decide(days[0], stored); err != nil {
 			return err
 		}
 		err = tx.Model(&w).Where("challenge_id = ?", w.ChallengeID).Select("day", "title", "description").Updates(&w).Error

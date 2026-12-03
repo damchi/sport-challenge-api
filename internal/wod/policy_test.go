@@ -217,3 +217,39 @@ func TestVisibleBefore(t *testing.T) {
 		}
 	}
 }
+
+func TestAdminChangeRefusal(t *testing.T) {
+	for _, tt := range []struct {
+		name            string
+		scored, stopped bool // the first part, its longest time 300 s
+		change          func(*Draft)
+		want            apperr.Code
+	}{
+		{"scored: the texts, the day in its week and the unit", true, false, func(d *Draft) {
+			d.Title, d.Day, d.Parts[0].Description, d.Parts[1].LoadUnit = ptr("Fran"), "2026-03-08", "Thrusters", ptr("lbs")
+		}, ""},
+		{"scored: another week", true, false, func(d *Draft) { d.Day = "2026-03-09" }, apperr.CodeWODSessionSeparated},
+		{"without a score: another week, another type", false, false, func(d *Draft) { d.Day, d.Parts[0].ScoreType = "2026-03-09", scoring.ScoreReps }, ""},
+		{"scored: another type", true, false, func(d *Draft) { d.Parts[0].ScoreType = scoring.ScoreReps }, apperr.CodeWODPartScored},
+		{"a time cap of the longest time", true, true, func(d *Draft) { d.Parts[0].TimeCapSeconds = ptr(300) }, ""},
+		{"a time cap below the longest time", true, false, func(d *Draft) { d.Parts[0].TimeCapSeconds = ptr(299) }, apperr.CodeWODPartScored},
+		{"a longer time cap, reps done at the former one", true, true, func(d *Draft) { d.Parts[0].TimeCapSeconds = ptr(900) }, ""},
+		{"no time cap, times only", true, false, func(d *Draft) { d.Parts[0].TimeCapSeconds = nil }, ""},
+		{"no time cap, reps done at the cap", true, true, func(d *Draft) { d.Parts[0].TimeCapSeconds = nil }, apperr.CodeWODPartScored},
+		{"parts swapped", false, false, func(d *Draft) { d.Parts[0], d.Parts[1] = d.Parts[1], d.Parts[0] }, apperr.CodeValidationFailed},
+		{"a part removed", false, false, func(d *Draft) { d.Parts = d.Parts[:1] }, apperr.CodeValidationFailed},
+		{"a part by another id", true, false, func(d *Draft) { d.Parts[1].ID = "new" }, apperr.CodeValidationFailed},
+		{"a part added", true, false, func(d *Draft) { d.Parts = append(d.Parts, d.Parts[1]) }, apperr.CodeValidationFailed},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			parts, draft := stored(tt.scored), valid()
+			parts[0].ID, parts[1].ID, draft.Parts[0].ID, draft.Parts[1].ID = "first", "second", "first", "second"
+			parts[0].LongestSeconds, parts[0].Stopped, parts[1].Scored, draft.Day = ptr(300), tt.stopped, tt.scored, storedDay
+			tt.change(&draft)
+			// At any time: both weeks are locked.
+			if got := code(AdminChangeRefusal(window(t, time.Date(2026, 5, 1, 0, 0, 0, 0, time.UTC)), storedDay, parts, draft)); got != tt.want {
+				t.Errorf("AdminChangeRefusal() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}

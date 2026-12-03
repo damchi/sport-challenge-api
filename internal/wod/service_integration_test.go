@@ -526,6 +526,45 @@ func TestChallengeDeletionAwaitsWrite(t *testing.T) {
 	}
 }
 
+// An admin changes a scored WOD once every week is locked (README §2.12, Q11):
+// its scores stay, and a refusal writes nothing.
+func TestAdminUpdate(t *testing.T) {
+	svc, pool, users, ids := setup(t, "crossfit", "crossfit", "crossfit")
+	scored := create(t, svc, users["creator"], ids[0], "2026-03-04")
+	create(t, svc, users["creator"], ids[0], "2026-03-06")
+	score(t, pool, users["participant"], scored.Parts[0].ID) // 300 s
+	svc.clock.(*clock.FakeClock).Set(time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC))
+	admin := auth.Actor{ID: users["outsider"], Admin: true}
+	for _, tt := range []struct {
+		name, sql, challenge, day string
+		actor                     auth.Actor
+		timeCap                   *int
+		want                      apperr.Code
+	}{
+		{"not an admin", "", ids[0], "2026-03-04", auth.Actor{ID: users["creator"]}, ptr(600), apperr.CodeNotFound},
+		{"another challenge", "", ids[1], "2026-03-04", admin, ptr(600), apperr.CodeWODNotFound},
+		{"a day taken", "", ids[0], "2026-03-06", admin, ptr(600), apperr.CodeWODDayTaken},
+		{"another week", "", ids[0], "2026-03-10", admin, ptr(600), apperr.CodeWODSessionSeparated},
+		{"a time above the cap", "", ids[0], "2026-03-04", admin, ptr(299), apperr.CodeWODPartScored},
+		{"the cap, the day and the unit", "", ids[0], "2026-03-05", admin, ptr(300), ""},
+		{"no cap, reps done at it", "UPDATE wod_scores SET time_seconds = NULL, reps = 50", ids[0], "2026-03-05", admin, nil, apperr.CodeWODPartScored},
+	} {
+		if _, err := pool.Exec(t.Context(), tt.sql); err != nil {
+			t.Fatal(err)
+		}
+		draft := valid()
+		draft.Day, draft.Parts[0].ID, draft.Parts[1].ID = tt.day, scored.Parts[0].ID, scored.Parts[1].ID
+		draft.Parts[0].TimeCapSeconds, draft.Parts[1].LoadUnit = tt.timeCap, ptr("lbs")
+		if _, _, err := svc.AdminUpdate(t.Context(), tt.actor, tt.challenge, scored.ID, draft); code(err) != tt.want {
+			t.Errorf("%s: AdminUpdate() = %v, want %q", tt.name, err, tt.want)
+		}
+	}
+	stored, err := svc.stored(t.Context(), ids[0], scored.ID)
+	if err != nil || stored.Day != "2026-03-05" || *stored.Parts[0].TimeCapSeconds != 300 || *stored.Parts[1].LoadUnit != "lbs" || !stored.Parts[0].Scored {
+		t.Errorf("stored %+v, %v, want the change accepted, its score kept", stored, err)
+	}
+}
+
 // awaitWaiting returns once a session of the database is waiting for a lock
 // and matches where (on pg_stat_activity, with args), and fails if done,
 // which that session reports on, ends first.
