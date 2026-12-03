@@ -51,19 +51,63 @@ func (s *Service) AdminDelete(ctx context.Context, actor auth.Actor, challengeID
 	if err != nil {
 		return nil, err
 	}
-	wods, err := s.repo.List(ctx, c.ID, "")
+	deleted, err := s.stored(ctx, c.ID, wodID)
 	if err != nil {
 		return nil, fmt.Errorf("admin delete wod: %w", err)
-	}
-	i := slices.IndexFunc(wods, func(w WOD) bool { return w.ID == wodID })
-	if i < 0 {
-		return nil, apperr.New(apperr.CodeWODNotFound, nil)
 	}
 	// Nothing to decide: no lock of the creators applies.
 	if err := s.repo.Delete(ctx, c.ID, wodID, func(context.Context) error { return nil }, func(string, []StoredPart) error { return nil }); err != nil {
 		return nil, fmt.Errorf("admin delete wod: %w", err)
 	}
-	return journalFields(wods[i]), nil
+	return journalFields(deleted), nil
+}
+
+// AdminUpdate replaces WOD wodID of challenge challengeID with draft as actor,
+// an admin, at any time (README §2.12, Q11), with the checks of AdminCreate and
+// AdminChangeRefusal. It runs in the transaction of admin.Corrections, as
+// AdminDelete does, and gives its former and new fields for the journal.
+func (s *Service) AdminUpdate(ctx context.Context, actor auth.Actor, challengeID, wodID string, draft Draft) (former, updated map[string]any, err error) {
+	crossFit, err := s.adminChallenge(ctx, actor, challengeID)
+	if err != nil {
+		return nil, nil, err
+	}
+	window, err := s.window(crossFit)
+	if err != nil {
+		return nil, nil, err
+	}
+	checked, err := validateDraft(draft, window)
+	if err != nil {
+		return nil, nil, err
+	}
+	stored, err := s.stored(ctx, crossFit.ID, wodID)
+	if err != nil {
+		return nil, nil, fmt.Errorf("admin update wod: %w", err)
+	}
+	changed := newWOD(crossFit.ID, "", checked) // its creator is not written
+	changed.ID = wodID
+	changed, err = s.repo.Update(ctx, changed, func(context.Context) error { return nil }, func(day string, parts []StoredPart) error {
+		return AdminChangeRefusal(window, day, parts, checked)
+	})
+	if errors.Is(err, errDayTaken) {
+		return nil, nil, apperr.New(apperr.CodeWODDayTaken, err)
+	}
+	if err != nil {
+		return nil, nil, fmt.Errorf("admin update wod: %w", err)
+	}
+	return journalFields(stored), journalFields(changed), nil
+}
+
+// stored is WOD wodID of challenge challengeID: 404 wod_not_found.
+func (s *Service) stored(ctx context.Context, challengeID, wodID string) (WOD, error) {
+	wods, err := s.repo.List(ctx, challengeID, "")
+	if err != nil {
+		return WOD{}, fmt.Errorf("read wods: %w", err)
+	}
+	index := slices.IndexFunc(wods, func(wod WOD) bool { return wod.ID == wodID })
+	if index < 0 {
+		return WOD{}, apperr.New(apperr.CodeWODNotFound, nil)
+	}
+	return wods[index], nil
 }
 
 // adminChallenge is CrossFit challenge challengeID, read for a change of its

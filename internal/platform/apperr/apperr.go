@@ -51,7 +51,7 @@ const (
 	// CodeWODOutsideChallenge refuses an admin change of the duration or the
 	// first day that would leave a WOD outside its challenge (README §2.12).
 	CodeWODOutsideChallenge Code = "wod_outside_challenge"
-	// CodeWODSessionSeparated refuses an admin change of the first day that would
+	// CodeWODSessionSeparated refuses an admin change of a first day, or of a WOD, that would
 	// take a session out of the week of a WOD it scores (README §2.12).
 	CodeWODSessionSeparated Code = "wod_session_separated"
 	// CodeChallengeEnded refuses a change to a finished challenge.
@@ -78,7 +78,7 @@ const (
 	// another day, or adding or removing a part.
 	CodeWODScored Code = "wod_scored"
 	// CodeWODPartScored refuses changing a scored part of a WOD but its
-	// description.
+	// description; to an admin, only what its scores do not allow (README §2.12).
 	CodeWODPartScored Code = "wod_part_scored"
 	// CodeScoresNotAllowed refuses WOD scores on an activity whose sport is
 	// not CrossFit.
