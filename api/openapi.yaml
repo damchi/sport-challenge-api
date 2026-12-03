@@ -2562,6 +2562,74 @@ paths:
         "503":
           $ref: "#/components/responses/Busy"
   /api/v1/admin/challenges/{challengeId}/wods/{wodId}:
+    patch:
+      operationId: updateAdminWod
+      summary: Change a WOD of a CrossFit challenge, for an admin
+      description: |
+        Admin only (404 `not_found` otherwise). Replaces every field of a WOD
+        at any time, scored or in a locked week included (README §2.12): an
+        omitted title is removed. A part with the `id` of a part of the WOD is
+        that part and keeps its scores, unless its score type changes; one
+        without is new; those left out are removed. The scores of a part
+        removed or of another type are deleted, so a body without any `id`
+        deletes every score of the WOD: preview it with `dry_run`, whose
+        answer shows who would lose points. The activities stay. An unknown or
+        repeated `id` answers 400 `validation_failed` on `parts.<i>.id`.
+        Judged again, journal and `dry_run` as for `POST …/participants`.
+      tags: [admin]
+      parameters:
+        - name: challengeId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: wodId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdminWODUpdate"
+      responses:
+        "200":
+          description: What the change did, or would do with `dry_run`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminCorrection"
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/AdminWodNotFound"
+        "409":
+          description: The challenge already has a WOD that day (`wod_day_taken`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "422":
+          description: |
+            Not a CrossFit challenge (`not_crossfit_challenge`), a scored WOD
+            moved to another week (`wod_session_separated`), or a time cap a
+            score does not fit in (`wod_part_scored`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/Busy"
     delete:
       operationId: deleteAdminWod
       summary: Delete a WOD of a CrossFit challenge, for an admin
@@ -4072,6 +4140,56 @@ components:
           maxItems: 10
           items:
             $ref: "#/components/schemas/WODPartCreate"
+    AdminWODUpdate:
+      type: object
+      required: [day, description, parts]
+      additionalProperties: false
+      description: A WOD changed by an admin, as `AdminWODCreate`, its parts found by their ids.
+      properties:
+        reason:
+          allOf:
+            - $ref: "#/components/schemas/AdminReason"
+          description: Required, except with `dry_run` (a preview writes nothing); checked whenever present.
+          x-go-type-skip-optional-pointer: true
+        dry_run:
+          type: boolean
+          description: Preview the change, writing nothing. `false` when absent.
+        day:
+          type: string
+          format: date
+          description: As in `WODCreate`.
+        title:
+          type: string
+          nullable: true
+          description: As in `WODCreate`.
+        description:
+          $ref: "#/components/schemas/WODText"
+        parts:
+          type: array
+          description: Those kept with their `id`; the scores of those left out are deleted.
+          minItems: 1
+          maxItems: 10
+          items:
+            $ref: "#/components/schemas/AdminWODPart"
+    AdminWODPart:
+      type: object
+      required: [description, score_type]
+      additionalProperties: false
+      description: A part as in `WODPartCreate`, and the part of the WOD it is.
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: The part of the WOD kept, with its scores; absent for a new part.
+        description:
+          $ref: "#/components/schemas/WODText"
+        score_type:
+          $ref: "#/components/schemas/ScoreType"
+        time_cap_seconds:
+          type: integer
+          description: As in `WODPartCreate`.
+        load_unit:
+          $ref: "#/components/schemas/LoadUnit"
     AdminReason:
       type: string
       minLength: 1

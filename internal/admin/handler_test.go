@@ -257,6 +257,7 @@ func TestAdminPreviewWithoutAReason(t *testing.T) {
 		{name: "settings", method: http.MethodPatch, target: "/api/v1/admin/challenges/" + challengeID, body: `{"title": "Printemps", `},
 		{name: "challenge deletion", method: http.MethodDelete, target: "/api/v1/admin/challenges/" + challengeID, body: `{`},
 		{name: "wod creation", method: http.MethodPost, target: "/api/v1/admin/challenges/" + challengeID + "/wods", body: `{"day": "2026-06-02", "description": "Fran", "parts": [{"description": "21-15-9", "score_type": "time"}], `},
+		{name: "wod change", method: http.MethodPatch, target: "/api/v1/admin/challenges/" + challengeID + "/wods/" + actionID, body: `{"day": "2026-06-02", "description": "Fran", "parts": [{"description": "21-15-9", "score_type": "time"}], `},
 		{name: "wod deletion", method: http.MethodDelete, target: "/api/v1/admin/challenges/" + challengeID + "/wods/" + actionID, body: `{`},
 		{name: "participant", method: http.MethodPost, target: "/api/v1/admin/challenges/" + challengeID + "/participants", body: `{"user_id": "` + bobID + `", `},
 		{name: "division", method: http.MethodPut, target: "/api/v1/admin/challenges/" + challengeID + "/participants/" + bobID + "/division", body: `{"division": "men", `},
@@ -330,11 +331,8 @@ func checkSettingsRefusal(t *testing.T, refusal apperr.Code) {
 }
 
 // fakeWODs fakes the WODWriter of module wod: it adds actionID to
-// challengeID, or deletes it, or answers refusal.
-type fakeWODs struct {
-	WODWriter // gives AdminUpdate, no route calls it: unset, it panics
-	refusal   apperr.Code
-}
+// challengeID, changes or deletes it, or answers refusal.
+type fakeWODs struct{ refusal apperr.Code }
 
 // AdminCreate gives the journal the draft it got.
 func (f fakeWODs) AdminCreate(_ context.Context, _ auth.Actor, id string, draft wod.Draft) (string, map[string]any, error) {
@@ -342,6 +340,14 @@ func (f fakeWODs) AdminCreate(_ context.Context, _ auth.Actor, id string, draft 
 		return "", nil, apperr.New(f.refusal, nil)
 	}
 	return actionID, map[string]any{"draft": draft}, nil
+}
+
+// AdminUpdate is as AdminCreate.
+func (f fakeWODs) AdminUpdate(_ context.Context, _ auth.Actor, id, wodID string, draft wod.Draft) (former, updated map[string]any, err error) {
+	if f.refusal != "" || id != challengeID || wodID != actionID {
+		return nil, nil, apperr.New(f.refusal, nil)
+	}
+	return map[string]any{}, map[string]any{"draft": draft}, nil
 }
 
 func (f fakeWODs) AdminDelete(_ context.Context, _ auth.Actor, id, wodID string) (map[string]any, error) {
@@ -359,6 +365,8 @@ func TestAdminWodRoutes(t *testing.T) {
 	target := wods + "/" + actionID
 	// A WOD to add, open: the reason or dry_run ends it.
 	added := `{"day": "2026-06-02", "title": "Fran", "description": "For time", "parts": [{"description": "21-15-9", "score_type": "time", "time_cap_seconds": 600}], `
+	// Its part kept, by its id in capitals, and a new one.
+	changed := `{"day": "2026-06-02", "description": "For time", "parts": [{"id": "` + strings.ToUpper(bobID) + `", "description": "21-15-9", "score_type": "time"}, {"description": "Squat", "score_type": "load", "load_unit": "kg"}], `
 	for _, tt := range []struct {
 		name, token, target, body string
 		method                    string // DELETE when empty
@@ -387,6 +395,20 @@ func TestAdminWodRoutes(t *testing.T) {
 		{name: "creation, unknown challenge", token: adminToken, method: http.MethodPost, target: wods, body: added + `"dry_run": true}`, refusal: apperr.CodeChallengeNotFound, wantStatus: http.StatusNotFound, wantCode: "challenge_not_found"},
 		{name: "creation, not a CrossFit challenge", token: adminToken, method: http.MethodPost, target: wods, body: added + `"dry_run": true}`, refusal: apperr.CodeNotCrossFitChallenge, wantStatus: http.StatusUnprocessableEntity, wantCode: "not_crossfit_challenge"},
 		{name: "creation, without the permission", token: "some.access.token", method: http.MethodPost, target: wods, body: added + `"reason": "WOD oublié"}`, wantStatus: http.StatusNotFound, wantCode: "not_found"},
+		{name: "change", token: adminToken, method: http.MethodPatch, target: target, body: changed + `"reason": "Mauvais type"}`, wantStatus: http.StatusOK, wantJournal: 1, wantNewValue: `{"draft":{"Day":"2026-06-02","Title":null,"Description":"For time","Parts":[{"ID":"` + bobID + `","Description":"21-15-9","ScoreType":"time","TimeCapSeconds":null,"LoadUnit":null},{"ID":"","Description":"Squat","ScoreType":"load","TimeCapSeconds":null,"LoadUnit":"kg"}]}}`},
+		{name: "change, preview without a reason", token: adminToken, method: http.MethodPatch, target: target, body: changed + `"dry_run": true}`, wantStatus: http.StatusOK},
+		{name: "change, no reason", token: adminToken, method: http.MethodPatch, target: target, body: changed + `"dry_run": false}`, wantStatus: http.StatusBadRequest, wantCode: "validation_failed"},
+		{name: "change, no body", token: adminToken, method: http.MethodPatch, target: target, wantStatus: http.StatusBadRequest, wantCode: "validation_failed"},
+		{name: "change, part id not a UUID", token: adminToken, method: http.MethodPatch, target: target, body: strings.Replace(changed, strings.ToUpper(bobID), "1", 1) + `"dry_run": true}`, wantStatus: http.StatusBadRequest, wantCode: "validation_failed"},
+		{name: "change, part id not a UUID, without the permission", token: "some.access.token", method: http.MethodPatch, target: target, body: strings.Replace(changed, strings.ToUpper(bobID), "1", 1) + `"dry_run": true}`, wantStatus: http.StatusNotFound, wantCode: "not_found"},
+		{name: "change, without the permission", token: "some.access.token", method: http.MethodPatch, target: target, body: changed + `"reason": "Mauvais type"}`, wantStatus: http.StatusNotFound, wantCode: "not_found"},
+		{name: "change, WOD refused", token: adminToken, method: http.MethodPatch, target: target, body: changed + `"dry_run": true}`, refusal: apperr.CodeValidationFailed, wantStatus: http.StatusBadRequest, wantCode: "validation_failed"},
+		{name: "change, unknown WOD", token: adminToken, method: http.MethodPatch, target: target, body: changed + `"dry_run": true}`, refusal: apperr.CodeWODNotFound, wantStatus: http.StatusNotFound, wantCode: "wod_not_found"},
+		{name: "change, unknown challenge", token: adminToken, method: http.MethodPatch, target: target, body: changed + `"dry_run": true}`, refusal: apperr.CodeChallengeNotFound, wantStatus: http.StatusNotFound, wantCode: "challenge_not_found"},
+		{name: "change, day taken", token: adminToken, method: http.MethodPatch, target: target, body: changed + `"dry_run": true}`, refusal: apperr.CodeWODDayTaken, wantStatus: http.StatusConflict, wantCode: "wod_day_taken"},
+		{name: "change, not a CrossFit challenge", token: adminToken, method: http.MethodPatch, target: target, body: changed + `"dry_run": true}`, refusal: apperr.CodeNotCrossFitChallenge, wantStatus: http.StatusUnprocessableEntity, wantCode: "not_crossfit_challenge"},
+		{name: "change, another week", token: adminToken, method: http.MethodPatch, target: target, body: changed + `"dry_run": true}`, refusal: apperr.CodeWODSessionSeparated, wantStatus: http.StatusUnprocessableEntity, wantCode: "wod_session_separated"},
+		{name: "change, a cap below a time", token: adminToken, method: http.MethodPatch, target: target, body: changed + `"dry_run": true}`, refusal: apperr.CodeWODPartScored, wantStatus: http.StatusUnprocessableEntity, wantCode: "wod_part_scored"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			log := &correctionLog{}
