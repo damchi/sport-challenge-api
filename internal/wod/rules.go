@@ -55,6 +55,25 @@ func Validate(draft Draft, w scoring.Window) (Draft, error) {
 	return draft, nil
 }
 
+// ValidateNew checks a WOD to add as Validate does, then its day: today or a
+// later one (README §2.5), else validation_failed on day.
+func ValidateNew(draft Draft, w scoring.Window) (Draft, error) {
+	draft, err := Validate(draft, w)
+	if err != nil {
+		return Draft{}, err
+	}
+	if pastDay(w, draft.Day) {
+		return Draft{}, apperr.InvalidFields(nil, "day")
+	}
+	return draft, nil
+}
+
+// pastDay reports whether day, YYYY-MM-DD, is before the local day of the
+// challenge of window w at w.Now; such days sort as text.
+func pastDay(w scoring.Window, day string) bool {
+	return day < w.Now.In(w.Location).Format(time.DateOnly)
+}
+
 // validateDraft checks draft for the challenge of window w, whatever the
 // time, and returns it with its title trimmed. Invalid fields answer
 // validation_failed, naming them (those of a part as

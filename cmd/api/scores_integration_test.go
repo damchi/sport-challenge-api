@@ -366,7 +366,7 @@ func TestDeleteActivityScores(t *testing.T) {
 	if err := harness.pool.QueryRow(t.Context(), "SELECT w.challenge_id, w.id FROM wod_parts p JOIN wods w ON w.id = p.wod_id WHERE p.id = $1", parts[0]).Scan(&challengeID, &wodID); err != nil {
 		t.Fatal(err)
 	}
-	grace, err := wods.Create(t.Context(), harness.user, challengeID, wod.Draft{Day: "2026-06-10", Description: "Grace", Parts: []wod.PartDraft{{Description: "30 reps", ScoreType: "reps"}}})
+	grace, err := wods.Create(t.Context(), harness.user, challengeID, wod.Draft{Day: "2026-06-11", Description: "Grace", Parts: []wod.PartDraft{{Description: "30 reps", ScoreType: "reps"}}})
 	if err != nil {
 		t.Fatal(err)
 	}

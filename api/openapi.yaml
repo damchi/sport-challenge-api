@@ -1277,7 +1277,8 @@ paths:
       summary: Publish a WOD
       description: |
         Adds a WOD to a CrossFit challenge (README §2.5). Creators only, even
-        after abandoning; one WOD per local day of the challenge.
+        after abandoning; one WOD per local day of the challenge, today or a
+        later day (a past day: `validation_failed`, `params.fields` = `day`).
       tags: [wods]
       parameters:
         - name: challengeId
@@ -1333,7 +1334,8 @@ paths:
         position (README §2.5). Creators only, even after abandoning. Once a
         part is scored, the day and the number of parts stay, and a scored
         part changes its description only (Q9, Q10); once its week is locked,
-        nothing changes, with or without a score.
+        nothing changes, with or without a score. It moves to today or a later
+        day only (`validation_failed` on `day`), but may keep a past day.
       tags: [wods]
       parameters:
         - name: challengeId
@@ -2515,8 +2517,8 @@ paths:
         Admin only (404 `not_found` otherwise). Adds a WOD on any local day
         of the challenge, at any time, in a locked week or a finished
         challenge included (README §2.12), with the validations of
-        `POST /challenges/{challengeId}/wods` but the week lock. Judged again,
-        journal and `dry_run` as for `POST …/participants`.
+        `POST /challenges/{challengeId}/wods` but the week lock and the past
+        days. Judged again, journal and `dry_run` as for `POST …/participants`.
       tags: [admin]
       parameters:
         - name: challengeId
@@ -4128,7 +4130,7 @@ components:
         day:
           type: string
           format: date
-          description: As in `WODCreate`.
+          description: Any local day of the challenge, past ones included.
         title:
           type: string
           nullable: true
@@ -4158,7 +4160,7 @@ components:
         day:
           type: string
           format: date
-          description: As in `WODCreate`.
+          description: Any local day of the challenge, past ones included.
         title:
           type: string
           nullable: true
@@ -4919,7 +4921,7 @@ components:
         day:
           type: string
           format: date
-          description: Local day of the challenge, before its start included.
+          description: Local day of the challenge, today or later (before its start included); a change may keep a past day.
         title:
           type: string
           nullable: true

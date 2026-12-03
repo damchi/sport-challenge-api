@@ -16,7 +16,7 @@ import (
 // AdminCreate adds the WOD draft to challenge challengeID as actor, an admin
 // (AdminRefusal), at any time: in a locked week or a finished challenge too
 // (README §2.12, Q11), with the checks of a creator but the week lock
-// (validateDraft: 400) and one WOD per day (409 wod_day_taken). It runs in
+// and the past days (validateDraft: 400) and one WOD per day (409 wod_day_taken). It runs in
 // the transaction of admin.Corrections, as AdminDelete does, and gives the id
 // of the WOD and its fields for the journal.
 func (s *Service) AdminCreate(ctx context.Context, actor auth.Actor, challengeID string, draft Draft) (string, map[string]any, error) {

@@ -113,6 +113,7 @@ func TestCreateRefused(t *testing.T) {
 		{"a challenge not CrossFit", "creator", ids[1], "", apperr.CodeNotCrossFitChallenge},
 		// Midnight in Toronto ends it, 4 am UTC: the window is the challenge's.
 		{"the day after the challenge", "creator", ids[0], "2026-03-23", apperr.CodeValidationFailed},
+		{"yesterday", "creator", ids[0], "2026-03-02", apperr.CodeValidationFailed},
 	} {
 		draft := valid()
 		if tt.day != "" {
@@ -161,11 +162,7 @@ func TestCreateRace(t *testing.T) {
 func TestList(t *testing.T) {
 	svc, pool, users, ids := setup(t, "crossfit", "crossfit", "crossfit")
 	for _, w := range []struct{ challenge, day string }{{ids[0], "2026-03-04"}, {ids[0], "2026-03-10"}, {ids[0], "2026-03-02"}, {ids[1], "2026-03-03"}} {
-		draft := valid()
-		draft.Day = w.day
-		if _, err := svc.Create(t.Context(), users["creator"], w.challenge, draft); err != nil {
-			t.Fatal(err)
-		}
+		create(t, svc, users["creator"], w.challenge, w.day)
 	}
 	if _, err := pool.Exec(t.Context(), `WITH a AS (INSERT INTO activities (user_id, sport_code, started_at, duration_seconds)
 		VALUES ($1, 'crossfit', '2026-03-03 12:00Z', 1800) RETURNING id, user_id)
@@ -231,9 +228,13 @@ func score(t *testing.T, q execer, user, partID string) {
 	}
 }
 
-// create stores the WOD of valid() on day in challenge c, by the creator.
+// create stores the WOD of valid() on day in challenge c, by the creator,
+// before the challenge starts: any of its days, past now or not.
 func create(t *testing.T, svc *Service, creator, c, day string) WOD {
 	t.Helper()
+	fake := svc.clock.(*clock.FakeClock)
+	defer fake.Set(fake.Now())
+	fake.Set(time.Date(2026, 3, 1, 12, 0, 0, 0, time.UTC))
 	draft := valid()
 	draft.Day = day
 	w, err := svc.Create(t.Context(), creator, c, draft)
@@ -332,6 +333,7 @@ func TestUpdate(t *testing.T) {
 		{"a missing wod", "creator", "00000000-0000-0000-0000-000000000000", draft("2026-03-04", same), apperr.CodeWODNotFound},
 		{"an invalid draft", "creator", free.ID, draft("2026-03-04", func(d *Draft) { d.Description = "" }), apperr.CodeValidationFailed},
 		{"a day taken", "creator", free.ID, draft("2026-03-05", same), apperr.CodeWODDayTaken},
+		{"moved to yesterday", "creator", free.ID, draft("2026-03-02", same), apperr.CodeValidationFailed},
 		{"a scored wod moved", "creator", scored.ID, draft("2026-03-06", same), apperr.CodeWODScored},
 		{"a part added to a scored wod", "creator", scored.ID, draft("2026-03-05", func(d *Draft) { d.Parts = append(d.Parts, d.Parts[1]) }), apperr.CodeWODScored},
 		{"a part removed from a scored wod", "creator", scored.ID, draft("2026-03-05", func(d *Draft) { d.Parts = d.Parts[:1] }), apperr.CodeWODScored},
