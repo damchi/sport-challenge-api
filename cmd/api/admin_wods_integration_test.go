@@ -141,6 +141,87 @@ func TestAdminAddsAWOD(t *testing.T) {
 	}
 }
 
+// TestAdminChangesAScoredWOD: in a finished and frozen challenge (README
+// §2.12, Q11), the time cap and the unit of scored parts change: judged again,
+// refrozen, no load changed, in the journal; a preview and a refusal write
+// nothing.
+func TestAdminChangesAScoredWOD(t *testing.T) {
+	fixture := newRecording(t)
+	logger := slog.New(slog.NewJSONHandler(io.Discard, nil))
+	svc := wire(fixture.gdb, fixture.clock, logger, deletedAtAuth0{}, 24*time.Hour, buildinfo.Get())
+	parts := fixture.crossFit([3]int{2026, 6, 1}, 3, "active", "2026-06-02")
+	var id, wodID string
+	if err := fixture.pool.QueryRow(t.Context(), `SELECT w.challenge_id, w.id FROM wods w JOIN wod_parts p ON p.wod_id = w.id WHERE p.id = $1`, parts[0]).Scan(&id, &wodID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fixture.pool.Exec(t.Context(), `WITH c AS (INSERT INTO categories (challenge_id, type, position) VALUES ($1, 'attendance', 6), ($1, 'wod', 7)),
+		a AS (INSERT INTO activities (user_id, sport_code, started_at, duration_seconds)
+			SELECT user_id, 'crossfit', '2026-06-02 22:00Z', 3600 FROM participants WHERE challenge_id = $1 RETURNING id, user_id)
+		INSERT INTO wod_scores (activity_id, user_id, wod_part_id, score_type, time_seconds, load_grams, rx)
+		SELECT a.id, a.user_id, p.id, p.score_type, CASE p.position WHEN 1 THEN 300 END, CASE p.position WHEN 2 THEN 100000 END, true FROM a, wod_parts p`, id); err != nil {
+		t.Fatal(err)
+	}
+	fixture.clock.Set(toronto(t, 2026, 6, 23, 12))
+	if _, err := closure.NewService(closure.NewRepository(fixture.gdb), leaderboard.NewRepository(fixture.gdb), fixture.clock, logger).FinalizeChallenges(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	// The load of the only line, and the instant its results were frozen at.
+	load := func() (float64, time.Time) {
+		t.Helper()
+		page, err := svc.leaderboards.PartPage(t.Context(), auth.Actor{ID: fixture.user}, id, wodID, parts[1], leaderboard.PageRequest{Division: "scratch"})
+		if err != nil || len(page.Categories) != 1 || len(page.Categories[0].Entries) != 1 {
+			t.Fatalf("PartPage() = %+v, %v, want one line", page, err)
+		}
+		return *page.Categories[0].Entries[0].Score.Load, page.ComputedAt
+	}
+	if got, _ := load(); got != 100 {
+		t.Errorf("load = %v kg, want 100", got)
+	}
+	adminActor, pounds := auth.Actor{ID: fixture.newUser("admin"), Admin: true}, "lbs"
+	for _, tt := range []struct {
+		name, reason string
+		timeCap      int
+		dryRun       bool
+		want         apperr.Code
+		stored       string // time cap, unit, grams, journal lines: all, the change, those without effect
+	}{
+		{"without a reason", "", 900, false, apperr.CodeValidationFailed, "600 kg 100000 0 0 0"},
+		{"a cap below a time", "Mauvais time cap", 299, false, apperr.CodeWODPartScored, "600 kg 100000 0 0 0"},
+		{"a preview without a reason", "", 900, true, "", "600 kg 100000 0 0 0"},
+		{"the change", "Mauvais time cap", 900, false, "", "900 lbs 100000 1 1 0"},
+		{"the same again, without effect", "Mauvais time cap", 900, false, "", "900 lbs 100000 2 1 1"},
+	} {
+		draft := wod.Draft{Day: "2026-06-02", Description: "Fran", Parts: []wod.PartDraft{
+			{ID: parts[0], Description: "21-15-9", ScoreType: "time", TimeCapSeconds: &tt.timeCap}, {ID: parts[1], Description: "Squat", ScoreType: "load", LoadUnit: &pounds},
+		}}
+		_, frozenAt := load()
+		fixture.clock.Advance(time.Hour)
+		previews, err := svc.wodCorrections.Update(t.Context(), adminActor, id, wodID, draft, tt.reason, tt.dryRun)
+		refusal, _ := errors.AsType[*apperr.Error](err)
+		if tt.want == "" && (err != nil || len(previews) != 1 || previews[0].Results != admin.ResultsRefrozen || len(previews[0].Points) != 0) || tt.want != "" && (refusal == nil || refusal.Code != tt.want) {
+			t.Fatalf("%s: Update() = %+v, %v, want %q", tt.name, previews, err, tt.want)
+		}
+		var stored string
+		if err := fixture.pool.QueryRow(t.Context(), `SELECT concat_ws(' ', (SELECT time_cap_seconds FROM wod_parts WHERE id = $1), (SELECT load_unit FROM wod_parts WHERE id = $2),
+			(SELECT load_grams FROM wod_scores WHERE wod_part_id = $2), (SELECT count(*) FROM admin_actions),
+			(SELECT count(*) FROM admin_actions WHERE action = 'wod.update' AND target_type = 'wod' AND target_id = $3
+				AND challenge_ids = ARRAY[$4::uuid] AND old_value = $5 AND new_value = $6),
+			(SELECT count(*) FROM admin_actions WHERE action = 'wod.update' AND old_value = '{}' AND new_value = '{}'))`, parts[0], parts[1], wodID, id, `{"parts": [
+			{"description": "21-15-9", "score_type": "time", "time_cap_seconds": 600, "load_unit": null},
+			{"description": "Squat", "score_type": "load", "time_cap_seconds": null, "load_unit": "kg"}]}`, `{"parts": [
+			{"description": "21-15-9", "score_type": "time", "time_cap_seconds": 900, "load_unit": null},
+			{"description": "Squat", "score_type": "load", "time_cap_seconds": null, "load_unit": "lbs"}]}`).Scan(&stored); err != nil || stored != tt.stored {
+			t.Errorf("%s: stored %s, %v, want %s", tt.name, stored, err, tt.stored)
+		}
+		if _, after := load(); after.After(frozenAt) != (tt.want == "" && !tt.dryRun) {
+			t.Errorf("%s: frozen at %s, then %s: want frozen again by a change only", tt.name, frozenAt, after)
+		}
+	}
+	if got, _ := load(); got < 220.4 || got > 220.5 {
+		t.Errorf("load = %v lbs, want 100 kg in lbs, 220.46", got)
+	}
+}
+
 // TestAdminSettingsKeepWODs: wired as in production, a challenge is not cut
 // before one of its WODs, preview included, until that WOD is deleted.
 func TestAdminSettingsKeepWODs(t *testing.T) {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"reflect"
 	"slices"
 
 	"github.com/damchi/sport-challenge-api/internal/challenge"
@@ -65,7 +66,8 @@ func (s *Service) AdminDelete(ctx context.Context, actor auth.Actor, challengeID
 // AdminUpdate replaces WOD wodID of challenge challengeID with draft as actor,
 // an admin, at any time (README §2.12, Q11), with the checks of AdminCreate and
 // AdminChangeRefusal. It runs in the transaction of admin.Corrections, as
-// AdminDelete does, and gives its former and new fields for the journal.
+// AdminDelete does, and gives the fields changed, former and new, for the
+// journal: none for a change without effect.
 func (s *Service) AdminUpdate(ctx context.Context, actor auth.Actor, challengeID, wodID string, draft Draft) (former, updated map[string]any, err error) {
 	crossFit, err := s.adminChallenge(ctx, actor, challengeID)
 	if err != nil {
@@ -94,7 +96,14 @@ func (s *Service) AdminUpdate(ctx context.Context, actor auth.Actor, challengeID
 	if err != nil {
 		return nil, nil, fmt.Errorf("admin update wod: %w", err)
 	}
-	return journalFields(stored), journalFields(changed), nil
+	former, updated = journalFields(stored), journalFields(changed)
+	for name, value := range former {
+		if reflect.DeepEqual(value, updated[name]) {
+			delete(former, name)
+			delete(updated, name)
+		}
+	}
+	return former, updated, nil
 }
 
 // stored is WOD wodID of challenge challengeID: 404 wod_not_found.
