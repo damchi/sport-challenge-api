@@ -293,9 +293,11 @@ type Detail struct {
 	Weeks []Week
 }
 
-// Week is one week of a challenge, [StartsAt, EndsAt) in UTC.
+// Week is one week of a challenge, [StartsAt, EndsAt) in UTC, locked from
+// LocksAt (scoring.Window.WeekLocksAt).
 type Week struct {
 	Number   int
 	StartsAt time.Time
 	EndsAt   time.Time
+	LocksAt  time.Time
 }

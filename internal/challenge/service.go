@@ -377,7 +377,7 @@ func (s *Service) Get(ctx context.Context, actor auth.Actor, id string) (Detail,
 	weeks := make([]Week, count)
 	for n := 1; n <= count; n++ {
 		start, end := w.WeekBounds(n)
-		weeks[n-1] = Week{Number: n, StartsAt: start, EndsAt: end}
+		weeks[n-1] = Week{Number: n, StartsAt: start, EndsAt: end, LocksAt: w.WeekLocksAt(n)}
 	}
 	return Detail{
 		Challenge:            c,

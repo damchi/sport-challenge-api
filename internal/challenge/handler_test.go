@@ -696,13 +696,27 @@ func TestGetChallenge(t *testing.T) {
 			t.Errorf("%s = %v, want %v", k, out[k], v)
 		}
 	}
+	// Clocks go forward on 2026-03-08: week 1 starts at 05:00 UTC but locks
+	// at 7 am EDT, 11:00 UTC, like the weeks after it.
 	weeks := []any{
-		map[string]any{"number": 1.0, "starts_at": "2026-03-02T05:00:00Z", "ends_at": "2026-03-09T04:00:00Z"},
-		map[string]any{"number": 2.0, "starts_at": "2026-03-09T04:00:00Z", "ends_at": "2026-03-16T04:00:00Z"},
-		map[string]any{"number": 3.0, "starts_at": "2026-03-16T04:00:00Z", "ends_at": "2026-03-23T04:00:00Z"},
+		map[string]any{"number": 1.0, "starts_at": "2026-03-02T05:00:00Z", "ends_at": "2026-03-09T04:00:00Z", "locks_at": "2026-03-09T11:00:00Z"},
+		map[string]any{"number": 2.0, "starts_at": "2026-03-09T04:00:00Z", "ends_at": "2026-03-16T04:00:00Z", "locks_at": "2026-03-16T11:00:00Z"},
+		map[string]any{"number": 3.0, "starts_at": "2026-03-16T04:00:00Z", "ends_at": "2026-03-23T04:00:00Z", "locks_at": "2026-03-23T11:00:00Z"},
 	}
 	if !reflect.DeepEqual(out["weeks"], weeks) {
 		t.Errorf("weeks = %v, want %v", out["weeks"], weeks)
+	}
+	// The instant the admin read gives (scoring.Window.WeekLocksAt).
+	loc, err := time.LoadLocation(repo.challenge.Timezone)
+	if err != nil {
+		t.Fatal(err)
+	}
+	window := scoring.Window{Start: repo.challenge.StartsAt, End: repo.challenge.EndsAt, Location: loc}
+	for index, week := range out["weeks"].([]any) {
+		want := window.WeekLocksAt(index + 1).UTC().Format(time.RFC3339)
+		if got := week.(map[string]any)["locks_at"]; got != want {
+			t.Errorf("week %d locks at %v, want %s as the admin read", index+1, got, want)
+		}
 	}
 }
 
