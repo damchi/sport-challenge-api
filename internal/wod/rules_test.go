@@ -104,6 +104,53 @@ func TestValidate(t *testing.T) {
 	}
 }
 
+// A creator adds a WOD for today or a later day only, the local day of the
+// challenge (README §2.5); a locked week still answers week_locked.
+func TestValidateNew(t *testing.T) {
+	inZone := func(name string, now time.Time) scoring.Window {
+		t.Helper()
+		location, err := time.LoadLocation(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return scoring.Window{Start: scoring.StartOfDay(2026, 3, 2, location), End: scoring.StartOfDay(2026, 3, 16, location), Location: location, Now: now}
+	}
+	at := func(day, hour, minute, second int) time.Time {
+		return time.Date(2026, 3, day, hour, minute, second, 0, time.UTC)
+	}
+	for _, tt := range []struct {
+		name, zone string
+		now        time.Time
+		day, want  string
+	}{
+		{"yesterday", "America/Toronto", at(5, 17, 0, 0), "2026-03-04", "day"},
+		{"today", "America/Toronto", at(5, 17, 0, 0), "2026-03-05", ""},
+		{"tomorrow", "America/Toronto", at(5, 17, 0, 0), "2026-03-06", ""},
+		{"the last second of the day, behind UTC", "America/Toronto", at(6, 4, 59, 59), "2026-03-05", ""},
+		{"midnight, behind UTC", "America/Toronto", at(6, 5, 0, 0), "2026-03-05", "day"},
+		{"the last second of the day, ahead of UTC", "Pacific/Auckland", at(5, 10, 59, 59), "2026-03-05", ""},
+		{"midnight, ahead of UTC", "Pacific/Auckland", at(5, 11, 0, 0), "2026-03-05", "day"},
+		{"the last second of the day of the time change", "America/Toronto", at(9, 3, 59, 59), "2026-03-08", ""},
+		{"midnight after the time change, its week not locked", "America/Toronto", at(9, 4, 0, 0), "2026-03-08", "day"},
+		{"its week locked", "America/Toronto", at(9, 11, 0, 0), "2026-03-08", "week_locked"},
+		{"before the challenge starts (Q7)", "America/Toronto", time.Date(2026, 2, 20, 12, 0, 0, 0, time.UTC), "2026-03-02", ""},
+	} {
+		draft := valid()
+		draft.Day = tt.day
+		if _, err := ValidateNew(draft, inZone(tt.zone, tt.now)); outcome(err) != tt.want {
+			t.Errorf("%s: ValidateNew() = %v, want %q", tt.name, err, tt.want)
+		}
+	}
+}
+
+// The day of the time change of November lasts 25 hours in Toronto.
+func TestPastDayLongDay(t *testing.T) {
+	lastSecond := time.Date(2026, 11, 2, 4, 59, 59, 0, time.UTC)
+	if pastDay(window(t, lastSecond), "2026-11-01") || !pastDay(window(t, lastSecond.Add(time.Second)), "2026-11-01") {
+		t.Error("2026-11-01 is past at the midnight that ends it, EST, not before")
+	}
+}
+
 func TestValidateDraftIgnoresTheWeekLock(t *testing.T) { // README §2.12: an admin has no other check
 	draft := valid()
 	draft.Day = "2026-03-08"

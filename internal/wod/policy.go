@@ -115,12 +115,16 @@ func scored(parts []StoredPart) bool {
 // once a part is scored, the day and the number of parts stay (422
 // wod_scored), and a scored part changes its description only (422
 // wod_part_scored); a part without a score changes freely, the title and
-// the descriptions always (Q9, Q10).
+// the descriptions always (Q9, Q10). It moves to today or a later day only
+// (400 validation_failed on day), but may keep a past one.
 func ChangeRefusal(w scoring.Window, day string, parts []StoredPart, draft Draft) error {
 	if weekLocked(w, day) || weekLocked(w, draft.Day) {
 		return apperr.New(apperr.CodeWeekLocked, nil)
 	}
 	if !scored(parts) {
+		if draft.Day != day && pastDay(w, draft.Day) {
+			return apperr.InvalidFields(nil, "day")
+		}
 		return nil
 	}
 	if draft.Day != day || len(draft.Parts) != len(parts) {

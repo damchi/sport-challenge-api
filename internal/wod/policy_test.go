@@ -140,6 +140,36 @@ func TestChangeRefusal(t *testing.T) {
 	}
 }
 
+// A WOD moves to today or a later day only (README §2.5); one of a past day
+// that keeps it changes as before, and the other refusals come first.
+func TestChangeRefusalPastDay(t *testing.T) {
+	now := time.Date(2026, 3, 5, 17, 0, 0, 0, time.UTC)
+	for _, tt := range []struct {
+		name, day string
+		scored    bool
+		want      apperr.Code
+	}{
+		{"moved to yesterday", "2026-03-03", false, apperr.CodeValidationFailed},
+		{"moved to today", "2026-03-05", false, ""},
+		{"moved to tomorrow", "2026-03-06", false, ""},
+		{"its past day kept", storedDay, false, ""},
+		{"its past day kept, a part scored", storedDay, true, ""},
+		{"a part scored, moved to a past day", "2026-03-03", true, apperr.CodeWODScored},
+	} {
+		draft := valid()
+		draft.Day, draft.Title = tt.day, ptr("Fran")
+		err := ChangeRefusal(window(t, now), storedDay, stored(tt.scored), draft)
+		if got := code(err); got != tt.want || got == apperr.CodeValidationFailed && outcome(err) != "day" {
+			t.Errorf("%s: ChangeRefusal() = %v, want %q", tt.name, err, tt.want)
+		}
+	}
+	draft := valid() // the week lock comes before the past day
+	draft.Day = "2026-03-03"
+	if got := code(ChangeRefusal(window(t, now.AddDate(0, 0, 5)), storedDay, stored(false), draft)); got != apperr.CodeWeekLocked {
+		t.Errorf("moved to a past day of a locked week: ChangeRefusal() = %q, want week_locked", got)
+	}
+}
+
 // A stored WOD locks at 7 am Toronto (EDT after 8 March), not 7x24 h on.
 func TestStoredWeekLockInstants(t *testing.T) {
 	utc := func(d, h, m, s int) time.Time { return time.Date(2026, 3, d, h, m, s, 0, time.UTC) }

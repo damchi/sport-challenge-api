@@ -52,7 +52,7 @@ func NewService(challenges Challenges, repo repository, c clock.Clock) *Service 
 
 // Create adds the WOD draft to challenge challengeID on behalf of actorID.
 // Checks, in this order: the rights (WriteRefusal: 404, 403, 422
-// not_crossfit_challenge), the WOD (Validate: 400, 422 week_locked) and one
+// not_crossfit_challenge), the WOD (ValidateNew: 400, 422 week_locked) and one
 // WOD per day (409 wod_day_taken). The rights are checked first without the
 // week lock, so that a refusal does not wait for it, then again with the
 // challenge, locked, and the clock read once it is held: an admin who changes
@@ -68,7 +68,7 @@ func (s *Service) Create(ctx context.Context, actorID, challengeID string, draft
 		if err != nil {
 			return WOD{}, err
 		}
-		checked, err := Validate(draft, window)
+		checked, err := ValidateNew(draft, window)
 		if err != nil {
 			return WOD{}, err
 		}
@@ -125,10 +125,10 @@ func (s *Service) Delete(ctx context.Context, actorID, challengeID, wodID string
 
 // Update replaces WOD wodID of challenge challengeID with draft on behalf of
 // actorID, its parts matched by position. Checks, in this order: the rights
-// and the draft as Create does, the WOD itself as Delete does (404
+// as Create does and the draft (Validate), the WOD itself as Delete does (404
 // wod_not_found), ChangeRefusal (422 week_locked, wod_scored,
-// wod_part_scored) under the same locks as Delete, and one WOD per day (409
-// wod_day_taken). The rights and the draft are checked again once the week
+// wod_part_scored, 400 validation_failed for a new past day) under the same
+// locks as Delete, and one WOD per day (409 wod_day_taken). The rights and the draft are checked again once the week
 // lock is held, for the reason Create gives. Its week not locked, a part is
 // Editable unless scored.
 func (s *Service) Update(ctx context.Context, actorID, challengeID, wodID string, draft Draft) (WOD, error) {
