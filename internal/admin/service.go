@@ -32,8 +32,8 @@ type repository interface {
 }
 
 // ActivityPlaces tells, for activities of account userID, where each counts
-// now and whether its week is locked; 404 not_found unless actor is an
-// admin (module activity).
+// now, whether its week is locked and its WOD scores; 404 not_found unless
+// actor is an admin (module activity).
 type ActivityPlaces interface {
 	AdminPlaces(ctx context.Context, actor auth.Actor, userID string, as []activity.Activity) ([]activity.Recorded, error)
 }
@@ -364,7 +364,7 @@ func (s *Service) UserActivities(ctx context.Context, actor auth.Actor, id strin
 	}
 	page := ActivityPage{Items: make([]UserActivity, len(items))}
 	for i, r := range items {
-		page.Items[i] = UserActivity{ActivityRow: r, Contributions: places[i].Contributions, Locked: places[i].Locked}
+		page.Items[i] = UserActivity{ActivityRow: r, Contributions: places[i].Contributions, Locked: places[i].Locked, Scores: places[i].Scores}
 	}
 	if more {
 		page.Next = &ActivityPosition{StartedAt: last.StartedAt, ID: last.ID}

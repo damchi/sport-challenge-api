@@ -207,7 +207,8 @@ func TestListAdminUserActivities(t *testing.T) {
 		{ChallengeID: challengeID, ChallengeTitle: "Défi", DistanceMeters: ptr(5000), DurationSeconds: 1800},
 		{ChallengeID: bobID, ChallengeTitle: "Dénivelé", DurationSeconds: 1800},
 	}
-	places := &fakePlaces{byID: map[string]activity.Recorded{inviteID: {Contributions: timeOnly, Locked: true}}}
+	scores := []activity.WODScore{{ActivityID: inviteID, ChallengeID: challengeID, WODID: bobID, PartID: annID, Day: listAt, Rx: true, TimeSeconds: ptr(300)}}
+	places := &fakePlaces{byID: map[string]activity.Recorded{inviteID: {Contributions: timeOnly, Locked: true, Scores: scores}}}
 	rec, got := serve(t, NewService(repo, places, clock.NewFake(listAt), buildinfo.Info{}), adminToken, userPath+"/activities?limit=3")
 	if rec.Code != http.StatusOK || repo.id != annID || repo.activityQuery.Limit != 4 {
 		t.Fatalf("status = %d (asked %q, %+v), body %s", rec.Code, repo.id, repo.activityQuery, rec.Body.String())
@@ -223,19 +224,23 @@ func TestListAdminUserActivities(t *testing.T) {
 				map[string]any{"challenge_id": challengeID, "challenge_title": "Défi", "distance_meters": 5000.0, "duration_seconds": 1800.0},
 				map[string]any{"challenge_id": bobID, "challenge_title": "Dénivelé", "distance_meters": nil, "duration_seconds": 1800.0},
 			},
+			"scores": []any{map[string]any{
+				"challenge_id": challengeID, "wod_id": bobID, "day": "2026-11-23", "part_id": annID, "rx": true, "time_seconds": 300.0,
+				"rounds": nil, "reps": nil, "calories": nil, "load": nil, "height_distance_meters": nil,
+			}},
 			// The admin by its id only.
 			"admin_change": map[string]any{"action": "created", "at": "2026-11-23T14:30:00Z", "admin_id": bobID},
 		}, map[string]any{
 			"id": bobID, "sport_code": "other", "sport_label": "Escalade", "started_at": "2026-11-23T11:30:00Z",
 			"duration_seconds": 600.0, "distance_meters": nil, "elevation_gain_meters": nil,
-			"source": "manual", "created_at": "2026-11-23T15:30:00Z", "locked": false, "contributions": []any{},
+			"source": "manual", "created_at": "2026-11-23T15:30:00Z", "locked": false, "contributions": []any{}, "scores": []any{},
 			// No distance, no speed nor pace.
 			"speed_mps": nil, "pace_seconds_per_km": nil,
 			"admin_change": nil,
 		}, map[string]any{
 			"id": challengeID, "sport_code": "run", "sport_label": nil, "started_at": "2026-11-23T10:30:00Z",
 			"duration_seconds": 600.0, "distance_meters": nil, "elevation_gain_meters": nil,
-			"source": "manual", "created_at": "2026-11-23T15:30:00Z", "locked": false, "contributions": []any{},
+			"source": "manual", "created_at": "2026-11-23T15:30:00Z", "locked": false, "contributions": []any{}, "scores": []any{},
 			"speed_mps": nil, "pace_seconds_per_km": nil,
 			"admin_change": map[string]any{"action": "updated", "at": "2026-11-23T15:30:00Z", "admin_id": bobID},
 		}},

@@ -673,8 +673,8 @@ func TestAdminCorrectsScoreByRoute(t *testing.T) {
 }
 
 // The lists read the scores of an activity (README §2.5, Q14): all of them
-// in my activities, those of a deleted challenge left out; those of the WODs
-// of the challenge only in its lists.
+// in my activities and for an admin, those of a deleted challenge left out;
+// those of the WODs of the challenge only in its lists.
 func TestReadScores(t *testing.T) {
 	r := newRecording(t)
 	first := r.crossFit([3]int{2026, 6, 1}, 3, "active", "2026-06-09")
@@ -722,6 +722,11 @@ func TestReadScores(t *testing.T) {
 	}
 	if got := mine.Items[0].Scores[4].Load; got == nil || *got != lbs {
 		t.Errorf("load %v, want %v lbs back from grams", got, lbs)
+	}
+	// An admin reads them as their author does, that of a deleted challenge left out.
+	adminReads := wire(r.gdb, r.clock, slog.New(slog.DiscardHandler), deletedAtAuth0{}, 24*time.Hour, buildinfo.Get()).admin
+	if page, err := adminReads.UserActivities(t.Context(), auth.Actor{ID: r.newUser("admin"), Admin: true}, r.user, 20, ""); err != nil || len(page.Items) != 1 || !slices.Equal(parts(page.Items[0].Scores), parts(mine.Items[0].Scores)) {
+		t.Errorf("UserActivities() = %+v, %v, want the scores of Mine()", page, err)
 	}
 	ofFirst, err := r.activities.OfParticipant(t.Context(), auth.Actor{ID: r.user}, challengeOf(first[0]), r.user, 20, nil)
 	if err != nil || len(ofFirst.Items) != 1 || !slices.Equal(parts(ofFirst.Items[0].Scores), []string{first[0], first[1], height}) {
