@@ -513,6 +513,113 @@ func TestAdminDeleteActivityScores(t *testing.T) {
 	}
 }
 
+// An admin records and corrects the scores of an activity in a locked week,
+// with the rules of an entry (README §2.12): the former ones and the new ones
+// go to the journal, those of a deleted challenge stay; a refusal or a preview
+// changes nothing.
+func TestAdminCorrectsScores(t *testing.T) {
+	harness := newRecording(t)
+	corrections := wire(harness.gdb, harness.clock, slog.New(slog.DiscardHandler), deletedAtAuth0{}, 24*time.Hour, buildinfo.Get()).activityCorrections
+	parts := harness.crossFit([3]int{2026, 6, 1}, 3, "active", "2026-06-02")
+	deleted := harness.crossFit([3]int{2026, 6, 1}, 3, "active", "2026-06-02")
+	foreign := harness.crossFit([3]int{2026, 6, 1}, 3, "active", "2026-06-02")
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := harness.pool.Exec(t.Context(), sql, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const challengeOfPart = "(SELECT w.challenge_id FROM wod_parts p JOIN wods w ON w.id = p.wod_id WHERE p.id = $1)"
+	exec("DELETE FROM participants WHERE challenge_id = "+challengeOfPart, foreign[0])
+	exec(`INSERT INTO categories (challenge_id, type, position) SELECT id, type, position FROM challenges, (VALUES ('attendance', 6), ('wod', 7)) AS c (type, position)`)
+	var nextPart string // of the WOD of the next day, in the challenge of parts
+	if err := harness.pool.QueryRow(t.Context(), `WITH w AS (INSERT INTO wods (challenge_id, day, description, created_by)
+		SELECT id, '2026-06-03', 'Grace', created_by FROM challenges WHERE id = `+challengeOfPart+` RETURNING id)
+		INSERT INTO wod_parts (wod_id, position, description, score_type) SELECT id, 1, '30 reps', 'reps' FROM w RETURNING id`, parts[0]).Scan(&nextPart); err != nil {
+		t.Fatal(err)
+	}
+	seconds, faster, reps := 300, 250, 30
+	draft := func(day, hour int, scores ...activity.Score) activity.Draft {
+		return activity.Draft{SportCode: "crossfit", StartedAt: toronto(t, 2026, 6, day, hour), DurationSeconds: 3600, Scores: scores}
+	}
+	timed := func(partID string, value *int) activity.Score {
+		return activity.Score{PartID: partID, TimeSeconds: value}
+	}
+	actor := auth.Actor{ID: harness.newUser("admin"), Admin: true}
+	// Week 1 locked on 2026-06-08; now is 2026-06-11.
+	for _, entry := range []activity.Draft{draft(2, 6, timed(parts[0], &seconds), timed(deleted[0], &seconds)), draft(3, 6, activity.Score{PartID: nextPart, Reps: &reps})} {
+		key := entry.StartedAt.String()
+		if _, err := corrections.Record(t.Context(), actor, harness.user, &key, entry, "Oubli du participant", false); err != nil {
+			t.Fatal(err)
+		}
+		// Sent again with its key, whatever the scores: nothing is written.
+		entry.Scores = []activity.Score{timed(parts[0], &faster)}
+		if previews, err := corrections.Record(t.Context(), actor, harness.user, &key, entry, "Oubli du participant", false); err != nil || len(previews) != 0 {
+			t.Errorf("sent again: Record() = %d challenges judged again, %v, want none", len(previews), err)
+		}
+	}
+	var corrected string
+	if err := harness.pool.QueryRow(t.Context(), "SELECT activity_id FROM wod_scores WHERE wod_part_id = $1", parts[0]).Scan(&corrected); err != nil {
+		t.Fatal(err)
+	}
+	exec("UPDATE challenges SET deleted_at = now() WHERE id = "+challengeOfPart, deleted[0])
+	for index, tt := range []struct {
+		name    string
+		draft   activity.Draft
+		dryRun  bool
+		want    apperr.Code // "" when changed
+		stored  string      // the times of the activity
+		journal string      // those of its last journal line, before > after
+	}{
+		{"a preview", draft(2, 6), true, "", "300 300", "> 300 300"},
+		{"a part of a deleted challenge", draft(2, 6, timed(deleted[0], &faster)), false, apperr.CodeWODPartUnavailable, "300 300", "> 300 300"},
+		{"a part of a challenge never joined", draft(2, 6, timed(foreign[0], &faster)), false, apperr.CodeWODPartUnavailable, "300 300", "> 300 300"},
+		{"a WOD of another week", draft(9, 6, timed(parts[0], &seconds)), false, apperr.CodeWODOtherWeek, "300 300", "> 300 300"},
+		{"a part scored on another activity", draft(2, 6, activity.Score{PartID: nextPart, Reps: &reps}), false, apperr.CodeScoreAlreadyEntered, "300 300", "> 300 300"},
+		{"moved onto a day with a WOD", draft(3, 8, timed(parts[0], &seconds)), false, apperr.CodeWODDayAlreadyEntered, "300 300", "> 300 300"},
+		{"corrected", draft(2, 6, timed(parts[0], &faster)), false, "", "250 300", "300 300 > 250 300"},
+		{"left out: removed", draft(2, 6), false, "", "300", "250 300 > 300"},
+	} {
+		harness.clock.Set(recordNow.Add(time.Duration(index+1) * time.Minute)) // orders the journal
+		previews, err := corrections.Update(t.Context(), actor, corrected, tt.draft, "Score mal saisi", tt.dryRun)
+		if tt.want != "" && !errors.Is(err, apperr.New(tt.want, nil)) || tt.want == "" && (err != nil || len(previews) != 1) {
+			t.Errorf("%s: Update() = %d challenges judged again, %v, want %q", tt.name, len(previews), err, tt.want)
+		}
+		var stored, journal string
+		if err := harness.pool.QueryRow(t.Context(), `SELECT (SELECT string_agg(time_seconds::text, ' ' ORDER BY time_seconds) FROM wod_scores WHERE activity_id = $1),
+			(SELECT concat_ws(' ', (SELECT string_agg(score->>'time_seconds', ' ' ORDER BY score->>'time_seconds') FROM jsonb_array_elements(old_value->'scores') AS score), '>',
+				(SELECT string_agg(score->>'time_seconds', ' ' ORDER BY score->>'time_seconds') FROM jsonb_array_elements(new_value->'scores') AS score))
+			FROM admin_actions WHERE target_id = $1 ORDER BY created_at DESC, id DESC LIMIT 1)`, corrected).Scan(&stored, &journal); err != nil || stored != tt.stored || journal != tt.journal {
+			t.Errorf("%s: stored %q, journal %q, %v, want %q and %q", tt.name, stored, journal, err, tt.stored, tt.journal)
+		}
+	}
+	// Left after the lock of week 1, its scores still count: they are corrected;
+	// left before, they do not.
+	for _, tt := range []struct {
+		name   string
+		leftAt time.Time
+		want   apperr.Code
+		added  apperr.Code // the same part on an activity added: judged, then entered before
+	}{
+		{"left after the lock", toronto(t, 2026, 6, 9, 12), "", apperr.CodeScoreAlreadyEntered},
+		{"left before the lock", toronto(t, 2026, 6, 5, 12), apperr.CodeWODPartUnavailable, apperr.CodeWODPartUnavailable},
+	} {
+		exec("UPDATE participants SET status = 'abandoned', abandoned_at = $2 WHERE challenge_id = "+challengeOfPart, parts[0], tt.leftAt)
+		_, err := corrections.Update(t.Context(), actor, corrected, draft(2, 6, timed(parts[0], &faster)), "Score mal saisi", false)
+		if tt.want == "" && err != nil || tt.want != "" && !errors.Is(err, apperr.New(tt.want, nil)) {
+			t.Errorf("%s: Update() = %v, want %q", tt.name, err, tt.want)
+		}
+		// Removed above, entered again by the first one, kept by the refusal.
+		var entered int
+		if err := harness.pool.QueryRow(t.Context(), "SELECT count(*) FROM wod_scores WHERE wod_part_id = $1 AND time_seconds = $2", parts[0], faster).Scan(&entered); err != nil || entered != 1 {
+			t.Errorf("%s: %d scores stored, %v, want 1", tt.name, entered, err)
+		}
+		if _, err := corrections.Record(t.Context(), actor, harness.user, nil, draft(4, 6, timed(parts[0], &faster)), "Oubli du participant", false); !errors.Is(err, apperr.New(tt.added, nil)) {
+			t.Errorf("%s: Record() = %v, want %q", tt.name, err, tt.added)
+		}
+	}
+}
+
 // The lists read the scores of an activity (README §2.5, Q14): all of them
 // in my activities, those of a deleted challenge left out; those of the WODs
 // of the challenge only in its lists.

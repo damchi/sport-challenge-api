@@ -145,6 +145,17 @@ func keptAfterLeaving(c Participation, startedAt time.Time) bool {
 	return !c.AbandonedAt.Before(w.WeekLocksAt(w.WeekOf(startedAt)))
 }
 
+// adminScored gives challenges as the scores an admin enters on an activity
+// started at startedAt are judged on them (README §2.12): one its author left
+// once that week was locked, where they still count, is as an active one.
+func adminScored(challenges []Participation, startedAt time.Time) []Participation {
+	judged := slices.Clone(challenges)
+	for index, participation := range judged {
+		judged[index].Active = participation.Active || keptAfterLeaving(participation, startedAt)
+	}
+	return judged
+}
+
 // ScoreTarget is the part of a WOD a score targets, as module wod reads it:
 // the challenge of its WOD and its local day there, YYYY-MM-DD.
 type ScoreTarget struct {
