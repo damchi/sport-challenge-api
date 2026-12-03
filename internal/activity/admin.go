@@ -35,10 +35,11 @@ type AdminChange struct {
 // The admin use cases below change the activity of anyone as actor, an
 // admin (AdminRefusal, 404 not_found otherwise), in any week, locked ones
 // and those of a finished challenge included (README §2.12), with the
-// validations of an entry (Validate, overlap). Each one runs in the
-// transaction ctx carries (admin.Corrections, which took the week lock
-// first): it checks the change and locks the row of the account of the
-// activity, before reading where it counts, then gives the write to make.
+// validations of an entry (Validate, overlap) and its rules for the WOD
+// scores (scoresJudge, on the challenges of that account: adminScored). Each
+// one runs in the transaction ctx carries (admin.Corrections, which took the
+// week lock first): it checks the change and locks the row of the account of
+// the activity, before reading where it counts, then gives the write to make.
 // The caller records the change and recomputes the challenges touched in
 // the same transaction.
 
@@ -79,22 +80,37 @@ func (s *Service) AdminRecord(ctx context.Context, actor auth.Actor, userID stri
 		Touched: Touched(ps, a.StartedAt),
 		Write: func(ctx context.Context) (AdminChange, error) {
 			// Nothing to decide: no week lock applies (anyActivity).
-			stored, created, err := s.repo.Record(ctx, a, func(context.Context) error { return nil }, func(context.Context, Activity) error { return nil })
+			stored, created, err := s.repo.Record(ctx, a, func(context.Context) error { return nil }, func(ctx context.Context, stored Activity) error {
+				if len(draft.Scores) == 0 {
+					return nil
+				}
+				return s.wods.RecordScores(ctx, stored.ID, userID, draft.Scores, s.scoresJudge(ctx, stored, adminScored(ps, stored.StartedAt)))
+			})
 			if err != nil {
 				return AdminChange{}, storageError(err)
 			}
 			if !created {
 				return AdminChange{}, ErrRecordedBefore
 			}
-			return AdminChange{ActivityID: stored.ID, New: journalFields(stored)}, nil
+			recorded := journalFields(stored)
+			scores, err := s.repo.JournalScores(ctx, stored.ID)
+			if err != nil {
+				return AdminChange{}, fmt.Errorf("read scores: %w", err)
+			}
+			if len(scores) > 0 {
+				recorded["scores"] = scores
+			}
+			return AdminChange{ActivityID: stored.ID, New: recorded}, nil
 		},
 	}, nil
 }
 
 // AdminUpdate prepares the replacement of activity id with draft, as Update
 // replaces it: a missing or deleted activity, or that of a deleted account,
-// answers 404 activity_not_found. The challenges touched are those of its
-// current start and of the new one.
+// answers 404 activity_not_found. Its WOD scores are replaced too, those left
+// out removed, except those of a deleted challenge (WODs); the change keeps
+// them all, before and after, when they differ. The challenges touched are
+// those of its current start and of the new one.
 func (s *Service) AdminUpdate(ctx context.Context, actor auth.Actor, id string, draft Draft) (AdminWrite, error) {
 	draft, err := s.adminDraft(ctx, actor, draft)
 	if err != nil {
@@ -108,12 +124,24 @@ func (s *Service) AdminUpdate(ctx context.Context, actor auth.Actor, id string, 
 	return AdminWrite{
 		Touched: Touched(ps, current.StartedAt, a.StartedAt),
 		Write: func(ctx context.Context) (AdminChange, error) {
-			// Its WOD scores stay as they are until SC-API-329.
-			stored, err := s.repo.Update(ctx, current.UserID, id, a, anyActivity, anyActivity)
+			before, err := s.repo.JournalScores(ctx, id)
+			if err != nil {
+				return AdminChange{}, fmt.Errorf("read scores: %w", err)
+			}
+			stored, err := s.repo.Update(ctx, current.UserID, id, a, anyActivity, func(ctx context.Context, stored Activity) error {
+				return s.wods.RecordScores(ctx, id, current.UserID, draft.Scores, s.scoresJudge(ctx, stored, adminScored(ps, stored.StartedAt)))
+			})
 			if err != nil {
 				return AdminChange{}, storageError(err)
 			}
+			after, err := s.repo.JournalScores(ctx, id)
+			if err != nil {
+				return AdminChange{}, fmt.Errorf("read scores: %w", err)
+			}
 			old, changed := changedFields(journalFields(current), journalFields(stored))
+			if !reflect.DeepEqual(before, after) {
+				old["scores"], changed["scores"] = before, after
+			}
 			return AdminChange{ActivityID: id, Old: old, New: changed}, nil
 		},
 	}, nil
