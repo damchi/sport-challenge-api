@@ -298,6 +298,53 @@ func TestAdminActivityRoutes(t *testing.T) {
 	}
 }
 
+// TestAdminActivityScores: the WOD scores of a body reach its change as
+// entered, none when left out; the refusal of a score keeps its code, in the
+// contract; without the permission, 404 not_found.
+func TestAdminActivityScores(t *testing.T) {
+	const partID = "3c9e5a7b-2d4f-4a6c-8e1b-5f7a9c0d2e4b"
+	var got []activity.Score
+	var refusal error
+	activities := activityUpdaterFunc(func(_ string, actor auth.Actor, _ string, draft activity.Draft, _ string, _ bool) ([]ChallengePreview, error) {
+		if !actor.Admin {
+			return nil, apperr.New(apperr.CodeNotFound, nil)
+		}
+		got = draft.Scores
+		return []ChallengePreview{}, refusal
+	})
+	handler := NewHandler(NewService(&fakeRepo{}, nil, clock.NewFake(statsAt), buildinfo.Info{}), nil, nil, activities, nil, nil)
+	seconds := 300
+	entered := []activity.Score{{PartID: partID, Rx: true, TimeSeconds: &seconds}}
+	fields := `{"sport_code": "crossfit", "started_at": "2026-06-03T11:00:00Z", "duration_seconds": 1500, "reason": "Score mal saisi"`
+	scores := `, "scores": [{"part_id": "` + partID + `", "rx": true, "time_seconds": 300}]}`
+	for _, route := range []struct{ method, target string }{
+		{http.MethodPost, "/api/v1/admin/users/" + bobID + "/activities"},
+		{http.MethodPatch, "/api/v1/admin/activities/" + actionID},
+	} {
+		for _, tt := range []struct {
+			name, token, body string
+			refusal           error
+			status            int
+			code              string
+			want              []activity.Score
+		}{
+			{name: "entered", token: adminToken, body: fields + scores, status: http.StatusOK, want: entered},
+			{name: "left out", token: adminToken, body: fields + "}", status: http.StatusOK},
+			{name: "entered before", token: adminToken, body: fields + scores, refusal: apperr.New(apperr.CodeScoreAlreadyEntered, nil), status: http.StatusConflict, code: "score_already_entered", want: entered},
+			{name: "another day", token: adminToken, body: fields + scores, refusal: apperr.New(apperr.CodeWODDayAlreadyEntered, nil), status: http.StatusUnprocessableEntity, code: "wod_day_already_entered", want: entered},
+			{name: "without the permission", token: "some.access.token", body: fields + scores, status: http.StatusNotFound, code: "not_found"},
+		} {
+			got, refusal = nil, tt.refusal
+			rec, body := serveWith(t, handler, tt.token, route.method, route.target, tt.body, io.Discard)
+			answered, _ := body["error"].(map[string]any)
+			code, _ := answered["code"].(string)
+			if rec.Code != tt.status || code != tt.code || !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("%s %s: got %d %v, scores %+v; want %d %q, %+v", route.method, tt.name, rec.Code, body, got, tt.status, tt.code, tt.want)
+			}
+		}
+	}
+}
+
 // TestCreateAdminActivityIdempotencyKey: the Idempotency-Key header reaches
 // the change; one that gave an activity recorded before answers 200 with no
 // challenge; a malformed one is refused, as not_found without the
