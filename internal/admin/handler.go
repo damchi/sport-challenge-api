@@ -204,7 +204,7 @@ func (h *Handler) AddAdminParticipant(ctx context.Context, req api.AddAdminParti
 	if b == nil {
 		b = &api.AdminParticipantAdd{}
 	}
-	out, err := memberCorrection(ctx, h.members.AddParticipant, req.ChallengeId, b.UserId, &api.AdminCorrectionReason{Reason: b.Reason, DryRun: b.DryRun})
+	out, err := targetCorrection(ctx, h.members.AddParticipant, req.ChallengeId, b.UserId, &api.AdminCorrectionReason{Reason: b.Reason, DryRun: b.DryRun})
 	if err != nil {
 		return nil, err
 	}
@@ -214,7 +214,7 @@ func (h *Handler) AddAdminParticipant(ctx context.Context, req api.AddAdminParti
 // ReinstateAdminParticipant cancels an abandon or an exclusion, or previews
 // it with dry_run.
 func (h *Handler) ReinstateAdminParticipant(ctx context.Context, req api.ReinstateAdminParticipantRequestObject) (api.ReinstateAdminParticipantResponseObject, error) {
-	out, err := memberCorrection(ctx, h.members.ReinstateParticipant, req.ChallengeId, req.UserId, req.Body)
+	out, err := targetCorrection(ctx, h.members.ReinstateParticipant, req.ChallengeId, req.UserId, req.Body)
 	if err != nil {
 		return nil, err
 	}
@@ -224,7 +224,7 @@ func (h *Handler) ReinstateAdminParticipant(ctx context.Context, req api.Reinsta
 // ExcludeAdminParticipant excludes any participant, a creator included, or
 // previews it with dry_run.
 func (h *Handler) ExcludeAdminParticipant(ctx context.Context, req api.ExcludeAdminParticipantRequestObject) (api.ExcludeAdminParticipantResponseObject, error) {
-	out, err := memberCorrection(ctx, h.members.ExcludeParticipant, req.ChallengeId, req.UserId, req.Body)
+	out, err := targetCorrection(ctx, h.members.ExcludeParticipant, req.ChallengeId, req.UserId, req.Body)
 	if err != nil {
 		return nil, err
 	}
@@ -234,7 +234,7 @@ func (h *Handler) ExcludeAdminParticipant(ctx context.Context, req api.ExcludeAd
 // AddAdminCreator makes a participant a creator, or previews it with
 // dry_run.
 func (h *Handler) AddAdminCreator(ctx context.Context, req api.AddAdminCreatorRequestObject) (api.AddAdminCreatorResponseObject, error) {
-	out, err := memberCorrection(ctx, h.members.AddCreator, req.ChallengeId, req.UserId, req.Body)
+	out, err := targetCorrection(ctx, h.members.AddCreator, req.ChallengeId, req.UserId, req.Body)
 	if err != nil {
 		return nil, err
 	}
@@ -243,7 +243,7 @@ func (h *Handler) AddAdminCreator(ctx context.Context, req api.AddAdminCreatorRe
 
 // RemoveAdminCreator removes a creator role, or previews it with dry_run.
 func (h *Handler) RemoveAdminCreator(ctx context.Context, req api.RemoveAdminCreatorRequestObject) (api.RemoveAdminCreatorResponseObject, error) {
-	out, err := memberCorrection(ctx, h.members.RemoveCreator, req.ChallengeId, req.UserId, req.Body)
+	out, err := targetCorrection(ctx, h.members.RemoveCreator, req.ChallengeId, req.UserId, req.Body)
 	if err != nil {
 		return nil, err
 	}
@@ -261,7 +261,7 @@ func (h *Handler) SetAdminParticipantDivision(ctx context.Context, req api.SetAd
 	change := func(ctx context.Context, actor auth.Actor, id, userID, reason string, dryRun bool) ([]ChallengePreview, error) {
 		return h.members.SetDivision(ctx, actor, id, userID, string(body.Division), reason, dryRun)
 	}
-	out, err := memberCorrection(ctx, change, req.ChallengeId, req.UserId, &api.AdminCorrectionReason{Reason: body.Reason, DryRun: body.DryRun})
+	out, err := targetCorrection(ctx, change, req.ChallengeId, req.UserId, &api.AdminCorrectionReason{Reason: body.Reason, DryRun: body.DryRun})
 	if err != nil {
 		return nil, err
 	}
@@ -329,21 +329,20 @@ func (h *Handler) UpdateAdminWod(ctx context.Context, req api.UpdateAdminWodRequ
 // DeleteAdminWod deletes a WOD of a challenge and its scores, at any time,
 // or previews it with dry_run.
 func (h *Handler) DeleteAdminWod(ctx context.Context, req api.DeleteAdminWodRequestObject) (api.DeleteAdminWodResponseObject, error) {
-	out, err := memberCorrection(ctx, h.wods.Delete, req.ChallengeId, req.WodId, req.Body)
+	out, err := targetCorrection(ctx, h.wods.Delete, req.ChallengeId, req.WodId, req.Body)
 	if err != nil {
 		return nil, err
 	}
 	return api.DeleteAdminWod200JSONResponse(out), nil
 }
 
-// memberCorrection runs change, one of the methods of memberUpdater (or
-// wodUpdater, userID then being a WOD), on
-// userID in challengeID as the actor of ctx, with the reason and dry_run of
-// body, and gives its previews in their contract form. Without a body, the
-// request is refused as one without its reason, once the permission is
-// checked (Corrections.Run).
-func memberCorrection(ctx context.Context, change func(ctx context.Context, actor auth.Actor, id, userID, reason string, dryRun bool) ([]ChallengePreview, error),
-	challengeID, userID uuid.UUID, body *api.AdminCorrectionReason,
+// targetCorrection runs change, a method of memberUpdater or wodUpdater, on
+// targetID (a member or a WOD) in challengeID as the actor of ctx, with the
+// reason and dry_run of body, and gives its previews in their contract form.
+// Without a body, the request is refused as one without its reason, once the
+// permission is checked (Corrections.Run).
+func targetCorrection(ctx context.Context, change func(ctx context.Context, actor auth.Actor, id, targetID, reason string, dryRun bool) ([]ChallengePreview, error),
+	challengeID, targetID uuid.UUID, body *api.AdminCorrectionReason,
 ) (api.AdminCorrection, error) {
 	actor, ok := auth.ActorFrom(ctx)
 	if !ok {
@@ -351,7 +350,7 @@ func memberCorrection(ctx context.Context, change func(ctx context.Context, acto
 	}
 	body = reasonBody(body)
 	dryRun := isDryRun(body.DryRun)
-	previews, err := change(ctx, actor, challengeID.String(), userID.String(), body.Reason, dryRun)
+	previews, err := change(ctx, actor, challengeID.String(), targetID.String(), body.Reason, dryRun)
 	if err != nil {
 		return api.AdminCorrection{}, err
 	}
