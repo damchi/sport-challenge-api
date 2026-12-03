@@ -139,8 +139,7 @@ func (s *Service) AdminDelete(ctx context.Context, actor auth.Actor, id string) 
 				return AdminChange{}, fmt.Errorf("read scores: %w", err)
 			}
 			err = s.repo.Delete(ctx, current.UserID, id, s.clock.Now(), func(ctx context.Context, _ Activity) error {
-				// No score is left to judge.
-				return s.wods.RecordScores(ctx, id, current.UserID, nil, nil)
+				return s.wods.DeleteScores(ctx, id)
 			})
 			if err != nil {
 				return AdminChange{}, storageError(err)

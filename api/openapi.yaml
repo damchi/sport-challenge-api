@@ -1729,7 +1729,8 @@ paths:
         (`activity_overlap`) when it would overlap another activity of the
         user. `scores` replaces the WOD scores it carries, judged with the new
         sport and `started_at` as at the creation: left out or empty, they are
-        removed.
+        removed. Those of a deleted challenge, which the lists leave out, stay
+        as they are and come back with it if it is restored.
       tags: [activities]
       requestBody:
         required: true
@@ -6077,7 +6078,7 @@ components:
           description: |
             WOD scores the activity carries, one per part (a part sent twice
             is refused, `validation_failed`); `crossfit` only. On a change,
-            leaving it out removes them. 100 is a technical bound.
+            leaving it out removes them (see `updateActivity`). 100 is a technical bound.
           items:
             $ref: "#/components/schemas/ScoreCreate"
     ScoreCreate:

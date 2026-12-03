@@ -67,11 +67,13 @@ type Challenges interface {
 	AllActivitiesScope(ctx context.Context, actor auth.Actor, challengeID string) (Participation, map[string]Participation, error)
 }
 
-// WODs replaces the scores of an activity with scores, possibly none, in the
-// transaction of ctx, judge getting their parts, nil when not found (module
-// wod, RecordScores).
+// WODs writes the scores of an activity in the transaction of ctx (module
+// wod). RecordScores replaces them with scores, possibly none, those of a
+// deleted challenge kept, judge getting their parts, nil when not found;
+// DeleteScores deletes them all, with the activity.
 type WODs interface {
 	RecordScores(ctx context.Context, activityID, userID string, scores []Score, judge func(targets []*ScoreTarget) error) error
+	DeleteScores(ctx context.Context, activityID string) error
 }
 
 // Service holds the use cases of the activities.
@@ -250,8 +252,7 @@ func (s *Service) Delete(ctx context.Context, actorID, id string) error {
 		if _, err := s.changeable(ctx, actorID, current); err != nil {
 			return err
 		}
-		// No score is left to judge.
-		return s.wods.RecordScores(ctx, current.ID, actorID, nil, nil)
+		return s.wods.DeleteScores(ctx, current.ID)
 	})
 	if err != nil {
 		return storageError(err)
