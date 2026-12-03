@@ -695,6 +695,76 @@ func TestGetWodPartLeaderboard(t *testing.T) {
 	}
 }
 
+// TestGetWodPartLeaderboardUnscored: each ranking of a part gives its
+// participants without a score, to every reader, whole whatever the limit, by
+// display name, case ignored (README §2.3); nobody once the week is locked;
+// never in the leaderboard of the challenge.
+func TestGetWodPartLeaderboardUnscored(t *testing.T) {
+	const lockedWODID, lockedPartID = "55555555-5555-4555-8555-555555555551", "55555555-5555-4555-8555-555555555552"
+	const wodID, partID = "55555555-5555-4555-8555-555555555553", "55555555-5555-4555-8555-555555555554"
+	const carl = "44444444-4444-4444-8444-444444444442"
+	svc := wodService(t)
+	repo, challenges := svc.repo.(*fakeRepo), svc.challenges.(*fakeChallenges)
+	// Week 1 is locked; in week 2, ann has a score, bob (women), gone (no
+	// division) and carl (men) none, the one who left is not listed.
+	repo.workouts[0].ID, repo.workouts[0].Parts[0].ID = lockedWODID, lockedPartID
+	repo.workouts[1].ID, repo.workouts[1].Parts[0].ID = wodID, partID
+	repo.settings = map[string]PartSettings{lockedPartID: {ScoreType: scoring.ScoreTime}, partID: {ScoreType: scoring.ScoreReps}}
+	svc.profiles = fakeProfiles{names: map[string]Name{
+		ann: annName, bob: bobName,
+		gone: {FirstName: pseudo("alice"), LastName: pseudo("Zed")},
+		carl: {Pseudo: pseudo("carl"), FirstName: pseudo("Aaron")}, // the pseudo first
+	}}
+	base := "/api/v1/challenges/" + challengeID + "/wods/" + wodID + "/parts/" + partID + "/leaderboard"
+	unscored := func(ranking map[string]any) []string {
+		t.Helper()
+		users, ok := ranking["unscored"].([]any)
+		if !ok {
+			t.Fatalf("ranking %v, want unscored", ranking)
+		}
+		ids := make([]string, len(users))
+		for index, user := range users {
+			ids[index] = user.(map[string]any)["id"].(string)
+		}
+		return ids
+	}
+	want := map[string][]string{"men": {carl}, "women": {bob}, "scratch": {gone, bob, carl}}
+
+	for _, sees := range []bool{true, false} {
+		challenges.c.ReadsActivities = sees
+		rec, body := get(t, svc, base, true)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("reads activities %v: status %d (%s), want 200", sees, rec.Code, rec.Body)
+		}
+		for _, category := range body["categories"].([]any) {
+			ranking := category.(map[string]any)
+			if got := unscored(ranking); !slices.Equal(got, want[ranking["division"].(string)]) {
+				t.Errorf("reads activities %v, %s: unscored %v, want %v", sees, ranking["division"], got, want[ranking["division"].(string)])
+			}
+		}
+	}
+	_, page := get(t, svc, base+"?division=scratch&limit=1", true)
+	if got := unscored(page["categories"].([]any)[0].(map[string]any)); !slices.Equal(got, want["scratch"]) {
+		t.Errorf("limit 1: unscored %v, want all of %v", got, want["scratch"])
+	}
+
+	locked := "/api/v1/challenges/" + challengeID + "/wods/" + lockedWODID + "/parts/" + lockedPartID + "/leaderboard"
+	_, body := get(t, svc, locked, true)
+	for _, category := range body["categories"].([]any) {
+		if got := unscored(category.(map[string]any)); len(got) != 0 {
+			t.Errorf("locked week: unscored %v, want nobody", got)
+		}
+	}
+	for _, query := range []string{"", "?category=wod&week=2"} {
+		_, body = get(t, svc, "/api/v1/challenges/"+challengeID+"/leaderboard"+query, true)
+		for _, category := range body["categories"].([]any) {
+			if _, ok := category.(map[string]any)["unscored"]; ok {
+				t.Errorf("leaderboard %q: %v, want no unscored", query, category)
+			}
+		}
+	}
+}
+
 // TestToEntryScore: each value of a score goes to its own field.
 func TestToEntryScore(t *testing.T) {
 	timeSeconds, rounds, reps, calories, load, meters := 1, 2, 3, 4, 5.5, 6.5
@@ -739,6 +809,9 @@ func TestGetFrozenWodPartLeaderboard(t *testing.T) {
 		}
 		ranking := body["categories"].([]any)[0].(map[string]any)
 		checkScores(t, ranking, sees)
+		if users, ok := ranking["unscored"].([]any); !ok || len(users) != 0 {
+			t.Errorf("unscored %v, want nobody once frozen", ranking["unscored"])
+		}
 		if score, _ := ranking["me"].(map[string]any)["score"].(map[string]any); sees && (score["load"] != 70.0 || score["rx"] != true || score["time_seconds"] != nil) {
 			t.Errorf("my score %v, want 70 kg, Rx", score)
 		}

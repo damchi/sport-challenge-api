@@ -172,6 +172,16 @@ type CategoryPage struct {
 	Entries     []Ranked
 	Me          *Ranked
 	Next        *Position
+	// Unscored is, in a ranking of a part of a WOD only (PartPage), the
+	// participants without a score in the part, whole, by display name;
+	// nil in the other rankings.
+	Unscored []Named
+}
+
+// Named is a participant with their public name.
+type Named struct {
+	UserID string
+	Name   Name
 }
 
 // Breakdown is where the points of a participant come from in the points

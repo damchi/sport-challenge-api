@@ -5,6 +5,7 @@ import (
 	"context"
 	"math"
 	"slices"
+	"strings"
 
 	"github.com/damchi/sport-challenge-api/internal/platform/apperr"
 	"github.com/damchi/sport-challenge-api/internal/platform/auth"
@@ -75,6 +76,8 @@ func (s *Service) PartPage(ctx context.Context, actor auth.Actor, id, wodID, par
 				if page.Categories[i], err = paginate(byDivision[d], actor.ID, req.Limit, req.After); err != nil {
 					return Page{}, err
 				}
+				// Every week is locked: no score can be entered any more.
+				page.Categories[i].Unscored = []Named{}
 			}
 			return page, nil
 		}
@@ -83,10 +86,12 @@ func (s *Service) PartPage(ctx context.Context, actor auth.Actor, id, wodID, par
 	if err != nil {
 		return Page{}, err
 	}
-	rankings, scores, ok := scoring.WOD{Workouts: live.workouts}.Part(live.window, live.participants, wodID, partID)
+	wod := scoring.WOD{Workouts: live.workouts}
+	rankings, scores, ok := wod.Part(live.window, live.participants, wodID, partID)
 	if !ok {
 		return Page{}, apperr.New(apperr.CodeNotFound, nil)
 	}
+	unscored := wod.Unscored(live.window, live.participants, wodID, partID)
 	byDivision := map[string][]scoring.PartLine{scoring.DivisionMen: rankings.Men, scoring.DivisionWomen: rankings.Women, scoring.RankingScratch: rankings.Scratch}
 	page := Page{ComputedAt: live.window.Now, Categories: make([]CategoryPage, len(divisions))}
 	for i, d := range divisions {
@@ -100,8 +105,38 @@ func (s *Service) PartPage(ctx context.Context, actor auth.Actor, id, wodID, par
 		if page.Categories[i], err = paginate(cat, actor.ID, req.Limit, req.After); err != nil {
 			return Page{}, err
 		}
+		page.Categories[i].Unscored = byName(unscored[d], live.names)
 	}
 	return page, nil
+}
+
+// byName gives each participant of userIDs with their name, sorted by
+// display name, the pseudo, else the first and last names (README §2.3),
+// case ignored, then by ID for a stable order.
+func byName(userIDs []string, names map[string]Name) []Named {
+	out := make([]Named, len(userIDs))
+	for index, userID := range userIDs {
+		out[index] = Named{UserID: userID, Name: names[userID]}
+	}
+	slices.SortFunc(out, func(first, second Named) int {
+		return cmp.Or(strings.Compare(first.Name.sortKey(), second.Name.sortKey()), strings.Compare(first.UserID, second.UserID))
+	})
+	return out
+}
+
+// sortKey is the display name of n, in lower case: the pseudo, else the
+// first and last names.
+func (n Name) sortKey() string {
+	if n.Pseudo != nil && *n.Pseudo != "" {
+		return strings.ToLower(*n.Pseudo)
+	}
+	var parts []string
+	for _, part := range []*string{n.FirstName, n.LastName} {
+		if part != nil && *part != "" {
+			parts = append(parts, *part)
+		}
+	}
+	return strings.ToLower(strings.Join(parts, " "))
 }
 
 // entered gives score as it was entered in a part with settings p: a 0 is a
