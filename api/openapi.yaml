@@ -5273,7 +5273,7 @@ components:
             $ref: "#/components/schemas/ChallengeWeek"
     ChallengeWeek:
       type: object
-      required: [number, starts_at, ends_at]
+      required: [number, starts_at, ends_at, locks_at]
       additionalProperties: false
       properties:
         number:
@@ -5286,6 +5286,15 @@ components:
           type: string
           format: date-time
           description: Excluded, the start of the next week (or the end of the challenge).
+        locks_at:
+          type: string
+          format: date-time
+          description: |
+            7 am, local time, the first day of the next week (for the last
+            week, the first day after the challenge; README §2.3, §2.5): from
+            then on, the activities of the week, WOD scores included, can no
+            longer be added, changed or deleted, except by an admin
+            correction. The same instant as `AdminChallengeWeek.locks_at`.
     ChallengeUpdate:
       type: object
       additionalProperties: false

@@ -348,7 +348,7 @@ func toDetail(d Detail) (api.ChallengeDetail, error) {
 		Weeks:                make([]api.ChallengeWeek, len(d.Weeks)),
 	}
 	for i, w := range d.Weeks {
-		out.Weeks[i] = api.ChallengeWeek{Number: w.Number, StartsAt: w.StartsAt.UTC(), EndsAt: w.EndsAt.UTC()}
+		out.Weeks[i] = api.ChallengeWeek{Number: w.Number, StartsAt: w.StartsAt.UTC(), EndsAt: w.EndsAt.UTC(), LocksAt: w.LocksAt.UTC()}
 	}
 	if d.Participant != "" {
 		status := api.ChallengeDetailMyStatus(d.Participant)

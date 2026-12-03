@@ -1013,28 +1013,30 @@ func TestServiceGetWeeks(t *testing.T) {
 		{
 			name: "4 full weeks in winter", start: utc(1, 5, 5), end: utc(2, 2, 5),
 			want: []Week{
-				{Number: 1, StartsAt: utc(1, 5, 5), EndsAt: utc(1, 12, 5)},
-				{Number: 2, StartsAt: utc(1, 12, 5), EndsAt: utc(1, 19, 5)},
-				{Number: 3, StartsAt: utc(1, 19, 5), EndsAt: utc(1, 26, 5)},
-				{Number: 4, StartsAt: utc(1, 26, 5), EndsAt: utc(2, 2, 5)},
+				{Number: 1, StartsAt: utc(1, 5, 5), EndsAt: utc(1, 12, 5), LocksAt: utc(1, 12, 12)},
+				{Number: 2, StartsAt: utc(1, 12, 5), EndsAt: utc(1, 19, 5), LocksAt: utc(1, 19, 12)},
+				{Number: 3, StartsAt: utc(1, 19, 5), EndsAt: utc(1, 26, 5), LocksAt: utc(1, 26, 12)},
+				{Number: 4, StartsAt: utc(1, 26, 5), EndsAt: utc(2, 2, 5), LocksAt: utc(2, 2, 12)},
 			},
 		},
 		{
 			name: "short last week", start: utc(1, 5, 5), end: utc(1, 22, 5),
 			want: []Week{
-				{Number: 1, StartsAt: utc(1, 5, 5), EndsAt: utc(1, 12, 5)},
-				{Number: 2, StartsAt: utc(1, 12, 5), EndsAt: utc(1, 19, 5)},
-				{Number: 3, StartsAt: utc(1, 19, 5), EndsAt: utc(1, 22, 5)},
+				{Number: 1, StartsAt: utc(1, 5, 5), EndsAt: utc(1, 12, 5), LocksAt: utc(1, 12, 12)},
+				{Number: 2, StartsAt: utc(1, 12, 5), EndsAt: utc(1, 19, 5), LocksAt: utc(1, 19, 12)},
+				// The last week locks the day after the challenge, a Thursday.
+				{Number: 3, StartsAt: utc(1, 19, 5), EndsAt: utc(1, 22, 5), LocksAt: utc(1, 22, 12)},
 			},
 		},
 		{
 			// Clocks go forward on 2026-03-08: week 1 lasts 167 hours, the
-			// next ones start at local midnight, 04:00 UTC.
+			// next ones start at local midnight, 04:00 UTC; all lock at 7 am
+			// EDT, 11:00 UTC.
 			name: "time change during week 1", start: utc(3, 2, 5), end: utc(3, 23, 4),
 			want: []Week{
-				{Number: 1, StartsAt: utc(3, 2, 5), EndsAt: utc(3, 9, 4)},
-				{Number: 2, StartsAt: utc(3, 9, 4), EndsAt: utc(3, 16, 4)},
-				{Number: 3, StartsAt: utc(3, 16, 4), EndsAt: utc(3, 23, 4)},
+				{Number: 1, StartsAt: utc(3, 2, 5), EndsAt: utc(3, 9, 4), LocksAt: utc(3, 9, 11)},
+				{Number: 2, StartsAt: utc(3, 9, 4), EndsAt: utc(3, 16, 4), LocksAt: utc(3, 16, 11)},
+				{Number: 3, StartsAt: utc(3, 16, 4), EndsAt: utc(3, 23, 4), LocksAt: utc(3, 23, 11)},
 			},
 		},
 	}
