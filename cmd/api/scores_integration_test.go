@@ -548,8 +548,14 @@ func TestAdminCorrectsScores(t *testing.T) {
 	actor := auth.Actor{ID: harness.newUser("admin"), Admin: true}
 	// Week 1 locked on 2026-06-08; now is 2026-06-11.
 	for _, entry := range []activity.Draft{draft(2, 6, timed(parts[0], &seconds), timed(deleted[0], &seconds)), draft(3, 6, activity.Score{PartID: nextPart, Reps: &reps})} {
-		if _, err := corrections.Record(t.Context(), actor, harness.user, nil, entry, "Oubli du participant", false); err != nil {
+		key := entry.StartedAt.String()
+		if _, err := corrections.Record(t.Context(), actor, harness.user, &key, entry, "Oubli du participant", false); err != nil {
 			t.Fatal(err)
+		}
+		// Sent again with its key, whatever the scores: nothing is written.
+		entry.Scores = []activity.Score{timed(parts[0], &faster)}
+		if previews, err := corrections.Record(t.Context(), actor, harness.user, &key, entry, "Oubli du participant", false); err != nil || len(previews) != 0 {
+			t.Errorf("sent again: Record() = %d challenges judged again, %v, want none", len(previews), err)
 		}
 	}
 	var corrected string
@@ -593,9 +599,10 @@ func TestAdminCorrectsScores(t *testing.T) {
 		name   string
 		leftAt time.Time
 		want   apperr.Code
+		added  apperr.Code // the same part on an activity added: judged, then entered before
 	}{
-		{"left after the lock", toronto(t, 2026, 6, 9, 12), ""},
-		{"left before the lock", toronto(t, 2026, 6, 5, 12), apperr.CodeWODPartUnavailable},
+		{"left after the lock", toronto(t, 2026, 6, 9, 12), "", apperr.CodeScoreAlreadyEntered},
+		{"left before the lock", toronto(t, 2026, 6, 5, 12), apperr.CodeWODPartUnavailable, apperr.CodeWODPartUnavailable},
 	} {
 		exec("UPDATE participants SET status = 'abandoned', abandoned_at = $2 WHERE challenge_id = "+challengeOfPart, parts[0], tt.leftAt)
 		_, err := corrections.Update(t.Context(), actor, corrected, draft(2, 6, timed(parts[0], &faster)), "Score mal saisi", false)
@@ -606,6 +613,9 @@ func TestAdminCorrectsScores(t *testing.T) {
 		var entered int
 		if err := harness.pool.QueryRow(t.Context(), "SELECT count(*) FROM wod_scores WHERE wod_part_id = $1 AND time_seconds = $2", parts[0], faster).Scan(&entered); err != nil || entered != 1 {
 			t.Errorf("%s: %d scores stored, %v, want 1", tt.name, entered, err)
+		}
+		if _, err := corrections.Record(t.Context(), actor, harness.user, nil, draft(4, 6, timed(parts[0], &faster)), "Oubli du participant", false); !errors.Is(err, apperr.New(tt.added, nil)) {
+			t.Errorf("%s: Record() = %v, want %q", tt.name, err, tt.added)
 		}
 	}
 }
