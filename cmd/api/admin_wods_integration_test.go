@@ -180,23 +180,25 @@ func TestAdminChangesAScoredWOD(t *testing.T) {
 	adminActor, pounds := auth.Actor{ID: fixture.newUser("admin"), Admin: true}, "lbs"
 	for _, tt := range []struct {
 		name, reason string
+		actor        auth.Actor
 		timeCap      int
 		dryRun       bool
 		want         apperr.Code
 		stored       string // time cap, unit, grams, journal lines: all, the change, those without effect
 	}{
-		{"without a reason", "", 900, false, apperr.CodeValidationFailed, "600 kg 100000 0 0 0"},
-		{"a cap below a time", "Mauvais time cap", 299, false, apperr.CodeWODPartScored, "600 kg 100000 0 0 0"},
-		{"a preview without a reason", "", 900, true, "", "600 kg 100000 0 0 0"},
-		{"the change", "Mauvais time cap", 900, false, "", "900 lbs 100000 1 1 0"},
-		{"the same again, without effect", "Mauvais time cap", 900, false, "", "900 lbs 100000 2 1 1"},
+		{"its creator, not an admin", "Mauvais time cap", auth.Actor{ID: fixture.user}, 900, false, apperr.CodeNotFound, "600 kg 100000 0 0 0"},
+		{"without a reason", "", adminActor, 900, false, apperr.CodeValidationFailed, "600 kg 100000 0 0 0"},
+		{"a cap below a time", "Mauvais time cap", adminActor, 299, false, apperr.CodeWODPartScored, "600 kg 100000 0 0 0"},
+		{"a preview without a reason", "", adminActor, 900, true, "", "600 kg 100000 0 0 0"},
+		{"the change", "Mauvais time cap", adminActor, 900, false, "", "900 lbs 100000 1 1 0"},
+		{"the same again, without effect", "Mauvais time cap", adminActor, 900, false, "", "900 lbs 100000 2 1 1"},
 	} {
 		draft := wod.Draft{Day: "2026-06-02", Description: "Fran", Parts: []wod.PartDraft{
 			{ID: parts[0], Description: "21-15-9", ScoreType: "time", TimeCapSeconds: &tt.timeCap}, {ID: parts[1], Description: "Squat", ScoreType: "load", LoadUnit: &pounds},
 		}}
 		_, frozenAt := load()
 		fixture.clock.Advance(time.Hour)
-		previews, err := svc.wodCorrections.Update(t.Context(), adminActor, id, wodID, draft, tt.reason, tt.dryRun)
+		previews, err := svc.wodCorrections.Update(t.Context(), tt.actor, id, wodID, draft, tt.reason, tt.dryRun)
 		refusal, _ := errors.AsType[*apperr.Error](err)
 		if tt.want == "" && (err != nil || len(previews) != 1 || previews[0].Results != admin.ResultsRefrozen || len(previews[0].Points) != 0) || tt.want != "" && (refusal == nil || refusal.Code != tt.want) {
 			t.Fatalf("%s: Update() = %+v, %v, want %q", tt.name, previews, err, tt.want)
