@@ -9,6 +9,7 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
+	"github.com/damchi/sport-challenge-api/internal/challenge"
 	"github.com/damchi/sport-challenge-api/internal/platform/db"
 	"github.com/damchi/sport-challenge-api/internal/scoring"
 )
@@ -117,6 +118,23 @@ func (r *Repository) List(ctx context.Context, challengeID, before string) ([]WO
 		})
 	}
 	return wods, nil
+}
+
+// Sessions returns the starts of the activities, not deleted, that carry a
+// score of a WOD of challenge challengeID, each once per WOD with its day, in
+// the transaction ctx carries, if any.
+func (r *Repository) Sessions(ctx context.Context, challengeID string) ([]challenge.WODSession, error) {
+	var sessions []challenge.WODSession
+	err := db.Conn(ctx, r.db).Raw(`SELECT DISTINCT to_char(w.day, 'YYYY-MM-DD') AS day, a.started_at
+		FROM wods w
+		JOIN wod_parts p ON p.wod_id = w.id
+		JOIN wod_scores s ON s.wod_part_id = p.id
+		JOIN activities a ON a.id = s.activity_id AND a.deleted_at IS NULL
+		WHERE w.challenge_id = ?`, challengeID).Scan(&sessions).Error
+	if err != nil {
+		return nil, fmt.Errorf("read wod sessions: %w", err)
+	}
+	return sessions, nil
 }
 
 // Delete deletes WOD id of challenge challengeID, and its parts, if authorize

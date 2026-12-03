@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/damchi/sport-challenge-api/internal/platform/apperr"
+	"github.com/damchi/sport-challenge-api/internal/scoring"
 )
 
 func TestRoleOf(t *testing.T) {
@@ -864,6 +865,42 @@ func TestAdminNoCreatorRefusal(t *testing.T) {
 			}
 			if !errors.Is(err, apperr.New(tt.want, nil)) {
 				t.Fatalf("AdminNoCreatorRefusal(%s, %d) = %v, want %s", tt.status, tt.creators, err, tt.want)
+			}
+		})
+	}
+}
+
+// A scored WOD and its sessions stay in one week of the challenge, here of
+// Thursday to Wednesday in Toronto (README §2.12).
+func TestAdminSessionsRefusal(t *testing.T) {
+	toronto, err := time.LoadLocation("America/Toronto")
+	if err != nil {
+		t.Fatal(err)
+	}
+	window := scoring.Window{Start: scoring.StartOfDay(2026, 2, 5, toronto), End: scoring.StartOfDay(2026, 4, 2, toronto), Location: toronto}
+	for _, tt := range []struct {
+		name, day, startedAt string
+		refused              bool
+	}{
+		{name: "the day of the wod", day: "2026-02-10", startedAt: "2026-02-10T17:00:00Z"},
+		{name: "the first instant of the challenge", day: "2026-02-05", startedAt: "2026-02-05T05:00:00Z"},
+		{name: "the session before the day of the wod, same week", day: "2026-02-10", startedAt: "2026-02-06T17:00:00Z"},
+		{name: "the last second of the week", day: "2026-02-05", startedAt: "2026-02-12T04:59:59Z"},
+		{name: "the first instant of the next week", day: "2026-02-05", startedAt: "2026-02-12T05:00:00Z", refused: true},
+		{name: "the week before", day: "2026-02-12", startedAt: "2026-02-12T04:59:59Z", refused: true},
+		{name: "before the challenge", day: "2026-02-05", startedAt: "2026-02-05T04:59:59Z", refused: true},
+		{name: "after the challenge", day: "2026-04-01", startedAt: "2026-04-02T04:00:00Z", refused: true},
+		{name: "the last second of the week of the time change", day: "2026-03-05", startedAt: "2026-03-12T03:59:59Z"},
+		{name: "the first instant of the week after the time change", day: "2026-03-05", startedAt: "2026-03-12T04:00:00Z", refused: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			startedAt, err := time.Parse(time.RFC3339, tt.startedAt)
+			if err != nil {
+				t.Fatal(err)
+			}
+			err = AdminSessionsRefusal(window, []WODSession{{Day: "2026-02-06", StartedAt: window.Start}, {Day: tt.day, StartedAt: startedAt}})
+			if refused := errors.Is(err, apperr.New(apperr.CodeWODSessionSeparated, nil)); refused != tt.refused || (err != nil) != tt.refused {
+				t.Errorf("AdminSessionsRefusal() = %v, want refused %v", err, tt.refused)
 			}
 		})
 	}

@@ -77,10 +77,12 @@ type Standings interface {
 	Results(ctx context.Context, actorID string, challenges []Challenge) (map[string][]Ranking, error)
 }
 
-// WODs gives the local days (YYYY-MM-DD) of the WODs of a challenge, read in
-// the transaction ctx carries (module wod).
+// WODs gives the local days (YYYY-MM-DD) of the WODs of a challenge and the
+// sessions that carry their scores, read in the transaction ctx carries
+// (module wod).
 type WODs interface {
 	Days(ctx context.Context, challengeID string) ([]string, error)
+	Sessions(ctx context.Context, challengeID string) ([]WODSession, error)
 }
 
 // Service holds the use cases of the challenges.
