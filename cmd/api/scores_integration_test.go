@@ -82,6 +82,35 @@ func TestRecordScores(t *testing.T) {
 	}
 }
 
+// recordTogether runs first and second, two records of r.user, at the same
+// time: the lock of the activities of the user (activity, lockActivities) is
+// held until both wait for it, so that neither ends before the other starts.
+// It gives their errors, in any order.
+func (r recording) recordTogether(first, second func() error) []error {
+	r.t.Helper()
+	hold, err := r.pool.Begin(r.t.Context())
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	defer func() { _ = hold.Rollback(context.Background()) }()
+	if _, err := hold.Exec(r.t.Context(), "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", "activities:"+r.user); err != nil {
+		r.t.Fatal(err)
+	}
+	ended := make(chan error, 2)
+	go func() { ended <- first() }()
+	go func() { ended <- second() }()
+	for deadline, waiting := time.Now().Add(10*time.Second), 0; waiting < 2; time.Sleep(10 * time.Millisecond) {
+		if err := r.pool.QueryRow(r.t.Context(), `SELECT count(*) FROM pg_stat_activity
+			WHERE datname = current_database() AND wait_event = 'advisory'`).Scan(&waiting); err != nil || time.Now().After(deadline) {
+			r.t.Fatalf("%d of 2 records wait for the lock after 10 s at most, %v", waiting, err)
+		}
+	}
+	if err := hold.Commit(r.t.Context()); err != nil {
+		r.t.Fatal(err)
+	}
+	return []error{<-ended, <-ended}
+}
+
 // A WOD is entered once per participant, all its parts on one activity
 // (README §2.5, Q3), even by two records at the same time.
 func TestOneWODOneActivity(t *testing.T) {
@@ -119,34 +148,15 @@ func TestOneWODOneActivity(t *testing.T) {
 		t.Errorf("once the scores of the first activity are deleted: %v", err)
 	}
 
-	// Two records of a WOD at the same time, held at the lock of the
-	// activities of the user until both wait for it: one passes, the other
-	// is refused.
+	// Two records of a WOD at the same time: one passes, the other is refused.
 	other := r.crossFit([3]int{2026, 6, 1}, 3, "active", "2026-06-10") // its WOD on 2026-06-10
-	hold, err := r.pool.Begin(t.Context())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = hold.Rollback(context.Background()) }()
-	if _, err := hold.Exec(t.Context(), "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", "activities:"+r.user); err != nil {
-		t.Fatal(err)
-	}
-	errs := make(chan error, 2)
-	go func() {
+	got := r.recordTogether(func() error {
 		_, err := record(r.user, 8, 8, activity.Score{PartID: other[0], TimeSeconds: &seconds})
-		errs <- err
-	}()
-	go func() { _, err := record(r.user, 9, 8, activity.Score{PartID: other[1], Load: &kg}); errs <- err }()
-	for deadline, waiting := time.Now().Add(10*time.Second), 0; waiting < 2; time.Sleep(10 * time.Millisecond) {
-		if err := r.pool.QueryRow(t.Context(), `SELECT count(*) FROM pg_stat_activity
-			WHERE datname = current_database() AND wait_event = 'advisory'`).Scan(&waiting); err != nil || time.Now().After(deadline) {
-			t.Fatalf("%d records wait for the lock, %v", waiting, err)
-		}
-	}
-	if err := hold.Commit(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	got := []error{<-errs, <-errs}
+		return err
+	}, func() error {
+		_, err := record(r.user, 9, 8, activity.Score{PartID: other[1], Load: &kg})
+		return err
+	})
 	passed := slices.IndexFunc(got, func(err error) bool { return err == nil })
 	if passed < 0 || !errors.As(got[1-passed], &appErr) || appErr.Code != apperr.CodeWODAlreadyEntered {
 		t.Errorf("two records at the same time = %v, want one passed and one wod_already_entered", got)
@@ -346,11 +356,15 @@ func TestOneWODADay(t *testing.T) {
 	if _, err := harness.activities.Update(t.Context(), harness.user, moved.ID, draft(9, 7)); err != nil {
 		t.Fatal(err)
 	}
-	errs := make(chan error, 2)
-	go func() { _, err := record(draft(10, 6, grace)); errs <- err }()
-	go func() { _, err := record(draft(10, 8, activity.Score{PartID: third, Reps: &reps})); errs <- err }()
-	if one, two := <-errs, <-errs; (one == nil) == (two == nil) || !refused(errors.Join(one, two)) {
-		t.Errorf("two records at the same time: %v and %v, want one passed and one wod_day_already_entered", one, two)
+	got := harness.recordTogether(func() error {
+		_, err := record(draft(10, 6, grace))
+		return err
+	}, func() error {
+		_, err := record(draft(10, 8, activity.Score{PartID: third, Reps: &reps}))
+		return err
+	})
+	if (got[0] == nil) == (got[1] == nil) || !refused(errors.Join(got...)) {
+		t.Errorf("two records at the same time: %v, want one passed and one wod_day_already_entered", got)
 	}
 }
 
