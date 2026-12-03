@@ -89,6 +89,7 @@ type accountUpdater interface {
 // wodUpdater changes the WODs of a challenge as an admin (WODCorrections).
 type wodUpdater interface {
 	Create(ctx context.Context, actor auth.Actor, id string, draft wod.Draft, reason string, dryRun bool) ([]ChallengePreview, error)
+	Update(ctx context.Context, actor auth.Actor, id, wodID string, draft wod.Draft, reason string, dryRun bool) ([]ChallengePreview, error)
 	Delete(ctx context.Context, actor auth.Actor, id, wodID, reason string, dryRun bool) ([]ChallengePreview, error)
 }
 
@@ -290,6 +291,38 @@ func (h *Handler) CreateAdminWod(ctx context.Context, req api.CreateAdminWodRequ
 		return nil, err
 	}
 	return api.CreateAdminWod200JSONResponse(out), nil
+}
+
+// UpdateAdminWod replaces a WOD of a challenge, its parts found by their ids,
+// at any time, or previews it with dry_run.
+func (h *Handler) UpdateAdminWod(ctx context.Context, req api.UpdateAdminWodRequestObject) (api.UpdateAdminWodResponseObject, error) {
+	actor, ok := auth.ActorFrom(ctx)
+	if !ok {
+		return nil, apperr.New(apperr.CodeUnauthenticated, nil)
+	}
+	// Without a body: as CreateAdminWod.
+	body := req.Body
+	if body == nil {
+		body = &api.AdminWODUpdate{}
+	}
+	draft := wod.DraftOf(api.WODCreate{Day: body.Day, Title: body.Title, Description: body.Description})
+	for _, part := range body.Parts {
+		changed := wod.PartDraft{Description: part.Description, ScoreType: string(part.ScoreType), TimeCapSeconds: part.TimeCapSeconds, LoadUnit: (*string)(part.LoadUnit)}
+		if part.Id != nil {
+			changed.ID = part.Id.String()
+		}
+		draft.Parts = append(draft.Parts, changed)
+	}
+	dryRun := isDryRun(body.DryRun)
+	previews, err := h.wods.Update(ctx, actor, req.ChallengeId.String(), req.WodId.String(), draft, body.Reason, dryRun)
+	if err != nil {
+		return nil, err
+	}
+	out, err := toCorrection(previews, dryRun)
+	if err != nil {
+		return nil, err
+	}
+	return api.UpdateAdminWod200JSONResponse(out), nil
 }
 
 // DeleteAdminWod deletes a WOD of a challenge and its scores, at any time,
