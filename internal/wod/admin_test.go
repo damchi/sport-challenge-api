@@ -1,6 +1,7 @@
 package wod
 
 import (
+	"fmt"
 	"reflect"
 	"testing"
 	"time"
@@ -18,6 +19,9 @@ func TestAdminUpdateChangedFields(t *testing.T) {
 	crossFit := challenge.Challenge{ID: "c1", ReferenceSport: "crossfit", Timezone: "America/Toronto", StartsAt: week.Start, EndsAt: week.End}
 	stored := newWOD("c1", "creator", valid())
 	stored.ID = "w1"
+	for index := range stored.Parts { // the ids fakeRepository gives
+		stored.Parts[index].ID = fmt.Sprintf("c81e728d-9d4c-4f63-ae5b-0c0b6b9b6c0%d", index)
+	}
 	repo := fakeRepository{day: stored.Day, wods: func() []WOD { return []WOD{stored} }}
 	svc := NewService(fakeChallenges{c: crossFit}, repo, clock.NewFake(week.Now))
 	part := func(unit string) []map[string]any {

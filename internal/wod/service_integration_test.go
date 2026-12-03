@@ -565,6 +565,54 @@ func TestAdminUpdate(t *testing.T) {
 	}
 }
 
+// An admin removes, swaps, adds and retypes the parts of a scored WOD: the
+// scores follow their part, those of a part removed or retyped go, never
+// their activities.
+func TestAdminUpdateParts(t *testing.T) {
+	svc, pool, users, ids := setup(t, "crossfit", "crossfit")
+	timed := func(id, description string) PartDraft {
+		return PartDraft{ID: id, Description: description, ScoreType: "time"}
+	}
+	draft := valid()
+	draft.Day, draft.Parts = "2026-03-04", []PartDraft{timed("", "A"), timed("", "B"), timed("", "C")}
+	stored, err := svc.Create(t.Context(), users["creator"], ids[0], draft)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, third := stored.Parts[0].ID, stored.Parts[2].ID
+	for _, part := range stored.Parts {
+		score(t, pool, users["participant"], part.ID)
+	}
+	retyped := timed(first, "A")
+	retyped.ScoreType = "reps"
+	for _, tt := range []struct {
+		name  string
+		parts []PartDraft
+		want  string // the descriptions in order, with their scores, then the activities
+	}{
+		{"B removed, A and C swapped, D added", []PartDraft{timed(third, "C"), timed(first, "A"), timed("", "D")}, "C1 A1 D0 3"},
+		{"the type of A changed, D removed", []PartDraft{timed(third, "C"), retyped}, "C1 A0 3"},
+	} {
+		draft.Parts = tt.parts
+		if _, _, err := svc.AdminUpdate(t.Context(), auth.Actor{ID: users["outsider"], Admin: true}, ids[0], stored.ID, draft); err != nil {
+			t.Fatalf("%s: AdminUpdate() = %v", tt.name, err)
+		}
+		var got string
+		if err := pool.QueryRow(t.Context(), `SELECT string_agg(p.description || (SELECT count(*) FROM wod_scores s WHERE s.wod_part_id = p.id), ' ' ORDER BY p.position)
+			|| ' ' || (SELECT count(*) FROM activities) FROM wod_parts p WHERE p.wod_id = $1`, stored.ID).Scan(&got); err != nil || got != tt.want {
+			t.Errorf("%s: parts %q, %v, want %q", tt.name, got, err, tt.want)
+		}
+	}
+	other := create(t, svc, users["creator"], ids[0], "2026-03-06")
+	draft.Parts = []PartDraft{timed(third, "C"), timed(other.Parts[0].ID, "E")}
+	if _, _, err := svc.AdminUpdate(t.Context(), auth.Actor{ID: users["outsider"], Admin: true}, ids[0], stored.ID, draft); outcome(err) != "parts.1.id" {
+		t.Errorf("AdminUpdate() with a part of another WOD = %v, want validation_failed on its id", err)
+	}
+	if kept, err := svc.stored(t.Context(), ids[0], other.ID); err != nil || len(kept.Parts) != 2 || kept.Parts[0].Description != "21-15-9" {
+		t.Errorf("the other WOD = %+v, %v, want it unchanged", kept, err)
+	}
+}
+
 // awaitWaiting returns once a session of the database is waiting for a lock
 // and matches where (on pg_stat_activity, with args), and fails if done,
 // which that session reports on, ends first.

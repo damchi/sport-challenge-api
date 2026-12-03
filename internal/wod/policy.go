@@ -1,6 +1,7 @@
 package wod
 
 import (
+	"fmt"
 	"slices"
 	"time"
 
@@ -135,22 +136,30 @@ func ChangeRefusal(w scoring.Window, day string, parts []StoredPart, draft Draft
 }
 
 // AdminChangeRefusal is the rule for an admin to change a WOD stored on day
-// with parts into draft, valid (validateDraft), at any time (README §2.12): the
-// same parts, by id and in order (400 validation_failed); once scored, a day in
-// the same week (422 wod_session_separated), the type of a scored part and a
-// cap its scores fit in (422 wod_part_scored), any unit: loads are in grams.
+// with parts into draft, valid (validateDraft), at any time (README §2.12): a
+// part with an id is that stored part, once (400 validation_failed), one
+// without is new, those left out go; once scored, a day in the same week (422
+// wod_session_separated) and, for a scored part that keeps its type, a cap its
+// scores fit in (422 wod_part_scored), any unit: loads are in grams.
 func AdminChangeRefusal(w scoring.Window, day string, parts []StoredPart, draft Draft) error {
-	if !slices.EqualFunc(parts, draft.Parts, func(part StoredPart, changed PartDraft) bool { return part.ID == changed.ID }) {
-		return apperr.InvalidFields(nil, "parts")
+	stored := make(map[string]StoredPart, len(parts))
+	for _, part := range parts {
+		stored[part.ID] = part
+	}
+	var misfit bool
+	for index, changed := range draft.Parts {
+		part, found := stored[changed.ID]
+		if changed.ID != "" && !found {
+			return apperr.InvalidFields(nil, fmt.Sprintf("parts.%d.id", index))
+		}
+		delete(stored, changed.ID)
+		misfit = misfit || part.Scored && changed.ScoreType == part.ScoreType && !fitsCap(part, changed.TimeCapSeconds)
 	}
 	if scored(parts) && weekOf(w, draft.Day) != weekOf(w, day) {
 		return apperr.New(apperr.CodeWODSessionSeparated, nil)
 	}
-	for index, part := range parts {
-		changed := draft.Parts[index]
-		if part.Scored && (changed.ScoreType != part.ScoreType || !fitsCap(part, changed.TimeCapSeconds)) {
-			return apperr.New(apperr.CodeWODPartScored, nil)
-		}
+	if misfit {
+		return apperr.New(apperr.CodeWODPartScored, nil)
 	}
 	return nil
 }

@@ -230,16 +230,24 @@ func TestAdminChangeRefusal(t *testing.T) {
 		}, ""},
 		{"scored: another week", true, false, func(d *Draft) { d.Day = "2026-03-09" }, apperr.CodeWODSessionSeparated},
 		{"without a score: another week, another type", false, false, func(d *Draft) { d.Day, d.Parts[0].ScoreType = "2026-03-09", scoring.ScoreReps }, ""},
-		{"scored: another type", true, false, func(d *Draft) { d.Parts[0].ScoreType = scoring.ScoreReps }, apperr.CodeWODPartScored},
+		{"scored: another type", true, false, func(d *Draft) { d.Parts[0].ScoreType = scoring.ScoreReps }, ""},
 		{"a time cap of the longest time", true, true, func(d *Draft) { d.Parts[0].TimeCapSeconds = ptr(300) }, ""},
 		{"a time cap below the longest time", true, false, func(d *Draft) { d.Parts[0].TimeCapSeconds = ptr(299) }, apperr.CodeWODPartScored},
 		{"a longer time cap, reps done at the former one", true, true, func(d *Draft) { d.Parts[0].TimeCapSeconds = ptr(900) }, ""},
 		{"no time cap, times only", true, false, func(d *Draft) { d.Parts[0].TimeCapSeconds = nil }, ""},
 		{"no time cap, reps done at the cap", true, true, func(d *Draft) { d.Parts[0].TimeCapSeconds = nil }, apperr.CodeWODPartScored},
-		{"parts swapped", false, false, func(d *Draft) { d.Parts[0], d.Parts[1] = d.Parts[1], d.Parts[0] }, apperr.CodeValidationFailed},
-		{"a part removed", false, false, func(d *Draft) { d.Parts = d.Parts[:1] }, apperr.CodeValidationFailed},
+		{"scored: parts swapped, a cap below a time", true, false, func(d *Draft) {
+			d.Parts[0].TimeCapSeconds = ptr(299)
+			d.Parts[0], d.Parts[1] = d.Parts[1], d.Parts[0]
+		}, apperr.CodeWODPartScored},
+		{"scored: a part removed, a new one", true, false, func(d *Draft) { d.Parts[0].ID = "" }, ""},
+		{"scored: type changed, a cap below its times", true, false, func(d *Draft) {
+			d.Parts[0].ScoreType, d.Parts[0].TimeCapSeconds = scoring.ScoreReps, ptr(299)
+		}, ""},
+		{"scored: every part new", true, false, func(d *Draft) { d.Parts[0].ID, d.Parts[1].ID = "", "" }, ""},
+		{"scored: a part of another WOD and a part left out", true, false, func(d *Draft) { d.Parts = d.Parts[:1]; d.Parts[0].ID = "elsewhere" }, apperr.CodeValidationFailed},
 		{"a part by another id", true, false, func(d *Draft) { d.Parts[1].ID = "new" }, apperr.CodeValidationFailed},
-		{"a part added", true, false, func(d *Draft) { d.Parts = append(d.Parts, d.Parts[1]) }, apperr.CodeValidationFailed},
+		{"a part twice", true, false, func(d *Draft) { d.Parts = append(d.Parts, d.Parts[1]) }, apperr.CodeValidationFailed},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			parts, draft := stored(tt.scored), valid()

@@ -222,6 +222,23 @@ func TestAdminChangesAScoredWOD(t *testing.T) {
 	if got, _ := load(); got < 220.4 || got > 220.5 {
 		t.Errorf("load = %v lbs, want 100 kg in lbs, 220.46", got)
 	}
+	// The timed part replaced by the same one without its id: its scores go, not
+	// the attendance, and the journal names the parts, no score.
+	replaced := wod.Draft{Day: "2026-06-02", Description: "Fran", Parts: []wod.PartDraft{
+		{Description: "21-15-9", ScoreType: "time", TimeCapSeconds: new(900)}, {ID: parts[1], Description: "Squat", ScoreType: "load", LoadUnit: &pounds},
+	}}
+	for _, dryRun := range []bool{true, false} {
+		previews, err := svc.wodCorrections.Update(t.Context(), adminActor, id, wodID, replaced, "Partie en double", dryRun)
+		if err != nil || len(previews) != 1 || len(previews[0].Points) != 1 || previews[0].Points[0].Before != 50 || previews[0].Points[0].After != 25 ||
+			previews[0].After.Categories[0].Entries[0].Value != 1 {
+			t.Fatalf("Update(dry run %v) = %+v, %v, want 25 points of 50 lost, the attendance kept", dryRun, previews, err)
+		}
+	}
+	var journaled bool
+	if err := fixture.pool.QueryRow(t.Context(), `SELECT old_value = jsonb_build_object('part_ids', jsonb_build_array($1::text, $2::text)) AND new_value - 'part_ids' = '{}'
+		AND new_value->'part_ids'->>1 = $2 FROM admin_actions WHERE reason = 'Partie en double'`, parts[0], parts[1]).Scan(&journaled); err != nil || !journaled {
+		t.Errorf("journaled %v, %v, want the ids of the parts only", journaled, err)
+	}
 }
 
 // TestAdminSettingsKeepWODs: wired as in production, a challenge is not cut

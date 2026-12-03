@@ -148,7 +148,14 @@ func (s *Service) Update(ctx context.Context, actorID, challengeID, wodID string
 		}
 		_, err = Validate(draft, window)
 		return err
-	}, func(day string, parts []StoredPart) error { return ChangeRefusal(window, day, parts, draft) })
+	}, func(day string, parts []StoredPart) error {
+		// A creator's parts are the stored ones by position: repo reads their
+		// ids in wod.Parts, whose array it shares.
+		for index := range min(len(parts), len(wod.Parts)) {
+			wod.Parts[index].ID = parts[index].ID
+		}
+		return ChangeRefusal(window, day, parts, draft)
+	})
 	switch {
 	case errors.Is(err, errWODNotFound):
 		return WOD{}, apperr.New(apperr.CodeWODNotFound, err)
