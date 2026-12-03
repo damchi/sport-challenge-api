@@ -905,3 +905,16 @@ func TestAdminSessionsRefusal(t *testing.T) {
 		})
 	}
 }
+
+// A day of a WOD that cannot be read is a failure, not a refusal the admin
+// could act on; a challenge without any session has nothing to separate.
+func TestAdminSessionsRefusalWithoutReadableSession(t *testing.T) {
+	window := scoring.Window{Start: scoring.StartOfDay(2026, 2, 5, time.UTC), End: scoring.StartOfDay(2026, 4, 2, time.UTC), Location: time.UTC}
+	err := AdminSessionsRefusal(window, []WODSession{{Day: "05/02/2026", StartedAt: window.Start}})
+	if _, refused := errors.AsType[*apperr.Error](err); err == nil || refused {
+		t.Errorf("AdminSessionsRefusal() of an unreadable day = %v, want an error that is no refusal", err)
+	}
+	if err := AdminSessionsRefusal(window, nil); err != nil {
+		t.Errorf("AdminSessionsRefusal() without any session = %v, want nil", err)
+	}
+}
