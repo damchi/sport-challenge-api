@@ -87,6 +87,9 @@ func (s *Service) AdminUpdate(ctx context.Context, actor auth.Actor, challengeID
 	}
 	changed := newWOD(crossFit.ID, "", checked) // its creator is not written
 	changed.ID = wodID
+	for index, part := range checked.Parts {
+		changed.Parts[index].ID = part.ID
+	}
 	changed, err = s.repo.Update(ctx, changed, func(context.Context) error { return nil }, func(day string, parts []StoredPart) error {
 		return AdminChangeRefusal(window, day, parts, checked)
 	})
@@ -97,6 +100,8 @@ func (s *Service) AdminUpdate(ctx context.Context, actor auth.Actor, challengeID
 		return nil, nil, fmt.Errorf("admin update wod: %w", err)
 	}
 	former, updated = journalFields(stored), journalFields(changed)
+	// A part replaced by the same one, or swapped with it, shows by its id.
+	former["part_ids"], updated["part_ids"] = partIDs(stored), partIDs(changed)
 	for name, value := range former {
 		if reflect.DeepEqual(value, updated[name]) {
 			delete(former, name)
@@ -104,6 +109,15 @@ func (s *Service) AdminUpdate(ctx context.Context, actor auth.Actor, challengeID
 		}
 	}
 	return former, updated, nil
+}
+
+// partIDs are the ids of the parts of wod, in order.
+func partIDs(wod WOD) []string {
+	ids := make([]string, len(wod.Parts))
+	for index, part := range wod.Parts {
+		ids[index] = part.ID
+	}
+	return ids
 }
 
 // stored is WOD wodID of challenge challengeID: 404 wod_not_found.

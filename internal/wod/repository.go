@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/jackc/pgx/v5/pgconn"
 	"gorm.io/gorm"
@@ -190,10 +191,13 @@ func (r *Repository) Delete(ctx context.Context, challengeID, id string, authori
 }
 
 // Update replaces WOD w.ID of challenge w.ChallengeID, its day, title,
-// description and parts matched by position, if decide allows it, locked as
-// Delete is: decide sees a score written at the same time. It returns w with
-// the ids of its parts and whether each is Scored. A WOD of another challenge
-// gives errWODNotFound, a day the challenge already has a WOD on errDayTaken.
+// description and parts, if decide allows it, locked as Delete is: decide sees
+// a score written at the same time, and may set the ids of w.Parts (those of a
+// creator, by position). A part with the id of a stored one is that part, which
+// keeps its scores unless its type changes; one without is new; those left out
+// are deleted with their scores. It returns w with the ids of its parts and
+// whether each is Scored. A WOD of another challenge gives errWODNotFound, a
+// day the challenge already has a WOD on errDayTaken.
 func (r *Repository) Update(ctx context.Context, w WOD, authorize func(ctx context.Context) error, decide func(day string, parts []StoredPart) error) (WOD, error) {
 	err := db.InTx(ctx, r.db, func(ctx context.Context) error {
 		tx := db.Conn(ctx, r.db)
@@ -231,21 +235,38 @@ func (r *Repository) Update(ctx context.Context, w WOD, authorize func(ctx conte
 		if err != nil {
 			return fmt.Errorf("update wod: %w", err)
 		}
-		if err := tx.Where("wod_id = ? AND position > ?", w.ID, len(w.Parts)).Delete(&Part{}).Error; err != nil {
-			return fmt.Errorf("delete wod parts: %w", err)
+		// The positions are checked once every part has its own.
+		if err := tx.Exec("SET CONSTRAINTS wod_parts_wod_position_key DEFERRED").Error; err != nil {
+			return fmt.Errorf("defer wod part positions: %w", err)
+		}
+		for _, part := range stored {
+			index := slices.IndexFunc(w.Parts, func(kept Part) bool { return kept.ID == part.ID })
+			switch {
+			case index < 0: // its scores go with it (ON DELETE CASCADE)
+				err = tx.Exec("DELETE FROM wod_parts WHERE id = ?", part.ID).Error
+			case part.Scored && w.Parts[index].ScoreType != part.ScoreType:
+				err = tx.Exec("DELETE FROM wod_scores WHERE wod_part_id = ?", part.ID).Error
+			default:
+				w.Parts[index].Scored = part.Scored
+			}
+			if err != nil {
+				return fmt.Errorf("delete wod part or scores: %w", err)
+			}
 		}
 		for i := range w.Parts {
 			p := &w.Parts[i]
 			p.WODID = w.ID
-			if i < len(stored) {
-				p.ID, p.Scored = stored[i].ID, stored[i].Scored
-				err = tx.Model(p).Select("description", "score_type", "time_cap_seconds", "load_unit").Updates(p).Error
+			if p.ID != "" {
+				err = tx.Model(p).Where("wod_id = ?", w.ID).Select("position", "description", "score_type", "time_cap_seconds", "load_unit").Updates(p).Error
 			} else {
 				err = tx.Clauses(clause.Returning{Columns: []clause.Column{{Name: "id"}}}).Create(p).Error
 			}
 			if err != nil {
 				return fmt.Errorf("write wod part %d: %w", p.Position, err)
 			}
+		}
+		if err := tx.Exec("SET CONSTRAINTS wod_parts_wod_position_key IMMEDIATE").Error; err != nil {
+			return fmt.Errorf("check wod part positions: %w", err)
 		}
 		return nil
 	})
