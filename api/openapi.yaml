@@ -1451,7 +1451,8 @@ paths:
         points of the part, provisional until its week locks, and
         `provisional_points` is null. A participant without a score is not
         listed and has a null `me`; one who left after the week locked keeps
-        their line, `abandoned` false.
+        their line, `abandoned` false. `score` is the score of the line, for
+        the members of the challenge and the admins; null for the others.
       tags: [challenges]
       parameters:
         - name: challengeId
@@ -5603,7 +5604,7 @@ components:
           description: The points of the scale for the rank (top 5 or top 10); 0 out of it.
     LeaderboardEntry:
       type: object
-      required: [rank, user, value, abandoned, elimination, provisional_points]
+      required: [rank, user, value, abandoned, elimination, provisional_points, score]
       additionalProperties: false
       properties:
         rank:
@@ -5636,6 +5637,49 @@ components:
             rank. Null in the other categories, for a participant who
             abandoned, once every started week is locked, in the frozen
             results, and in the rankings of a week or a part of the WOD.
+        score:
+          type: object
+          nullable: true
+          allOf:
+            - $ref: "#/components/schemas/PartScore"
+          description: |
+            Only in the leaderboard of a part of a WOD, for the members of the
+            challenge (participants, abandoned included, and creators) and the
+            admins; null for the other readers and in the other rankings.
+    PartScore:
+      type: object
+      required: [rx, time_seconds, rounds, reps, calories, load, height_distance_meters]
+      additionalProperties: false
+      description: |
+        The score of a participant on a part of a WOD, with the values of
+        `WODScore`, each null when not entered: `time_seconds`, or `reps` when
+        stopped at the time cap, for a part for time; `rounds` and `reps` for
+        rounds and reps; the value of its score type otherwise.
+      properties:
+        rx:
+          type: boolean
+          description: Done as prescribed (Rx); false is Scaled.
+        time_seconds:
+          type: integer
+          nullable: true
+        rounds:
+          type: integer
+          nullable: true
+        reps:
+          type: integer
+          nullable: true
+        calories:
+          type: integer
+          nullable: true
+        load:
+          type: number
+          format: double
+          nullable: true
+          description: In the `load_unit` of the part; in lbs, the load kept in grams rounded to 0.01 lbs.
+        height_distance_meters:
+          type: number
+          format: double
+          nullable: true
     LeaderboardUser:
       type: object
       required: [id, pseudo, first_name, last_name, avatar]
