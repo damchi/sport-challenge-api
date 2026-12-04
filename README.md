@@ -355,6 +355,124 @@ Décisions du propriétaire du produit du 2026-11-23 (SC-API-152). Il n'y a pas 
 
 **Hors périmètre pour l'instant** : liste des activités suspectes et seuils de vitesse, journal des consultations des fiches utilisateur.
 
+### 2.13 Équipes
+
+Décisions du propriétaire du produit du 2026-12-04 (epic SC-API-366, qui recopie la spécification). Les équipes servent au **temps cumulé seulement**. Deux règles de cette section sont des **exceptions** décidées à des règles ✅ de ce README : un créateur peut augmenter le nombre de places par équipe jusqu'à la date limite des équipes (« Côté créateur », exception à §2.1 et §5.7) ; le total figé d'une équipe baisse quand un membre supprime son compte après le gel (« Gel des résultats », exception à §2.2 et §2.6). S'y ajoute, côté admin, une exception à la règle qui applique à l'admin les règles de la création (§2.12) : il ne modifie le nombre de places qu'à la hausse (« Côté admin »).
+
+**Règles générales**
+
+- ✅ Les équipes existent dans tous les challenges, sauf le **défi CrossFit**, qui n'a pas de temps cumulé (§2.1) : la case « équipes » y est cachée et l'API la refuse, à la création comme dans les réglages admin (§2.12).
+- ✅ Le classement par équipe est une **vue du temps cumulé**, pas une nouvelle catégorie : il ne change rien aux classements individuels ni aux autres catégories (§2.3).
+- ✅ Un utilisateur peut rejoindre **une équipe par challenge** ; il peut donc être dans plusieurs équipes s'il participe à plusieurs challenges.
+- ✅ Seul un **participant actif** du challenge peut créer une équipe, en rejoindre une, accepter une invitation d'équipe ou quitter son équipe. Pour les autres (participant qui a abandonné ou a été exclu, lecteur non inscrit, admin qui ne participe pas), ces boutons ne s'affichent pas.
+- ✅ **Tout le temps** de chaque membre compte pour le total de son équipe : tout son temps cumulé dans la fenêtre du challenge, y compris avant son entrée dans l'équipe et avant son inscription au challenge (§2.2). C'est le même temps que dans le classement individuel.
+- ✅ Comme c'est le temps cumulé de tous les membres qui compte, une petite équipe peut être désavantagée.
+- ✅ Égalités : ex aequo **1, 1, 3**, comme pour le reste (§2.6).
+- ✅ Les participants sans équipe ne comptent pas dans le classement par équipe.
+- ✅ Une personne qui quitte son équipe voit **tout son temps décompté** du total. De même si elle abandonne, est exclue ou supprime son compte : elle sort alors de son équipe et sa place est libérée.
+- ✅ Le **blocage** d'un compte par l'admin ne touche pas aux équipes (§2.12 : « débloquer rend l'accès ; rien d'autre ne change ») : le compte bloqué reste dans son équipe et son temps compte, comme dans le classement individuel. Si besoin, l'admin le retire de l'équipe.
+
+**Calendrier et date limite**
+
+- ✅ On peut créer ou rejoindre une équipe dès que le challenge est créé, même s'il n'a pas commencé.
+- ✅ **Date limite des équipes** : on ne peut créer ou rejoindre une équipe que jusqu'à la fin de la semaine 1 du challenge, dans son fuseau ; si le challenge dure une semaine, seulement jusqu'à la fin du jour 1. Tout est refusé dès cet instant. But : éviter de rejoindre à la dernière minute l'équipe qui gagne. Conséquence assumée : dans un challenge d'une semaine, une personne qui s'inscrit après le premier jour ne pourra jamais être dans une équipe, sauf si l'admin l'y ajoute.
+- ✅ La date limite se calcule toujours à partir des dates du challenge. Si l'admin change le premier jour, le fuseau ou la durée, elle suit, y compris quand le challenge passe d'une semaine à plusieurs, ou l'inverse. Une invitation d'équipe expirée peut alors redevenir valide, comme les liens d'invitation du challenge (§2.12), et les équipes déjà formées restent.
+- ✅ Une invitation d'équipe ne peut plus être acceptée après la date limite : celles encore en attente expirent, au risque que l'équipe ne soit pas complète.
+- ✅ Un membre peut **quitter son équipe jusqu'à la fin du challenge**, même après la date limite, au risque de la faire chuter (personne ne pourra plus le remplacer, sauf l'admin). Après la fin, comme pour l'abandon, seul l'admin modifie les équipes.
+
+**Composition d'une équipe**
+
+- ✅ Une équipe compte au minimum une personne, son créateur, puis les personnes invitées ou celles qui l'ont rejointe, dans la limite des places disponibles.
+- ✅ Le **nombre de places** par équipe est fixé par le créateur du challenge, **de 2 à 10** (« Côté créateur » ci-dessous). Ces bornes valent aussi pour l'admin.
+- ✅ Une équipe d'une seule personne est permise : au début, elle n'a que son créateur, et elle reste même si personne ne la rejoint.
+- ✅ Les **places prises** sont les membres et les invitations d'équipe en attente, pour tout le monde, admin compris : une équipe ne dépasse jamais son nombre de places. Elle est **complète** quand toutes ses places sont prises.
+- ✅ On ne peut pas créer une équipe si l'on fait déjà partie d'une équipe : il faut d'abord la quitter.
+- ✅ Si tous les membres d'une équipe en sortent, elle est supprimée.
+
+**Chef d'équipe**
+
+- ✅ Le créateur de l'équipe en est le **chef**.
+- ✅ Si le chef quitte l'équipe, le membre arrivé dans l'équipe juste après lui (le plus ancien des membres restants) devient automatiquement chef. Il en va de même si le chef abandonne, est exclu, supprime son compte ou si l'admin le retire de l'équipe.
+- ✅ L'ancienneté compte depuis l'entrée dans l'équipe : création, invitation acceptée, « Rejoindre » ou ajout par l'admin. Un membre que l'admin remet dans l'équipe passe en dernier, sans le rôle de chef.
+- ✅ Le chef envoie et annule les invitations d'équipe, et peut changer le nom de l'équipe jusqu'à la fin du challenge.
+- ✅ Le chef ne peut ni refuser quelqu'un qui rejoint l'équipe, ni retirer un membre, ni céder son rôle, ni supprimer l'équipe. Les équipes sont **ouvertes** : le chef protège ses places en envoyant des invitations.
+- ✅ Quand le chef change, les invitations envoyées par l'ancien chef sont annulées.
+- ✅ Un chef bloqué par l'admin reste chef, puisque le blocage ne touche pas aux équipes. L'admin peut changer le chef.
+
+**Nom de l'équipe**
+
+- ✅ Le nom est **unique dans le challenge**, sans tenir compte de la casse.
+- ✅ De **3 à 80 caractères visibles**, comme le titre d'un challenge : espaces au début et à la fin retirés, aucun caractère invisible ni de contrôle.
+- ✅ Les accents et les emojis sont autorisés. Les noms qui se ressemblent à l'œil (a latin, а cyrillique) restent permis.
+- ✅ Le nom redevient libre quand l'équipe est supprimée ; il reste réservé quand les équipes sont désactivées.
+- ✅ Le chef d'équipe peut le changer jusqu'à la fin du challenge, l'admin à tout moment.
+
+**Invitations d'équipe**
+
+- ✅ Une invitation d'équipe n'est pas un lien d'invitation du challenge : le réglage « les participants peuvent inviter » (§2.1) ne concerne que ces liens.
+- ✅ Le chef d'équipe ne peut inviter que des **participants actifs** du challenge **qui n'ont pas d'équipe** ; la personne reçoit une invitation qu'elle peut accepter ou refuser.
+- ✅ Inviter un compte bloqué par l'admin est refusé. Le chef apprend ainsi le blocage : c'est une conséquence assumée.
+- ✅ Une personne peut recevoir des invitations de plusieurs équipes. Dès qu'elle en accepte une, qu'elle rejoint ou crée une équipe, ou que l'admin l'ajoute à une équipe, ses autres invitations sont annulées et leurs places libérées.
+- ✅ À la création d'une équipe, une invitation envoyée à une personne qui vient d'entrer dans une autre équipe est annulée, et sa place reste libre. L'équipe est créée quand même.
+- ✅ Si le chef d'équipe a envoyé toutes les invitations possibles, personne d'autre ne peut rejoindre l'équipe tant qu'une de ces invitations n'est pas refusée, annulée ou expirée.
+- ✅ Le chef d'équipe peut réinviter, sans limite, une personne qui a refusé ou dont l'invitation a été annulée.
+- ✅ Une invitation est annulée, et sa place libérée, si la personne invitée abandonne, est exclue ou supprime son compte.
+- ✅ Si l'équipe est supprimée, ses invitations en attente sont annulées.
+- ✅ Les invitations d'une équipe (en attente, refusées, annulées, expirées) sont visibles du chef et des membres de l'équipe. L'invité voit les siennes, et l'admin les voit toutes.
+
+**Gel des résultats**
+
+- ✅ Le classement par équipe et le détail des contributions se **figent avec le reste des résultats**, à 7 h le lendemain de la fin du challenge, quand le worker fige les résultats (§2.6).
+- ✅ **Exception à §2.2 et §2.6**, où seuls les rangs bougent après le gel : un compte supprimé après le gel retire aussi ses résultats de son équipe, au risque de la faire chuter. Le total figé d'une équipe est la **seule valeur figée qui peut baisser** : ainsi, la contribution effacée ne peut pas se retrouver par soustraction. Une équipe qui n'a plus aucun membre sort du classement figé.
+
+**Côté utilisateur**
+
+- ✅ Sur la page de classement du temps cumulé, un bouton permet de choisir « individuel » ou « par équipe ».
+- ✅ « Par équipe » montre une seule liste de toutes les équipes classées, avec leur temps cumulé, **sans podium**. Un clic sur une équipe ouvre une popup, comme pour le détail des points de la catégorie Points (§2.3), nommée « Grand prix » dans l'app : chaque membre avec sa contribution (son temps cumulé), le chef et les places restantes.
+- ✅ La liste « Mes défis » affiche aussi le nom et le rang de son équipe, sous la forme « rang sur nombre d'équipes » (par exemple « Les Fusées : 2e sur 7 »), seulement pour un challenge en cours et si l'on a une équipe.
+- ✅ Sur le classement par équipe, une personne qui n'est dans aucune équipe voit un bouton « Rejoindre cette équipe » sur chaque équipe qui n'est pas complète.
+- ✅ Sur le classement par équipe, un bouton « Créer une équipe » ouvre une popup : on donne un nom à l'équipe et on peut y inviter des gens si on veut (« Invitations d'équipe » ci-dessus).
+- ✅ Un membre d'une équipe peut la quitter, jusqu'à la fin du challenge.
+- ✅ Les invitations d'équipe sont regroupées dans un bloc « Invitations d'équipe » sur la page du challenge, où l'invité les accepte ou les refuse. Une marque les signale sur la carte du challenge dans « Mes défis ». Le chef y voit où en sont ses invitations. Pas de notification avant la V3 (§7).
+
+**Côté créateur du challenge**
+
+- ✅ Une case à cocher, **décochée par défaut**, permet d'activer les équipes et, si oui, de choisir le nombre de places par équipe, de 2 à 10.
+- ✅ **Exception à §2.1 et §5.7**, où un créateur ne modifie plus que le titre et la description : une fois le challenge créé, le créateur ne peut plus activer ni désactiver les équipes, mais il peut **augmenter** le nombre de places par équipe (jamais le baisser), et seulement jusqu'à la date limite des équipes.
+- ✅ « Le créateur » désigne n'importe lequel des créateurs du challenge.
+- ✅ Les créateurs du challenge n'ont pas d'autre pouvoir sur les équipes, sauf indirectement : exclure un participant le fait sortir de son équipe.
+
+**Côté admin**
+
+- ✅ Toute action de l'admin sur les équipes demande un **motif** et écrit une ligne dans le **journal**, qui peut désormais viser une équipe (§2.12).
+- ✅ L'admin agit **à tout moment**, même après la date limite et après la fin du challenge, mais toujours dans les bornes (nombre de places, nom).
+- ✅ Ajouter ou retirer un membre (y compris en créant ou en supprimant une équipe) et activer ou désactiver les équipes **recalculent** le challenge : comme pour les autres actions admin qui recalculent, un **aperçu** est montré avant de valider (§2.12). Renommer ne recalcule rien et n'a pas d'aperçu ; de même pour changer le chef, annuler une invitation ou changer le nombre de places.
+- ✅ Les aperçus des actions admin existantes (activités, participants, réglages, restauration) montrent aussi le classement par équipe avant et après.
+- ✅ Une vue montre les équipes du challenge, leurs membres et leurs invitations d'équipe.
+- ✅ **Membres d'une équipe** : l'admin en ajoute ou en retire. Il n'y a qu'une action « ajouter », pas de « réintégrer » à part.
+  - on ne peut ajouter qu'un participant actif du challenge qui n'est dans aucune autre équipe ; sinon, l'admin l'ajoute d'abord au challenge ;
+  - l'admin ne peut pas dépasser le nombre de places d'une équipe, invitations en attente comprises ;
+  - ajouter quelqu'un annule ses invitations d'équipe en attente ; tout son temps compte alors pour l'équipe ;
+  - retirer le chef fait passer le rôle au membre suivant ; retirer le dernier membre supprime l'équipe ;
+  - réintégrer quelqu'un dans le challenge, en annulant son abandon ou son exclusion, ne lui rend pas son équipe : l'admin l'y ajoute s'il le faut.
+- ✅ L'admin peut **créer une équipe** et en nommer le chef, qui doit être un participant actif sans équipe.
+- ✅ L'admin peut **supprimer une équipe** : ses membres se retrouvent sans équipe et ses invitations sont annulées.
+- ✅ L'admin peut **changer le chef** d'une équipe.
+- ✅ L'admin peut voir et **annuler les invitations** d'équipe.
+- ✅ L'admin peut **renommer** une équipe.
+- ✅ Une fois le challenge créé, l'admin ne peut modifier le nombre de places par équipe **qu'à la hausse** : c'est une exception à la règle qui applique à l'admin les règles de la création (§2.12).
+- ✅ L'admin peut **activer ou désactiver les équipes** après la création du challenge ; le nombre de places se choisit à l'activation.
+  - désactivées, les équipes ne sont pas supprimées, seulement cachées, et elles ne comptent plus dans les résultats ; les utilisateurs ne peuvent plus rien faire avec elles, et les invitations continuent d'expirer ;
+  - réactivées, elles reviennent comme avant et leurs totaux sont recalculés ;
+  - après le gel, la désactivation efface le classement figé par équipe ; la réactivation le refige, après un aperçu.
+- ✅ Un challenge supprimé puis **restauré** retrouve ses équipes. Ses invitations d'équipe en attente redeviennent valides si la date limite n'est pas passée, comme les liens d'invitation. Un compte supprimé entre-temps sort de son équipe : un nouveau chef est désigné si besoin, et une équipe vide est supprimée.
+
+**Données personnelles**
+
+- ✅ La suppression d'un compte efface ses appartenances aux équipes, ses invitations d'équipe envoyées et reçues, et les valeurs des lignes du journal admin qui concernent son appartenance.
+- ✅ L'équipe qu'il avait créée et son nom restent, avec ses autres membres.
+- ✅ L'appartenance à une équipe et la contribution de chacun sont visibles de qui voit le classement ; la politique de confidentialité (§6) devra le mentionner.
+
 ---
 
 ## 3. Stack technique
