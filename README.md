@@ -766,15 +766,15 @@ flowchart TD
   LB -.->|interface, cible| WD[wod]
   AC -.->|interface, cible| WD
   LB -.->|interface, cible| TM[team]
-  TM -.->|interface, cible| CH
-  CH -.->|interface, cible| TM
+  TM -.->|interface déclarée par team, cible| CH
+  CH -.->|interface déclarée par challenge, cible| TM
   CL -.->|V1.1| BG[badge]
   PL[platform] -.-> H & S & R
 ```
 
 - Un `handler` ne contient aucune règle métier : il lit la requête, appelle le `service`, renvoie la réponse.
 - Seul le `repository` parle à la base. Un module n'importe jamais le `repository` d'un autre module.
-- Les modules se parlent par de petites **interfaces définies côté consommateur** (ex. `leaderboard` déclare ce dont il a besoin de `activity`). Les liens vers `wod` du défi CrossFit (cible) suivent la même règle : `activity` et `leaderboard` déclarent chacun l'interface dont ils ont besoin, que `wod` satisfait au câblage de `cmd/api` ; aucun module n'en importe un autre, donc aucun cycle, même si `wod` a besoin de savoir qu'une partie a des scores. De même pour `team` (cible, équipes) : `team` lit le challenge et les participants par une interface déclarée de son côté (SC-API-388), `challenge` le fait sortir de son équipe à l'abandon et à l'exclusion par une interface déclarée du sien (SC-API-408), `leaderboard` lit les équipes par la sienne (SC-API-410) ; tout se branche dans `cmd/api`.
+- Les modules se parlent par de petites **interfaces définies côté consommateur** (ex. `leaderboard` déclare ce dont il a besoin de `activity`). Les liens vers `wod` du défi CrossFit (cible) suivent la même règle : `activity` et `leaderboard` déclarent chacun l'interface dont ils ont besoin, que `wod` satisfait au câblage de `cmd/api` ; aucun module n'en importe un autre, donc aucun cycle, même si `wod` a besoin de savoir qu'une partie a des scores. De même pour `team` (cible, équipes) : `team` lit le challenge et les participants par une interface déclarée de son côté (SC-API-388), `challenge` le fait sortir de son équipe à l'abandon et à l'exclusion par une interface déclarée du sien (SC-API-408), `leaderboard` lit les équipes par la sienne (SC-API-410) ; tout se branche dans `cmd/api`. Les deux flèches entre `team` et `challenge` du schéma sont donc deux interfaces indépendantes, jamais des imports.
 - `scoring` n'importe rien d'autre que la bibliothèque standard.
 - `platform` peut être importé par tous ; il n'importe aucun module métier.
 - Les tests unitaires sont à côté du code ; les tests d'intégration utilisent PostgreSQL en conteneur.
@@ -833,7 +833,7 @@ flowchart TD
 | `categories` | challenge, type (`cumulative_time`, `cumulative_distance`, `elimination`, `points`, `cumulative_elevation`, `attendance`, `wod`), position (fixe par type, de 1 à 7 : le D+ cumulé est en 5), paramètres figés (`params` : coefficients, sport et incrément X de l'élimination, critères des Points (`longest_duration`, `longest_distance`, `session_count`, `weekly_elevation`, `fastest_run`), barème et durée minimale des Points ; le D+ cumulé n'a pas de paramètre) ; le nom est traduit par le frontend ; un défi CrossFit a (cible) `attendance` (position 6) et `wod` (position 7), sans paramètre de catégorie, et rien d'autre (SC-API-254) |
 | `participants` | challenge, utilisateur, statut (actif ou abandonné), date d'inscription, date d'abandon ; division copiée du profil à l'entrée dans un défi CrossFit (`division`, nulle sinon, SC-API-253 ; changée ensuite par l'admin seulement, SC-API-280) |
 | `invitation` | challenge, invité par, empreinte du jeton (jamais le jeton), expiration (fin de la semaine 1), date de révocation (`revoked_at`, prévue par le schéma : aucune route ne révoque une invitation pour l'instant) ; les personnes qui ont ouvert le lien (`invitation_recipients`) |
-| `teams` | (cible, équipes, SC-API-373) challenge, nom (unique dans le challenge sans tenir compte de la casse), chef (`leader_id`), date de création ; gardée à la suppression du compte de son créateur tant qu'il lui reste un membre (§2.13) |
+| `teams` | (cible, équipes, SC-API-373) challenge, nom (unique dans le challenge sans tenir compte de la casse), chef (`leader_id`), date de création ; pas de colonne « créateur ». À la suppression du compte du chef, l'équipe reste tant qu'il lui reste un membre : le service donne `leader_id` au plus ancien des membres restants, ou supprime l'équipe vide, dans la transaction de la suppression (la ligne du compte est gardée, anonymisée, §6 : aucune cascade) (§2.13) |
 | `team_members` | (cible, équipes, SC-API-373) équipe, challenge, utilisateur, date d'entrée (`joined_at`, qui donne l'ancienneté pour le remplacement du chef) ; une équipe au plus par utilisateur et par challenge |
 | `team_invitations` | (cible, équipes, SC-API-374) équipe, challenge, invité par (`inviter_id`), invité (`invitee_id`), statut (`pending`, `declined`, `cancelled`, `accepted`), dates de création et de réponse ; une seule en attente par équipe et par invité ; l'expiration n'est jamais stockée : elle se déduit de la date limite des équipes, qui suit les dates du challenge |
 | `sports` | code, mode de distance (obligatoire, interdite, facultative), coefficient suggéré, dénivelé accepté (`elevation_allowed`) (libellés traduits par le frontend) |
