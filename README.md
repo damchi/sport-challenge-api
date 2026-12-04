@@ -766,6 +766,8 @@ flowchart TD
   LB -.->|interface, cible| WD[wod]
   AC -.->|interface, cible| WD
   LB -.->|interface, cible| TM[team]
+  TM -.->|interface, cible| CH
+  CH -.->|interface, cible| TM
   CL -.->|V1.1| BG[badge]
   PL[platform] -.-> H & S & R
 ```
@@ -939,13 +941,13 @@ Index à prévoir : `activity (utilisateur, date de début)`, `participant (chal
 | Voir la division d'un utilisateur | lui (`GET /me`) et les admins (fiche du compte) ; les autres seulement dans les classements du WOD d'un défi CrossFit, jamais dans le profil public ni la liste des participants (✅ 2026-11-30, Q18) ; un test vérifie qu'elle n'apparaît dans aucune autre réponse (liste des participants, détail d'un défi, détail des points, résultats figés hors du WOD) |
 | Changer une division | la sienne, dans son profil (`PATCH /me`), sans toucher à ses participations ; celle d'une participation à un défi CrossFit ou d'un autre compte : l'admin seulement (✅ 2026-11-30, Q19, Q20) |
 | Voir le classement par équipe (équipes, total, rang, membres et contribution de chacun, chef, places restantes) | qui voit le classement du challenge ; équipes désactivées : 404 `not_found` pour tous, l'admin les voyant par `/admin/*` (cible, équipes, §2.13) |
-| Activer ou désactiver les équipes, choisir le nombre de places | les créateurs, à la création seulement ; ensuite, l'admin seulement ; jamais dans un défi CrossFit (§2.13) |
+| Activer ou désactiver les équipes, choisir le nombre de places | les créateurs, à la création seulement ; ensuite, l'admin seulement, sauf l'augmentation du nombre de places par les créateurs (ligne suivante) ; jamais dans un défi CrossFit (§2.13) |
 | Augmenter le nombre de places par équipe | les créateurs, jusqu'à la date limite des équipes, jamais à la baisse (exception à « Modifier titre et description ») ; l'admin à tout moment, à la hausse seulement (§2.13) |
 | Créer une équipe, rejoindre une équipe | un participant actif sans équipe, jusqu'à la date limite des équipes, équipes activées ; rejoindre : équipe non complète (membres et invitations en attente). Pas pour un participant qui a abandonné ou a été exclu, un invité du challenge (lien ouvert sans rejoindre), un lecteur non inscrit, ni l'admin qui ne participe pas (§2.13) |
 | Accepter ou refuser une invitation d'équipe | l'invité, participant actif, tant que l'invitation est en attente (à la date limite des équipes, celles encore en attente expirent et ne s'acceptent ni ne se refusent plus) ; accepter : seulement sans équipe (§2.13) |
 | Quitter son équipe | le membre, participant actif, jusqu'à la fin du challenge ; s'il est chef, le plus ancien des membres restants le remplace (§2.13) |
 | Inviter dans son équipe | le chef d'équipe, jusqu'à la date limite des équipes, dans la limite des places ; seulement un participant actif sans équipe ; un compte bloqué par l'admin est refusé (422 `invitee_blocked`), ce qui révèle le blocage au chef : conséquence assumée de §2.13 (décisions du 2026-12-04) |
-| Annuler une invitation d'équipe, renommer l'équipe | le chef d'équipe, jusqu'à la fin du challenge ; un membre qui n'est pas chef : 403 `forbidden` (§2.13) |
+| Annuler une invitation d'équipe, renommer l'équipe | le chef d'équipe, jusqu'à la fin du challenge ; annuler : une invitation en attente seulement (une invitation expirée ne l'est plus, sauf si la date limite recule) ; un membre qui n'est pas chef : 403 `forbidden` (§2.13) |
 | Voir les invitations d'une équipe (en attente, refusées, annulées, expirées) | le chef et les membres de l'équipe ; l'invité, les siennes ; l'admin, toutes, par `/admin/*` ; les autres ne les voient pas, filtrées dans la requête SQL (§2.13) |
 | Retirer un membre, changer le chef, supprimer une équipe | l'admin seulement : ni le chef (qui ne peut pas non plus céder son rôle ni refuser quelqu'un qui rejoint l'équipe), ni les créateurs du challenge (exclure un participant le fait seulement sortir de son équipe) (§2.13) |
 | **Admin** (permission `admin` de l'access token) | lecture d'un créateur sur tous les challenges non supprimés par les routes existantes, sans aucun droit d'écriture par elles ; par les routes `/admin/*` : tous les challenges (supprimés compris), tous les comptes (e-mail compris), tableau de bord, journal, et les modifications du §2.12, chacune avec un motif (✅ 2026-11-23 ; facultatif pour un aperçu `dry_run`, ✅ 2026-11-24) ; pour les équipes (cible) : voir les équipes d'un challenge, leurs membres et leurs invitations, activer ou désactiver, créer une équipe et nommer son chef, ajouter ou retirer un membre, supprimer une équipe, changer le chef, renommer, annuler une invitation d'équipe, augmenter le nombre de places, à tout moment mais dans les bornes, avec un aperçu quand l'action recalcule (§2.13) |
