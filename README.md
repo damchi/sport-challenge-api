@@ -469,7 +469,7 @@ Décisions du propriétaire du produit du 2026-12-04 (epic SC-API-366, qui recop
 
 **Données personnelles**
 
-- ✅ La suppression d'un compte efface ses appartenances aux équipes, ses invitations d'équipe envoyées et reçues, et les valeurs des lignes du journal admin qui concernent son appartenance.
+- ✅ La suppression d'un compte efface ses appartenances aux équipes, ses invitations d'équipe envoyées et reçues, et les valeurs des lignes du journal admin d'équipe qui le nomment : appartenance, chef, invitations (décision du 2026-12-04, §6).
 - ✅ L'équipe qu'il avait créée et son nom restent, avec ses autres membres.
 - ✅ L'appartenance à une équipe et la contribution de chacun sont visibles de qui voit le classement ; la politique de confidentialité (§6) devra le mentionner.
 
@@ -572,7 +572,7 @@ flowchart LR
 
 ### 5.2 Structure détaillée du dépôt backend
 
-> Cette arborescence décrit le **dépôt actuel** (V1). Les entrées marquées *(cible, défi CrossFit)*, *(cible, SC-API-…)* ou *(cible)* décrivent le défi CrossFit de SC-API-247, à venir (SC-API-252 à SC-API-283). Les entrées marquées *(cible, V1.1)* ou *(cible, V2+)* n'existent pas encore : chaque dossier et chaque fichier sont créés par le premier ticket qui les utilise (pas de squelette vide ni de code écrit d'avance), voir `TASKS.md`. Les tests (`*_test.go`, unitaires et `*_integration_test.go`) sont à côté du code et ne sont pas listés.
+> Cette arborescence décrit le **dépôt actuel** (V1). Les entrées marquées *(cible, défi CrossFit)*, *(cible, SC-API-…)* ou *(cible)* décrivent le défi CrossFit de SC-API-247, à venir (SC-API-252 à SC-API-283) ; celles marquées *(cible, équipes)* décrivent les équipes (§2.13, epic SC-API-366, à venir). Les entrées marquées *(cible, V1.1)* ou *(cible, V2+)* n'existent pas encore : chaque dossier et chaque fichier sont créés par le premier ticket qui les utilise (pas de squelette vide ni de code écrit d'avance), voir `TASKS.md`. Les tests (`*_test.go`, unitaires et `*_integration_test.go`) sont à côté du code et ne sont pas listés.
 
 ```
 sport-challenge-api/
@@ -636,6 +636,14 @@ sport-challenge-api/
 │   │   └── model.go · service.go · repository.go · handler.go
 │   │                                liens d'invitation, règle « les participants peuvent inviter »
 │   │
+│   ├── team/                        (cible, équipes, SC-API-385 et suivants) équipes d'un challenge (§2.13)
+│   │   ├── rules.go                 validation pure du nom d'une équipe
+│   │   ├── policy.go                créer, rejoindre, quitter, accepter (participant actif) ; inviter, annuler,
+│   │   │                            renommer (chef d'équipe), avant ou après la date limite des équipes
+│   │   └── model.go · service.go · repository.go · handler.go
+│   │                                cas d'usage des participants et du chef, sortie d'équipe à l'abandon et à
+│   │                                l'exclusion, effacement d'un compte supprimé ; cas d'usage admin (§2.12)
+│   │
 │   ├── sport/                       le catalogue lui-même est dans les migrations 000003 et 000020 (données de référence)
 │   │   ├── model.go                 Sport : code, mode de distance, coefficient suggéré
 │   │   ├── repository.go            lecture de la table sports
@@ -661,7 +669,8 @@ sport-challenge-api/
 │   │
 │   ├── scoring/                     Go pur, sans dépendance : testé sans base de données
 │   │   ├── types.go                 Activity, Window, Entry, interface Scorer
-│   │   ├── window.go                semaines découpées dans le fuseau du challenge
+│   │   ├── window.go                semaines découpées dans le fuseau du challenge ; date limite des équipes
+│   │   │                            (cible, équipes, SC-API-370)
 │   │   ├── distance.go              distance cumulée (coefficients)
 │   │   ├── duration.go              catégorie durée
 │   │   ├── elimination.go           catégorie à élimination
@@ -670,6 +679,7 @@ sport-challenge-api/
 │   │   ├── attendance.go            (cible, SC-API-256) catégorie Présence : séances de CrossFit
 │   │   ├── wod.go                   (cible, SC-API-257, SC-API-258) catégorie WOD : classement d'une partie, barème
 │   │                                du top 10, points par semaine et au général, par division et au scratch
+│   │   ├── teams.go                 (cible, équipes, SC-API-371) classement des équipes d'après le temps cumulé
 │   │   └── ranks.go                 classement ex aequo (1, 1, 3)
 │   │
 │   ├── leaderboard/
@@ -680,6 +690,7 @@ sport-challenge-api/
 │   │   ├── page.go                  catégorie seule et pagination après le podium (SC-API-171)
 │   │   ├── breakdown.go             détail des points d'un participant, valeurs masquées selon le lecteur
 │   │   ├── weeks.go                 semaines en cours et verrouillées, points de chaque semaine (aperçu admin)
+│   │   ├── teams.go                 (cible, équipes, SC-API-410) classement par équipe, vue du temps cumulé
 │   │   └── handler.go               GET /challenges/{id}/leaderboard, …/participants/{userId}/points
 │   │
 │   ├── closure/                     sans handler : appelé par le worker, et par admin pour le recalcul (§2.12)
@@ -701,11 +712,14 @@ sport-challenge-api/
 │   │   ├── service.go               lit à l'instant de l'horloge (statuts, semaines verrouillées, liens expirés)
 │   │   ├── corrections.go           déroulé d'une correction : verrous, transaction, journal, recalcul, aperçu
 │   │   ├── journal.go               motif et lignes du journal des actions admin (admin_actions)
-│   │   ├── preview.go               aperçu (dry_run) : ce que la correction change aux résultats et aux semaines
+│   │   ├── preview.go               aperçu (dry_run) : ce que la correction change aux résultats et aux semaines ;
+│   │   │                            classement par équipe avant et après (cible, équipes, SC-API-422)
 │   │   ├── challenge_settings.go    réglages, suppression et restauration d'un défi, liens d'invitation
 │   │   ├── challenge_members.go     ajout, retrait, réintégration des participants ; créateurs
 │   │   ├── accounts.go              modification, blocage, déblocage et suppression d'un compte
 │   │   ├── activity_corrections.go  ajout, modification et suppression de l'activité d'un compte
+│   │   ├── team_members.go          (cible, équipes, SC-API-426) membres, création, suppression, chef, nom
+│   │   │                            et invitations d'une équipe
 │   │   └── handler.go               routes /admin/* (voir « Routes par module »)
 │   │
 │   ├── badge/                       (cible, V1.1)
@@ -751,13 +765,14 @@ flowchart TD
   CL[closure] --> LB
   LB -.->|interface, cible| WD[wod]
   AC -.->|interface, cible| WD
+  LB -.->|interface, cible| TM[team]
   CL -.->|V1.1| BG[badge]
   PL[platform] -.-> H & S & R
 ```
 
 - Un `handler` ne contient aucune règle métier : il lit la requête, appelle le `service`, renvoie la réponse.
 - Seul le `repository` parle à la base. Un module n'importe jamais le `repository` d'un autre module.
-- Les modules se parlent par de petites **interfaces définies côté consommateur** (ex. `leaderboard` déclare ce dont il a besoin de `activity`). Les liens vers `wod` du défi CrossFit (cible) suivent la même règle : `activity` et `leaderboard` déclarent chacun l'interface dont ils ont besoin, que `wod` satisfait au câblage de `cmd/api` ; aucun module n'en importe un autre, donc aucun cycle, même si `wod` a besoin de savoir qu'une partie a des scores.
+- Les modules se parlent par de petites **interfaces définies côté consommateur** (ex. `leaderboard` déclare ce dont il a besoin de `activity`). Les liens vers `wod` du défi CrossFit (cible) suivent la même règle : `activity` et `leaderboard` déclarent chacun l'interface dont ils ont besoin, que `wod` satisfait au câblage de `cmd/api` ; aucun module n'en importe un autre, donc aucun cycle, même si `wod` a besoin de savoir qu'une partie a des scores. De même pour `team` (cible, équipes) : `team` lit le challenge et les participants par une interface déclarée de son côté (SC-API-388), `challenge` le fait sortir de son équipe à l'abandon et à l'exclusion par une interface déclarée du sien (SC-API-408), `leaderboard` lit les équipes par la sienne (SC-API-410) ; tout se branche dans `cmd/api`.
 - `scoring` n'importe rien d'autre que la bibliothèque standard.
 - `platform` peut être importé par tous ; il n'importe aucun module métier.
 - Les tests unitaires sont à côté du code ; les tests d'intégration utilisent PostgreSQL en conteneur.
@@ -767,16 +782,17 @@ flowchart TD
 | Module | Routes (`/api/v1`) |
 |---|---|
 | `user` | `GET /me`, `PATCH /me`, `DELETE /me` (division comprise, SC-API-252) |
-| `challenge` | `POST /challenges`, `GET /challenges` (publics et les miens), `GET /challenges/{id}`, `PATCH /challenges/{id}` (titre, description), `POST /challenges/{id}/join`, `POST /challenges/{id}/abandon`, `GET /challenges/{id}/participants`, `DELETE /challenges/{id}/participants/{userId}` (exclure), `POST /challenges/{id}/creators`, `DELETE /challenges/{id}` (créateurs : supprimer le challenge) |
+| `challenge` | `POST /challenges`, `GET /challenges` (publics et les miens), `GET /challenges/{id}`, `PATCH /challenges/{id}` (titre, description ; `team_size` à la hausse jusqu'à la date limite des équipes, cible, équipes, §2.13), `POST /challenges/{id}/join`, `POST /challenges/{id}/abandon`, `GET /challenges/{id}/participants`, `DELETE /challenges/{id}/participants/{userId}` (exclure), `POST /challenges/{id}/creators`, `DELETE /challenges/{id}` (créateurs : supprimer le challenge) |
 | `invitation` | `POST /challenges/{id}/invitations`, `POST /invitations/open`, `POST /invitations/accept` (le jeton dans le corps, jamais dans l'URL) |
-| `leaderboard` | `GET /challenges/{id}/leaderboard` (toutes les catégories du challenge ensemble ; une catégorie seule et une pagination après le podium au choix, SC-API-171), `GET /challenges/{id}/participants/{userId}/points` (détail des points, SC-API-173) ; défi CrossFit (cible, SC-API-271, SC-API-272) : classement d'une partie de WOD (✅ `GET /challenges/{id}/wods/{wodId}/parts/{partId}/leaderboard`, décision du 2026-12-01) et d'une semaine du WOD (✅ paramètre `week` du classement avec `category=wod`, SC-API-272, SC-API-307) |
+| `team` (cible, équipes) | `POST /challenges/{id}/teams` (créer, invitations comprises), `POST /challenges/{id}/teams/{teamId}/join` et `/leave`, `PATCH /challenges/{id}/teams/{teamId}` (renommer : chef d'équipe), `POST /challenges/{id}/teams/{teamId}/invitations` (chef), `GET /challenges/{id}/team-invitations` (celles que l'utilisateur peut voir), `DELETE /team-invitations/{invitationId}` (chef), `POST /team-invitations/{invitationId}/accept` et `/decline` (invité) ; le réglage des équipes passe par `POST /challenges`, `GET /challenges/{id}` et `PATCH /challenges/{id}` (`team_size`, créateurs), l'équipe et ses invitations en attente dans « Mes défis » par `GET /challenges` |
+| `leaderboard` | `GET /challenges/{id}/leaderboard` (toutes les catégories du challenge ensemble ; une catégorie seule et une pagination après le podium au choix, SC-API-171), `GET /challenges/{id}/participants/{userId}/points` (détail des points, SC-API-173) ; défi CrossFit (cible, SC-API-271, SC-API-272) : classement d'une partie de WOD (✅ `GET /challenges/{id}/wods/{wodId}/parts/{partId}/leaderboard`, décision du 2026-12-01) et d'une semaine du WOD (✅ paramètre `week` du classement avec `category=wod`, SC-API-272, SC-API-307) ; classement par équipe (cible, équipes, SC-API-411) : `GET /challenges/{id}/leaderboard/teams` |
 | `activity` | `POST /activities`, `GET /me/activities` (filtre facultatif par sport), `GET /me/activities/summary` et `GET /me/activities/weeks` (totaux de la semaine en cours jour par jour, puis de chaque semaine, du lundi au lundi dans le fuseau `tz` donné par le client, nombre d'activités par sport, durée totale et nombre de défis rejoints, §2.8 ; utilisateur authentifié seulement), `GET /challenges/{id}/participants/{userId}/activities` et `GET /challenges/{id}/activities` (activités de tous les participants, avec leur auteur ; participants du challenge et créateurs), `PATCH` et `DELETE /activities/{id}` (auteur, tant que la semaine n'est verrouillée dans aucun challenge où l'activité compte) ; scores des parties de WOD sur `POST` et `PATCH /activities` (cible, SC-API-264, SC-API-265) |
 | `wod` (cible, défi CrossFit) | `POST /challenges/{id}/wods` et `GET /challenges/{id}/wods` (SC-API-260, SC-API-261), `DELETE /challenges/{id}/wods/{wodId}` (créateurs, SC-API-262) et `PATCH /challenges/{id}/wods/{wodId}` (créateurs, SC-API-290) |
 | `sport` | `GET /sports` |
 | `badge` (V1.1) | `GET /me/badges`, `GET /challenges/{id}/badges`, `POST /challenges/{id}/badges` (créateur), `PATCH` et `DELETE /challenges/{id}/badges/{badgeId}` (créateur, tant que personne ne l'a gagné) |
 | uploads (V1.1) | `POST /uploads/avatar` (URL signée) |
 | `integration` (V2) | `GET /integrations`, `POST /integrations/{provider}/connect`, `DELETE /integrations/{provider}`, `POST /webhooks/{provider}` (public) |
-| `admin` | `GET /admin/stats`, `GET /admin/challenges`, `GET`, `PATCH` et `DELETE /admin/challenges/{id}`, `POST /admin/challenges/{id}/restore`, `POST /admin/challenges/{id}/participants`, `DELETE /admin/challenges/{id}/participants/{userId}`, `POST …/participants/{userId}/reinstate`, `PUT` et `DELETE /admin/challenges/{id}/creators/{userId}`, `GET /admin/users`, `POST /admin/users/search`, `GET`, `PATCH` et `DELETE /admin/users/{userId}`, `POST /admin/users/{userId}/block` et `/unblock`, `GET /admin/users/{userId}/challenges`, `GET` et `POST /admin/users/{userId}/activities`, `PATCH` et `DELETE /admin/activities/{id}`, `GET /admin/actions` (journal) ; défi CrossFit (cible) : WODs sous `/admin/challenges/{id}/wods` (SC-API-278, SC-API-279), 🟡 `PUT /admin/challenges/{id}/participants/{userId}/division` (SC-API-280) ; permission `admin` seulement, 404 sinon |
+| `admin` | `GET /admin/stats`, `GET /admin/challenges`, `GET`, `PATCH` et `DELETE /admin/challenges/{id}`, `POST /admin/challenges/{id}/restore`, `POST /admin/challenges/{id}/participants`, `DELETE /admin/challenges/{id}/participants/{userId}`, `POST …/participants/{userId}/reinstate`, `PUT` et `DELETE /admin/challenges/{id}/creators/{userId}`, `GET /admin/users`, `POST /admin/users/search`, `GET`, `PATCH` et `DELETE /admin/users/{userId}`, `POST /admin/users/{userId}/block` et `/unblock`, `GET /admin/users/{userId}/challenges`, `GET` et `POST /admin/users/{userId}/activities`, `PATCH` et `DELETE /admin/activities/{id}`, `GET /admin/actions` (journal) ; défi CrossFit (cible) : WODs sous `/admin/challenges/{id}/wods` (SC-API-278, SC-API-279), 🟡 `PUT /admin/challenges/{id}/participants/{userId}/division` (SC-API-280) ; équipes (cible) : `GET` et `POST /admin/challenges/{id}/teams`, `PATCH` et `DELETE /admin/challenges/{id}/teams/{teamId}`, `PUT …/teams/{teamId}/leader`, `POST …/teams/{teamId}/members`, `DELETE …/teams/{teamId}/members/{userId}`, `DELETE /admin/challenges/{id}/team-invitations/{invitationId}`, `teams_enabled` et `team_size` dans `PATCH /admin/challenges/{id}` (une modification qui ne porte que sur `team_size` ne recalcule rien et refuse `dry_run`, exception à §2.12 décidée le 2026-12-04) ; permission `admin` seulement, 404 sinon |
 | `health` | `GET /health`, `GET /ready` (à la racine, hors `/api/v1`) |
 
 **Tâches du worker**
@@ -791,14 +807,15 @@ flowchart TD
 | Module | Responsabilité |
 |---|---|
 | `user` | Crée la ligne locale au premier login, gère pseudo, prénom, nom, e-mail (copié du jeton), avatar, langue, division (§2.8) |
-| `challenge` | Création, modification limitée (titre, description ; tous les réglages pour un admin, §2.12), fuseau, durée, visibilité, règle d'invitation, co-créateurs |
+| `challenge` | Création, modification limitée (titre, description, nombre de places par équipe à la hausse, cible, équipes ; tous les réglages pour un admin, §2.12), fuseau, durée, visibilité, règle d'invitation, co-créateurs |
 | `invitation` | Liens et invitations pour les challenges privés, selon la règle « les participants peuvent inviter » |
+| `team` | (cible, équipes) Équipes d'un challenge (§2.13) : création, « Rejoindre », départ, nom, chef et son remplacement, invitations d'équipe et leur statut (expirée se déduit de la date limite, jamais stockée), sortie d'équipe à l'abandon, à l'exclusion et à la suppression du compte ; cas d'usage admin (§2.12). Le total d'une équipe n'est jamais stocké : `leaderboard` le calcule depuis le temps cumulé |
 | `sport` | Catalogue des sports (§2.5), coefficients de distance, figés par challenge à sa création |
 | `activity` | Saisie manuelle, validation (durée obligatoire, distance selon le sport, vitesse calculée et jamais saisie), marquage « manuelle » ; une activité hors de toute fenêtre est enregistrée et ne compte nulle part (ADR 0001) ; scores des parties de WOD d'une activité de CrossFit, un WOD par jour et par défi CrossFit (cible, §2.5) |
 | `wod` | (cible, défi CrossFit) WODs d'un défi CrossFit (§2.5) : création, liste selon les semaines visibles, modification et suppression tant qu'aucun score, puis verrou par partie (titre, descriptions et parties sans score ensuite, jour figé), et plus rien une fois sa semaine verrouillée, règles pures d'un WOD et d'un score selon le type de sa partie ; cas d'usage admin à tout moment (§2.12). `activity`, qui porte les scores, lit les parties des WODs par une petite interface définie de son côté (SC-API-264), jamais par le repository de `wod` |
 | `scoring` | Calcule un classement à partir d'activités et de règles, sans dépendance à la base ni à Gin |
-| `leaderboard` | Charge participants et activités, appelle les scorers, renvoie un classement par catégorie ; pour un défi CrossFit (cible), la Présence et les trois classements du WOD (hommes, femmes, scratch), par partie, par semaine et au général |
-| `closure` | Au verrouillage de chaque semaine : éliminations, badges « semaines de suite » ; au verrouillage de la dernière : gel des résultats ; recalcul d'un défi après une correction admin (§2.12) |
+| `leaderboard` | Charge participants et activités, appelle les scorers, renvoie un classement par catégorie ; pour un défi CrossFit (cible), la Présence et les trois classements du WOD (hommes, femmes, scratch), par partie, par semaine et au général ; (cible, équipes) le classement par équipe, vue du temps cumulé, avec la contribution de chaque membre |
+| `closure` | Au verrouillage de chaque semaine : éliminations, badges « semaines de suite » ; au verrouillage de la dernière : gel des résultats, classement par équipe compris (cible, équipes) ; recalcul d'un défi après une correction admin (§2.12) |
 | `workerrun` | Consigne chaque passage du worker (tâche, début, fin, issue, code d'erreur sans donnée personnelle) et ne garde que les 500 derniers par tâche, plus le dernier échec de chacune ; alimente le tableau de bord admin (§2.12) |
 | `admin` | Administration (§2.12) : lectures transverses (chiffres du tableau de bord, liste et fiche de tous les challenges et de tous les comptes, supprimés compris, journal) et orchestration de toutes les corrections : transaction, verrous, ligne du journal, recalcul des défis touchés et aperçu (`dry_run`) ; chaque modification elle-même reste un cas d'usage admin de son module |
 | `badge` | Badges créés par les créateurs d'un challenge (nom, description, condition structurée) ; évaluation à chaque nouvelle activité, attribution idempotente |
@@ -809,11 +826,14 @@ flowchart TD
 | Entité | Champs clés |
 |---|---|
 | `users` | id, identifiant du fournisseur d'auth, pseudo, prénom, nom, e-mail, avatar, langue, date de blocage par un admin (`blocked_at`, §2.12) ; jamais le rôle admin, lu dans l'access token ; division (`division` : `men` ou `women`, nulle tant que non choisie, jamais retirée ensuite, SC-API-252 ; ✅ `division_required` (décision du 2026-11-30, SC-API-285) : faux pour les comptes existants, dispensés de la division, vrai pour tout nouveau compte, qui la doit pour un profil complet, §2.8) |
-| `challenges` | id, titre, description, visibilité, participants peuvent inviter (`members_can_invite`), fuseau, sport de référence (`reference_sport`, course par défaut), début et fin (UTC), créé par, suppression logique (`deleted_at`) ; le statut (à venir, en cours, terminé) se déduit des dates |
+| `challenges` | id, titre, description, visibilité, participants peuvent inviter (`members_can_invite`), fuseau, sport de référence (`reference_sport`, course par défaut), début et fin (UTC), créé par, suppression logique (`deleted_at`), équipes activées (`teams_enabled`, faux par défaut) et nombre de places par équipe (`team_size`, 2 à 10, renseigné quand elles sont activées ; cible, équipes, SC-API-372) ; le statut (à venir, en cours, terminé) se déduit des dates |
 | `challenge_creators` | challenge, utilisateur |
 | `categories` | challenge, type (`cumulative_time`, `cumulative_distance`, `elimination`, `points`, `cumulative_elevation`, `attendance`, `wod`), position (fixe par type, de 1 à 7 : le D+ cumulé est en 5), paramètres figés (`params` : coefficients, sport et incrément X de l'élimination, critères des Points (`longest_duration`, `longest_distance`, `session_count`, `weekly_elevation`, `fastest_run`), barème et durée minimale des Points ; le D+ cumulé n'a pas de paramètre) ; le nom est traduit par le frontend ; un défi CrossFit a (cible) `attendance` (position 6) et `wod` (position 7), sans paramètre de catégorie, et rien d'autre (SC-API-254) |
 | `participants` | challenge, utilisateur, statut (actif ou abandonné), date d'inscription, date d'abandon ; division copiée du profil à l'entrée dans un défi CrossFit (`division`, nulle sinon, SC-API-253 ; changée ensuite par l'admin seulement, SC-API-280) |
 | `invitation` | challenge, invité par, empreinte du jeton (jamais le jeton), expiration (fin de la semaine 1), date de révocation (`revoked_at`, prévue par le schéma : aucune route ne révoque une invitation pour l'instant) ; les personnes qui ont ouvert le lien (`invitation_recipients`) |
+| `teams` | (cible, équipes, SC-API-373) challenge, nom (unique dans le challenge sans tenir compte de la casse), chef (`leader_id`), date de création ; gardée à la suppression du compte de son créateur tant qu'il lui reste un membre (§2.13) |
+| `team_members` | (cible, équipes, SC-API-373) équipe, challenge, utilisateur, date d'entrée (`joined_at`, qui donne l'ancienneté pour le remplacement du chef) ; une équipe au plus par utilisateur et par challenge |
+| `team_invitations` | (cible, équipes, SC-API-374) équipe, challenge, invité par (`inviter_id`), invité (`invitee_id`), statut (`pending`, `declined`, `cancelled`, `accepted`), dates de création et de réponse ; une seule en attente par équipe et par invité ; l'expiration n'est jamais stockée : elle se déduit de la date limite des équipes, qui suit les dates du challenge |
 | `sports` | code, mode de distance (obligatoire, interdite, facultative), coefficient suggéré, dénivelé accepté (`elevation_allowed`) (libellés traduits par le frontend) |
 | `activity` | utilisateur, sport, libellé du sport (si « autre »), date de début (UTC), durée, distance, dénivelé positif (facultatif ; compte pour le D+ cumulé et le critère « D+ de la semaine »), source (manuelle ou fournisseur), identifiant externe, clé d'idempotence |
 | `wods` | (cible, SC-API-254) challenge, jour local, titre facultatif (80 caractères), description (2 000), auteur, dates de création et de modification ; unique (challenge, jour) ; gardé à la suppression du compte de son auteur |
@@ -824,11 +844,12 @@ flowchart TD
 | `badge_definition` | challenge, nom, description, règle (JSON structuré), créateur, date de création |
 | `badge_award` | badge, utilisateur, date d'obtention, activité déclencheuse (si applicable) ; unique (badge, utilisateur) |
 | `result_snapshot` | challenge, catégorie, classement figé au verrouillage de la dernière semaine (effacé puis refigé par un recalcul admin, §2.12) ; pour un défi CrossFit (cible), la Présence et les trois classements du WOD, avec leur détail par semaine et par partie (SC-API-276) |
-| `admin_actions` | admin, instant, action, type et identifiant de la cible (défi, participant, activité, compte), défis touchés, ancienne et nouvelle valeur (`jsonb`), motif (3 à 500 caractères) ; lisible des seuls admins (§2.12) |
+| `team_result_snapshot` | (cible, équipes, SC-API-376) challenge, équipe, membre, contribution figée (secondes du temps cumulé) ; une ligne par membre, jamais le total de l'équipe, pour que la contribution d'un compte supprimé s'efface sans se retrouver par soustraction (§2.13) |
+| `admin_actions` | admin, instant, action, type et identifiant de la cible (défi, participant, activité, compte ; équipe, cible, SC-API-375), défis touchés, ancienne et nouvelle valeur (`jsonb`), motif (3 à 500 caractères) ; lisible des seuls admins (§2.12) |
 | `worker_runs` | tâche du worker, début, fin, issue, code d'erreur (sans donnée personnelle) ; alimente le tableau de bord admin |
 | `pending_auth0_deletions` | identifiant chez Auth0 (en clair, Auth0 en a besoin) et compte supprimé (`user_id`) d'une suppression à rejouer par `retry-auth0-deletions`, avec ses essais échoués (`attempts`), le code du dernier échec (`last_error_code`, ex. `auth0_status_400`, `auth0_status_503`, `auth0_request_failed`) et `blocked` si Auth0 l'a refusée pour de bon (§2.12) ; la ligne est retirée dès que l'identité est supprimée chez Auth0, le lien avec le compte avec elle |
 
-Index à prévoir : `activity (utilisateur, date de début)`, `participant (challenge)`, `category (challenge)`.
+Index à prévoir : `activity (utilisateur, date de début)`, `participant (challenge)`, `category (challenge)` ; pour les équipes (cible), `team_members`, `team_invitations` (invité et auteur) et `team_result_snapshot` par utilisateur, pour la suppression de compte.
 
 ### 5.5 Flux principaux
 
@@ -843,7 +864,7 @@ Index à prévoir : `activity (utilisateur, date de début)`, `participant (chal
 ### 5.6 API
 
 - ✅ REST sous `/api/v1`, spécification OpenAPI (génération du client TypeScript).
-- Ressources principales : `me`, `challenges` (le détail d'un challenge contient ses catégories), `challenges/{id}/wods` (défi CrossFit), `challenges/{id}/participants`, `challenges/{id}/leaderboard`, `challenges/{id}/invitations`, `invitations`, `activities`, `sports`, `admin` (routes `/admin/*`, §2.12) ; en V1.1 : `badges`, `uploads` (URL signées).
+- Ressources principales : `me`, `challenges` (le détail d'un challenge contient ses catégories), `challenges/{id}/wods` (défi CrossFit), `challenges/{id}/participants`, `challenges/{id}/leaderboard`, `challenges/{id}/invitations`, `invitations`, `challenges/{id}/teams`, `challenges/{id}/team-invitations` et `team-invitations` (cible, équipes), `activities`, `sports`, `admin` (routes `/admin/*`, §2.12) ; en V1.1 : `badges`, `uploads` (URL signées).
 - 🟡 Les erreurs renvoient un **code stable** (traduit côté client en français ou en anglais), pas un texte.
 - 🟡 Les créations d'activité acceptent une **clé d'idempotence** (utile pour le hors-ligne et les futures synchronisations).
 - 🟡 Pagination par curseur sur les listes.
@@ -917,12 +938,25 @@ Index à prévoir : `activity (utilisateur, date de début)`, `participant (chal
 | Voir les valeurs des scores du WOD | membres du défi et admins ; les autres lecteurs du classement n'ont que les rangs et les points (✅ 2026-11-30, Q15) |
 | Voir la division d'un utilisateur | lui (`GET /me`) et les admins (fiche du compte) ; les autres seulement dans les classements du WOD d'un défi CrossFit, jamais dans le profil public ni la liste des participants (✅ 2026-11-30, Q18) ; un test vérifie qu'elle n'apparaît dans aucune autre réponse (liste des participants, détail d'un défi, détail des points, résultats figés hors du WOD) |
 | Changer une division | la sienne, dans son profil (`PATCH /me`), sans toucher à ses participations ; celle d'une participation à un défi CrossFit ou d'un autre compte : l'admin seulement (✅ 2026-11-30, Q19, Q20) |
-| **Admin** (permission `admin` de l'access token) | lecture d'un créateur sur tous les challenges non supprimés par les routes existantes, sans aucun droit d'écriture par elles ; par les routes `/admin/*` : tous les challenges (supprimés compris), tous les comptes (e-mail compris), tableau de bord, journal, et les modifications du §2.12, chacune avec un motif (✅ 2026-11-23 ; facultatif pour un aperçu `dry_run`, ✅ 2026-11-24) |
+| Voir le classement par équipe (équipes, total, rang, membres et contribution de chacun, chef, places restantes) | qui voit le classement du challenge ; équipes désactivées : 404 `not_found` pour tous, l'admin les voyant par `/admin/*` (cible, équipes, §2.13) |
+| Activer ou désactiver les équipes, choisir le nombre de places | les créateurs, à la création seulement ; ensuite, l'admin seulement ; jamais dans un défi CrossFit (§2.13) |
+| Augmenter le nombre de places par équipe | les créateurs, jusqu'à la date limite des équipes, jamais à la baisse (exception à « Modifier titre et description ») ; l'admin à tout moment, à la hausse seulement (§2.13) |
+| Créer une équipe, rejoindre une équipe | un participant actif sans équipe, jusqu'à la date limite des équipes, équipes activées ; rejoindre : équipe non complète (membres et invitations en attente). Pas pour un participant qui a abandonné ou a été exclu, un invité du challenge (lien ouvert sans rejoindre), un lecteur non inscrit, ni l'admin qui ne participe pas (§2.13) |
+| Accepter ou refuser une invitation d'équipe | l'invité, participant actif, tant que l'invitation est en attente (à la date limite des équipes, celles encore en attente expirent et ne s'acceptent ni ne se refusent plus) ; accepter : seulement sans équipe (§2.13) |
+| Quitter son équipe | le membre, participant actif, jusqu'à la fin du challenge ; s'il est chef, le plus ancien des membres restants le remplace (§2.13) |
+| Inviter dans son équipe | le chef d'équipe, jusqu'à la date limite des équipes, dans la limite des places ; seulement un participant actif sans équipe ; un compte bloqué par l'admin est refusé (422 `invitee_blocked`), ce qui révèle le blocage au chef : conséquence assumée de §2.13 (décisions du 2026-12-04) |
+| Annuler une invitation d'équipe, renommer l'équipe | le chef d'équipe, jusqu'à la fin du challenge ; un membre qui n'est pas chef : 403 `forbidden` (§2.13) |
+| Voir les invitations d'une équipe (en attente, refusées, annulées, expirées) | le chef et les membres de l'équipe ; l'invité, les siennes ; l'admin, toutes, par `/admin/*` ; les autres ne les voient pas, filtrées dans la requête SQL (§2.13) |
+| Retirer un membre, changer le chef, supprimer une équipe | l'admin seulement : ni le chef (qui ne peut pas non plus céder son rôle ni refuser quelqu'un qui rejoint l'équipe), ni les créateurs du challenge (exclure un participant le fait seulement sortir de son équipe) (§2.13) |
+| **Admin** (permission `admin` de l'access token) | lecture d'un créateur sur tous les challenges non supprimés par les routes existantes, sans aucun droit d'écriture par elles ; par les routes `/admin/*` : tous les challenges (supprimés compris), tous les comptes (e-mail compris), tableau de bord, journal, et les modifications du §2.12, chacune avec un motif (✅ 2026-11-23 ; facultatif pour un aperçu `dry_run`, ✅ 2026-11-24) ; pour les équipes (cible) : voir les équipes d'un challenge, leurs membres et leurs invitations, activer ou désactiver, créer une équipe et nommer son chef, ajouter ou retirer un membre, supprimer une équipe, changer le chef, renommer, annuler une invitation d'équipe, augmenter le nombre de places, à tout moment mais dans les bornes, avec un aperçu quand l'action recalcule (§2.13) |
 
 **Codes de réponse** :
 - ressource inexistante ou privée inaccessible → 404 (`challenge_not_found`…) ;
 - ressource visible mais action interdite → 403 `forbidden` ;
 - compte bloqué par un admin → 403 `account_blocked`, sur toute requête sauf `DELETE /me`, qui lui reste ouverte (§2.12, SC-API-189) ; un test parcourt les routes enregistrées pour le vérifier ;
+- inviter dans son équipe un compte bloqué → 422 `invitee_blocked`, distinct d'`account_blocked`, réservé à l'auteur bloqué de la requête (cible, équipes, §2.13, décision du 2026-12-04). Le blocage se vérifie en dernier, une fois établi que l'invité est un participant actif sans équipe du challenge : un autre compte (inconnu, supprimé, non participant, déjà en équipe) reçoit la même réponse, bloqué ou non, pour que le chef n'apprenne que le blocage des personnes qu'il peut inviter ; de même pour les invitations envoyées à la création d'une équipe ; un test « interdit » le vérifie ;
+- équipes désactivées (ou jamais activées) → 404 `not_found` sur toute route d'équipe d'un utilisateur (classement par équipe, créer, rejoindre, quitter, renommer, inviter, annuler, accepter, refuser, invitations d'un challenge) ; « Mes défis » ne montre alors ni l'équipe ni ses invitations, filtrées dans la requête SQL (cible, équipes, décision du 2026-12-04) ;
+- invitation d'équipe que l'acteur ne voit pas (ni chef, ni membre de l'équipe, ni invité), ou dont il ne voit pas le challenge → 404 `not_found`, comme une ressource privée (cible, équipes) ;
 - exception : le détail des activités d'un participant, demandé par quelqu'un qui voit le challenge sans y participer (non-participant d'un challenge public, invité), répond 404 `not_found` : pour lui, cette liste n'existe pas (✅) ;
 - entrée invalide (format, bornes, dates, champ inconnu) → 400 `validation_failed`, avec les champs fautifs dans `params.fields` (sur une route `/admin/*`, seulement pour un admin : les autres reçoivent 404 `not_found`) ;
 - entrée valide mais action contraire à une règle métier → 422 avec un code stable (`profile_incomplete`, `registration_closed`, `challenge_ended`, `field_not_editable`, `cannot_exclude_creator`…) ;
@@ -973,6 +1007,8 @@ La V2 (synchronisations) a peu d'impact sur la V1 si ces choix, presque gratuits
 - ✅ Les activités détaillées d'un participant sont visibles par les autres participants du challenge : l'app l'indique **avant** de rejoindre un challenge depuis sa page (en pratique un challenge public) ; un lien d'invitation inscrit directement, sans le rappeler (décisions du 2026-11-23 et du 2026-11-26) ; la politique de confidentialité le mentionne. Quitter un challenge (ou en être exclu) ne les cache pas : les activités datées de sa fenêtre restent visibles jusqu'à sa fin, même celles d'après le départ.
 - ✅ Le **prénom et le nom** d'un participant sont visibles des autres utilisateurs (participants et classements ; pour un challenge public, de tout utilisateur connecté) ; son **e-mail** n'est visible que de lui et des admins de l'app (§2.8, §2.12). La politique de confidentialité le mentionne.
 - ✅ La **division** (hommes ou femmes, §2.8) est une donnée personnelle visible des autres : dans les classements du WOD d'un défi CrossFit, de qui voit le classement ; jamais dans le profil public ni dans la liste des participants. Elle est effacée avec le compte (sa ligne anonymisée, ses participations, les valeurs de ses lignes du journal admin) ; les scores de WOD sont effacés avec ses activités, et les WODs qu'il a publiés restent dans leur défi, comme les défis qu'il a créés (SC-API-254). La politique de confidentialité le mentionne (décisions du 2026-11-30, SC-API-247).
+- ✅ **Équipes** (cible, §2.13, décisions du 2026-12-04) : la suppression d'un compte efface, dans la transaction de la suppression et dans tous ses challenges (terminés et supprimés compris), ses appartenances aux équipes, ses invitations d'équipe envoyées et reçues, sa contribution au classement par équipe figé (le total figé de son équipe baisse, exception à §2.2 et §2.6) et les anciennes et nouvelles valeurs des lignes du journal admin d'équipe qui le nomment (membre ajouté ou retiré, chef avant ou après, chef nommé à la création, invité ou auteur d'une invitation annulée, membres d'une équipe supprimée ; décision du 2026-12-04), l'action, l'instant, la cible et le motif restant ; l'équipe qu'il avait créée et son nom restent, avec ses autres membres ; s'il était chef, le plus ancien des membres restants le devient ; une équipe vide est supprimée. L'appartenance à une équipe et la contribution de chacun (son temps cumulé) sont visibles de qui voit le classement : la politique de confidentialité le mentionne. Les invitations d'une équipe, avec l'invité et leur statut (refusée comprise), sont visibles du chef et des membres de l'équipe.
+- ✅ **Compte bloqué et équipes** : un chef d'équipe qui invite un compte bloqué par l'admin l'apprend, puisque l'invitation est refusée (422 `invitee_blocked`). C'est une conséquence assumée de §2.13 (décision du 2026-12-04, relecture de la PR #817).
 - 🟡 Ne stocker que les **résumés d'activité** (distance, durée, type, date), pas les traces GPS.
 - Tenir un **inventaire des sous-traitants** (Auth, notifications, analytics, fournisseurs sportifs) avec la région de chacun.
 - ✅ **Cible** : héberger à Montréal (`northamerica-northeast1`) les données de production : base, sauvegardes, journaux et secrets. Elle n'est pas encore atteinte partout : l'état réel, avec ses exceptions datées (journaux d'audit de GCP, Error Reporting, sauvegardes et journaux antérieurs en attente d'expiration, emplacement non vérifié des journaux de transactions), est dans `docs/deploiement.md`.
