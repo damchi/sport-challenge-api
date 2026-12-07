@@ -4837,9 +4837,9 @@ components:
           allOf:
             - $ref: "#/components/schemas/OverallRanking"
           description: |
-            The overall ranking, by medals; null in a CrossFit challenge,
-            when another category is asked for, and in the rankings of an
-            admin correction.
+            The overall ranking, by medals; null in a CrossFit challenge and
+            when another category is asked for. Whole in the rankings of an
+            admin correction: `podium`, `me` and `next_cursor` null.
     OverallRanking:
       type: object
       required: [ranked_count, podium, entries, me, next_cursor]

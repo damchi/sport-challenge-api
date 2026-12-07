@@ -459,6 +459,39 @@ func TestToOverallRefusesALineWithoutMedals(t *testing.T) {
 	}
 }
 
+// TestContractGivesTheWholeOverallRanking: the rankings of an admin correction
+// carry the overall ranking whole, its medals on each line; none in a
+// CrossFit challenge.
+func TestContractGivesTheWholeOverallRanking(t *testing.T) {
+	board, err := pagedService(t).Get(t.Context(), auth.Actor{ID: ann}, challengeID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := Contract(board)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Overall == nil || len(got.Overall.Entries) != 6 || got.Overall.RankedCount != 5 || got.Overall.Podium != nil || got.Overall.Me != nil || got.Overall.NextCursor != nil {
+		t.Fatalf("overall %+v, want its 6 lines, 5 ranked, no podium, line of mine nor cursor", got.Overall)
+	}
+	if first := got.Overall.Entries[0]; first.Rank == nil || *first.Rank != 1 || first.Gold != 2 {
+		t.Fatalf("first line %+v, want rank 1 with the 2 golds", first)
+	}
+	if last := got.Overall.Entries[5]; !last.Abandoned || last.Rank != nil {
+		t.Fatalf("last line %+v, want the abandoned one, without rank", last)
+	}
+
+	crossFitChallenge := twoWeeks(t)
+	crossFitChallenge.Categories = []Category{{Type: CategoryAttendance}}
+	crossFitBoard, err := handlerService(t, &fakeChallenges{c: crossFitChallenge}).Get(t.Context(), auth.Actor{ID: ann}, challengeID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err = Contract(crossFitBoard); err != nil || got.Overall != nil {
+		t.Fatalf("overall %+v, err %v, want none in a CrossFit challenge", got.Overall, err)
+	}
+}
+
 func TestGetLeaderboardPageRefusals(t *testing.T) {
 	base := "/api/v1/challenges/" + challengeID + "/leaderboard"
 	_, first := get(t, pagedService(t), base+"?limit=1", true)

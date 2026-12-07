@@ -100,7 +100,7 @@ func (h *Handler) GetParticipantPoints(ctx context.Context, req api.GetParticipa
 
 // Contract turns the whole rankings of a challenge (Service.Get) into their
 // contract form, as GetLeaderboard answers them without limit: no podium,
-// no line of the reader, no next page.
+// no line of the reader, no next page; the overall ranking too, whole.
 func Contract(b Leaderboard) (api.Leaderboard, error) {
 	out := api.Leaderboard{ComputedAt: b.ComputedAt.UTC(), Categories: make([]api.CategoryRanking, 0, len(b.Categories))}
 	for _, c := range b.Categories {
@@ -111,6 +111,14 @@ func Contract(b Leaderboard) (api.Leaderboard, error) {
 		out.Categories = append(out.Categories, api.CategoryRanking{
 			Type: api.CategoryRankingType(c.Type), RankedCount: c.RankedCount, Entries: entries,
 		})
+	}
+	if b.Overall != nil {
+		ranking := overallRanking(b.Overall)
+		entries, err := toOverallEntries(ranking.Entries)
+		if err != nil {
+			return api.Leaderboard{}, err
+		}
+		out.Overall = &api.OverallRanking{RankedCount: ranking.RankedCount, Entries: entries}
 	}
 	return out, nil
 }
