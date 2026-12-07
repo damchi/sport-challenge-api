@@ -31,13 +31,17 @@ func overallOf(categories []CategoryRanking) []OverallRanked {
 	return overall
 }
 
-// overallRanking is the overall ranking as paginate cuts a category: each
-// line has its medals, and their count for value, so that a participant
-// without a medal is never on the podium.
-func overallRanking(overall []OverallRanked) CategoryRanking {
-	ranking := CategoryRanking{Type: CategoryOverall, Entries: make([]Ranked, len(overall))}
-	for index, line := range overall {
+// overallRanking is the overall ranking of board as paginate cuts a
+// category: each line has its medals, with the type of their category, and
+// their count for value, so that a participant without a medal is never on
+// the podium.
+func overallRanking(board Leaderboard) CategoryRanking {
+	ranking := CategoryRanking{Type: CategoryOverall, Entries: make([]Ranked, len(board.Overall))}
+	for index, line := range board.Overall {
 		medals := Medals{Gold: line.Gold, Silver: line.Silver, Bronze: line.Bronze}
+		for _, medal := range line.Medals {
+			medals.Won = append(medals.Won, Medal{Category: board.Categories[medal.Category].Type, Place: medal.Place})
+		}
 		ranking.Entries[index] = Ranked{
 			Entry:  scoring.Entry{UserID: line.UserID, Rank: line.Rank, Value: medals.Gold + medals.Silver + medals.Bronze, Abandoned: line.Abandoned},
 			Name:   line.Name,

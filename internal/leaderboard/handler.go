@@ -113,7 +113,7 @@ func Contract(b Leaderboard) (api.Leaderboard, error) {
 		})
 	}
 	if b.Overall != nil {
-		ranking := overallRanking(b.Overall)
+		ranking := overallRanking(b)
 		entries, err := toOverallEntries(ranking.Entries)
 		if err != nil {
 			return api.Leaderboard{}, err
@@ -238,6 +238,14 @@ func toOverallEntries(lines []Ranked) ([]api.OverallEntry, error) {
 			User:      api.LeaderboardUser{Id: id, Pseudo: line.Name.Pseudo, FirstName: line.Name.FirstName, LastName: line.Name.LastName},
 			Abandoned: line.Abandoned,
 			Gold:      line.Medals.Gold, Silver: line.Medals.Silver, Bronze: line.Medals.Bronze,
+			Medals: make([]api.OverallMedal, len(line.Medals.Won)),
+		}
+		for position, medal := range line.Medals.Won {
+			if medal.Place < 1 || medal.Place > 3 {
+				return nil, fmt.Errorf("overall medal place %d", medal.Place)
+			}
+			place := [3]api.OverallMedalPlace{api.Gold, api.Silver, api.Bronze}[medal.Place-1]
+			entries[index].Medals[position] = api.OverallMedal{Category: api.OverallMedalCategory(medal.Category), Place: place}
 		}
 		if !line.Abandoned {
 			entries[index].Rank = &line.Rank

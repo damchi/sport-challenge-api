@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"slices"
 	"testing"
 	"time"
@@ -382,6 +383,22 @@ func TestGetLeaderboardOverall(t *testing.T) {
 	if _, valued := me["value"]; valued || me["rank"] != 4.0 || me["gold"] != 1.0 || me["user"].(map[string]any)["id"] != ann {
 		t.Fatalf("me %v, want ann at rank 4 with 1 gold and no value", me)
 	}
+	// Each medal with its category: from gold to bronze, then in category
+	// order; the gold of the distance, a tie, on every line.
+	medal := func(category, place string) any { return map[string]any{"category": category, "place": place} }
+	for _, test := range []struct {
+		name string
+		line any
+		want []any
+	}{
+		{"first", podium[0], []any{medal("cumulative_time", "gold"), medal("cumulative_distance", "gold")}},
+		{"second", podium[1], []any{medal("cumulative_distance", "gold"), medal("cumulative_time", "silver")}},
+		{"me", me, []any{medal("cumulative_distance", "gold")}},
+	} {
+		if got := test.line.(map[string]any)["medals"]; !reflect.DeepEqual(got, test.want) {
+			t.Errorf("medals of the %s line = %v, want %v", test.name, got, test.want)
+		}
+	}
 
 	rec, body = get(t, service, base+"?category=overall&limit=5&cursor="+overall["next_cursor"].(string), true)
 	if rec.Code != http.StatusOK {
@@ -392,7 +409,7 @@ func TestGetLeaderboardOverall(t *testing.T) {
 	if len(body["categories"].([]any)) != 0 || len(entries) != 2 || next["next_cursor"] != nil {
 		t.Fatalf("next page %v, want the overall ranking alone: ann, the abandoned one, and the end", body)
 	}
-	if last := entries[1].(map[string]any); last["abandoned"] != true || last["rank"] != nil || last["gold"] != 0.0 {
+	if last := entries[1].(map[string]any); last["abandoned"] != true || last["rank"] != nil || last["gold"] != 0.0 || !reflect.DeepEqual(last["medals"], []any{}) {
 		t.Fatalf("last line %v, want an abandoned one with no rank nor medal", last)
 	}
 
@@ -410,7 +427,7 @@ func TestGetLeaderboardOverall(t *testing.T) {
 	participants := abandonedReader.repo.(*fakeRepo).participants
 	participants[slices.IndexFunc(participants, func(participant scoring.Participant) bool { return participant.UserID == ann })].Abandoned = true
 	_, body = get(t, abandonedReader, base+"?category=overall&limit=1", true)
-	if me := body["overall"].(map[string]any)["me"].(map[string]any); me["abandoned"] != true || me["rank"] != nil || me["gold"] != 0.0 || me["silver"] != 0.0 || me["bronze"] != 0.0 {
+	if me := body["overall"].(map[string]any)["me"].(map[string]any); me["abandoned"] != true || me["rank"] != nil || me["gold"] != 0.0 || me["silver"] != 0.0 || me["bronze"] != 0.0 || !reflect.DeepEqual(me["medals"], []any{}) {
 		t.Fatalf("me %v, want ann abandoned, without rank nor medal", me)
 	}
 
@@ -436,6 +453,7 @@ func TestGetLeaderboardOverall(t *testing.T) {
 func TestToOverallRefusesALineWithoutMedals(t *testing.T) {
 	withMedals := Ranked{Entry: scoring.Entry{UserID: ann, Rank: 1, Value: 1}, Medals: &Medals{Gold: 1}}
 	withoutMedals := Ranked{Entry: scoring.Entry{UserID: bob, Rank: 2}}
+	fourthPlace := Ranked{Entry: scoring.Entry{UserID: bob, Rank: 2, Value: 1}, Medals: &Medals{Gold: 1, Won: []Medal{{Category: CategoryPoints, Place: 4}}}}
 	tests := []struct {
 		name    string
 		overall CategoryPage
@@ -445,6 +463,7 @@ func TestToOverallRefusesALineWithoutMedals(t *testing.T) {
 		{"a line of the entries without medals", CategoryPage{Entries: []Ranked{withMedals, withoutMedals}}, true},
 		{"a line of the podium without medals", CategoryPage{Podium: []Ranked{withoutMedals}}, true},
 		{"the reader's line without medals", CategoryPage{Me: &withoutMedals}, true},
+		{"a medal off the podium", CategoryPage{Entries: []Ranked{fourthPlace}}, true},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {

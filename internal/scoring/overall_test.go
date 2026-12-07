@@ -128,17 +128,53 @@ func TestOverall(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			got := Overall(test.participants, test.rankings)
-			if !reflect.DeepEqual(got, test.want) {
+			if !reflect.DeepEqual(withoutMedals(got), test.want) {
 				t.Errorf("Overall() = %+v, want %+v", got, test.want)
+			}
+			for _, entry := range got {
+				checkMedals(t, entry, test.rankings)
 			}
 			// The order of the categories and of the participants changes nothing.
 			participants := slices.Clone(test.participants)
 			slices.Reverse(participants)
 			rankings := slices.Clone(test.rankings)
 			slices.Reverse(rankings)
-			if reversed := Overall(participants, rankings); !reflect.DeepEqual(reversed, test.want) {
+			if reversed := withoutMedals(Overall(participants, rankings)); !reflect.DeepEqual(reversed, test.want) {
 				t.Errorf("Overall() with reversed inputs = %+v, want %+v", reversed, test.want)
 			}
 		})
+	}
+}
+
+// withoutMedals is entries without the list of their medals, which
+// TestOverall checks with checkMedals.
+func withoutMedals(entries []OverallEntry) []OverallEntry {
+	stripped := slices.Clone(entries)
+	for index := range stripped {
+		stripped[index].Medals = nil
+	}
+	return stripped
+}
+
+// checkMedals checks the list of the medals of entry against its counts and
+// the rankings: one medal per count, from gold to bronze then in category
+// order, each one the place of the participant in its category.
+func checkMedals(t *testing.T, entry OverallEntry, rankings [][]Entry) {
+	t.Helper()
+	counts := [3]int{}
+	for index, medal := range entry.Medals {
+		counts[medal.Place-1]++
+		if index > 0 {
+			previous := entry.Medals[index-1]
+			if previous.Place > medal.Place || (previous.Place == medal.Place && previous.Category >= medal.Category) {
+				t.Errorf("medals of %s = %+v, want from gold to bronze, then in category order", entry.UserID, entry.Medals)
+			}
+		}
+		if !slices.ContainsFunc(rankings[medal.Category], func(line Entry) bool { return line.UserID == entry.UserID && line.Rank == medal.Place }) {
+			t.Errorf("medal %+v of %s is not their place in that category", medal, entry.UserID)
+		}
+	}
+	if counts != [3]int{entry.Gold, entry.Silver, entry.Bronze} {
+		t.Errorf("medals of %s = %+v, want %d golds, %d silvers and %d bronzes", entry.UserID, entry.Medals, entry.Gold, entry.Silver, entry.Bronze)
 	}
 }

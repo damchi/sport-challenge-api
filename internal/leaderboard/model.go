@@ -69,11 +69,21 @@ type Ranked struct {
 	Medals *Medals
 }
 
-// Medals is the medals of a participant over the categories of a challenge.
+// Medals is the medals of a participant over the categories of a challenge:
+// their counts, and each one in Won, from gold to bronze, then in category
+// order.
 type Medals struct {
 	Gold   int
 	Silver int
 	Bronze int
+	Won    []Medal
+}
+
+// Medal is a medal of the overall ranking: Place 1 (gold), 2 (silver) or 3
+// (bronze) on the podium of the category of type Category.
+type Medal struct {
+	Category string
+	Place    int
 }
 
 // Name is what a user shows the others: never the e-mail. Each field is nil
@@ -108,7 +118,8 @@ type Leaderboard struct {
 }
 
 // OverallRanked is a line of the overall ranking, with its medals and the
-// public name of the participant.
+// public name of the participant. The Category of each of its medals is an
+// index of Leaderboard.Categories.
 type OverallRanked struct {
 	scoring.OverallEntry
 	Name Name

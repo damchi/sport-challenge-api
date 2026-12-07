@@ -80,7 +80,7 @@ func (s *Service) Page(ctx context.Context, actor auth.Actor, id string, req Pag
 	}
 	if board.Overall != nil && (wantsOverall || req.Category == "") {
 		var overall CategoryPage
-		if overall, err = paginate(overallRanking(board.Overall), actor.ID, req.Limit, req.After); err != nil {
+		if overall, err = paginate(overallRanking(board), actor.ID, req.Limit, req.After); err != nil {
 			return Page{}, err
 		}
 		page.Overall = &overall
@@ -133,9 +133,9 @@ func paginate(cat CategoryRanking, userID string, limit int, after *Position) (C
 
 // versionOf is the state of the ranking of a category: who is on each line,
 // with which rank, value and abandonment, and in the overall ranking with
-// which medals. Any change of one (an activity entered, a week locked,
-// someone leaving) changes it; the provisional points and the elimination
-// progress, which move no line, do not.
+// which medals, from which categories. Any change of one (an activity
+// entered, a week locked, someone leaving) changes it; the provisional points
+// and the elimination progress, which move no line, do not.
 func versionOf(cat CategoryRanking) string {
 	h := sha256.New()
 	for _, e := range cat.Entries {
@@ -143,6 +143,9 @@ func versionOf(cat CategoryRanking) string {
 		_, _ = fmt.Fprintf(h, "%s:%d:%d:%t;", e.UserID, e.Rank, e.Value, e.Abandoned)
 		if e.Medals != nil {
 			_, _ = fmt.Fprintf(h, "%d:%d:%d;", e.Medals.Gold, e.Medals.Silver, e.Medals.Bronze)
+			for _, medal := range e.Medals.Won {
+				_, _ = fmt.Fprintf(h, "%s:%d;", medal.Category, medal.Place)
+			}
 		}
 	}
 	return hex.EncodeToString(h.Sum(nil)[:8])
