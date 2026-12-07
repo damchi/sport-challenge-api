@@ -37,8 +37,8 @@ func TestListReturnsTheReferenceData(t *testing.T) {
 		"ride": {"required", 0.3, true}, "roller": {"required", 0.5, true}, "rowing": {"required", 0.5, false},
 		"run": {"required", 1, true}, "strength": {"none", 0, false}, "swim": {"required", 1, false},
 		"walk": {"required", 1, true}, "xc_ski": {"required", 0.5, true}, "yoga": {"none", 0, false},
-		// SC-API-174.
-		"crossfit": {"none", 0, false}, "hyrox": {"required", 1, false}, "paragliding": {"required", 0.3, false},
+		// SC-API-174; the distance of hyrox is optional since SC-API-446.
+		"crossfit": {"none", 0, false}, "hyrox": {"optional", 1, false}, "paragliding": {"required", 0.3, false},
 	}
 	if len(sports) != len(want) {
 		t.Fatalf("%d sports, want %d", len(sports), len(want))
@@ -82,7 +82,7 @@ func TestGetSportsServesTheCatalogue(t *testing.T) {
 	}
 	want := map[string]map[string]any{
 		"crossfit":    {"distance_mode": "none", "suggested_factor": nil, "elevation_allowed": false},
-		"hyrox":       {"distance_mode": "required", "suggested_factor": 1.0, "elevation_allowed": false},
+		"hyrox":       {"distance_mode": "optional", "suggested_factor": 1.0, "elevation_allowed": false},
 		"paragliding": {"distance_mode": "required", "suggested_factor": 0.3, "elevation_allowed": false},
 	}
 	for _, s := range body.Sports {

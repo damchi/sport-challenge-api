@@ -647,18 +647,20 @@ func TestAddSportsDownKeepsTheSportsInUse(t *testing.T) {
 		return got
 	}
 	seeded := []string{"crossfit none - false", "hyrox required 1.00 false", "paragliding required 0.30 false"}
+	// 000032 made the distance of hyrox optional: a sport kept keeps it.
+	kept := []string{"crossfit none - false", "hyrox optional 1.00 false", "paragliding required 0.30 false"}
 
 	// 000026 already dropped the exercises that named crossfit, so 000020
 	// is rolled back alone.
 	down := []string{"000020_add_crossfit_hyrox_paragliding.down.sql"}
 	up := []string{"000020_add_crossfit_hyrox_paragliding.up.sql"}
 	run(t, pool, down, false)
-	if got := rows(); !slices.Equal(got, seeded) {
-		t.Fatalf("sports after down = %v, want every one in use kept: %v", got, seeded)
+	if got := rows(); !slices.Equal(got, kept) {
+		t.Fatalf("sports after down = %v, want every one in use kept: %v", got, kept)
 	}
 	run(t, pool, up, false)
-	if got := rows(); !slices.Equal(got, seeded) {
-		t.Fatalf("sports after up again = %v, want %v", got, seeded)
+	if got := rows(); !slices.Equal(got, kept) {
+		t.Fatalf("sports after up again = %v, want %v", got, kept)
 	}
 
 	if _, err := pool.Exec(t.Context(), `DELETE FROM activities; DELETE FROM categories;
@@ -672,5 +674,67 @@ func TestAddSportsDownKeepsTheSportsInUse(t *testing.T) {
 	run(t, pool, up, false)
 	if got := rows(); !slices.Equal(got, seeded) {
 		t.Fatalf("sports after up = %v, want %v", got, seeded)
+	}
+}
+
+// TestHyroxDistanceOptional applies 000032 and rolls it back: the up is
+// refused while a challenge, deleted or not, has hyrox as its reference
+// sport; the down, while a hyrox activity not deleted has no distance. A
+// refusal changes nothing.
+func TestHyroxDistanceOptional(t *testing.T) {
+	const (
+		up   = "000032_make_hyrox_distance_optional.up.sql"
+		down = "000032_make_hyrox_distance_optional.down.sql"
+	)
+	hyroxActivity := func(distance, deletedAt string) string {
+		return `INSERT INTO activities (user_id, sport_code, started_at, duration_seconds, distance_meters, source, deleted_at)
+			VALUES ('` + userID + `', 'hyrox', '2026-12-02Z', 3600, ` + distance + `, 'manual', ` + deletedAt + `);`
+	}
+	tests := []struct {
+		name      string
+		data      string
+		migration string
+		wantMode  string
+		wantErr   string // in the error of the migration; empty: applied
+	}{
+		{name: "down without data", migration: down, wantMode: "required"},
+		{name: "down with a distance", data: hyroxActivity("8000", "NULL"), migration: down, wantMode: "required"},
+		{name: "down with a deleted activity without distance", data: hyroxActivity("NULL", "'2026-12-03Z'"), migration: down, wantMode: "required"},
+		{name: "down with an activity without distance", data: hyroxActivity("NULL", "NULL"), migration: down, wantMode: "optional", wantErr: "a hyrox activity has no distance"},
+		{name: "up again", migration: up, wantMode: "optional"},
+		{name: "up with hyrox as a reference", data: `UPDATE challenges SET reference_sport = 'hyrox';`, migration: up, wantMode: "required", wantErr: "hyrox as its reference sport"},
+		{
+			name:      "up with hyrox as the reference of a deleted challenge",
+			data:      `UPDATE challenges SET reference_sport = 'hyrox', deleted_at = '2026-12-03Z';`,
+			migration: up, wantMode: "required", wantErr: "hyrox as its reference sport",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			pool := testdb.New(t) // every up applied
+			setup := fixture + tt.data
+			if tt.migration == up {
+				// The up runs from the state its down leaves.
+				setup = `UPDATE sports SET distance_mode = 'required' WHERE code = 'hyrox';` + setup
+			}
+			if _, err := pool.Exec(t.Context(), setup); err != nil {
+				t.Fatal(err)
+			}
+			migration, err := os.ReadFile(tt.migration)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = pool.Exec(t.Context(), string(migration))
+			if tt.wantErr == "" && err != nil || tt.wantErr != "" && (err == nil || !strings.Contains(err.Error(), tt.wantErr)) {
+				t.Fatalf("migration error = %v, want %q", err, tt.wantErr)
+			}
+			var mode string
+			if err := pool.QueryRow(t.Context(), `SELECT distance_mode FROM sports WHERE code = 'hyrox'`).Scan(&mode); err != nil {
+				t.Fatal(err)
+			}
+			if mode != tt.wantMode {
+				t.Fatalf("distance mode of hyrox = %s, want %s", mode, tt.wantMode)
+			}
+		})
 	}
 }

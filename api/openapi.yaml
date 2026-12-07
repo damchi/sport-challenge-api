@@ -4326,7 +4326,7 @@ components:
         distance_mode:
           type: string
           enum: [required, none, optional]
-          description: Whether an activity of this sport has a distance; `optional` for `other`.
+          description: Whether an activity of this sport has a distance; `optional` for `other` and `hyrox`.
         suggested_factor:
           type: number
           format: double
