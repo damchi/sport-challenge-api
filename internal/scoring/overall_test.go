@@ -1,0 +1,144 @@
+package scoring
+
+import (
+	"reflect"
+	"slices"
+	"testing"
+)
+
+func TestOverall(t *testing.T) {
+	active := func(userIDs ...string) []Participant {
+		participants := make([]Participant, len(userIDs))
+		for index, userID := range userIDs {
+			participants[index] = Participant{UserID: userID}
+		}
+		return participants
+	}
+	// ranking ranks the given users in this order, from 100 down.
+	ranking := func(userIDs ...string) []Entry {
+		entries := make([]Entry, len(userIDs))
+		for index, userID := range userIDs {
+			entries[index] = Entry{UserID: userID, Rank: index + 1, Value: 100 - index}
+		}
+		return entries
+	}
+	// line is an expected line: rank, then golds, silvers and bronzes.
+	line := func(userID string, rank, gold, silver, bronze int) OverallEntry {
+		return OverallEntry{UserID: userID, Rank: rank, Gold: gold, Silver: silver, Bronze: bronze}
+	}
+	tests := []struct {
+		name         string
+		participants []Participant
+		rankings     [][]Entry
+		want         []OverallEntry
+	}{
+		{
+			name:         "README example: 2 golds and last places before 1 gold and 2 silvers",
+			participants: active("a", "b", "c", "d"),
+			rankings: [][]Entry{
+				ranking("a", "b", "c", "d"), ranking("a", "b", "c", "d"),
+				ranking("b", "c", "d", "a"), ranking("c", "d", "b", "a"),
+			},
+			want: []OverallEntry{line("a", 1, 2, 0, 0), line("b", 2, 1, 2, 1), line("c", 3, 1, 1, 2), line("d", 4, 0, 1, 1)},
+		},
+		{
+			name:         "same golds: the silvers decide",
+			participants: active("a", "b", "c"),
+			rankings:     [][]Entry{ranking("a", "b", "c"), ranking("b", "c", "a"), ranking("c", "b", "a")},
+			want:         []OverallEntry{line("b", 1, 1, 2, 0), line("c", 2, 1, 1, 1), line("a", 3, 1, 0, 2)},
+		},
+		{
+			name:         "same golds and silvers: the bronzes decide",
+			participants: active("a", "b", "c", "d"),
+			rankings:     [][]Entry{ranking("a", "b", "c"), ranking("b", "a", "d"), ranking("d", "c", "a")},
+			want:         []OverallEntry{line("a", 1, 1, 1, 1), line("b", 2, 1, 1, 0), line("d", 3, 1, 0, 1), line("c", 4, 0, 1, 1)},
+		},
+		{
+			name:         "same three counts share the rank (1, 1, 3), the others after",
+			participants: active("d", "c", "b", "a"),
+			rankings:     [][]Entry{ranking("a", "b", "c"), ranking("b", "a", "c")},
+			want:         []OverallEntry{line("a", 1, 1, 1, 0), line("b", 1, 1, 1, 0), line("c", 3, 0, 0, 2), line("d", 4, 0, 0, 0)},
+		},
+		{
+			name:         "tie at the top of a category: gold for both, bronze for the next",
+			participants: active("a", "b", "c", "d"),
+			rankings: [][]Entry{{
+				{UserID: "a", Rank: 1, Value: 30},
+				{UserID: "b", Rank: 1, Value: 30},
+				{UserID: "c", Rank: 3, Value: 20},
+				{UserID: "d", Rank: 4, Value: 10},
+			}},
+			want: []OverallEntry{line("a", 1, 1, 0, 0), line("b", 1, 1, 0, 0), line("c", 3, 0, 0, 1), line("d", 4, 0, 0, 0)},
+		},
+		{
+			name:         "value 0 everywhere: no medal, everyone tied at rank 1",
+			participants: active("b", "a"),
+			rankings: [][]Entry{
+				{{UserID: "a", Rank: 1}, {UserID: "b", Rank: 1}},
+				{{UserID: "a", Rank: 1}, {UserID: "b", Rank: 1}},
+			},
+			want: []OverallEntry{line("a", 1, 0, 0, 0), line("b", 1, 0, 0, 0)},
+		},
+		{
+			name:         "a value of 0 on the podium gives no medal",
+			participants: active("a", "b", "c"),
+			rankings:     [][]Entry{{{UserID: "a", Rank: 1, Value: 5}, {UserID: "b", Rank: 2}, {UserID: "c", Rank: 2}}},
+			want:         []OverallEntry{line("a", 1, 1, 0, 0), line("b", 2, 0, 0, 0), line("c", 2, 0, 0, 0)},
+		},
+		{
+			name:         "abandoned: last, without rank nor medal, even where a category still ranks them",
+			participants: []Participant{{UserID: "a", Abandoned: true}, {UserID: "b"}, {UserID: "c"}},
+			rankings: [][]Entry{
+				{{UserID: "b", Rank: 1, Value: 20}, {UserID: "c", Rank: 2, Value: 10}, {UserID: "a", Abandoned: true}},
+				ranking("a", "c", "b"),
+			},
+			want: []OverallEntry{line("b", 1, 1, 0, 1), line("c", 2, 0, 2, 0), {UserID: "a", Abandoned: true}},
+		},
+		{
+			name:         "abandoned line of a category gives no medal",
+			participants: active("a", "b"),
+			rankings:     [][]Entry{{{UserID: "b", Rank: 1, Value: 20}, {UserID: "a", Rank: 2, Value: 10, Abandoned: true}}},
+			want:         []OverallEntry{line("b", 1, 1, 0, 0), line("a", 2, 0, 0, 0)},
+		},
+		{
+			name:         "a line of someone who is not a participant is ignored",
+			participants: active("a"),
+			rankings:     [][]Entry{ranking("x", "a")},
+			want:         []OverallEntry{line("a", 1, 0, 1, 0)},
+		},
+		{
+			name:         "single category: same order as its podium, the others tied after",
+			participants: active("e", "d", "c", "b", "a"),
+			rankings:     [][]Entry{ranking("c", "a", "e", "b", "d")},
+			want:         []OverallEntry{line("c", 1, 1, 0, 0), line("a", 2, 0, 1, 0), line("e", 3, 0, 0, 1), line("b", 4, 0, 0, 0), line("d", 4, 0, 0, 0)},
+		},
+		{
+			name:         "no category: everyone tied at rank 1",
+			participants: active("b", "a"),
+			want:         []OverallEntry{line("a", 1, 0, 0, 0), line("b", 1, 0, 0, 0)},
+		},
+		{
+			name:         "tie at rank 2 of a category: silver for both, no bronze",
+			participants: active("a", "b", "c"),
+			rankings:     [][]Entry{{{UserID: "a", Rank: 1, Value: 30}, {UserID: "b", Rank: 2, Value: 20}, {UserID: "c", Rank: 2, Value: 20}}},
+			want:         []OverallEntry{line("a", 1, 1, 0, 0), line("b", 2, 0, 1, 0), line("c", 2, 0, 1, 0)},
+		},
+		{name: "no participant", want: []OverallEntry{}},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			got := Overall(test.participants, test.rankings)
+			if !reflect.DeepEqual(got, test.want) {
+				t.Errorf("Overall() = %+v, want %+v", got, test.want)
+			}
+			// The order of the categories and of the participants changes nothing.
+			participants := slices.Clone(test.participants)
+			slices.Reverse(participants)
+			rankings := slices.Clone(test.rankings)
+			slices.Reverse(rankings)
+			if reversed := Overall(participants, rankings); !reflect.DeepEqual(reversed, test.want) {
+				t.Errorf("Overall() with reversed inputs = %+v, want %+v", reversed, test.want)
+			}
+		})
+	}
+}
