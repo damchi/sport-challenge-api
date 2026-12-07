@@ -49,6 +49,11 @@ func (h *Handler) GetLeaderboard(ctx context.Context, req api.GetLeaderboardRequ
 		}
 		out.Categories = append(out.Categories, ranking)
 	}
+	if page.Overall != nil {
+		if out.Overall, err = toOverall(*page.Overall); err != nil {
+			return nil, err
+		}
+	}
 	return api.GetLeaderboard200JSONResponse(out), nil
 }
 
@@ -174,6 +179,58 @@ func toRanking(c CategoryPage) (api.CategoryRanking, error) {
 		out.NextCursor = &cursor
 	}
 	return out, nil
+}
+
+// toOverall is toRanking for the overall ranking of a page.
+func toOverall(overall CategoryPage) (*api.OverallRanking, error) {
+	out := &api.OverallRanking{RankedCount: overall.RankedCount}
+	var err error
+	if out.Entries, err = toOverallEntries(overall.Entries); err != nil {
+		return nil, err
+	}
+	if overall.Podium != nil {
+		podium, err := toOverallEntries(overall.Podium)
+		if err != nil {
+			return nil, err
+		}
+		out.Podium = &podium
+	}
+	if overall.Me != nil {
+		me, err := toOverallEntries([]Ranked{*overall.Me})
+		if err != nil {
+			return nil, err
+		}
+		out.Me = &me[0]
+	}
+	if overall.Next != nil {
+		cursor, err := httpx.EncodeCursor(overall.Next)
+		if err != nil {
+			return nil, err
+		}
+		out.NextCursor = &cursor
+	}
+	return out, nil
+}
+
+// toOverallEntries turns lines of the overall ranking (Medals never nil) into
+// their contract form: medals, never their count (the value); no rank if abandoned.
+func toOverallEntries(lines []Ranked) ([]api.OverallEntry, error) {
+	entries := make([]api.OverallEntry, len(lines))
+	for index, line := range lines {
+		id, err := uuid.Parse(line.UserID)
+		if err != nil {
+			return nil, fmt.Errorf("participant id: %w", err)
+		}
+		entries[index] = api.OverallEntry{
+			User:      api.LeaderboardUser{Id: id, Pseudo: line.Name.Pseudo, FirstName: line.Name.FirstName, LastName: line.Name.LastName},
+			Abandoned: line.Abandoned,
+			Gold:      line.Medals.Gold, Silver: line.Medals.Silver, Bronze: line.Medals.Bronze,
+		}
+		if !line.Abandoned {
+			entries[index].Rank = &line.Rank
+		}
+	}
+	return entries, nil
 }
 
 func toEntries(lines []Ranked) ([]api.LeaderboardEntry, error) {

@@ -251,7 +251,7 @@ func TestGetLeaderboardAnswersProvisionalPoints(t *testing.T) {
 func TestGetLeaderboardHidesAChallengeTheActorMayNotRead(t *testing.T) {
 	// A page asked for, even of a category the challenge may not have, is
 	// still not found: nothing is checked before the rights.
-	for _, query := range []string{"", "?limit=10", "?category=points&limit=10"} {
+	for _, query := range []string{"", "?limit=10", "?category=points&limit=10", "?category=overall&limit=10"} {
 		svc := handlerService(t, &fakeChallenges{err: apperr.New(apperr.CodeChallengeNotFound, nil)})
 		rec, body := get(t, svc, "/api/v1/challenges/"+challengeID+"/leaderboard"+query, true)
 		if rec.Code != http.StatusNotFound || errorCode(body) != "challenge_not_found" {
@@ -356,6 +356,59 @@ func TestGetLeaderboardPages(t *testing.T) {
 	rec, body = get(t, svc, base, true)
 	if rec.Code != http.StatusOK || body["categories"].([]any)[0].(map[string]any)["podium"] != nil {
 		t.Fatalf("without limit: status %d, %v, want no podium", rec.Code, body)
+	}
+}
+
+// TestGetLeaderboardOverall: the overall ranking comes with the categories, or
+// alone with category=overall, each line with its medals, as in the contract.
+func TestGetLeaderboardOverall(t *testing.T) {
+	service := pagedService(t)
+	base := "/api/v1/challenges/" + challengeID + "/leaderboard"
+
+	// Everyone has the gold of the distance; the first three of the time
+	// take its medals, ann is fifth of it.
+	rec, body := get(t, service, base+"?limit=1", true)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d (%s), want 200", rec.Code, rec.Body)
+	}
+	overall := body["overall"].(map[string]any)
+	podium, me := overall["podium"].([]any), overall["me"].(map[string]any)
+	if len(body["categories"].([]any)) != 2 || len(podium) != 3 || len(overall["entries"].([]any)) != 1 || overall["ranked_count"] != 5.0 || overall["next_cursor"] == nil {
+		t.Fatalf("body %v, want both categories and the overall ranking: 3 on the podium, 1 line and a cursor", body)
+	}
+	if first := podium[0].(map[string]any); first["rank"] != 1.0 || first["gold"] != 2.0 || first["silver"] != 0.0 || first["bronze"] != 0.0 {
+		t.Fatalf("first line %v, want rank 1 with 2 golds", first)
+	}
+	if _, valued := me["value"]; valued || me["rank"] != 4.0 || me["gold"] != 1.0 || me["user"].(map[string]any)["id"] != ann {
+		t.Fatalf("me %v, want ann at rank 4 with 1 gold and no value", me)
+	}
+
+	rec, body = get(t, service, base+"?category=overall&limit=5&cursor="+overall["next_cursor"].(string), true)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("next page: status %d (%s), want 200", rec.Code, rec.Body)
+	}
+	next := body["overall"].(map[string]any)
+	entries := next["entries"].([]any)
+	if len(body["categories"].([]any)) != 0 || len(entries) != 2 || next["next_cursor"] != nil {
+		t.Fatalf("next page %v, want the overall ranking alone: ann, the abandoned one, and the end", body)
+	}
+	if last := entries[1].(map[string]any); last["abandoned"] != true || last["rank"] != nil || last["gold"] != 0.0 {
+		t.Fatalf("last line %v, want an abandoned one with no rank nor medal", last)
+	}
+
+	if _, body = get(t, service, base+"?category=cumulative_time", true); body["overall"] != nil {
+		t.Fatalf("overall %v with another category, want null", body["overall"])
+	}
+
+	// A CrossFit challenge has no overall ranking.
+	crossFitChallenge := twoWeeks(t)
+	crossFitChallenge.Categories = []Category{{Type: CategoryAttendance}}
+	crossFitService := handlerService(t, &fakeChallenges{c: crossFitChallenge})
+	if rec, body = get(t, crossFitService, base, true); rec.Code != http.StatusOK || body["overall"] != nil {
+		t.Fatalf("CrossFit: status %d, overall %v, want 200 and null", rec.Code, body["overall"])
+	}
+	if rec, body = get(t, crossFitService, base+"?category=overall", true); rec.Code != http.StatusBadRequest || errorCode(body) != "validation_failed" {
+		t.Fatalf("CrossFit, category=overall: status %d (%s), want 400 validation_failed", rec.Code, rec.Body)
 	}
 }
 
