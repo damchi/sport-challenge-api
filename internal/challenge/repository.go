@@ -69,6 +69,7 @@ const participantCountColumn = `(SELECT count(*) FROM participants p JOIN users 
 // itself.
 const listColumns = `
 SELECT c.id, c.title, c.visibility, c.timezone, c.reference_sport, c.starts_at, c.ends_at,
+       c.elimination_first_week_min_meters, c.created_at,
        ` + participantCountColumn + ` AS participant_count,
        me.status AS my_status,
        EXISTS (SELECT 1 FROM challenge_creators WHERE challenge_id = c.id AND user_id = @actor) AS creator,

@@ -284,7 +284,7 @@ func TestConstraints(t *testing.T) {
 		{name: "elimination", sql: eliminationFixture + `INSERT INTO elimination (challenge_id, category_id, user_id, week_number, distance_meters, required_meters) VALUES ('` + challengeID + `', '` + categoryID + `', '` + userID + `', 2, 4000, 6000)`},
 		{name: "eliminated twice", sql: eliminationFixture + `INSERT INTO elimination (challenge_id, category_id, user_id, week_number, distance_meters, required_meters) VALUES ('` + challengeID + `', '` + categoryID + `', '` + userID + `', 2, 4000, 6000), ('` + challengeID + `', '` + categoryID + `', '` + userID + `', 3, 0, 7000)`, constraint: "elimination_pkey"},
 		{name: "elimination in week 0", sql: eliminationFixture + `INSERT INTO elimination (challenge_id, category_id, user_id, week_number, distance_meters, required_meters) VALUES ('` + challengeID + `', '` + categoryID + `', '` + userID + `', 0, 4000, 6000)`, constraint: "elimination_week_number_check"},
-		{name: "elimination in week 1", sql: eliminationFixture + `INSERT INTO elimination (challenge_id, category_id, user_id, week_number, distance_meters, required_meters) VALUES ('` + challengeID + `', '` + categoryID + `', '` + userID + `', 1, 4000, 6000)`, constraint: "elimination_week_number_check"},
+		{name: "elimination in week 1", sql: eliminationFixture + `INSERT INTO elimination (challenge_id, category_id, user_id, week_number, distance_meters, required_meters) VALUES ('` + challengeID + `', '` + categoryID + `', '` + userID + `', 1, 999, 1000)`},
 		{name: "negative distance run", sql: eliminationFixture + `INSERT INTO elimination (challenge_id, category_id, user_id, week_number, distance_meters, required_meters) VALUES ('` + challengeID + `', '` + categoryID + `', '` + userID + `', 2, -1, 6000)`, constraint: "elimination_distance_meters_check"},
 		{name: "negative required distance", sql: eliminationFixture + `INSERT INTO elimination (challenge_id, category_id, user_id, week_number, distance_meters, required_meters) VALUES ('` + challengeID + `', '` + categoryID + `', '` + userID + `', 2, 0, -1)`, constraint: "elimination_required_meters_check"},
 		{name: "elimination from an unknown category", sql: eliminationFixture + `INSERT INTO elimination (challenge_id, category_id, user_id, week_number, distance_meters, required_meters) VALUES ('` + challengeID + `', '` + deadID + `', '` + userID + `', 2, 4000, 6000)`, constraint: "elimination_category_fkey"},
@@ -736,5 +736,52 @@ func TestHyroxDistanceOptional(t *testing.T) {
 				t.Fatalf("distance mode of hyrox = %s, want %s", mode, tt.wantMode)
 			}
 		})
+	}
+}
+
+// TestEliminationFirstWeekMinimum applies 000033 from the state its down
+// leaves: a challenge already started, deleted or not, keeps the former rule
+// (0: week 1 not judged), one that starts later gets the minimum of 1 km, as
+// one inserted afterwards without the column (the code still running during
+// the deployment).
+func TestEliminationFirstWeekMinimum(t *testing.T) {
+	pool := testdb.New(t) // every up applied
+	for _, file := range []string{"000033_add_elimination_first_week_minimum.down.sql", "000033_add_elimination_first_week_minimum.up.sql"} {
+		if file == "000033_add_elimination_first_week_minimum.up.sql" {
+			challenge := func(title, startsAt, deletedAt string) string {
+				return `INSERT INTO challenges (title, visibility, timezone, starts_at, ends_at, created_by, deleted_at)
+					VALUES ('` + title + `', 'public', 'UTC', ` + startsAt + `, now() + interval '30 days', '` + userID + `', ` + deletedAt + `);`
+			}
+			setup := fixture +
+				challenge("started", "now() - interval '1 second'", "NULL") +
+				challenge("started and deleted", "now() - interval '1 day'", "now()") +
+				challenge("upcoming", "now() + interval '1 day'", "NULL")
+			if _, err := pool.Exec(t.Context(), setup); err != nil {
+				t.Fatal(err)
+			}
+		}
+		migration, err := Files.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := pool.Exec(t.Context(), string(migration)); err != nil {
+			t.Fatalf("%s: %v", file, err)
+		}
+	}
+	if _, err := pool.Exec(t.Context(), `INSERT INTO challenges (title, visibility, timezone, starts_at, ends_at, created_by)
+		VALUES ('created during the deployment', 'public', 'UTC', now() - interval '1 day', now() + interval '30 days', '`+userID+`')`); err != nil {
+		t.Fatal(err)
+	}
+	for title, want := range map[string]int{"started": 0, "started and deleted": 0, "upcoming": 1000, "created during the deployment": 1000} {
+		var got int
+		if err := pool.QueryRow(t.Context(), `SELECT elimination_first_week_min_meters FROM challenges WHERE title = $1`, title).Scan(&got); err != nil {
+			t.Fatalf("%s: %v", title, err)
+		}
+		if got != want {
+			t.Errorf("minimum of week 1 of the challenge %q = %d m, want %d", title, got, want)
+		}
+	}
+	if _, err := pool.Exec(t.Context(), `UPDATE challenges SET elimination_first_week_min_meters = -1`); err == nil || !strings.Contains(err.Error(), "challenges_elimination_first_week_min_meters_check") {
+		t.Fatalf("negative minimum: error = %v, want the check constraint", err)
 	}
 }

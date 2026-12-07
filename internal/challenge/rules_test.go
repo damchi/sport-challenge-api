@@ -144,15 +144,16 @@ func TestValidate(t *testing.T) {
 		{name: "impossible date", draft: with(func(d *Draft) { d.StartDate = "2026-02-30" }), wantFields: "start_date"},
 		{name: "date with a time", draft: with(func(d *Draft) { d.StartDate = "2026-03-04T00:00:00Z" }), wantFields: "start_date"},
 
-		// Duration: whole weeks, 1 to 52 (D3); an elimination needs 2 (README
-		// §2.1).
+		// Duration: whole weeks, 1 to 52 (D3); an elimination needs 2 when
+		// week 1 is not judged (README §2.1, SC-API-447).
 		{name: "1 week", draft: with(func(d *Draft) { d.Weeks = 1; d.Elimination = nil })},
 		{name: "52 weeks", draft: with(func(d *Draft) { d.Weeks = 52 })},
 		{name: "53 weeks", draft: with(func(d *Draft) { d.Weeks = 53 }), wantFields: "weeks"},
 		{name: "0 weeks", draft: with(func(d *Draft) { d.Weeks = 0 }), wantFields: "weeks"},
-		{name: "1 week with an elimination", draft: with(func(d *Draft) { d.Weeks = 1 }), wantFields: "categories.elimination"},
+		{name: "1 week with an elimination, week 1 not judged", draft: with(func(d *Draft) { d.Weeks = 1 }), wantFields: "categories.elimination"},
+		{name: "1 week with an elimination, week 1 judged", draft: with(func(d *Draft) { d.Weeks = 1; d.FirstWeekMinMeters = 1000 })},
 		{name: "2 weeks with an elimination", draft: with(func(d *Draft) { d.Weeks = 2 })},
-		{name: "1 week with an elimination without distance", draft: with(func(d *Draft) { d.Weeks = 1; d.Distance = false }), referenceMode: distanceNone, wantFields: "categories.elimination"},
+		{name: "1 week with an elimination without distance", draft: with(func(d *Draft) { d.Weeks = 1; d.Distance = false; d.FirstWeekMinMeters = 1000 }), referenceMode: distanceNone, wantFields: "categories.elimination"},
 
 		// Categories: the cumulative time alone, or with any of the others.
 		{name: "cumulative time only", draft: with(func(d *Draft) { d.Distance = false; d.Elimination = nil })},

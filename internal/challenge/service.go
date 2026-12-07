@@ -123,6 +123,7 @@ func (s *Service) Create(ctx context.Context, actorID string, draft Draft) (Chal
 	}
 
 	now := s.clock.Now()
+	draft.FirstWeekMinMeters = eliminationFirstWeekMinMeters
 	window, err := Validate(draft, now, distanceSports, referenceMode)
 	if err != nil {
 		return Challenge{}, err
@@ -135,16 +136,17 @@ func (s *Service) Create(ctx context.Context, actorID string, draft Draft) (Chal
 	}
 
 	c, err := s.repo.Create(ctx, Challenge{
-		Title:            strings.TrimSpace(draft.Title),
-		Description:      noEmpty(draft.Description),
-		Visibility:       draft.Visibility,
-		MembersCanInvite: draft.MembersCanInvite,
-		Timezone:         draft.Timezone,
-		ReferenceSport:   reference,
-		StartsAt:         window.StartsAt,
-		EndsAt:           window.EndsAt,
-		CreatedBy:        actorID,
-		Categories:       categoriesOf(draft, factors),
+		Title:                         strings.TrimSpace(draft.Title),
+		Description:                   noEmpty(draft.Description),
+		Visibility:                    draft.Visibility,
+		MembersCanInvite:              draft.MembersCanInvite,
+		Timezone:                      draft.Timezone,
+		ReferenceSport:                reference,
+		StartsAt:                      window.StartsAt,
+		EndsAt:                        window.EndsAt,
+		CreatedBy:                     actorID,
+		Categories:                    categoriesOf(draft, factors),
+		EliminationFirstWeekMinMeters: draft.FirstWeekMinMeters,
 	}, now)
 	if errors.Is(err, errAccountDeleted) {
 		return Challenge{}, apperr.New(apperr.CodeAccountDeleted, nil)
@@ -258,7 +260,10 @@ func (s *Service) addRankings(ctx context.Context, actorID string, items []Summa
 		if it.MyStatus == nil || ParticipantStatus(*it.MyStatus) != ParticipantActive {
 			continue
 		}
-		c := Challenge{ID: it.ID, Timezone: it.Timezone, StartsAt: it.StartsAt, EndsAt: it.EndsAt}
+		c := Challenge{
+			ID: it.ID, Timezone: it.Timezone, StartsAt: it.StartsAt, EndsAt: it.EndsAt,
+			EliminationFirstWeekMinMeters: it.EliminationFirstWeekMinMeters, CreatedAt: it.CreatedAt,
+		}
 		switch it.Status {
 		case StatusOngoing:
 			running = append(running, c)
