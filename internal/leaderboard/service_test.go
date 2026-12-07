@@ -216,6 +216,10 @@ func TestGetRanksEveryCategory(t *testing.T) {
 			{Entry: scoring.Entry{UserID: "b", Rank: 2, Value: 5000, Progress: &scoring.Progress{Status: scoring.StatusEliminated, EliminatedWeek: 2}}, Name: bobName},
 			{Entry: scoring.Entry{UserID: "c", Abandoned: true}},
 		}},
+	}, Overall: []OverallRanked{
+		{OverallEntry: scoring.OverallEntry{UserID: "a", Rank: 1, Gold: 3, Medals: []scoring.Medal{{Category: 0, Place: 1}, {Category: 1, Place: 1}, {Category: 2, Place: 1}}}, Name: annName},
+		{OverallEntry: scoring.OverallEntry{UserID: "b", Rank: 2, Silver: 3, Medals: []scoring.Medal{{Category: 0, Place: 2}, {Category: 1, Place: 2}, {Category: 2, Place: 2}}}, Name: bobName},
+		{OverallEntry: scoring.OverallEntry{UserID: "c", Abandoned: true}},
 	}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("Get() = %+v, want %+v", got, want)
@@ -253,7 +257,10 @@ func TestTimeOnlyChallenge(t *testing.T) {
 		want := Leaderboard{ComputedAt: now, Categories: []CategoryRanking{{Type: CategoryCumulativeTime, RankedCount: 2, Entries: []Ranked{
 			{Entry: scoring.Entry{UserID: "a", Rank: 1, Value: 3600}, Name: annName},
 			{Entry: scoring.Entry{UserID: "b", Rank: 2, Value: 1800}, Name: bobName},
-		}}}}
+		}}}, Overall: []OverallRanked{
+			{OverallEntry: scoring.OverallEntry{UserID: "a", Rank: 1, Gold: 1, Medals: []scoring.Medal{{Category: 0, Place: 1}}}, Name: annName},
+			{OverallEntry: scoring.OverallEntry{UserID: "b", Rank: 2, Silver: 1, Medals: []scoring.Medal{{Category: 0, Place: 2}}}, Name: bobName},
+		}}
 		if !reflect.DeepEqual(got, want) {
 			t.Fatalf("Get() = %+v, want %+v", got, want)
 		}
@@ -277,7 +284,7 @@ func TestTimeOnlyChallenge(t *testing.T) {
 		}
 		want := Leaderboard{ComputedAt: frozenAt, Categories: []CategoryRanking{{Type: CategoryCumulativeTime, RankedCount: 1, Entries: []Ranked{
 			{Entry: scoring.Entry{UserID: "a", Rank: 1, Value: 3600}, Name: annName},
-		}}}}
+		}}}, Overall: []OverallRanked{{OverallEntry: scoring.OverallEntry{UserID: "a", Rank: 1, Gold: 1, Medals: []scoring.Medal{{Category: 0, Place: 1}}}, Name: annName}}}
 		if !reflect.DeepEqual(got, want) || repo.calls != 0 {
 			t.Fatalf("Get() = %+v after %d reads, want %+v from the snapshot alone", got, repo.calls, want)
 		}
@@ -644,6 +651,10 @@ func TestGetServesTheFrozenResults(t *testing.T) {
 			{Entry: scoring.Entry{UserID: "b", Rank: 2, Value: 5000, Progress: &scoring.Progress{Status: scoring.StatusEliminated, EliminatedWeek: 2}}, Name: bobName},
 			{Entry: scoring.Entry{UserID: "c", Abandoned: true}},
 		}},
+	}, Overall: []OverallRanked{
+		{OverallEntry: scoring.OverallEntry{UserID: "a", Rank: 1, Gold: 3, Medals: []scoring.Medal{{Category: 0, Place: 1}, {Category: 1, Place: 1}, {Category: 2, Place: 1}}}, Name: annName},
+		{OverallEntry: scoring.OverallEntry{UserID: "b", Rank: 2, Silver: 1, Medals: []scoring.Medal{{Category: 2, Place: 2}}}, Name: bobName},
+		{OverallEntry: scoring.OverallEntry{UserID: "c", Abandoned: true}},
 	}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("Get() = %+v, want %+v", got, want)

@@ -782,6 +782,9 @@ func (h *Handler) SearchAdminUsers(ctx context.Context, req api.SearchAdminUsers
 		if b.Q != nil {
 			q.Search = *b.Q
 		}
+		if b.NotInChallengeId != nil {
+			q.NotInChallengeID = b.NotInChallengeId.String()
+		}
 		q.Limit, cursor = limitOf(b.Limit), cursorOf(b.Cursor)
 	}
 	out, err := h.users(ctx, q, cursor)

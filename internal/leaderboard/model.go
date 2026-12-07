@@ -13,9 +13,13 @@ const (
 	CategoryElimination        = "elimination"
 	CategoryPoints             = "points"
 	CategoryElevation          = "cumulative_elevation"
-	CategoryAttendance         = "attendance"
-	CategoryWOD                = "wod"
+	CategoryAttendance         = scoring.CategoryAttendance
+	CategoryWOD                = scoring.CategoryWOD
 )
+
+// CategoryOverall asks a Page for the overall ranking alone, and names it in
+// its cursor: not a category of a challenge.
+const CategoryOverall = "overall"
 
 // Challenge is a challenge as the leaderboard needs it: its window and its
 // categories, with the settings frozen at creation.
@@ -37,9 +41,14 @@ type Category struct {
 	// Factors is the distance factor by sport code (cumulative_distance,
 	// and points with the longest distance criterion).
 	Factors map[string]float64
-	// Sport and StepMeters are the elimination settings.
-	Sport      string
-	StepMeters int
+	// Sport and StepMeters are the elimination settings, and
+	// FirstWeekMinMeters the minimum of its week 1 frozen on the challenge,
+	// 0 when week 1 is not judged, and ChallengeCreatedAt when the challenge
+	// was created (who joined by then was there at its start).
+	Sport              string
+	StepMeters         int
+	FirstWeekMinMeters int
+	ChallengeCreatedAt time.Time
 	// Criteria, Podium and MinSessionSeconds are the points settings.
 	Criteria          []string
 	Podium            int
@@ -55,6 +64,9 @@ type Ranked struct {
 	// Value is the points), the score ranked; nil for a reader who may not
 	// see the values.
 	Score *Score
+	// Medals is, in the overall ranking of a Page only (where Value is their
+	// count), the medals of the line.
+	Medals *Medals
 }
 
 // Score is the score of a participant on a part of a WOD as it was entered:
@@ -70,6 +82,23 @@ type Score struct {
 // its score type, and for a load its unit, kg or lbs (empty otherwise).
 type PartSettings struct {
 	ScoreType, LoadUnit string
+}
+
+// Medals is the medals of a participant over the categories of a challenge:
+// their counts, and each one in Won, from gold to bronze, then in category
+// order.
+type Medals struct {
+	Gold   int
+	Silver int
+	Bronze int
+	Won    []Medal
+}
+
+// Medal is a medal of the overall ranking: Place 1 (gold), 2 (silver) or 3
+// (bronze) on the podium of the category of type Category.
+type Medal struct {
+	Category string
+	Place    int
 }
 
 // Name is what a user shows the others: never the e-mail. Each field is nil
@@ -95,10 +124,20 @@ type CategoryRanking struct {
 }
 
 // Leaderboard is the rankings of a challenge, in category order, computed
-// at ComputedAt.
+// at ComputedAt. Overall is its overall ranking, by the medals of the
+// categories; nil for a CrossFit challenge, which has none.
 type Leaderboard struct {
 	ComputedAt time.Time
 	Categories []CategoryRanking
+	Overall    []OverallRanked
+}
+
+// OverallRanked is a line of the overall ranking, with its medals and the
+// public name of the participant. The Category of each of its medals is an
+// index of Leaderboard.Categories.
+type OverallRanked struct {
+	scoring.OverallEntry
+	Name Name
 }
 
 // Standing is where a participant stands in a challenge during its weeks:
@@ -146,11 +185,14 @@ type Position struct {
 
 // Page is the part of a leaderboard asked for, in category order, computed
 // at ComputedAt. Week is the week ranked, for the rankings of a week of the
-// WOD category (PageRequest.Week); nil for the general rankings.
+// WOD category (PageRequest.Week); nil for the general rankings. Overall is
+// the overall ranking, cut as a category: given with every category or alone
+// (CategoryOverall), nil with another category and in a CrossFit challenge.
 type Page struct {
 	ComputedAt time.Time
 	Week       *PageWeek
 	Categories []CategoryPage
+	Overall    *CategoryPage
 }
 
 // PageWeek is the week of the rankings of a Page: its number, and whether

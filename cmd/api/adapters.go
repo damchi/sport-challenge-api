@@ -139,6 +139,7 @@ func toParticipation(m challenge.UserChallenge) (activity.Participation, error) 
 // user.
 type profiles interface {
 	ProfileComplete(ctx context.Context, id string) (bool, error)
+	MissingProfileFields(ctx context.Context, id string) ([]string, error)
 	PublicNames(ctx context.Context, ids []string) (map[string]user.PublicName, error)
 }
 
@@ -148,6 +149,10 @@ type challengeProfiles struct{ users profiles }
 
 func (c challengeProfiles) ProfileComplete(ctx context.Context, id string) (bool, error) {
 	return c.users.ProfileComplete(ctx, id)
+}
+
+func (c challengeProfiles) MissingProfileFields(ctx context.Context, id string) ([]string, error) {
+	return c.users.MissingProfileFields(ctx, id)
 }
 
 func (c challengeProfiles) Names(ctx context.Context, ids []string) (map[string]challenge.Name, error) {
@@ -258,6 +263,7 @@ func toLeaderboardChallenge(c challenge.Challenge) leaderboard.Challenge {
 	for i, cat := range c.Categories {
 		categories[i] = leaderboard.Category{
 			Type: cat.Type, Factors: cat.Params.Factors, Sport: cat.Params.Sport, StepMeters: cat.Params.StepMeters,
+			FirstWeekMinMeters: c.EliminationFirstWeekMinMeters, ChallengeCreatedAt: c.CreatedAt,
 			Criteria: cat.Params.Criteria, Podium: cat.Params.Podium, MinSessionSeconds: cat.Params.MinSessionSeconds,
 		}
 	}

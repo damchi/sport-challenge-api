@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/damchi/sport-challenge-api/internal/platform/apperr"
@@ -43,13 +44,15 @@ func noChange() MemberChange {
 
 // AdminAddParticipant makes userID an active participant of challenge id,
 // registration closed or challenge finished (AdminAddParticipantRefusal):
-// an unknown or deleted account answers 404 user_not_found.
+// an unknown or deleted account answers 404 user_not_found; an incomplete
+// profile names what it lacks in params.fields, field names only, so the
+// admin knows what to fill in.
 func (s *Service) AdminAddParticipant(ctx context.Context, actor auth.Actor, id, userID string) (MemberChange, error) {
 	if err := s.lockAccount(ctx, actor, userID, apperr.CodeUserNotFound); err != nil {
 		return MemberChange{}, err
 	}
 	// Read once the account is locked: its profile cannot change meanwhile.
-	complete, err := s.profiles.ProfileComplete(ctx, userID)
+	missing, err := s.profiles.MissingProfileFields(ctx, userID)
 	if err != nil {
 		return MemberChange{}, fmt.Errorf("check profile: %w", err)
 	}
@@ -57,7 +60,12 @@ func (s *Service) AdminAddParticipant(ctx context.Context, actor auth.Actor, id,
 	// transaction holds, it does not wait. The instant of the join is read
 	// once the challenge is locked, as for a join by its user.
 	err = s.repo.Join(ctx, id, userID, s.clock.Now(), func(_ Challenge, m Membership) (time.Time, error) {
-		if err := AdminAddParticipantRefusal(m, complete); err != nil {
+		err := AdminAddParticipantRefusal(m, len(missing) == 0)
+		var refusal *apperr.Error
+		if errors.As(err, &refusal) && refusal.Code == apperr.CodeProfileIncomplete {
+			refusal.Params = map[string]string{apperr.FieldsParam: strings.Join(missing, ",")}
+		}
+		if err != nil {
 			return time.Time{}, err
 		}
 		return s.clock.Now(), nil

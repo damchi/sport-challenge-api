@@ -340,3 +340,129 @@ func TestPageWOD(t *testing.T) {
 		}
 	}
 }
+
+// TestPageOverall: the overall ranking is cut as a category: its podium holds
+// medallists only, and it comes with the categories or alone (README §2.6).
+func TestPageOverall(t *testing.T) {
+	challenge := twoWeeks(t)
+	run := func(user string, seconds int) scoring.Activity {
+		return scoring.Activity{UserID: user, SportCode: "run", StartedAt: challenge.StartsAt, DurationSeconds: seconds, DistanceMeters: meters(seconds)}
+	}
+	participants := []scoring.Participant{{UserID: "a"}, {UserID: "b"}, {UserID: "c"}, {UserID: "d"}, {UserID: "e"}, {UserID: "q", Abandoned: true}}
+	// a, b and c take the gold, the silver and the bronze of the 3 categories.
+	activities := []scoring.Activity{run("a", 900), run("b", 800), run("c", 700), run("d", 600), run("e", 500)}
+	service := func(activities []scoring.Activity) *Service {
+		repo := &fakeRepo{participants: participants, activities: activities}
+		return NewService(&fakeChallenges{c: challenge}, fakeProfiles{}, repo, clock.NewFake(challenge.StartsAt.Add(24*time.Hour)), 24*time.Hour)
+	}
+	actor := auth.Actor{ID: "e"}
+	page := func(t *testing.T, activities []scoring.Activity, request PageRequest) Page {
+		t.Helper()
+		got, err := service(activities).Page(t.Context(), actor, "c1", request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+
+	t.Run("without category: the categories and every line of the overall ranking", func(t *testing.T) {
+		got := page(t, activities, PageRequest{})
+		if len(got.Categories) != 3 || got.Overall == nil {
+			t.Fatalf("%d categories, overall %+v, want the 3 categories and the overall ranking", len(got.Categories), got.Overall)
+		}
+		overall := got.Overall
+		if overall.Type != CategoryOverall || overall.RankedCount != 5 || overall.Podium != nil || overall.Next != nil ||
+			!reflect.DeepEqual(usersOf(overall.Entries), []string{"a", "b", "c", "d", "e", "q"}) {
+			t.Fatalf("overall %+v, want every line, 5 ranked, no podium nor cursor", overall)
+		}
+		golds := []Medal{{Category: CategoryCumulativeTime, Place: 1}, {Category: CategoryCumulativeDistance, Place: 1}, {Category: CategoryElimination, Place: 1}}
+		if first := overall.Entries[0]; first.Rank != 1 || !reflect.DeepEqual(first.Medals, &Medals{Gold: 3, Won: golds}) {
+			t.Fatalf("first line %+v, want rank 1 with the gold of each category", first)
+		}
+		if overall.Me == nil || overall.Me.UserID != "e" || overall.Me.Rank != 4 || !reflect.DeepEqual(overall.Me.Medals, &Medals{}) {
+			t.Fatalf("me %+v, want e at rank 4 without medal", overall.Me)
+		}
+	})
+
+	t.Run("alone, a page, then the next, my line out of the page", func(t *testing.T) {
+		first := page(t, activities, PageRequest{Category: CategoryOverall, Limit: 1})
+		if len(first.Categories) != 0 || first.Overall == nil {
+			t.Fatalf("page %+v, want the overall ranking alone", first)
+		}
+		overall := first.Overall
+		if !reflect.DeepEqual(usersOf(overall.Podium), []string{"a", "b", "c"}) || !reflect.DeepEqual(usersOf(overall.Entries), []string{"d"}) ||
+			overall.Next == nil || overall.Next.Category != CategoryOverall || overall.Me == nil || overall.Me.UserID != "e" {
+			t.Fatalf("first page %+v, want a b c, then d, a cursor of the overall ranking and my line", overall)
+		}
+		next := page(t, activities, PageRequest{Category: CategoryOverall, Limit: 5, After: overall.Next}).Overall
+		if !reflect.DeepEqual(usersOf(next.Entries), []string{"e", "q"}) || next.Next != nil || len(next.Podium) != 3 {
+			t.Fatalf("next page %+v, want e then q, the podium again, and the end", next)
+		}
+		// b passes a: the ranks and the medals change, the cursor no longer holds.
+		changed := []scoring.Activity{run("a", 800), run("b", 900), run("c", 700), run("d", 600), run("e", 500)}
+		_, err := service(changed).Page(t.Context(), actor, "c1", PageRequest{Category: CategoryOverall, Limit: 5, After: overall.Next})
+		if !isCode(err, apperr.CodeCursorInvalid, "") {
+			t.Fatalf("err = %v, want cursor_invalid", err)
+		}
+	})
+
+	t.Run("another category: no overall ranking", func(t *testing.T) {
+		if got := page(t, activities, PageRequest{Category: CategoryCumulativeTime, Limit: 5}); got.Overall != nil {
+			t.Fatalf("overall %+v, want none", got.Overall)
+		}
+	})
+
+	t.Run("nobody has a medal: an empty podium", func(t *testing.T) {
+		overall := page(t, nil, PageRequest{Category: CategoryOverall, Limit: 2}).Overall
+		if overall.Podium == nil || len(overall.Podium) != 0 || !reflect.DeepEqual(usersOf(overall.Entries), []string{"a", "b"}) || overall.Entries[0].Rank != 1 {
+			t.Fatalf("overall %+v, want an empty podium, then a and b tied first", overall)
+		}
+	})
+
+	t.Run("a single medallist: those tied second without medal stay off the podium", func(t *testing.T) {
+		overall := page(t, activities[:1], PageRequest{Limit: 1}).Overall
+		if !reflect.DeepEqual(usersOf(overall.Podium), []string{"a"}) || !reflect.DeepEqual(usersOf(overall.Entries), []string{"b"}) || overall.Entries[0].Rank != 2 {
+			t.Fatalf("overall %+v, want a alone on the podium, then b at rank 2", overall)
+		}
+	})
+
+	t.Run("the cursor counts the medals", func(t *testing.T) {
+		ranking := func(medals Medals) CategoryRanking {
+			return CategoryRanking{Type: CategoryOverall, Entries: []Ranked{{Entry: scoring.Entry{UserID: "a", Rank: 1, Value: 2}, Medals: &medals}}}
+		}
+		if versionOf(ranking(Medals{Gold: 2})) == versionOf(ranking(Medals{Gold: 1, Silver: 1})) {
+			t.Fatal("same version with other medals at the same rank and count")
+		}
+		fromTime := Medals{Gold: 1, Won: []Medal{{Category: CategoryCumulativeTime, Place: 1}}}
+		fromPoints := Medals{Gold: 1, Won: []Medal{{Category: CategoryPoints, Place: 1}}}
+		if versionOf(ranking(fromTime)) == versionOf(ranking(fromPoints)) {
+			t.Fatal("same version with a medal from another category")
+		}
+	})
+
+	t.Run("refusals", func(t *testing.T) {
+		for name, test := range map[string]struct {
+			request PageRequest
+			fields  string
+		}{
+			"with a division": {PageRequest{Category: CategoryOverall, Division: scoring.DivisionMen}, "division"},
+			"with a week":     {PageRequest{Category: CategoryOverall, Week: 1}, "week"},
+		} {
+			if _, err := service(activities).Page(t.Context(), actor, "c1", test.request); !isCode(err, apperr.CodeValidationFailed, test.fields) {
+				t.Fatalf("%s: err = %v, want validation_failed on %s", name, err, test.fields)
+			}
+		}
+	})
+
+	t.Run("CrossFit challenge: none, and refused when asked for", func(t *testing.T) {
+		crossFitChallenge, repo, now := crossFit(t)
+		crossFitService := NewService(&fakeChallenges{c: crossFitChallenge}, fakeProfiles{}, repo, clock.NewFake(now), 24*time.Hour)
+		got, err := crossFitService.Page(t.Context(), actor, "c1", PageRequest{})
+		if err != nil || got.Overall != nil {
+			t.Fatalf("overall %+v, err %v, want none", got.Overall, err)
+		}
+		if _, err := crossFitService.Page(t.Context(), actor, "c1", PageRequest{Category: CategoryOverall}); !isCode(err, apperr.CodeValidationFailed, "category") {
+			t.Fatalf("err = %v, want validation_failed on category", err)
+		}
+	})
+}

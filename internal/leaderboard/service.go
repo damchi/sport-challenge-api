@@ -183,6 +183,7 @@ func (s *Service) compute(ctx context.Context, c Challenge, w scoring.Window, sc
 		entries := scorers[i].Score(w, participants, activities)
 		board.Categories = append(board.Categories, CategoryRanking{Type: cat.Type, RankedCount: rankedCount(entries), Entries: named(entries, names)})
 	}
+	board.Overall = overallOf(board.Categories)
 	return computed{window: w, participants: participants, activities: activities, workouts: workouts, names: names, board: board}, nil
 }
 
@@ -346,7 +347,7 @@ func (s *Service) scorerOf(cat Category) (scoring.Scorer, error) {
 	case CategoryCumulativeDistance:
 		return scoring.Distance{Factors: cat.Factors}, nil
 	case CategoryElimination:
-		return scoring.Elimination{Sport: cat.Sport, StepMeters: cat.StepMeters, AtRisk: s.atRisk}, nil
+		return scoring.Elimination{Sport: cat.Sport, StepMeters: cat.StepMeters, FirstWeekMinMeters: cat.FirstWeekMinMeters, ChallengeCreatedAt: cat.ChallengeCreatedAt, AtRisk: s.atRisk}, nil
 	case CategoryPoints:
 		return scoring.Points{Criteria: cat.Criteria, Podium: cat.Podium, Factors: cat.Factors}, nil
 	case CategoryElevation:
@@ -432,6 +433,7 @@ func (s *Service) frozen(ctx context.Context, c Challenge) (Leaderboard, bool, e
 			board.Categories = append(board.Categories, CategoryRanking{Type: cat.Type, Division: r.Division, RankedCount: rankedCount(entries), Entries: named(entries, f.names)})
 		}
 	}
+	board.Overall = overallOf(board.Categories)
 	return board, true, nil
 }
 

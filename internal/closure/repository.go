@@ -167,6 +167,8 @@ func (r *Repository) readChallenges(ctx context.Context, where string, args map[
 		Factors           string
 		Sport             string
 		StepMeters        int
+		FirstWeekMin      int
+		CreatedAt         time.Time
 		Criteria          string
 		Podium            int
 		MinSessionSeconds int
@@ -176,6 +178,7 @@ func (r *Repository) readChallenges(ctx context.Context, where string, args map[
 			COALESCE(cat.params->>'factors', '{}') AS factors,
 			COALESCE(cat.params->>'sport', '') AS sport,
 			COALESCE((cat.params->>'step_meters')::int, 0) AS step_meters,
+			c.elimination_first_week_min_meters AS first_week_min, c.created_at,
 			COALESCE(cat.params->>'criteria', '[]') AS criteria,
 			COALESCE((cat.params->>'podium')::int, 0) AS podium,
 			COALESCE((cat.params->>'min_session_seconds')::int, 0) AS min_session_seconds
@@ -194,8 +197,9 @@ func (r *Repository) readChallenges(ctx context.Context, where string, args map[
 			out = append(out, EndedChallenge{ID: row.ID, Timezone: row.Timezone, StartsAt: row.StartsAt.UTC(), EndsAt: row.EndsAt.UTC()})
 		}
 		cat := Category{
-			ID: row.CategoryID, Type: row.Type, Sport: row.Sport, StepMeters: row.StepMeters,
-			Podium: row.Podium, MinSessionSeconds: row.MinSessionSeconds,
+			ID: row.CategoryID, Type: row.Type, Sport: row.Sport, StepMeters: row.StepMeters, FirstWeekMinMeters: row.FirstWeekMin,
+			ChallengeCreatedAt: row.CreatedAt.UTC(),
+			Podium:             row.Podium, MinSessionSeconds: row.MinSessionSeconds,
 		}
 		if err := json.Unmarshal([]byte(row.Factors), &cat.Factors); err != nil {
 			return nil, fmt.Errorf("read factors of category %s: %w", row.CategoryID, err)

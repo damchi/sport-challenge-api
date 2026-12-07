@@ -119,6 +119,9 @@ func TestCreateChallenge(t *testing.T) {
 	if out["title"] != "Spring run" || out["starts_at"] != "2026-03-04T05:00:00Z" || out["members_can_invite"] != false {
 		t.Fatalf("body %v, want the created challenge", out)
 	}
+	if out["elimination_first_week_minimum_meters"] != 1000.0 {
+		t.Fatalf("minimum of week 1 = %v, want 1000 (SC-API-447)", out["elimination_first_week_minimum_meters"])
+	}
 	cats, _ := out["categories"].([]any)
 	if len(cats) != 3 {
 		t.Fatalf("categories %v, want 3", out["categories"])
@@ -265,7 +268,6 @@ func TestCreateChallengeRefusals(t *testing.T) {
 		{name: "incomplete profile", body: validBody, wantStatus: 422, wantCode: "profile_incomplete"},
 		{name: "rule broken (start in the past)", complete: true, body: strings.Replace(validBody, "2026-03-04", "2026-03-01", 1), wantStatus: 400, wantCode: "validation_failed", wantFields: "start_date"},
 		{name: "contract broken (53 weeks, other visibility)", complete: true, body: strings.Replace(strings.Replace(validBody, `"weeks":6`, `"weeks":53`, 1), `"public"`, `"friends"`, 1), wantStatus: 400, wantCode: "validation_failed", wantFields: "visibility,weeks"},
-		{name: "one week with an elimination", complete: true, body: strings.Replace(validBody, `"weeks":6`, `"weeks":1`, 1), wantStatus: 400, wantCode: "validation_failed", wantFields: "categories.elimination"},
 		{name: "null members_can_invite", complete: true, body: strings.Replace(validBody, `"weeks":6`, `"weeks":6,"members_can_invite":null`, 1), wantStatus: 400, wantCode: "validation_failed", wantFields: "members_can_invite"},
 		{name: "null reference sport", complete: true, body: strings.Replace(validBody, `"weeks":6`, `"weeks":6,"reference_sport":null`, 1), wantStatus: 400, wantCode: "validation_failed", wantFields: "reference_sport"},
 		{name: "reference sport over 32 characters", complete: true, body: strings.Replace(validBody, `"weeks":6`, `"weeks":6,"reference_sport":"`+strings.Repeat("a", 33)+`"`, 1), wantStatus: 400, wantCode: "validation_failed", wantFields: "reference_sport"},
@@ -689,6 +691,7 @@ func TestGetChallenge(t *testing.T) {
 	repo := &fakeRepository{challenge: stored(VisibilityPublic), membership: Membership{Participant: ParticipantAbandoned}}
 	repo.challenge.Categories = []Category{{Type: CategoryCumulativeTime, Position: 1}}
 	repo.challenge.ParticipantCount = 4
+	repo.challenge.EliminationFirstWeekMinMeters = 1000
 	clk := clock.NewFake(time.Date(2026, 3, 5, 12, 0, 0, 0, time.UTC))
 	rec, out := serve(t, NewService(repo, fakeProfiles{}, fakeCatalogue{}, fakeStandings{}, clk), http.MethodGet, "/api/v1/challenges/11111111-1111-1111-1111-111111111111", "")
 
@@ -699,19 +702,34 @@ func TestGetChallenge(t *testing.T) {
 		"my_role": "abandoned", "my_status": "abandoned", "status": "ongoing", "can_join": false,
 		"current_week": 1.0, "week_ends_at": "2026-03-09T04:00:00Z", "registration_deadline": "2026-03-09T04:00:00Z",
 		"participant_count": 4.0, "week_count": 3.0,
+		"elimination_first_week_minimum_meters": 1000.0, "has_overall": true,
 	}
 	for k, v := range want {
 		if out[k] != v {
 			t.Errorf("%s = %v, want %v", k, out[k], v)
 		}
 	}
+	// Clocks go forward on 2026-03-08: week 1 starts at 05:00 UTC but locks
+	// at 7 am EDT, 11:00 UTC, like the weeks after it.
 	weeks := []any{
-		map[string]any{"number": 1.0, "starts_at": "2026-03-02T05:00:00Z", "ends_at": "2026-03-09T04:00:00Z"},
-		map[string]any{"number": 2.0, "starts_at": "2026-03-09T04:00:00Z", "ends_at": "2026-03-16T04:00:00Z"},
-		map[string]any{"number": 3.0, "starts_at": "2026-03-16T04:00:00Z", "ends_at": "2026-03-23T04:00:00Z"},
+		map[string]any{"number": 1.0, "starts_at": "2026-03-02T05:00:00Z", "ends_at": "2026-03-09T04:00:00Z", "locks_at": "2026-03-09T11:00:00Z"},
+		map[string]any{"number": 2.0, "starts_at": "2026-03-09T04:00:00Z", "ends_at": "2026-03-16T04:00:00Z", "locks_at": "2026-03-16T11:00:00Z"},
+		map[string]any{"number": 3.0, "starts_at": "2026-03-16T04:00:00Z", "ends_at": "2026-03-23T04:00:00Z", "locks_at": "2026-03-23T11:00:00Z"},
 	}
 	if !reflect.DeepEqual(out["weeks"], weeks) {
 		t.Errorf("weeks = %v, want %v", out["weeks"], weeks)
+	}
+	// The instant the admin read gives (scoring.Window.WeekLocksAt).
+	loc, err := time.LoadLocation(repo.challenge.Timezone)
+	if err != nil {
+		t.Fatal(err)
+	}
+	window := scoring.Window{Start: repo.challenge.StartsAt, End: repo.challenge.EndsAt, Location: loc}
+	for index, week := range out["weeks"].([]any) {
+		want := window.WeekLocksAt(index + 1).UTC().Format(time.RFC3339)
+		if got := week.(map[string]any)["locks_at"]; got != want {
+			t.Errorf("week %d locks at %v, want %s as the admin read", index+1, got, want)
+		}
 	}
 }
 
@@ -763,6 +781,51 @@ func TestGetChallengeOutsideTheWindowHasNoWeek(t *testing.T) {
 		if v := out["week_count"]; v != 3.0 {
 			t.Errorf("%s: week_count = %v, want 3", name, v)
 		}
+	}
+}
+
+// TestGetChallengeHasOverall checks has_overall against the contract
+// whatever the status: a challenge without CrossFit categories has an
+// overall ranking.
+func TestGetChallengeHasOverall(t *testing.T) {
+	repo := &fakeRepository{challenge: stored(VisibilityPublic)}
+	repo.challenge.Categories = []Category{{Type: CategoryCumulativeTime, Position: 1}, {Type: CategoryPoints, Position: 4}}
+	for status, at := range map[string]time.Time{
+		"upcoming": time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC),
+		"ongoing":  time.Date(2026, 3, 5, 12, 0, 0, 0, time.UTC),
+		"finished": time.Date(2026, 4, 1, 0, 0, 0, 0, time.UTC),
+	} {
+		rec, out := serve(t, NewService(repo, fakeProfiles{}, fakeCatalogue{}, fakeStandings{}, clock.NewFake(at)), http.MethodGet, "/api/v1/challenges/11111111-1111-1111-1111-111111111111", "")
+		if rec.Code != http.StatusOK || out["status"] != status || out["has_overall"] != true {
+			t.Errorf("%s: got %d, status %v, has_overall %v, want 200 and true", status, rec.Code, out["status"], out["has_overall"])
+		}
+	}
+}
+
+// TestToDetailHasOverall checks the rule of the leaderboard
+// (scoring.HasOverall): no overall ranking in a CrossFit challenge. Its
+// categories are not in the contract of this branch yet, hence no request.
+func TestToDetailHasOverall(t *testing.T) {
+	tests := []struct {
+		name       string
+		categories []Category
+		want       bool
+	}{
+		{name: "cumulative time", categories: []Category{{Type: CategoryCumulativeTime, Position: 1}}, want: true},
+		{name: "CrossFit", categories: []Category{{Type: scoring.CategoryAttendance, Position: 1}, {Type: scoring.CategoryWOD, Position: 2}}, want: false},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			challenge := stored(VisibilityPublic)
+			challenge.Categories = test.categories
+			out, err := toDetail(Detail{Challenge: *challenge})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if out.HasOverall != test.want {
+				t.Errorf("has_overall = %v, want %v", out.HasOverall, test.want)
+			}
+		})
 	}
 }
 

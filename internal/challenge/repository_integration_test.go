@@ -42,6 +42,16 @@ func (p sqlProfiles) ProfileComplete(ctx context.Context, id string) (bool, erro
 	return complete, nil
 }
 
+// MissingProfileFields answers as ProfileComplete, naming the names when
+// the profile is incomplete.
+func (p sqlProfiles) MissingProfileFields(ctx context.Context, id string) ([]string, error) {
+	complete, err := p.ProfileComplete(ctx, id)
+	if err != nil || complete {
+		return nil, err
+	}
+	return []string{"first_name", "last_name"}, nil
+}
+
 func (p sqlProfiles) Names(ctx context.Context, ids []string) (map[string]Name, error) {
 	rows, err := p.pool.Query(ctx, "SELECT id::text, pseudo, first_name, last_name FROM users WHERE id = ANY($1::uuid[]) AND anonymized_at IS NULL", ids)
 	if err != nil {
@@ -170,8 +180,7 @@ func TestCreateStoresTheReferenceSport(t *testing.T) {
 		{reference: "", want: "run", wantFactors: map[string]float64{"run": 1, "walk": 1, "ride": 0.3, "rowing": 0.5}},
 		{reference: "ride", want: "ride", wantFactors: map[string]float64{"run": 1, "walk": 1, "ride": 1, "rowing": 1}},
 		{reference: "rowing", want: "rowing", wantFactors: map[string]float64{"run": 1, "ride": 0.6, "rowing": 1, "xc_ski": 1, "hyrox": 1, "paragliding": 0.6}},
-		// SC-API-174: hyrox (×1) and paragliding (×0.3) may be the reference.
-		{reference: "hyrox", want: "hyrox", wantFactors: map[string]float64{"run": 1, "ride": 0.3, "rowing": 0.5, "hyrox": 1, "paragliding": 0.3}},
+		// SC-API-174: paragliding (×0.3) may be the reference.
 		{reference: "paragliding", want: "paragliding", wantFactors: map[string]float64{"run": 1, "ride": 1, "rowing": 1, "hyrox": 1, "paragliding": 1}},
 	}
 	for _, tt := range tests {
@@ -245,7 +254,8 @@ func TestCreateStoresAReferenceWithoutDistance(t *testing.T) {
 func TestCreateRefusesAReferenceWithoutRequiredDistance(t *testing.T) {
 	pseudo := "marie_92"
 	svc, pool, userID := setup(t, &pseudo)
-	for _, reference := range []string{"other", "quidditch"} {
+	// SC-API-446: the distance of hyrox is optional, as the one of other.
+	for _, reference := range []string{"other", "hyrox", "quidditch"} {
 		t.Run(reference, func(t *testing.T) {
 			_, err := svc.Create(t.Context(), userID, with(func(d *Draft) { d.ReferenceSport = sportCode(reference) }))
 			var appErr *apperr.Error

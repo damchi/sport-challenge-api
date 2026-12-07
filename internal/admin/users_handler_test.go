@@ -33,6 +33,8 @@ func TestAdminUserRoutesWithoutThePermission(t *testing.T) {
 	for _, r := range []struct{ method, target, body string }{
 		{http.MethodGet, "/api/v1/admin/users", ""},
 		{http.MethodPost, searchPath, `{"q": "ann"}`},
+		{http.MethodPost, searchPath, `{"not_in_challenge_id": "7d0f3c7e-51c5-4b55-9d0c-0c2a53f6f0a1"}`},
+		{http.MethodPost, searchPath, `{"not_in_challenge_id": "abc"}`},
 		{http.MethodPost, searchPath, ""},
 		{http.MethodGet, userPath, ""},
 		{http.MethodGet, userPath + "/challenges", ""},
@@ -109,11 +111,34 @@ func TestSearchAdminUsersWithoutSearch(t *testing.T) {
 	}
 }
 
+// The challenge whose members the search leaves out travels to the query,
+// with the search; without it, no account is left out.
+func TestSearchAdminUsersOutsideAChallenge(t *testing.T) {
+	const challengeID = "7d0f3c7e-51c5-4b55-9d0c-0c2a53f6f0a1"
+	for _, tt := range []struct {
+		name, body, wantSearch, wantChallenge string
+	}{
+		{name: "the challenge alone", body: `{"not_in_challenge_id": "` + challengeID + `"}`, wantChallenge: challengeID},
+		{name: "with a search", body: `{"q": "ann", "not_in_challenge_id": "` + challengeID + `"}`, wantSearch: "ann", wantChallenge: challengeID},
+		{name: "no challenge", body: `{"q": "ann"}`, wantSearch: "ann"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			repo := &fakeRepo{users: []UserRow{{ID: annID, State: UserActive, CreatedAt: listAt}}}
+			rec, _ := post(t, newChallengeService(repo), adminToken, searchPath, tt.body)
+			query := repo.userQuery
+			if rec.Code != http.StatusOK || query.Search != tt.wantSearch || query.NotInChallengeID != tt.wantChallenge {
+				t.Fatalf("status = %d, query %+v, want the search %q outside challenge %q", rec.Code, query, tt.wantSearch, tt.wantChallenge)
+			}
+		})
+	}
+}
+
 func TestSearchAdminUsersInvalidBody(t *testing.T) {
 	for name, body := range map[string]string{
-		"empty search":  `{"q": ""}`,
-		"unknown field": `{"email": "x@y.z"}`,
-		"limit too big": `{"limit": 101}`,
+		"empty search":              `{"q": ""}`,
+		"challenge that is no uuid": `{"not_in_challenge_id": "abc"}`,
+		"unknown field":             `{"email": "x@y.z"}`,
+		"limit too big":             `{"limit": 101}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			repo := &fakeRepo{}

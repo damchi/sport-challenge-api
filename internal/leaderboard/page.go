@@ -19,8 +19,10 @@ const podiumRanks = 3
 // Page returns the part of the leaderboard of challenge id that req asks
 // for, as actor may read it (Get, whose rules and computation it keeps: it
 // only cuts the ranking computed), or with req.Week the rankings of that
-// week of the WOD category (week). A category not in the challenge, a
-// division or a week outside the WOD category, or a cursor of another
+// week of the WOD category (week). The overall ranking comes with the
+// categories when none is asked for, and alone with CategoryOverall. A
+// category not in the challenge (the overall ranking of a CrossFit challenge
+// too), a division or a week outside the WOD category, or a cursor of another
 // category, division or week, answers 400 validation_failed; a cursor given
 // in a ranking that has changed since answers 400 cursor_invalid.
 func (s *Service) Page(ctx context.Context, actor auth.Actor, id string, req PageRequest) (Page, error) {
@@ -46,7 +48,13 @@ func (s *Service) Page(ctx context.Context, actor auth.Actor, id string, req Pag
 		return Page{}, err
 	}
 	categories := board.Categories
-	if req.Category != "" {
+	wantsOverall := req.Category == CategoryOverall
+	if wantsOverall {
+		if board.Overall == nil {
+			return Page{}, apperr.InvalidFields(nil, "category")
+		}
+		categories = nil
+	} else if req.Category != "" {
 		categories = slices.DeleteFunc(slices.Clone(categories), func(cat CategoryRanking) bool { return cat.Type != req.Category })
 		if len(categories) == 0 {
 			return Page{}, apperr.InvalidFields(nil, "category")
@@ -69,6 +77,13 @@ func (s *Service) Page(ctx context.Context, actor auth.Actor, id string, req Pag
 		if next := page.Categories[i].Next; next != nil {
 			next.Week = req.Week
 		}
+	}
+	if board.Overall != nil && (wantsOverall || req.Category == "") {
+		var overall CategoryPage
+		if overall, err = paginate(overallRanking(board), actor.ID, req.Limit, req.After); err != nil {
+			return Page{}, err
+		}
+		page.Overall = &overall
 	}
 	return page, nil
 }
@@ -117,7 +132,8 @@ func paginate(cat CategoryRanking, userID string, limit int, after *Position) (C
 }
 
 // versionOf is the state of the ranking of a category: who is on each line,
-// with which rank, value and abandonment. Any change of one (an activity
+// with which rank, value and abandonment, and in the overall ranking with
+// which medals, from which categories. Any change of one (an activity
 // entered, a week locked, someone leaving) changes it; the provisional points
 // and the elimination progress, which move no line, do not.
 func versionOf(cat CategoryRanking) string {
@@ -125,6 +141,12 @@ func versionOf(cat CategoryRanking) string {
 	for _, e := range cat.Entries {
 		// A hash never fails to write.
 		_, _ = fmt.Fprintf(h, "%s:%d:%d:%t;", e.UserID, e.Rank, e.Value, e.Abandoned)
+		if e.Medals != nil {
+			_, _ = fmt.Fprintf(h, "%d:%d:%d;", e.Medals.Gold, e.Medals.Silver, e.Medals.Bronze)
+			for _, medal := range e.Medals.Won {
+				_, _ = fmt.Fprintf(h, "%s:%d;", medal.Category, medal.Place)
+			}
+		}
 	}
 	return hex.EncodeToString(h.Sum(nil)[:8])
 }

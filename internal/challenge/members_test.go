@@ -38,13 +38,15 @@ func TestServiceAdminMembers(t *testing.T) {
 	status := func(s ParticipantStatus) map[string]any { return map[string]any{memberStatus: s} }
 	creatorRole := func(b bool) map[string]any { return map[string]any{memberCreator: b} }
 	tests := []struct {
-		name       string
-		useCase    memberUseCase
-		target     Membership
-		others     int
-		incomplete bool
-		want       MemberChange
-		wantErr    apperr.Code
+		name    string
+		useCase memberUseCase
+		target  Membership
+		others  int
+		missing []string
+		want    MemberChange
+		wantErr apperr.Code
+		// wantFields is params.fields of the error, "" for none.
+		wantFields string
 		// written reads, from the fake, whether the use case wrote.
 		written func(f *fakeRepository) bool
 	}{
@@ -53,8 +55,23 @@ func TestServiceAdminMembers(t *testing.T) {
 			want: MemberChange{New: status(ParticipantActive)}, written: func(f *fakeRepository) bool { return f.joinedAt.Equal(now) },
 		},
 		{
-			name: "add someone with an incomplete profile", useCase: addParticipant, target: outsider, incomplete: true, wantErr: apperr.CodeProfileIncomplete,
+			name: "add someone with an empty profile", useCase: addParticipant, target: outsider, missing: []string{"first_name", "last_name", "division"},
+			wantErr: apperr.CodeProfileIncomplete, wantFields: "first_name,last_name,division",
 			written: func(f *fakeRepository) bool { return !f.joinedAt.IsZero() },
+		},
+		{
+			name: "add someone without names", useCase: addParticipant, target: outsider, missing: []string{"first_name", "last_name"},
+			wantErr: apperr.CodeProfileIncomplete, wantFields: "first_name,last_name",
+			written: func(f *fakeRepository) bool { return !f.joinedAt.IsZero() },
+		},
+		{
+			name: "add someone whose division alone is missing", useCase: addParticipant, target: outsider, missing: []string{"division"},
+			wantErr: apperr.CodeProfileIncomplete, wantFields: "division",
+			written: func(f *fakeRepository) bool { return !f.joinedAt.IsZero() },
+		},
+		{
+			name: "an incomplete profile already in: already_participant, no fields", useCase: addParticipant, target: active, missing: []string{"division"},
+			wantErr: apperr.CodeAlreadyParticipant, written: func(f *fakeRepository) bool { return !f.joinedAt.IsZero() },
 		},
 		{
 			name: "add someone who abandoned", useCase: addParticipant, target: abandoned, wantErr: apperr.CodeParticipationAbandoned,
@@ -108,11 +125,15 @@ func TestServiceAdminMembers(t *testing.T) {
 			// Join, Abandon, Reinstate and RemoveCreator read the target as
 			// membership, AddCreator as target.
 			repo := &fakeRepository{challenge: &c, membership: tt.target, target: tt.target, otherCreators: tt.others}
-			s := NewService(repo, fakeProfiles{complete: !tt.incomplete}, fakeCatalogue{}, fakeStandings{}, clock.NewFake(now))
+			s := NewService(repo, fakeProfiles{complete: len(tt.missing) == 0, missing: tt.missing}, fakeCatalogue{}, fakeStandings{}, clock.NewFake(now))
 			got, err := tt.useCase(s, t.Context(), admin, "c", "t")
 			if tt.wantErr != "" {
-				if !errors.Is(err, apperr.New(tt.wantErr, nil)) {
+				var refusal *apperr.Error
+				if !errors.As(err, &refusal) || refusal.Code != tt.wantErr {
 					t.Fatalf("error = %v, want %s", err, tt.wantErr)
+				}
+				if got := refusal.Params[apperr.FieldsParam]; got != tt.wantFields {
+					t.Fatalf("params.fields = %q, want %q", got, tt.wantFields)
 				}
 			} else if err != nil {
 				t.Fatal(err)

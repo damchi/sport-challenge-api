@@ -682,9 +682,32 @@ func TestElevationGain(t *testing.T) {
 	}
 }
 
+// TestHyroxContributions (README §2.5, SC-API-446): a hyrox session with a
+// distance counts it at its factor; one without counts its duration only, and
+// the distance can be removed afterwards.
+func TestHyroxContributions(t *testing.T) {
+	r := newRecording(t)
+	challengeID := r.challenge([3]int{2026, 6, 1}, 3, "active", false)
+	r.distanceCategory(challengeID, "Hyrox", `{"hyrox": 1}`)
+	distance := 8000
+	draft := activity.Draft{SportCode: "hyrox", StartedAt: toronto(t, 2026, 6, 10, 7), DurationSeconds: 3600, DistanceMeters: &distance}
+	contribution := activity.Contribution{ChallengeID: challengeID, ChallengeTitle: "Hyrox", DistanceMeters: &distance, DurationSeconds: 3600}
+
+	recorded, err := r.activities.Record(t.Context(), r.user, nil, draft)
+	if err != nil || !reflect.DeepEqual(recorded.Contributions, []activity.Contribution{contribution}) {
+		t.Fatalf("Record(with distance) = %+v, %v, want 8000 m and 3600 s", recorded, err)
+	}
+	draft.DistanceMeters, contribution.DistanceMeters = nil, nil
+	updated, err := r.activities.Update(t.Context(), r.user, recorded.ID, draft)
+	if err != nil || !reflect.DeepEqual(updated.Contributions, []activity.Contribution{contribution}) {
+		t.Fatalf("Update(without distance) = %+v, %v, want no distance and 3600 s", updated, err)
+	}
+}
+
 // TestRecordTheSportsOfSCAPI174 records with the sports added by migration
-// 000020, as the catalogue seeds them: hyrox and paragliding require a
-// distance, crossfit refuses one, and none of them takes an elevation gain.
+// 000020, as the catalogue has them: paragliding requires a distance, hyrox
+// takes one or none (SC-API-446), crossfit refuses one, and none of them
+// takes an elevation gain.
 // The challenge froze its factors before they joined the catalogue: they
 // bring it their duration, not their distance (README §2.4).
 func TestRecordTheSportsOfSCAPI174(t *testing.T) {
@@ -701,7 +724,9 @@ func TestRecordTheSportsOfSCAPI174(t *testing.T) {
 		{name: "hyrox", draft: activity.Draft{SportCode: "hyrox", StartedAt: at(6), DurationSeconds: 3600, DistanceMeters: m(8000)}},
 		{name: "paragliding", draft: activity.Draft{SportCode: "paragliding", StartedAt: at(8), DurationSeconds: 3600, DistanceMeters: m(25000)}},
 		{name: "crossfit", draft: activity.Draft{SportCode: "crossfit", StartedAt: at(10), DurationSeconds: 3600}},
-		{name: "hyrox without distance", draft: activity.Draft{SportCode: "hyrox", StartedAt: at(12), DurationSeconds: 3600}, want: apperr.CodeDistanceRequired},
+		// SC-API-446: the distance of hyrox is optional. Recorded, so apart
+		// from the refused cases below.
+		{name: "hyrox without distance", draft: activity.Draft{SportCode: "hyrox", StartedAt: at(14), DurationSeconds: 3600}},
 		{name: "paragliding without distance", draft: activity.Draft{SportCode: "paragliding", StartedAt: at(12), DurationSeconds: 3600}, want: apperr.CodeDistanceRequired},
 		{name: "crossfit with a distance", draft: activity.Draft{SportCode: "crossfit", StartedAt: at(12), DurationSeconds: 3600, DistanceMeters: m(1000)}, want: apperr.CodeDistanceNotAllowed},
 		{name: "hyrox with an elevation gain", draft: activity.Draft{SportCode: "hyrox", StartedAt: at(12), DurationSeconds: 3600, DistanceMeters: m(8000), ElevationGainMeters: m(10)}, want: apperr.CodeElevationNotAllowed},
@@ -724,7 +749,7 @@ func TestRecordTheSportsOfSCAPI174(t *testing.T) {
 			}
 		})
 	}
-	if r.count() != 3 {
-		t.Fatalf("%d rows, want the three recorded", r.count())
+	if r.count() != 4 {
+		t.Fatalf("%d rows, want the four recorded", r.count())
 	}
 }

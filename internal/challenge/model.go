@@ -47,10 +47,15 @@ type Challenge struct {
 	ReferenceSport string
 	StartsAt       time.Time
 	EndsAt         time.Time
-	CreatedBy      string
-	DeletedAt      *time.Time
-	CreatedAt      time.Time `gorm:"->"`
-	UpdatedAt      time.Time `gorm:"->"`
+	// EliminationFirstWeekMinMeters is the minimum of week 1 of the
+	// elimination, frozen at creation whatever the categories and never
+	// changed since; 0 when week 1 is not judged (a challenge started before
+	// SC-API-447, README §2.3).
+	EliminationFirstWeekMinMeters int
+	CreatedBy                     string
+	DeletedAt                     *time.Time
+	CreatedAt                     time.Time `gorm:"->"`
+	UpdatedAt                     time.Time `gorm:"->"`
 	// Categories are not a column: the repository loads them alongside.
 	Categories []Category `gorm:"-"`
 	// ParticipantCount is not a column either: the repository counts every
@@ -162,14 +167,18 @@ type Position struct {
 
 // Summary is a challenge in a listing.
 type Summary struct {
-	ID               string
-	Title            string
-	Visibility       string
-	Timezone         string
-	ReferenceSport   string
-	StartsAt         time.Time
-	EndsAt           time.Time
-	ParticipantCount int
+	ID             string
+	Title          string
+	Visibility     string
+	Timezone       string
+	ReferenceSport string
+	StartsAt       time.Time
+	EndsAt         time.Time
+	// EliminationFirstWeekMinMeters and CreatedAt are those of the
+	// challenge, for its standings in the elimination.
+	EliminationFirstWeekMinMeters int
+	CreatedAt                     time.Time
+	ParticipantCount              int
 	// MyStatus is the actor's participation, nil when not a participant.
 	MyStatus *string
 	// Creator and Invited are the rest of the actor's membership, read by
@@ -301,9 +310,11 @@ type Detail struct {
 	Weeks []Week
 }
 
-// Week is one week of a challenge, [StartsAt, EndsAt) in UTC.
+// Week is one week of a challenge, [StartsAt, EndsAt) in UTC, locked from
+// LocksAt (scoring.Window.WeekLocksAt).
 type Week struct {
 	Number   int
 	StartsAt time.Time
 	EndsAt   time.Time
+	LocksAt  time.Time
 }

@@ -51,11 +51,12 @@ func (r *Repository) ParticipantsOf(ctx context.Context, challengeIDs []string) 
 		ChallengeID string
 		UserID      string
 		Status      string
+		JoinedAt    time.Time
 		AbandonedAt *time.Time
 		Division    string
 	}
 	err := db.Conn(ctx, r.db).Raw(
-		`SELECT p.challenge_id, p.user_id, p.status, p.abandoned_at, COALESCE(p.division, '') AS division FROM participants p
+		`SELECT p.challenge_id, p.user_id, p.status, p.joined_at, p.abandoned_at, COALESCE(p.division, '') AS division FROM participants p
 		JOIN users u ON u.id = p.user_id AND u.anonymized_at IS NULL
 		WHERE p.challenge_id IN @ids ORDER BY p.challenge_id, p.joined_at, p.user_id`,
 		map[string]any{"ids": challengeIDs},
@@ -64,7 +65,7 @@ func (r *Repository) ParticipantsOf(ctx context.Context, challengeIDs []string) 
 		return nil, fmt.Errorf("read participants: %w", err)
 	}
 	for _, row := range rows {
-		p := scoring.Participant{UserID: row.UserID, Abandoned: row.Status == statusAbandoned, Division: row.Division}
+		p := scoring.Participant{UserID: row.UserID, JoinedAt: row.JoinedAt.UTC(), Abandoned: row.Status == statusAbandoned, Division: row.Division}
 		if p.Abandoned && row.AbandonedAt != nil {
 			at := row.AbandonedAt.UTC()
 			p.AbandonedAt = &at

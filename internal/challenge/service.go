@@ -51,10 +51,12 @@ type repository interface {
 	EraseUser(ctx context.Context, userID string) error
 }
 
-// Profiles tells whether a user's profile is complete, and gives the public
-// names of users, none for a deleted (anonymized) account (module user).
+// Profiles tells whether a user's profile is complete, and what it lacks
+// (field names of the contract), and gives the public names of users, none
+// for a deleted (anonymized) account (module user).
 type Profiles interface {
 	ProfileComplete(ctx context.Context, userID string) (bool, error)
+	MissingProfileFields(ctx context.Context, userID string) ([]string, error)
 	Names(ctx context.Context, userIDs []string) (map[string]Name, error)
 }
 
@@ -143,6 +145,7 @@ func (s *Service) Create(ctx context.Context, actorID string, draft Draft) (Chal
 	}
 
 	now := s.clock.Now()
+	draft.FirstWeekMinMeters = eliminationFirstWeekMinMeters
 	window, err := Validate(draft, now, distanceSports, referenceMode)
 	if err != nil {
 		return Challenge{}, err
@@ -155,16 +158,17 @@ func (s *Service) Create(ctx context.Context, actorID string, draft Draft) (Chal
 	}
 
 	c, err := s.repo.Create(ctx, Challenge{
-		Title:            strings.TrimSpace(draft.Title),
-		Description:      noEmpty(draft.Description),
-		Visibility:       draft.Visibility,
-		MembersCanInvite: draft.MembersCanInvite,
-		Timezone:         draft.Timezone,
-		ReferenceSport:   reference,
-		StartsAt:         window.StartsAt,
-		EndsAt:           window.EndsAt,
-		CreatedBy:        actorID,
-		Categories:       categoriesOf(draft, factors),
+		Title:                         strings.TrimSpace(draft.Title),
+		Description:                   noEmpty(draft.Description),
+		Visibility:                    draft.Visibility,
+		MembersCanInvite:              draft.MembersCanInvite,
+		Timezone:                      draft.Timezone,
+		ReferenceSport:                reference,
+		StartsAt:                      window.StartsAt,
+		EndsAt:                        window.EndsAt,
+		CreatedBy:                     actorID,
+		Categories:                    categoriesOf(draft, factors),
+		EliminationFirstWeekMinMeters: draft.FirstWeekMinMeters,
 	}, now)
 	if errors.Is(err, errAccountDeleted) {
 		return Challenge{}, apperr.New(apperr.CodeAccountDeleted, nil)
@@ -285,7 +289,10 @@ func (s *Service) addRankings(ctx context.Context, actorID string, items []Summa
 		if it.MyStatus == nil || ParticipantStatus(*it.MyStatus) != ParticipantActive {
 			continue
 		}
-		c := Challenge{ID: it.ID, Timezone: it.Timezone, StartsAt: it.StartsAt, EndsAt: it.EndsAt}
+		c := Challenge{
+			ID: it.ID, Timezone: it.Timezone, StartsAt: it.StartsAt, EndsAt: it.EndsAt,
+			EliminationFirstWeekMinMeters: it.EliminationFirstWeekMinMeters, CreatedAt: it.CreatedAt,
+		}
 		switch it.Status {
 		case StatusOngoing:
 			running = append(running, c)
@@ -407,7 +414,7 @@ func (s *Service) Get(ctx context.Context, actor auth.Actor, id string) (Detail,
 	weeks := make([]Week, count)
 	for n := 1; n <= count; n++ {
 		start, end := w.WeekBounds(n)
-		weeks[n-1] = Week{Number: n, StartsAt: start, EndsAt: end}
+		weeks[n-1] = Week{Number: n, StartsAt: start, EndsAt: end, LocksAt: w.WeekLocksAt(n)}
 	}
 	return Detail{
 		Challenge:            c,

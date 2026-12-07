@@ -254,8 +254,9 @@ func New(code Code, cause error) *Error {
 	return &Error{Code: code, Status: def.status, Message: def.message, cause: cause}
 }
 
-// FieldsParam is the parameter of validation_failed listing the invalid
-// fields, comma-separated ("pseudo,language").
+// FieldsParam is the parameter listing fields by name, comma-separated
+// ("pseudo,language"): invalid (validation_failed), frozen
+// (field_not_editable) or missing from a profile (profile_incomplete).
 const FieldsParam = "fields"
 
 // ChallengesParam is the parameter of last_creator listing the challenges,

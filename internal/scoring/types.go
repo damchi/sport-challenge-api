@@ -42,9 +42,12 @@ type Scorer interface {
 // abandoned participant (who left or was excluded) is listed but not ranked.
 // AbandonedAt is when they left (nil otherwise): the points and WOD
 // categories keep them in the weeks locked by then. Division is that of the
-// participation in a CrossFit challenge, empty without one.
+// participation in a CrossFit challenge, empty without one. JoinedAt is when
+// they joined: the elimination does not judge in week 1 one who joined after
+// the start of the challenge and after its creation.
 type Participant struct {
 	UserID      string
+	JoinedAt    time.Time
 	Abandoned   bool
 	AbandonedAt *time.Time
 	Division    string
@@ -80,8 +83,8 @@ const (
 // instant of the window. An eliminated participant has the status
 // eliminated and the week of the elimination, nothing else. The others have
 // the numbers of the current week: the distance already covered and the
-// instant it ends; the minimum and a status only from week 2, which has a
-// reference. Outside the weeks of the challenge there is nothing but the elimination.
+// instant it ends, the minimum and a status; in week 1, no minimum and no
+// status for one who is not judged in it. Outside the weeks of the challenge there is nothing but the elimination.
 type Progress struct {
 	Status         string
 	EliminatedWeek int

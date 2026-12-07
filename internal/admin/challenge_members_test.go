@@ -274,3 +274,22 @@ func TestSetAdminParticipantDivisionRefusals(t *testing.T) {
 		})
 	}
 }
+
+// TestAdminAddParticipantNamesTheMissingFields: an incomplete profile
+// answers 422 profile_incomplete with the missing fields in params.fields,
+// as the contract describes.
+func TestAdminAddParticipantNamesTheMissingFields(t *testing.T) {
+	members := memberUpdaterFunc(func(string, auth.Actor, string, string, string, bool) ([]ChallengePreview, error) {
+		refusal := apperr.New(apperr.CodeProfileIncomplete, nil)
+		refusal.Params = map[string]string{apperr.FieldsParam: "division"}
+		return nil, refusal
+	})
+	h := NewHandler(NewService(&fakeRepo{}, nil, clock.NewFake(statsAt), buildinfo.Info{}), nil, members, nil, nil, nil)
+	rec, body := serveWith(t, h, adminToken, http.MethodPost, "/api/v1/admin/challenges/"+challengeID+"/participants",
+		`{"user_id": "`+bobID+`", "reason": "Oubli d'inscription"}`, io.Discard)
+	e, _ := body["error"].(map[string]any)
+	params, _ := e["params"].(map[string]any)
+	if rec.Code != http.StatusUnprocessableEntity || e["code"] != "profile_incomplete" || params["fields"] != "division" {
+		t.Fatalf("got %d %v, want 422 profile_incomplete with fields=division", rec.Code, body)
+	}
+}

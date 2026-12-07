@@ -242,14 +242,15 @@ func draftOf(c Challenge, cats []Category) (Draft, error) {
 	}
 	reference := c.ReferenceSport
 	d := Draft{
-		Title:            c.Title,
-		Description:      c.Description,
-		Visibility:       c.Visibility,
-		MembersCanInvite: c.MembersCanInvite,
-		Timezone:         c.Timezone,
-		StartDate:        c.StartsAt.In(loc).Format(startDateLayout),
-		Weeks:            scoring.Window{Start: c.StartsAt, End: c.EndsAt, Location: loc}.Weeks(),
-		ReferenceSport:   &reference,
+		Title:              c.Title,
+		Description:        c.Description,
+		Visibility:         c.Visibility,
+		MembersCanInvite:   c.MembersCanInvite,
+		Timezone:           c.Timezone,
+		StartDate:          c.StartsAt.In(loc).Format(startDateLayout),
+		Weeks:              scoring.Window{Start: c.StartsAt, End: c.EndsAt, Location: loc}.Weeks(),
+		ReferenceSport:     &reference,
+		FirstWeekMinMeters: c.EliminationFirstWeekMinMeters,
 	}
 	for _, cat := range cats {
 		switch cat.Type {

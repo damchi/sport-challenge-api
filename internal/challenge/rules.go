@@ -83,6 +83,10 @@ type Draft struct {
 	Distance bool
 	// Elimination is the elimination category, nil when not chosen.
 	Elimination *EliminationDraft
+	// FirstWeekMinMeters is the minimum of week 1 of the elimination frozen
+	// on the challenge, 0 when its week 1 is not judged. The service sets
+	// it, never the client.
+	FirstWeekMinMeters int
 	// Points is the points category, nil when not chosen.
 	Points *PointsDraft
 	// Elevation is whether the challenge has the cumulative elevation gain
@@ -97,6 +101,10 @@ type Draft struct {
 	// changed.
 	DistanceFactors map[string]float64
 }
+
+// eliminationFirstWeekMinMeters is the minimum of week 1 of the elimination
+// frozen on a challenge at its creation: 1 km (README §2.3, SC-API-447).
+const eliminationFirstWeekMinMeters = 1000
 
 // EliminationDraft is the setting of the elimination category.
 type EliminationDraft struct {
@@ -206,8 +214,9 @@ func validate(draft Draft, now time.Time, distanceSports map[string]bool, refere
 		fields = append(fields, crossFitChoices(draft)...)
 	case noDistance:
 		fields = append(fields, withoutDistance(draft)...)
-	case draft.Elimination != nil && draft.Weeks == 1:
-		// No week s+1 to compare week s with: no one could be eliminated.
+	case draft.Elimination != nil && draft.Weeks == 1 && draft.FirstWeekMinMeters == 0:
+		// Week 1 is not judged and there is no week s+1 to compare week s
+		// with: no one could be eliminated.
 		fields = append(fields, "categories.elimination")
 	}
 	if (noDistance || !draft.usesFactors()) && draft.DistanceFactors != nil {
@@ -465,4 +474,14 @@ func BestResult(rankings []Ranking) *Ranking {
 // onto the participation: only in a CrossFit challenge (README §2.2).
 func copiesDivision(c Challenge) bool {
 	return c.ReferenceSport == crossFitSport
+}
+
+// hasOverall tells whether c has an overall ranking, by the types of its
+// categories as the leaderboard decides it (scoring.HasOverall).
+func hasOverall(c Challenge) bool {
+	categoryTypes := make([]string, len(c.Categories))
+	for index, category := range c.Categories {
+		categoryTypes[index] = category.Type
+	}
+	return scoring.HasOverall(categoryTypes)
 }

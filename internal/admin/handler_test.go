@@ -24,6 +24,7 @@ import (
 	"github.com/damchi/sport-challenge-api/internal/platform/buildinfo"
 	"github.com/damchi/sport-challenge-api/internal/platform/clock"
 	"github.com/damchi/sport-challenge-api/internal/platform/httpx"
+	"github.com/damchi/sport-challenge-api/internal/scoring"
 	"github.com/damchi/sport-challenge-api/internal/wod"
 )
 
@@ -244,6 +245,54 @@ func (uncategorizedBoards) Get(context.Context, auth.Actor, string) (leaderboard
 
 func (uncategorizedBoards) Weeks(context.Context, auth.Actor, string) (leaderboard.Weeks, error) {
 	return leaderboard.Weeks{}, nil
+}
+
+// medalBoards gives a challenge where bob holds a bronze before the change,
+// and no medal after it: it stands for the rankings a change gives, without
+// computing them (the medals are computed and tested in the leaderboard).
+type medalBoards struct{ reads int }
+
+func (b *medalBoards) Get(context.Context, auth.Actor, string) (leaderboard.Leaderboard, error) {
+	b.reads++
+	bronze := 1
+	if b.reads > 1 {
+		bronze = 0
+	}
+	return leaderboard.Leaderboard{Categories: []leaderboard.CategoryRanking{}, Overall: []leaderboard.OverallRanked{
+		{OverallEntry: scoring.OverallEntry{UserID: annID, Rank: 1, Gold: 1}},
+		{OverallEntry: scoring.OverallEntry{UserID: bobID, Rank: 2, Bronze: bronze}},
+	}}, nil
+}
+
+func (*medalBoards) Weeks(context.Context, auth.Actor, string) (leaderboard.Weeks, error) {
+	return leaderboard.Weeks{}, nil
+}
+
+// TestAdminPreviewShowsTheOverallRanking: the rankings before and after a
+// change carry the overall ranking, whole, so the admin sees a medal lost
+// (README §2.12, decision of 2026-12-07); every answer matches the contract.
+func TestAdminPreviewShowsTheOverallRanking(t *testing.T) {
+	log := &correctionLog{}
+	corrections := NewCorrections(log, NewJournal(&journalLog{log: log}, clock.NewFake(statsAt)), log, &medalBoards{})
+	settings := &fakeSettings{log: log}
+	handler := NewHandler(NewService(&fakeRepo{}, nil, clock.NewFake(statsAt), buildinfo.Info{}),
+		NewChallengeCorrections(corrections, settings, settings), NewMemberCorrections(corrections, &fakeMembers{log: log}), nil, nil, nil)
+	rec, got := serveWith(t, handler, adminToken, http.MethodPost, "/api/v1/admin/challenges/"+challengeID+"/participants",
+		`{"user_id": "`+bobID+`", "dry_run": true}`, io.Discard)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d (%v), want 200", rec.Code, got)
+	}
+	preview := got["challenges"].([]any)[0].(map[string]any)
+	bronzeOfBob := func(board string) any {
+		overall := preview[board].(map[string]any)["overall"].(map[string]any)
+		if overall["podium"] != nil || overall["me"] != nil || overall["next_cursor"] != nil {
+			t.Fatalf("%s overall %v, want it whole: no podium, line of mine nor cursor", board, overall)
+		}
+		return overall["entries"].([]any)[1].(map[string]any)["bronze"]
+	}
+	if before, after := bronzeOfBob("before"), bronzeOfBob("after"); before != 1.0 || after != 0.0 {
+		t.Fatalf("bob's bronzes %v then %v, want 1 then 0", before, after)
+	}
 }
 
 // TestAdminPreviewWithoutAReason: through each kind of body that takes

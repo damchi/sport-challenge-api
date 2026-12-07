@@ -2,6 +2,7 @@ package leaderboard
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/google/uuid"
@@ -86,6 +87,13 @@ func toLeaderboard(page Page) (api.Leaderboard, error) {
 		}
 		out.Categories = append(out.Categories, ranking)
 	}
+	if page.Overall != nil {
+		overall, err := toOverall(*page.Overall)
+		if err != nil {
+			return api.Leaderboard{}, err
+		}
+		out.Overall = overall
+	}
 	return out, nil
 }
 
@@ -131,7 +139,7 @@ func (h *Handler) GetParticipantPoints(ctx context.Context, req api.GetParticipa
 
 // Contract turns the whole rankings of a challenge (Service.Get) into their
 // contract form, as GetLeaderboard answers them without limit: no podium,
-// no line of the reader, no next page.
+// no line of the reader, no next page; the overall ranking too, whole.
 func Contract(b Leaderboard) (api.Leaderboard, error) {
 	out := api.Leaderboard{ComputedAt: b.ComputedAt.UTC(), Categories: make([]api.CategoryRanking, 0, len(b.Categories))}
 	for _, c := range b.Categories {
@@ -142,6 +150,14 @@ func Contract(b Leaderboard) (api.Leaderboard, error) {
 		out.Categories = append(out.Categories, api.CategoryRanking{
 			Type: api.CategoryRankingType(c.Type), Division: toDivision(c.Division), RankedCount: c.RankedCount, Entries: entries,
 		})
+	}
+	if b.Overall != nil {
+		ranking := overallRanking(b)
+		entries, err := toOverallEntries(ranking.Entries)
+		if err != nil {
+			return api.Leaderboard{}, err
+		}
+		out.Overall = &api.OverallRanking{RankedCount: ranking.RankedCount, Entries: entries}
 	}
 	return out, nil
 }
@@ -240,6 +256,70 @@ func toDivision(division string) *api.CategoryRankingDivision {
 	}
 	out := api.CategoryRankingDivision(division)
 	return &out
+}
+
+// toOverall is toRanking for the overall ranking of a page.
+func toOverall(overall CategoryPage) (*api.OverallRanking, error) {
+	out := &api.OverallRanking{RankedCount: overall.RankedCount}
+	var err error
+	if out.Entries, err = toOverallEntries(overall.Entries); err != nil {
+		return nil, err
+	}
+	if overall.Podium != nil {
+		podium, err := toOverallEntries(overall.Podium)
+		if err != nil {
+			return nil, err
+		}
+		out.Podium = &podium
+	}
+	if overall.Me != nil {
+		me, err := toOverallEntries([]Ranked{*overall.Me})
+		if err != nil {
+			return nil, err
+		}
+		out.Me = &me[0]
+	}
+	if overall.Next != nil {
+		cursor, err := httpx.EncodeCursor(overall.Next)
+		if err != nil {
+			return nil, err
+		}
+		out.NextCursor = &cursor
+	}
+	return out, nil
+}
+
+// toOverallEntries turns lines of the overall ranking into their contract
+// form: medals, never their count (the value); no rank if abandoned. A line
+// without medals is not one of the overall ranking: an error, never a panic.
+func toOverallEntries(lines []Ranked) ([]api.OverallEntry, error) {
+	entries := make([]api.OverallEntry, len(lines))
+	for index, line := range lines {
+		if line.Medals == nil {
+			return nil, errors.New("overall ranking line without medals")
+		}
+		id, err := uuid.Parse(line.UserID)
+		if err != nil {
+			return nil, fmt.Errorf("participant id: %w", err)
+		}
+		entries[index] = api.OverallEntry{
+			User:      api.LeaderboardUser{Id: id, Pseudo: line.Name.Pseudo, FirstName: line.Name.FirstName, LastName: line.Name.LastName},
+			Abandoned: line.Abandoned,
+			Gold:      line.Medals.Gold, Silver: line.Medals.Silver, Bronze: line.Medals.Bronze,
+			Medals: make([]api.OverallMedal, len(line.Medals.Won)),
+		}
+		for position, medal := range line.Medals.Won {
+			if medal.Place < 1 || medal.Place > 3 {
+				return nil, fmt.Errorf("overall medal place %d", medal.Place)
+			}
+			place := [3]api.OverallMedalPlace{api.Gold, api.Silver, api.Bronze}[medal.Place-1]
+			entries[index].Medals[position] = api.OverallMedal{Category: api.OverallMedalCategory(medal.Category), Place: place}
+		}
+		if !line.Abandoned {
+			entries[index].Rank = &line.Rank
+		}
+	}
+	return entries, nil
 }
 
 func toEntries(lines []Ranked) ([]api.LeaderboardEntry, error) {
