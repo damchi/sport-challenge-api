@@ -2,6 +2,25 @@ package scoring
 
 import "slices"
 
+// Category types of a CrossFit challenge, as the challenge module stores
+// them (categories.type).
+const (
+	CategoryAttendance = "attendance"
+	CategoryWOD        = "wod"
+)
+
+// HasOverall tells whether a challenge whose categories have these types has
+// an overall ranking: not a CrossFit challenge, which has the attendance and
+// WOD categories (README §2.3).
+func HasOverall(categoryTypes []string) bool {
+	for _, categoryType := range categoryTypes {
+		if categoryType == CategoryAttendance || categoryType == CategoryWOD {
+			return false
+		}
+	}
+	return true
+}
+
 // OverallEntry is the line of a participant in the overall ranking of a
 // challenge: their medals over its categories. Rank starts at 1, the same
 // three counts share it (1, 1, 3). An abandoned participant has rank 0 and no

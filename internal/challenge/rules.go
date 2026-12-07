@@ -439,3 +439,13 @@ func BestResult(rankings []Ranking) *Ranking {
 func copiesDivision(c Challenge) bool {
 	return c.ReferenceSport == crossFitSport
 }
+
+// hasOverall tells whether c has an overall ranking, by the types of its
+// categories as the leaderboard decides it (scoring.HasOverall).
+func hasOverall(c Challenge) bool {
+	categoryTypes := make([]string, len(c.Categories))
+	for index, category := range c.Categories {
+		categoryTypes[index] = category.Type
+	}
+	return scoring.HasOverall(categoryTypes)
+}

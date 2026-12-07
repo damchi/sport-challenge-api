@@ -343,6 +343,7 @@ func toDetail(d Detail) (api.ChallengeDetail, error) {
 		EndsAt:                            base.EndsAt,
 		Categories:                        base.Categories,
 		EliminationFirstWeekMinimumMeters: base.EliminationFirstWeekMinimumMeters,
+		HasOverall:                        hasOverall(d.Challenge),
 		ParticipantCount:                  d.ParticipantCount,
 		MyRole:                            roleName(d.Role),
 		Status:                            api.ChallengeDetailStatus(d.Status),

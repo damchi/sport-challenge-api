@@ -178,3 +178,25 @@ func checkMedals(t *testing.T, entry OverallEntry, rankings [][]Entry) {
 		t.Errorf("medals of %s = %+v, want %d golds, %d silvers and %d bronzes", entry.UserID, entry.Medals, entry.Gold, entry.Silver, entry.Bronze)
 	}
 }
+
+func TestHasOverall(t *testing.T) {
+	tests := []struct {
+		name          string
+		categoryTypes []string
+		want          bool
+	}{
+		{name: "no category", categoryTypes: nil, want: true},
+		{name: "cumulative time alone", categoryTypes: []string{"cumulative_time"}, want: true},
+		{name: "every category but CrossFit's", categoryTypes: []string{"cumulative_time", "cumulative_distance", "elimination", "points", "cumulative_elevation"}, want: true},
+		{name: "CrossFit challenge", categoryTypes: []string{CategoryAttendance, CategoryWOD}, want: false},
+		{name: "attendance alone", categoryTypes: []string{CategoryAttendance}, want: false},
+		{name: "WOD alone", categoryTypes: []string{CategoryWOD}, want: false},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			if got := HasOverall(test.categoryTypes); got != test.want {
+				t.Errorf("HasOverall(%v) = %v, want %v", test.categoryTypes, got, test.want)
+			}
+		})
+	}
+}
