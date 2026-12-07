@@ -209,7 +209,7 @@ func (s *Service) closeChallenge(ctx context.Context, c Challenge, now time.Time
 	if err != nil {
 		return 0, 0, err
 	}
-	scorer := scoring.Elimination{Sport: c.Sport, StepMeters: c.StepMeters}
+	scorer := scoring.Elimination{Sport: c.Sport, StepMeters: c.StepMeters, FirstWeekMinMeters: c.FirstWeekMinMeters, ChallengeCreatedAt: c.CreatedAt}
 	eliminated := scorer.Eliminations(w, participants, activities)
 
 	for _, week := range todo {
@@ -249,7 +249,8 @@ func closableOf(c EndedChallenge) (Challenge, bool) {
 		if cat.Type == categoryElimination {
 			return Challenge{
 				ID: c.ID, Timezone: c.Timezone, StartsAt: c.StartsAt, EndsAt: c.EndsAt,
-				CategoryID: cat.ID, Sport: cat.Sport, StepMeters: cat.StepMeters,
+				CategoryID: cat.ID, Sport: cat.Sport, StepMeters: cat.StepMeters, FirstWeekMinMeters: cat.FirstWeekMinMeters,
+				CreatedAt: cat.ChallengeCreatedAt,
 			}, true
 		}
 	}
@@ -409,7 +410,7 @@ func (s *Service) freeze(ctx context.Context, c EndedChallenge, w scoring.Window
 		}
 		if cat.Type == categoryElimination {
 			last.CategoryID = cat.ID
-			e := scoring.Elimination{Sport: cat.Sport, StepMeters: cat.StepMeters}
+			e := scoring.Elimination{Sport: cat.Sport, StepMeters: cat.StepMeters, FirstWeekMinMeters: cat.FirstWeekMinMeters, ChallengeCreatedAt: cat.ChallengeCreatedAt}
 			for _, out := range e.Eliminations(w, participants, activities) {
 				if out.Week == last.Number {
 					last.Eliminated = append(last.Eliminated, out)
@@ -476,7 +477,7 @@ func scorerOf(cat Category) (scoring.Scorer, error) {
 	case categoryCumulativeDistance:
 		return scoring.Distance{Factors: cat.Factors}, nil
 	case categoryElimination:
-		return scoring.Elimination{Sport: cat.Sport, StepMeters: cat.StepMeters}, nil
+		return scoring.Elimination{Sport: cat.Sport, StepMeters: cat.StepMeters, FirstWeekMinMeters: cat.FirstWeekMinMeters, ChallengeCreatedAt: cat.ChallengeCreatedAt}, nil
 	case categoryPoints:
 		return scoring.Points{Criteria: cat.Criteria, Podium: cat.Podium, Factors: cat.Factors}, nil
 	case categoryElevation:

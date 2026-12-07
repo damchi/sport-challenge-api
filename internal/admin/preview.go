@@ -151,7 +151,7 @@ func eliminationsDiffer(before, after []EliminationRow, n int) bool {
 }
 
 // minimums gives, by participant, the elimination minimum of the week in
-// progress in board (absent without one: week 1, or eliminated).
+// progress in board (absent without one: not judged in week 1, or eliminated).
 func minimums(board leaderboard.Leaderboard) map[string]int {
 	out := map[string]int{}
 	for _, cat := range board.Categories {

@@ -57,7 +57,10 @@ func TestServiceAdminUpdate(t *testing.T) {
 	tests := []struct {
 		name     string
 		crossfit bool // stored with crossfit as reference, before SC-API-245
-		changes  SettingsChanges
+		// firstWeekMinimum is the minimum of week 1 frozen on the stored
+		// challenge, 0 when its week 1 is not judged.
+		firstWeekMinimum int
+		changes          SettingsChanges
 		// check looks at what was written and the change returned.
 		check func(t *testing.T, written Challenge, change SettingsChange)
 	}{
@@ -223,6 +226,25 @@ func TestServiceAdminUpdate(t *testing.T) {
 			},
 		},
 		{
+			name:             "one week with an elimination when week 1 is judged, its minimum kept (SC-API-447)",
+			firstWeekMinimum: 1000,
+			changes:          SettingsChanges{Weeks: weeks(1), Categories: &CategoryChoice{Elimination: &EliminationDraft{StepMeters: 3000}}},
+			check: func(t *testing.T, written Challenge, _ SettingsChange) {
+				if written.EliminationFirstWeekMinMeters != 1000 || written.Categories[1].Type != CategoryElimination {
+					t.Fatalf("minimum of week 1 = %d m, categories %+v, want 1000 with the elimination", written.EliminationFirstWeekMinMeters, written.Categories)
+				}
+			},
+		},
+		{
+			name:    "the elimination removed then chosen again: week 1 stays not judged (SC-API-447)",
+			changes: SettingsChanges{Categories: &CategoryChoice{Elimination: &EliminationDraft{StepMeters: 3000}}},
+			check: func(t *testing.T, written Challenge, _ SettingsChange) {
+				if written.EliminationFirstWeekMinMeters != 0 {
+					t.Fatalf("minimum of week 1 = %d m, want 0 as before the change", written.EliminationFirstWeekMinMeters)
+				}
+			},
+		},
+		{
 			name:    "52 weeks is the longest accepted duration (README §2.1)",
 			changes: SettingsChanges{Weeks: weeks(52)},
 			check: func(t *testing.T, written Challenge, _ SettingsChange) {
@@ -244,6 +266,7 @@ func TestServiceAdminUpdate(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			repo := &fakeRepository{challenge: finished(t)}
+			repo.challenge.EliminationFirstWeekMinMeters = tt.firstWeekMinimum
 			if tt.crossfit {
 				repo.challenge.ReferenceSport = "crossfit"
 			}

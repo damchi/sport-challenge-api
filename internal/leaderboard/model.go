@@ -37,9 +37,14 @@ type Category struct {
 	// Factors is the distance factor by sport code (cumulative_distance,
 	// and points with the longest distance criterion).
 	Factors map[string]float64
-	// Sport and StepMeters are the elimination settings.
-	Sport      string
-	StepMeters int
+	// Sport and StepMeters are the elimination settings, and
+	// FirstWeekMinMeters the minimum of its week 1 frozen on the challenge,
+	// 0 when week 1 is not judged, and ChallengeCreatedAt when the challenge
+	// was created (who joined by then was there at its start).
+	Sport              string
+	StepMeters         int
+	FirstWeekMinMeters int
+	ChallengeCreatedAt time.Time
 	// Criteria, Podium and MinSessionSeconds are the points settings.
 	Criteria          []string
 	Podium            int
