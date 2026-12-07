@@ -180,6 +180,7 @@ func (s *Service) compute(ctx context.Context, c Challenge, w scoring.Window, sc
 		entries := scorers[i].Score(w, participants, activities)
 		board.Categories = append(board.Categories, CategoryRanking{Type: cat.Type, RankedCount: rankedCount(entries), Entries: named(entries, names)})
 	}
+	board.Overall = overallOf(board.Categories)
 	return computed{window: w, participants: participants, activities: activities, workouts: workouts, names: names, board: board}, nil
 }
 
@@ -423,6 +424,7 @@ func (s *Service) frozen(ctx context.Context, c Challenge) (Leaderboard, bool, e
 		}
 		board.Categories[i] = CategoryRanking{Type: cat.Type, RankedCount: rankedCount(entries), Entries: ranked}
 	}
+	board.Overall = overallOf(board.Categories)
 	return board, true, nil
 }
 
