@@ -4888,12 +4888,19 @@ components:
         gold:
           type: integer
           minimum: 0
+          description: |
+            How many categories rank the participant 1st with a value above 0,
+            equal ones included (two tied 1st both have the gold).
         silver:
           type: integer
           minimum: 0
+          description: How many categories rank the participant 2nd with a value above 0, equal ones included.
         bronze:
           type: integer
           minimum: 0
+          description: |
+            How many categories rank the participant 3rd with a value above 0,
+            equal ones included (after two tied 1st, the next one is 3rd).
         abandoned:
           type: boolean
     CategoryRanking:
