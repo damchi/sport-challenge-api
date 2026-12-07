@@ -396,6 +396,24 @@ func TestGetLeaderboardOverall(t *testing.T) {
 		t.Fatalf("last line %v, want an abandoned one with no rank nor medal", last)
 	}
 
+	// Without limit: every line, no podium nor cursor.
+	if rec, body = get(t, service, base+"?category=overall", true); rec.Code != http.StatusOK {
+		t.Fatalf("whole: status %d (%s), want 200", rec.Code, rec.Body)
+	}
+	whole := body["overall"].(map[string]any)
+	if len(body["categories"].([]any)) != 0 || len(whole["entries"].([]any)) != 6 || whole["podium"] != nil || whole["next_cursor"] != nil {
+		t.Fatalf("whole %v, want the 6 lines of the overall ranking alone, no podium nor cursor", body)
+	}
+
+	// A reader who abandoned has their line: no rank, no medal.
+	abandonedReader := pagedService(t)
+	participants := abandonedReader.repo.(*fakeRepo).participants
+	participants[slices.IndexFunc(participants, func(participant scoring.Participant) bool { return participant.UserID == ann })].Abandoned = true
+	_, body = get(t, abandonedReader, base+"?category=overall&limit=1", true)
+	if me := body["overall"].(map[string]any)["me"].(map[string]any); me["abandoned"] != true || me["rank"] != nil || me["gold"] != 0.0 || me["silver"] != 0.0 || me["bronze"] != 0.0 {
+		t.Fatalf("me %v, want ann abandoned, without rank nor medal", me)
+	}
+
 	if _, body = get(t, service, base+"?category=cumulative_time", true); body["overall"] != nil {
 		t.Fatalf("overall %v with another category, want null", body["overall"])
 	}
@@ -416,6 +434,7 @@ func TestGetLeaderboardPageRefusals(t *testing.T) {
 	base := "/api/v1/challenges/" + challengeID + "/leaderboard"
 	_, first := get(t, pagedService(t), base+"?limit=1", true)
 	cursor := first["categories"].([]any)[0].(map[string]any)["next_cursor"].(string)
+	overallCursor := first["overall"].(map[string]any)["next_cursor"].(string)
 	tests := []struct {
 		name       string
 		query      string
@@ -431,6 +450,8 @@ func TestGetLeaderboardPageRefusals(t *testing.T) {
 		{"cursor that does not decode", "?category=cumulative_time&limit=5&cursor=%25%25", "validation_failed", "cursor"},
 		{"cursor without position", "?category=cumulative_time&limit=5&cursor=bnVsbA", "validation_failed", "cursor"},
 		{"cursor of another category", "?category=cumulative_distance&limit=5&cursor=" + cursor, "validation_failed", "cursor"},
+		{"cursor of a category for the overall ranking", "?category=overall&limit=5&cursor=" + cursor, "validation_failed", "cursor"},
+		{"cursor of the overall ranking for a category", "?category=cumulative_time&limit=5&cursor=" + overallCursor, "validation_failed", "cursor"},
 		{"cursor of a ranking that changed", "?category=cumulative_time&limit=5&cursor=" + cursor, "cursor_invalid", ""},
 	}
 	for _, tt := range tests {
