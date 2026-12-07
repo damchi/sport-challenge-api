@@ -430,6 +430,35 @@ func TestGetLeaderboardOverall(t *testing.T) {
 	}
 }
 
+// TestToOverallRefusesALineWithoutMedals: a line without medals, wherever it
+// is in the overall ranking, gives an error and never a panic; with its
+// medals, it is answered as before.
+func TestToOverallRefusesALineWithoutMedals(t *testing.T) {
+	withMedals := Ranked{Entry: scoring.Entry{UserID: ann, Rank: 1, Value: 1}, Medals: &Medals{Gold: 1}}
+	withoutMedals := Ranked{Entry: scoring.Entry{UserID: bob, Rank: 2}}
+	tests := []struct {
+		name    string
+		overall CategoryPage
+		wantErr bool
+	}{
+		{"every line with its medals", CategoryPage{Podium: []Ranked{withMedals}, Entries: []Ranked{withMedals}, Me: &withMedals}, false},
+		{"a line of the entries without medals", CategoryPage{Entries: []Ranked{withMedals, withoutMedals}}, true},
+		{"a line of the podium without medals", CategoryPage{Podium: []Ranked{withoutMedals}}, true},
+		{"the reader's line without medals", CategoryPage{Me: &withoutMedals}, true},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			got, err := toOverall(test.overall)
+			if (err != nil) != test.wantErr {
+				t.Fatalf("toOverall() error = %v, want an error: %t", err, test.wantErr)
+			}
+			if !test.wantErr && (got.Entries[0].Gold != 1 || *got.Entries[0].Rank != 1 || got.Me.Gold != 1 || (*got.Podium)[0].Gold != 1) {
+				t.Fatalf("toOverall() = %+v, want ann's gold on every line", got)
+			}
+		})
+	}
+}
+
 func TestGetLeaderboardPageRefusals(t *testing.T) {
 	base := "/api/v1/challenges/" + challengeID + "/leaderboard"
 	_, first := get(t, pagedService(t), base+"?limit=1", true)
