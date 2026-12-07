@@ -4875,7 +4875,7 @@ components:
           description: The cursor of the next page, asked with `category=overall`; null at the end, and without `limit`.
     OverallEntry:
       type: object
-      required: [rank, user, gold, silver, bronze, abandoned]
+      required: [rank, user, gold, silver, bronze, medals, abandoned]
       additionalProperties: false
       properties:
         rank:
@@ -4901,8 +4901,29 @@ components:
           description: |
             How many categories rank the participant 3rd with a value above 0,
             equal ones included (after two tied 1st, the next one is 3rd).
+        medals:
+          type: array
+          description: |
+            The medals counted by `gold`, `silver` and `bronze`, one per
+            category that gives one: from gold to bronze, then in category
+            order. Empty without a medal, and for a participant who abandoned.
+          items:
+            $ref: "#/components/schemas/OverallMedal"
         abandoned:
           type: boolean
+    OverallMedal:
+      type: object
+      required: [category, place]
+      additionalProperties: false
+      properties:
+        category:
+          type: string
+          enum: [cumulative_time, cumulative_distance, elimination, points, cumulative_elevation, attendance]
+          description: The category of the podium the medal comes from (a `type` of `CategoryRanking`).
+        place:
+          type: string
+          enum: [gold, silver, bronze]
+          description: The place on that podium, gold for the 1st (ties included), silver for the 2nd, bronze for the 3rd.
     CategoryRanking:
       type: object
       required: [type, ranked_count, podium, entries, me, next_cursor]

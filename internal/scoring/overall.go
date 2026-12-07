@@ -1,16 +1,27 @@
 package scoring
 
+import "slices"
+
 // OverallEntry is the line of a participant in the overall ranking of a
 // challenge: their medals over its categories. Rank starts at 1, the same
 // three counts share it (1, 1, 3). An abandoned participant has rank 0 and no
-// medal.
+// medal. Medals lists the medals counted by Gold, Silver and Bronze, from
+// gold to bronze, then in category order; nil without a medal.
 type OverallEntry struct {
 	UserID    string
 	Rank      int
 	Gold      int
 	Silver    int
 	Bronze    int
+	Medals    []Medal
 	Abandoned bool
+}
+
+// Medal is a place on the podium of a category: Place 1 (gold), 2 (silver)
+// or 3 (bronze) in the ranking at index Category of the rankings.
+type Medal struct {
+	Category int
+	Place    int
 }
 
 // Overall ranks the participants by medals over the rankings of the
@@ -24,9 +35,11 @@ func Overall(participants []Participant, rankings [][]Entry) []OverallEntry {
 	for _, participant := range participants {
 		abandoned[participant.UserID] = participant.Abandoned
 	}
-	// medals counts, per participant, the golds, silvers and bronzes.
+	// medals counts, per participant, the golds, silvers and bronzes, and won
+	// lists them in category order.
 	medals := make(map[string][3]int, len(participants))
-	for _, ranking := range rankings {
+	won := make(map[string][]Medal, len(participants))
+	for category, ranking := range rankings {
 		for _, line := range ranking {
 			if line.Rank < 1 || line.Rank > 3 || line.Value <= 0 || line.Abandoned || abandoned[line.UserID] {
 				continue
@@ -34,6 +47,7 @@ func Overall(participants []Participant, rankings [][]Entry) []OverallEntry {
 			counts := medals[line.UserID]
 			counts[line.Rank-1]++
 			medals[line.UserID] = counts
+			won[line.UserID] = append(won[line.UserID], Medal{Category: category, Place: line.Rank})
 		}
 	}
 	// One line per participant and category: a count never exceeds len(rankings),
@@ -47,9 +61,11 @@ func Overall(participants []Participant, rankings [][]Entry) []OverallEntry {
 	entries := make([]OverallEntry, len(ranked))
 	for index, entry := range ranked {
 		counts := medals[entry.UserID]
+		// A stable sort keeps the category order within a place.
+		slices.SortStableFunc(won[entry.UserID], func(first, second Medal) int { return first.Place - second.Place })
 		entries[index] = OverallEntry{
 			UserID: entry.UserID, Rank: entry.Rank, Abandoned: entry.Abandoned,
-			Gold: counts[0], Silver: counts[1], Bronze: counts[2],
+			Gold: counts[0], Silver: counts[1], Bronze: counts[2], Medals: won[entry.UserID],
 		}
 	}
 	return entries

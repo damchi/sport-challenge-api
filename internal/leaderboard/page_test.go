@@ -375,8 +375,9 @@ func TestPageOverall(t *testing.T) {
 			!reflect.DeepEqual(usersOf(overall.Entries), []string{"a", "b", "c", "d", "e", "q"}) {
 			t.Fatalf("overall %+v, want every line, 5 ranked, no podium nor cursor", overall)
 		}
-		if first := overall.Entries[0]; first.Rank != 1 || !reflect.DeepEqual(first.Medals, &Medals{Gold: 3}) {
-			t.Fatalf("first line %+v, want rank 1 with 3 golds", first)
+		golds := []Medal{{Category: CategoryCumulativeTime, Place: 1}, {Category: CategoryCumulativeDistance, Place: 1}, {Category: CategoryElimination, Place: 1}}
+		if first := overall.Entries[0]; first.Rank != 1 || !reflect.DeepEqual(first.Medals, &Medals{Gold: 3, Won: golds}) {
+			t.Fatalf("first line %+v, want rank 1 with the gold of each category", first)
 		}
 		if overall.Me == nil || overall.Me.UserID != "e" || overall.Me.Rank != 4 || !reflect.DeepEqual(overall.Me.Medals, &Medals{}) {
 			t.Fatalf("me %+v, want e at rank 4 without medal", overall.Me)
@@ -431,6 +432,11 @@ func TestPageOverall(t *testing.T) {
 		}
 		if versionOf(ranking(Medals{Gold: 2})) == versionOf(ranking(Medals{Gold: 1, Silver: 1})) {
 			t.Fatal("same version with other medals at the same rank and count")
+		}
+		fromTime := Medals{Gold: 1, Won: []Medal{{Category: CategoryCumulativeTime, Place: 1}}}
+		fromPoints := Medals{Gold: 1, Won: []Medal{{Category: CategoryPoints, Place: 1}}}
+		if versionOf(ranking(fromTime)) == versionOf(ranking(fromPoints)) {
+			t.Fatal("same version with a medal from another category")
 		}
 	})
 
