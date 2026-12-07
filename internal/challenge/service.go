@@ -49,10 +49,12 @@ type repository interface {
 	EraseUser(ctx context.Context, userID string) error
 }
 
-// Profiles tells whether a user's profile is complete, and gives the public
-// names of users, none for a deleted (anonymized) account (module user).
+// Profiles tells whether a user's profile is complete, and what it lacks
+// (field names of the contract), and gives the public names of users, none
+// for a deleted (anonymized) account (module user).
 type Profiles interface {
 	ProfileComplete(ctx context.Context, userID string) (bool, error)
+	MissingProfileFields(ctx context.Context, userID string) ([]string, error)
 	Names(ctx context.Context, userIDs []string) (map[string]Name, error)
 }
 

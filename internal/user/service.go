@@ -175,6 +175,17 @@ func (s *Service) ProfileComplete(ctx context.Context, id string) (bool, error) 
 	return u.ProfileComplete(), nil
 }
 
+// MissingProfileFields lists what the profile of user id lacks to be
+// complete (User.MissingProfileFields), empty when complete. An account
+// deleted meanwhile answers account_deleted, as ProfileComplete.
+func (s *Service) MissingProfileFields(ctx context.Context, id string) ([]string, error) {
+	u, err := s.Profile(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	return u.MissingProfileFields(), nil
+}
+
 // PublicNames returns what the other users see of each user of ids: pseudo,
 // first name and last name, never the e-mail. An anonymized user is left
 // out, like an unknown one: a deleted account is listed nowhere.

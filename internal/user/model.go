@@ -68,7 +68,25 @@ type PublicName struct {
 // and, unless the account is exempt, a division: required to create or join
 // a challenge and to record an activity. The pseudo is optional.
 func (u User) ProfileComplete() bool {
-	return u.FirstName != nil && u.LastName != nil && (u.Division != nil || !u.DivisionRequired)
+	return len(u.MissingProfileFields()) == 0
+}
+
+// MissingProfileFields lists what the profile lacks to be complete
+// (ProfileComplete), by the names of the contract, in this order:
+// first_name, last_name, and division unless the account is exempt. It is
+// empty for a complete profile.
+func (u User) MissingProfileFields() []string {
+	var missing []string
+	if u.FirstName == nil {
+		missing = append(missing, "first_name")
+	}
+	if u.LastName == nil {
+		missing = append(missing, "last_name")
+	}
+	if u.Division == nil && u.DivisionRequired {
+		missing = append(missing, "division")
+	}
+	return missing
 }
 
 // subjectFingerprint is what is kept of the auth subject of a deleted

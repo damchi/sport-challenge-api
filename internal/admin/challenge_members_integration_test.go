@@ -18,6 +18,7 @@ import (
 	"github.com/damchi/sport-challenge-api/internal/platform/auth"
 	"github.com/damchi/sport-challenge-api/internal/platform/clock"
 	"github.com/damchi/sport-challenge-api/internal/sport"
+	"github.com/damchi/sport-challenge-api/internal/user"
 )
 
 // completeProfiles is module user for the challenges: every profile is
@@ -25,6 +26,10 @@ import (
 type completeProfiles struct{}
 
 func (completeProfiles) ProfileComplete(context.Context, string) (bool, error) { return true, nil }
+
+func (completeProfiles) MissingProfileFields(context.Context, string) ([]string, error) {
+	return nil, nil
+}
 
 func (completeProfiles) Names(context.Context, []string) (map[string]challenge.Name, error) {
 	return nil, nil
@@ -214,4 +219,57 @@ func TestMemberCorrectionsFromTheDatabase(t *testing.T) {
 			t.Fatalf("a deleted account made a creator: %v, want not_active_participant", err)
 		}
 	})
+}
+
+// userProfiles is module user for the challenges, as cmd/api wires it.
+type userProfiles struct{ users *user.Service }
+
+func (p userProfiles) ProfileComplete(ctx context.Context, id string) (bool, error) {
+	return p.users.ProfileComplete(ctx, id)
+}
+
+func (p userProfiles) MissingProfileFields(ctx context.Context, id string) ([]string, error) {
+	return p.users.MissingProfileFields(ctx, id)
+}
+
+func (userProfiles) Names(context.Context, []string) (map[string]challenge.Name, error) {
+	return nil, nil
+}
+
+// TestAddParticipantNamesTheMissingProfileFields: an account that owes a
+// division, whose names an admin set, is refused with the division as the
+// missing field; once the admin sets the division, it is added.
+func TestAddParticipantNamesTheMissingProfileFields(t *testing.T) {
+	r, pool := newRepository(t)
+	logger := slog.New(slog.NewJSONHandler(io.Discard, nil))
+	start := time.Date(2026, 4, 6, 4, 0, 0, 0, time.UTC)
+	clk := clock.NewFake(start.AddDate(0, 0, 3))
+	ann := insertUser(t, pool, "email|ann", start, false)
+	// A new account owes a division (README §2.8): the column's default.
+	eve := insertUser(t, pool, "email|eve", start, false)
+	id := insertChallengeRow(t, pool, ann, challengeRow{title: "Spring", visibility: "private", startsAt: start, weeks: 2, createdAt: start})
+	exec(t, pool, `INSERT INTO categories (challenge_id, type, position, params) VALUES ($1, 'cumulative_time', 1, '{}')`, id)
+	users := user.NewService(user.NewRepository(r.db), nil, nil, nil, clk, logger)
+	worker := closure.NewService(closure.NewRepository(r.db), leaderboard.NewRepository(r.db), clk, logger)
+	challenges := challenge.NewService(challenge.NewRepository(r.db), userProfiles{users}, sport.NewService(sport.NewRepository(r.db)), nil, clk)
+	corrections := NewMemberCorrections(NewCorrections(r, NewJournal(r, clk), worker, noBoards{}), challenges)
+	admin := auth.Actor{ID: ann, Admin: true}
+	set := func(changes user.ProfileChanges) {
+		t.Helper()
+		if _, err := users.AdminUpdateProfile(t.Context(), admin, eve, changes); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	set(user.ProfileChanges{FirstName: new("Eve"), LastName: new("Roy")})
+	_, err := corrections.AddParticipant(t.Context(), admin, id, eve, "Oubli d'inscription", false)
+	var refusal *apperr.Error
+	if !errors.As(err, &refusal) || refusal.Code != apperr.CodeProfileIncomplete || refusal.Params[apperr.FieldsParam] != "division" {
+		t.Fatalf("names set, no division: %v, want profile_incomplete with fields=division", err)
+	}
+
+	set(user.ProfileChanges{Division: new("women")})
+	if _, err := corrections.AddParticipant(t.Context(), admin, id, eve, "Oubli d'inscription", false); err != nil {
+		t.Fatalf("division set: %v, want the account added", err)
+	}
 }

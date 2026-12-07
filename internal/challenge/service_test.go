@@ -381,6 +381,7 @@ func (f *fakeRepository) Create(_ context.Context, c Challenge, joinedAt time.Ti
 
 type fakeProfiles struct {
 	complete  bool
+	missing   []string
 	err       error
 	names     map[string]Name
 	pseudoErr error
@@ -393,6 +394,10 @@ func ptrTo(s string) *string { return &s }
 
 func (f fakeProfiles) ProfileComplete(context.Context, string) (bool, error) {
 	return f.complete, f.err
+}
+
+func (f fakeProfiles) MissingProfileFields(context.Context, string) ([]string, error) {
+	return f.missing, f.err
 }
 
 func (f fakeProfiles) Names(context.Context, []string) (map[string]Name, error) {

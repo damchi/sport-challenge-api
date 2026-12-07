@@ -1959,7 +1959,8 @@ paths:
         Admin only (404 `not_found` otherwise). Makes an account an active
         participant of a challenge at any time, registration closed or
         challenge finished (README §2.12): the account needs a complete
-        profile (422 `profile_incomplete`), as to join. An active participant,
+        profile (422 `profile_incomplete`), as to join; the refusal names
+        what the profile lacks. An active participant,
         a creator included, answers 409 `already_participant`; one who
         abandoned or was excluded, a creator included, answers 422
         `participation_abandoned` (reinstate them instead). An unknown or deleted account answers 404 `user_not_found`.
@@ -2014,7 +2015,10 @@ paths:
         "422":
           description: |
             The account abandoned or was excluded (`participation_abandoned`),
-            or its profile is incomplete (`profile_incomplete`).
+            or its profile is incomplete (`profile_incomplete`): `params.fields`
+            lists what it lacks, comma-separated, in this order, among
+            `first_name`, `last_name` and `division` (owed by a new account,
+            README §2.8). Field names only, never their values.
           content:
             application/json:
               schema:

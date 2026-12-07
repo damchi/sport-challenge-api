@@ -90,6 +90,28 @@ func TestProfileComplete(t *testing.T) {
 	}
 }
 
+func TestMissingProfileFields(t *testing.T) {
+	tests := []struct {
+		name string
+		user User
+		want []string
+	}{
+		{name: "nothing set, division owed", user: User{DivisionRequired: true}, want: []string{"first_name", "last_name", "division"}},
+		{name: "nothing set, exempt", user: User{}, want: []string{"first_name", "last_name"}},
+		{name: "no last name", user: User{FirstName: ptr("Marie")}, want: []string{"last_name"}},
+		{name: "names set, division owed", user: User{FirstName: ptr("Marie"), LastName: ptr("Roy"), DivisionRequired: true}, want: []string{"division"}},
+		{name: "names and division set", user: User{FirstName: ptr("Marie"), LastName: ptr("Roy"), DivisionRequired: true, Division: ptr("women")}},
+		{name: "names set, exempt", user: User{FirstName: ptr("Marie"), LastName: ptr("Roy")}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := tt.user.MissingProfileFields(); !slices.Equal(got, tt.want) {
+				t.Fatalf("MissingProfileFields() = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestTokenEmail(t *testing.T) {
 	tests := []struct {
 		raw    string
