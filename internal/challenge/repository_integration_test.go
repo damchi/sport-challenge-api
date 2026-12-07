@@ -42,6 +42,16 @@ func (p sqlProfiles) ProfileComplete(ctx context.Context, id string) (bool, erro
 	return complete, nil
 }
 
+// MissingProfileFields answers as ProfileComplete, naming the names when
+// the profile is incomplete.
+func (p sqlProfiles) MissingProfileFields(ctx context.Context, id string) ([]string, error) {
+	complete, err := p.ProfileComplete(ctx, id)
+	if err != nil || complete {
+		return nil, err
+	}
+	return []string{"first_name", "last_name"}, nil
+}
+
 func (p sqlProfiles) Names(ctx context.Context, ids []string) (map[string]Name, error) {
 	rows, err := p.pool.Query(ctx, "SELECT id::text, pseudo, first_name, last_name FROM users WHERE id = ANY($1::uuid[]) AND anonymized_at IS NULL", ids)
 	if err != nil {
