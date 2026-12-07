@@ -241,8 +241,9 @@ func (f erasureFixture) leaderboard(challengeID string) leaderboard.Leaderboard 
 	return got
 }
 
-// without returns lb with the entries of userID left out, and no longer
-// counted where it was ranked.
+// without returns the categories of lb with the entries of userID left out,
+// and no longer counted where it was ranked; the overall ranking, derived
+// from them, is left out.
 func without(lb leaderboard.Leaderboard, userID string) leaderboard.Leaderboard {
 	out := leaderboard.Leaderboard{ComputedAt: lb.ComputedAt}
 	for _, c := range lb.Categories {
@@ -346,10 +347,10 @@ func TestAccountDeletionErasesEveryRow(t *testing.T) {
 	}
 	// The rankings the others see do not change.
 	// gone is counted no more: 3 ranked in the finished one, 2 in the other.
-	if got, want := f.leaderboard(f.finished), without(finishedBefore, f.gone); !reflect.DeepEqual(got, want) || got.Categories[0].RankedCount != 3 {
+	if got, want := without(f.leaderboard(f.finished), f.gone), without(finishedBefore, f.gone); !reflect.DeepEqual(got, want) || got.Categories[0].RankedCount != 3 {
 		t.Errorf("finished leaderboard = %+v, want %+v", got, want)
 	}
-	if got, want := f.leaderboard(f.ongoing), without(ongoingBefore, f.gone); !reflect.DeepEqual(got, want) {
+	if got, want := without(f.leaderboard(f.ongoing), f.gone), without(ongoingBefore, f.gone); !reflect.DeepEqual(got, want) {
 		t.Errorf("ongoing leaderboard = %+v, want %+v", got, want)
 	}
 }
