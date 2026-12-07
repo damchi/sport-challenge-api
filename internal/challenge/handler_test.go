@@ -693,7 +693,7 @@ func TestGetChallenge(t *testing.T) {
 		"my_role": "abandoned", "my_status": "abandoned", "status": "ongoing", "can_join": false,
 		"current_week": 1.0, "week_ends_at": "2026-03-09T04:00:00Z", "registration_deadline": "2026-03-09T04:00:00Z",
 		"participant_count": 4.0, "week_count": 3.0,
-		"elimination_first_week_minimum_meters": 1000.0,
+		"elimination_first_week_minimum_meters": 1000.0, "has_overall": true,
 	}
 	for k, v := range want {
 		if out[k] != v {
@@ -772,6 +772,51 @@ func TestGetChallengeOutsideTheWindowHasNoWeek(t *testing.T) {
 		if v := out["week_count"]; v != 3.0 {
 			t.Errorf("%s: week_count = %v, want 3", name, v)
 		}
+	}
+}
+
+// TestGetChallengeHasOverall checks has_overall against the contract
+// whatever the status: a challenge without CrossFit categories has an
+// overall ranking.
+func TestGetChallengeHasOverall(t *testing.T) {
+	repo := &fakeRepository{challenge: stored(VisibilityPublic)}
+	repo.challenge.Categories = []Category{{Type: CategoryCumulativeTime, Position: 1}, {Type: CategoryPoints, Position: 4}}
+	for status, at := range map[string]time.Time{
+		"upcoming": time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC),
+		"ongoing":  time.Date(2026, 3, 5, 12, 0, 0, 0, time.UTC),
+		"finished": time.Date(2026, 4, 1, 0, 0, 0, 0, time.UTC),
+	} {
+		rec, out := serve(t, NewService(repo, fakeProfiles{}, fakeCatalogue{}, fakeStandings{}, clock.NewFake(at)), http.MethodGet, "/api/v1/challenges/11111111-1111-1111-1111-111111111111", "")
+		if rec.Code != http.StatusOK || out["status"] != status || out["has_overall"] != true {
+			t.Errorf("%s: got %d, status %v, has_overall %v, want 200 and true", status, rec.Code, out["status"], out["has_overall"])
+		}
+	}
+}
+
+// TestToDetailHasOverall checks the rule of the leaderboard
+// (scoring.HasOverall): no overall ranking in a CrossFit challenge. Its
+// categories are not in the contract of this branch yet, hence no request.
+func TestToDetailHasOverall(t *testing.T) {
+	tests := []struct {
+		name       string
+		categories []Category
+		want       bool
+	}{
+		{name: "cumulative time", categories: []Category{{Type: CategoryCumulativeTime, Position: 1}}, want: true},
+		{name: "CrossFit", categories: []Category{{Type: scoring.CategoryAttendance, Position: 1}, {Type: scoring.CategoryWOD, Position: 2}}, want: false},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			challenge := stored(VisibilityPublic)
+			challenge.Categories = test.categories
+			out, err := toDetail(Detail{Challenge: *challenge})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if out.HasOverall != test.want {
+				t.Errorf("has_overall = %v, want %v", out.HasOverall, test.want)
+			}
+		})
 	}
 }
 

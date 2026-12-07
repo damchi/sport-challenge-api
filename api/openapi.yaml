@@ -5322,7 +5322,7 @@ components:
             and once every started week is locked.
     ChallengeDetail:
       type: object
-      required: [id, title, description, visibility, members_can_invite, timezone, reference_sport, starts_at, ends_at, elimination_first_week_minimum_meters, categories, participant_count, my_role, my_status, status, can_join, registration_deadline, current_week, week_ends_at, week_count, weeks]
+      required: [id, title, description, visibility, members_can_invite, timezone, reference_sport, starts_at, ends_at, elimination_first_week_minimum_meters, categories, has_overall, participant_count, my_role, my_status, status, can_join, registration_deadline, current_week, week_ends_at, week_count, weeks]
       additionalProperties: false
       properties:
         id:
@@ -5359,6 +5359,13 @@ components:
           description: The categories of the challenge, in their order.
           items:
             $ref: "#/components/schemas/Category"
+        has_overall:
+          type: boolean
+          description: |
+            Whether the challenge has an overall ranking, whatever its status:
+            false in a CrossFit challenge (README §2.3), true otherwise. The
+            same as `Leaderboard.overall` being non-null in the whole
+            leaderboard (without `category`).
         participant_count:
           type: integer
           description: Everyone who joined, abandoned included, deleted accounts left out.

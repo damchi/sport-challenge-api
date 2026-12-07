@@ -13,8 +13,8 @@ const (
 	CategoryElimination        = "elimination"
 	CategoryPoints             = "points"
 	CategoryElevation          = "cumulative_elevation"
-	CategoryAttendance         = "attendance"
-	CategoryWOD                = "wod"
+	CategoryAttendance         = scoring.CategoryAttendance
+	CategoryWOD                = scoring.CategoryWOD
 )
 
 // CategoryOverall asks a Page for the overall ranking alone, and names it in
