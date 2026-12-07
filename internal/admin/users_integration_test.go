@@ -100,6 +100,106 @@ func TestRepositoryListUsers(t *testing.T) {
 	})
 }
 
+// insertChallengeID inserts a challenge created by creator, who is not made
+// one of its creators, and returns its id.
+func insertChallengeID(t *testing.T, pool *pgxpool.Pool, creator string, startsAt time.Time, deleted bool) string {
+	t.Helper()
+	var deletedAt *time.Time
+	if deleted {
+		deletedAt = &startsAt
+	}
+	var id string
+	err := pool.QueryRow(t.Context(), `INSERT INTO challenges (title, visibility, timezone, starts_at, ends_at, created_by, deleted_at)
+		VALUES ('Défi', 'private', 'America/Toronto', $1, $2, $3, $4) RETURNING id`,
+		startsAt, startsAt.AddDate(0, 0, 7), creator, deletedAt).Scan(&id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+// The search of someone to add to a challenge leaves out who is already in
+// it (README §2.12): its participants, active or not, and its creators.
+func TestRepositoryListUsersOutsideAChallenge(t *testing.T) {
+	r, pool := newRepository(t)
+	old := time.Date(2026, 9, 1, 12, 0, 0, 0, time.UTC)
+	at := func(minutes int) time.Time { return old.Add(time.Duration(minutes) * time.Minute) }
+	named := func(minutes int, name string) string {
+		id := insertUser(t, pool, "email|"+name, at(minutes), false)
+		setProfile(t, pool, id, name+"_1", "Sam", name, name+"@example.com")
+		return id
+	}
+	active := named(1, "active")
+	abandoned := named(2, "abandoned")
+	creator := named(3, "creator")
+	elsewhere := named(5, "elsewhere")
+	// Created before the members: they lie between it and elsewhere.
+	stranger := named(0, "stranger")
+	gone := insertUser(t, pool, "deleted|gone", at(6), true)
+
+	challengeID := insertChallengeID(t, pool, creator, at(10), false)
+	otherChallengeID := insertChallengeID(t, pool, creator, at(10), false)
+	deletedChallengeID := insertChallengeID(t, pool, creator, at(10), true)
+	exec(t, pool, `INSERT INTO participants (challenge_id, user_id, joined_at) VALUES ($1, $2, $3)`, challengeID, active, at(11))
+	exec(t, pool, `INSERT INTO participants (challenge_id, user_id, joined_at, status, abandoned_at) VALUES ($1, $2, $3, 'abandoned', $4)`,
+		challengeID, abandoned, at(11), at(12))
+	// A creator who does not take part.
+	exec(t, pool, `INSERT INTO challenge_creators (challenge_id, user_id, created_at) VALUES ($1, $2, $3)`, challengeID, creator, at(10))
+	exec(t, pool, `INSERT INTO participants (challenge_id, user_id, joined_at) VALUES ($1, $2, $3)`, otherChallengeID, elsewhere, at(11))
+	exec(t, pool, `INSERT INTO participants (challenge_id, user_id, joined_at) VALUES ($1, $2, $3)`, deletedChallengeID, stranger, at(11))
+
+	const unknown = "7d0f3c7e-51c5-4b55-9d0c-0c2a53f6f0a1"
+	everyone := []string{gone, elsewhere, creator, abandoned, active, stranger}
+	tests := []struct {
+		name  string
+		query UserQuery
+		want  []string
+	}{
+		{name: "no challenge: every account", query: UserQuery{}, want: everyone},
+		{name: "its participants and creators are left out", query: UserQuery{NotInChallengeID: challengeID}, want: []string{gone, elsewhere, stranger}},
+		{name: "with a search", query: UserQuery{NotInChallengeID: challengeID, Search: "sam"}, want: []string{elsewhere, stranger}},
+		{name: "a search that finds a member only", query: UserQuery{NotInChallengeID: challengeID, Search: "abandoned"}, want: nil},
+		{name: "another challenge has its own members", query: UserQuery{NotInChallengeID: otherChallengeID}, want: []string{gone, creator, abandoned, active, stranger}},
+		{name: "a deleted challenge keeps its members out", query: UserQuery{NotInChallengeID: deletedChallengeID}, want: []string{gone, elsewhere, creator, abandoned, active}},
+		{name: "an unknown challenge leaves no one out", query: UserQuery{NotInChallengeID: unknown}, want: everyone},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			query := tt.query
+			query.Limit = 10
+			got, err := r.ListUsers(t.Context(), query)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if ids := userIDs(got); !slices.Equal(ids, tt.want) {
+				t.Fatalf("ListUsers() = %v, want %v", ids, tt.want)
+			}
+		})
+	}
+
+	// Two pages: the members between the two accounts neither fill a page
+	// nor shift the next one.
+	t.Run("pages", func(t *testing.T) {
+		query := UserQuery{NotInChallengeID: challengeID, Search: "sam", Limit: 1}
+		first, err := r.ListUsers(t.Context(), query)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if ids := userIDs(first); !slices.Equal(ids, []string{elsewhere}) {
+			t.Fatalf("first page = %v, want %v", ids, []string{elsewhere})
+		}
+		query.After = &Position{CreatedAt: first[0].CreatedAt, ID: first[0].ID}
+		query.Limit = 10
+		next, err := r.ListUsers(t.Context(), query)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if ids := userIDs(next); !slices.Equal(ids, []string{stranger}) {
+			t.Fatalf("next pages = %v, want %v", ids, []string{stranger})
+		}
+	})
+}
+
 func TestRepositoryUser(t *testing.T) {
 	r, pool := newRepository(t)
 	created := time.Date(2026, 9, 1, 12, 0, 0, 0, time.UTC)

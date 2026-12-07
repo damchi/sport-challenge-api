@@ -2270,6 +2270,9 @@ paths:
         e-mail holds `q`, case insensitive (accents count); `%` and `_` are
         plain characters. A deleted account has none of them left, so `q`
         never finds one. Without `q`, or without a body, every account.
+        With `not_in_challenge_id`, the participants, active or not, and
+        the creators of that challenge are left out: to look for someone to
+        add to it.
       tags: [admin]
       requestBody:
         required: false
@@ -3834,6 +3837,13 @@ components:
           minLength: 1
           maxLength: 254
           description: Part of the pseudo, first name, last name or e-mail to look for.
+        not_in_challenge_id:
+          type: string
+          format: uuid
+          description: |
+            Leaves out the accounts already in this challenge: its
+            participants, active or not, and its creators. An unknown
+            challenge leaves no one out; a deleted one, its members still.
         limit:
           type: integer
           minimum: 1
@@ -3842,7 +3852,9 @@ components:
         cursor:
           type: string
           maxLength: 200
-          description: The `next_cursor` of the previous page, as is, with the same `q`.
+          description: |
+            The `next_cursor` of the previous page, as is, with the same `q`
+            and `not_in_challenge_id`.
     AdminUserPage:
       type: object
       required: [items, next_cursor]
