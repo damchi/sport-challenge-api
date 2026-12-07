@@ -2,6 +2,7 @@ package leaderboard
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/google/uuid"
@@ -212,11 +213,15 @@ func toOverall(overall CategoryPage) (*api.OverallRanking, error) {
 	return out, nil
 }
 
-// toOverallEntries turns lines of the overall ranking (Medals never nil) into
-// their contract form: medals, never their count (the value); no rank if abandoned.
+// toOverallEntries turns lines of the overall ranking into their contract
+// form: medals, never their count (the value); no rank if abandoned. A line
+// without medals is not one of the overall ranking: an error, never a panic.
 func toOverallEntries(lines []Ranked) ([]api.OverallEntry, error) {
 	entries := make([]api.OverallEntry, len(lines))
 	for index, line := range lines {
+		if line.Medals == nil {
+			return nil, errors.New("overall ranking line without medals")
+		}
 		id, err := uuid.Parse(line.UserID)
 		if err != nil {
 			return nil, fmt.Errorf("participant id: %w", err)
