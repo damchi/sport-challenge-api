@@ -85,10 +85,19 @@ type CategoryRanking struct {
 }
 
 // Leaderboard is the rankings of a challenge, in category order, computed
-// at ComputedAt.
+// at ComputedAt. Overall is its overall ranking, by the medals of the
+// categories; nil for a CrossFit challenge, which has none.
 type Leaderboard struct {
 	ComputedAt time.Time
 	Categories []CategoryRanking
+	Overall    []OverallRanked
+}
+
+// OverallRanked is a line of the overall ranking, with its medals and the
+// public name of the participant.
+type OverallRanked struct {
+	scoring.OverallEntry
+	Name Name
 }
 
 // Standing is where a participant stands in a challenge during its weeks:

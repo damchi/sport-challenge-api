@@ -1,0 +1,32 @@
+package leaderboard
+
+import "github.com/damchi/sport-challenge-api/internal/scoring"
+
+// overallOf ranks the participants of a challenge by the medals of the
+// rankings of its categories (scoring.Overall), with the names of their
+// lines: nothing more is read. nil for a CrossFit challenge, which has no
+// overall ranking.
+func overallOf(categories []CategoryRanking) []OverallRanked {
+	rankings := make([][]scoring.Entry, len(categories))
+	var participants []scoring.Participant
+	names := map[string]Name{}
+	for index, category := range categories {
+		if category.Type == CategoryAttendance || category.Type == CategoryWOD {
+			return nil
+		}
+		rankings[index] = make([]scoring.Entry, len(category.Entries))
+		for position, line := range category.Entries {
+			rankings[index][position] = line.Entry
+			if _, listed := names[line.UserID]; !listed {
+				names[line.UserID] = line.Name
+				participants = append(participants, scoring.Participant{UserID: line.UserID, Abandoned: line.Abandoned})
+			}
+		}
+	}
+	entries := scoring.Overall(participants, rankings)
+	overall := make([]OverallRanked, len(entries))
+	for index, entry := range entries {
+		overall[index] = OverallRanked{OverallEntry: entry, Name: names[entry.UserID]}
+	}
+	return overall
+}
