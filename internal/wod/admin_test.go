@@ -2,6 +2,7 @@ package wod
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"reflect"
 	"testing"
@@ -152,7 +153,8 @@ func TestAdminChangeOfAMovedWOD(t *testing.T) {
 	repo := fakeRepository{day: "2026-03-11", wods: func() []WOD { return []WOD{stored} }}
 	svc := NewService(fakeChallenges{c: crossFit}, repo, clock.NewFake(week.Now))
 	_, _, err := svc.AdminUpdate(t.Context(), auth.Actor{ID: "admin", Admin: true}, "c1", "w1", valid())
-	if err == nil || code(err) == apperr.CodeWODNotFound {
-		t.Errorf("AdminUpdate() of a WOD moved since its read = %v, want an internal error", err)
+	var refusal *apperr.Error
+	if err == nil || errors.As(err, &refusal) {
+		t.Errorf("AdminUpdate() of a WOD moved since its read = %v, want an internal error, no refusal", err)
 	}
 }
