@@ -24,6 +24,7 @@ import (
 	"github.com/damchi/sport-challenge-api/internal/platform/clock"
 	"github.com/damchi/sport-challenge-api/internal/platform/db"
 	"github.com/damchi/sport-challenge-api/internal/platform/db/testdb"
+	"github.com/damchi/sport-challenge-api/internal/sport"
 )
 
 // setup gives a service at 2026-03-03, during week 1, its pool, a creator, a
@@ -686,6 +687,45 @@ func TestAdminUpdate(t *testing.T) {
 	var scores int
 	if err := pool.QueryRow(t.Context(), "SELECT count(*) FROM wod_scores").Scan(&scores); err != nil || scores != 0 {
 		t.Errorf("%d scores, %v, want those of the retyped part deleted", scores, err)
+	}
+}
+
+// TestAdminFirstDayJudgesSessionsThatCount: a first day moved to Tuesday
+// 2026-03-03 is refused while it separates the WOD of Wednesday 2026-03-04
+// from a session of Monday 2026-03-02 that counts, its author active or gone
+// at the lock of week 1 (7 am EDT on 2026-03-09), then accepted once they left
+// before it. A session moved to week 2 while the challenge was deleted never
+// blocks it.
+func TestAdminFirstDayJudgesSessionsThatCount(t *testing.T) {
+	svc, pool, users, ids := setup(t, "crossfit", "crossfit")
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := pool.Exec(t.Context(), sql, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec("INSERT INTO categories (challenge_id, type, position) VALUES ($1, 'attendance', 6), ($1, 'wod', 7)", ids[0])
+	wod := create(t, svc, users["creator"], ids[0], "2026-03-04")
+	score(t, pool, users["creator"], wod.Parts[0].ID)
+	score(t, pool, users["participant"], wod.Parts[0].ID)
+	exec("UPDATE activities SET started_at = '2026-03-02 17:00Z' WHERE user_id = $1", users["participant"])
+	exec("UPDATE challenges SET deleted_at = '2026-03-03 12:00Z' WHERE id = $1", ids[0])
+	exec("UPDATE activities SET started_at = '2026-03-10 17:00Z' WHERE user_id = $1", users["creator"])
+	exec("UPDATE challenges SET deleted_at = NULL WHERE id = $1", ids[0])
+	gdb := svc.repo.(*Repository).db
+	challenges := challenge.NewService(challenge.NewRepository(gdb), nil, sport.NewService(sport.NewRepository(gdb)), nil, svc.clock).WithWODs(svc)
+	admin := auth.Actor{ID: users["outsider"], Admin: true}
+	tuesday := "2026-03-03"
+	if _, err := challenges.AdminUpdate(t.Context(), admin, ids[0], challenge.SettingsChanges{StartDate: &tuesday}); code(err) != apperr.CodeWODSessionSeparated {
+		t.Fatalf("AdminUpdate(Tuesday) = %v, want %s", err, apperr.CodeWODSessionSeparated)
+	}
+	exec("UPDATE participants SET status = 'abandoned', abandoned_at = '2026-03-09 11:00Z' WHERE user_id = $1", users["participant"])
+	if _, err := challenges.AdminUpdate(t.Context(), admin, ids[0], challenge.SettingsChanges{StartDate: &tuesday}); code(err) != apperr.CodeWODSessionSeparated {
+		t.Fatalf("AdminUpdate(Tuesday), the author gone at the lock = %v, want %s", err, apperr.CodeWODSessionSeparated)
+	}
+	exec("UPDATE participants SET abandoned_at = '2026-03-09 10:59:59Z' WHERE user_id = $1", users["participant"])
+	if _, err := challenges.AdminUpdate(t.Context(), admin, ids[0], challenge.SettingsChanges{StartDate: &tuesday}); err != nil {
+		t.Fatalf("AdminUpdate(Tuesday), the author gone before the lock = %v, want nil", err)
 	}
 }
 

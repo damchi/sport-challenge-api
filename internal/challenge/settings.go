@@ -73,8 +73,8 @@ var errReferenceChanged = errors.New("reference sport changed meanwhile")
 // with an account is upcoming or ongoing answers 422 no_creator
 // (AdminNoCreatorRefusal): the admin names a creator first. One that leaves
 // a WOD outside a CrossFit challenge answers 422 wod_outside_challenge
-// (AdminWODsRefusal), a first day that separates a scored WOD from a session 422
-// wod_session_separated (AdminSessionsRefusal). A missing or deleted
+// (AdminWODsRefusal), a first day that separates a scored WOD from a session
+// that counts 422 wod_session_separated (AdminSessionsRefusal). A missing or deleted
 // challenge answers 404 challenge_not_found.
 //
 // It writes in the transaction ctx carries, under the lock of the
@@ -130,7 +130,7 @@ func (s *Service) AdminUpdate(ctx context.Context, actor auth.Actor, id string, 
 			// A WOD, or a session, is stored under the week lock, which this transaction
 			// holds alone: none is stored meanwhile. One that waits for it
 			// is judged on the new window (wod.Service.Create, Update).
-			if err := s.keepsWODs(ctx, id, draft.Timezone, window, !window.StartsAt.Equal(c.StartsAt)); err != nil {
+			if err := s.keepsWODs(ctx, c, draft.Timezone, window); err != nil {
 				return Challenge{}, err
 			}
 		}
@@ -179,27 +179,32 @@ func (s *Service) AdminUpdate(ctx context.Context, actor auth.Actor, id string, 
 	return out, nil
 }
 
-// keepsWODs refuses a window of challenge id, in timezone, that leaves one of
+// keepsWODs refuses a window of challenge c, in timezone, that leaves one of
 // its WODs outside (AdminWODsRefusal) or, its first day moved, separates one
-// from a session that carries its scores (AdminSessionsRefusal).
-func (s *Service) keepsWODs(ctx context.Context, id, timezone string, window Window, moved bool) error {
+// from a session that carries its scores and counts (AdminSessionsRefusal).
+func (s *Service) keepsWODs(ctx context.Context, c Challenge, timezone string, window Window) error {
 	loc, err := location(timezone)
 	if err != nil {
 		return fmt.Errorf("challenge time zone %q: %w", timezone, err)
 	}
-	days, err := s.wods.Days(ctx, id)
+	days, err := s.wods.Days(ctx, c.ID)
 	if err != nil {
 		return fmt.Errorf("read wod days: %w", err)
 	}
 	weeks := scoring.Window{Start: window.StartsAt, End: window.EndsAt, Location: loc}
-	if err := AdminWODsRefusal(weeks, days); err != nil || !moved {
+	if err := AdminWODsRefusal(weeks, days); err != nil || window.StartsAt.Equal(c.StartsAt) {
 		return err
 	}
-	sessions, err := s.wods.Sessions(ctx, id)
+	currentLoc, err := location(c.Timezone)
+	if err != nil {
+		return fmt.Errorf("challenge time zone %q: %w", c.Timezone, err)
+	}
+	sessions, err := s.wods.Sessions(ctx, c.ID)
 	if err != nil {
 		return fmt.Errorf("read wod sessions: %w", err)
 	}
-	return AdminSessionsRefusal(weeks, sessions)
+	current := scoring.Window{Start: c.StartsAt, End: c.EndsAt, Location: currentLoc}
+	return AdminSessionsRefusal(current, weeks, sessions)
 }
 
 // apply returns d with changes made.

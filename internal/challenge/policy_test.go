@@ -871,34 +871,67 @@ func TestAdminNoCreatorRefusal(t *testing.T) {
 }
 
 // A scored WOD and its sessions stay in one week of the challenge, here of
-// Thursday to Wednesday in Toronto (README §2.12).
+// Thursday to Wednesday in Toronto (README §2.12), only a session that counts
+// judged (SC-API-463, SC-API-470).
 func TestAdminSessionsRefusal(t *testing.T) {
 	toronto, err := time.LoadLocation("America/Toronto")
 	if err != nil {
 		t.Fatal(err)
 	}
-	window := scoring.Window{Start: scoring.StartOfDay(2026, 2, 5, toronto), End: scoring.StartOfDay(2026, 4, 2, toronto), Location: toronto}
+	// current is a window of 9 weeks from the local date first.
+	current := func(first string) scoring.Window {
+		day, err := time.Parse(time.DateOnly, first)
+		if err != nil {
+			t.Fatal(err)
+		}
+		start := scoring.StartOfDay(day.Year(), day.Month(), day.Day(), toronto)
+		return scoring.Window{Start: start, End: scoring.StartOfDay(day.Year(), day.Month(), day.Day()+63, toronto), Location: toronto}
+	}
+	next := scoring.Window{Start: scoring.StartOfDay(2026, 2, 5, toronto), End: scoring.StartOfDay(2026, 4, 2, toronto), Location: toronto}
+	// Locks: week 2 from 2026-02-04 at 2026-02-18T12:00Z, week 1 from 2026-02-06 at 2026-02-13T12:00Z.
+	leftAt := func(at string) *time.Time {
+		instant, err := time.Parse(time.RFC3339, at)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return &instant
+	}
 	for _, tt := range []struct {
-		name, day, startedAt string
-		refused              bool
+		name, first, day, startedAt string
+		inactive                    bool
+		leftAt                      *time.Time
+		refused                     bool
 	}{
-		{name: "the day of the wod", day: "2026-02-10", startedAt: "2026-02-10T17:00:00Z"},
-		{name: "the first instant of the challenge", day: "2026-02-05", startedAt: "2026-02-05T05:00:00Z"},
-		{name: "the session before the day of the wod, same week", day: "2026-02-10", startedAt: "2026-02-06T17:00:00Z"},
-		{name: "the last second of the week", day: "2026-02-05", startedAt: "2026-02-12T04:59:59Z"},
-		{name: "the first instant of the next week", day: "2026-02-05", startedAt: "2026-02-12T05:00:00Z", refused: true},
-		{name: "the week before", day: "2026-02-12", startedAt: "2026-02-12T04:59:59Z", refused: true},
-		{name: "before the challenge", day: "2026-02-05", startedAt: "2026-02-05T04:59:59Z", refused: true},
-		{name: "after the challenge", day: "2026-04-01", startedAt: "2026-04-02T04:00:00Z", refused: true},
-		{name: "the last second of the week of the time change", day: "2026-03-05", startedAt: "2026-03-12T03:59:59Z"},
-		{name: "the first instant of the week after the time change", day: "2026-03-05", startedAt: "2026-03-12T04:00:00Z", refused: true},
+		{name: "the day of the wod", first: "2026-02-05", day: "2026-02-10", startedAt: "2026-02-10T17:00:00Z"},
+		{name: "the first instant of the challenge", first: "2026-02-05", day: "2026-02-05", startedAt: "2026-02-05T05:00:00Z"},
+		{name: "the session before the day of the wod, same week", first: "2026-02-05", day: "2026-02-10", startedAt: "2026-02-06T17:00:00Z"},
+		{name: "the last second of the week", first: "2026-02-05", day: "2026-02-05", startedAt: "2026-02-12T04:59:59Z"},
+		{name: "the first instant of the next week", first: "2026-02-06", day: "2026-02-06", startedAt: "2026-02-12T05:00:00Z", refused: true},
+		{name: "the week before", first: "2026-02-04", day: "2026-02-12", startedAt: "2026-02-12T04:59:59Z", refused: true},
+		{name: "before the challenge", first: "2026-02-04", day: "2026-02-05", startedAt: "2026-02-05T04:59:59Z", refused: true},
+		{name: "after the challenge", first: "2026-02-04", day: "2026-04-01", startedAt: "2026-04-02T04:00:00Z", refused: true},
+		{name: "the last second of the week of the time change", first: "2026-02-05", day: "2026-03-05", startedAt: "2026-03-12T03:59:59Z"},
+		{name: "the first instant of the week after the time change", first: "2026-02-06", day: "2026-03-06", startedAt: "2026-03-12T04:00:00Z", refused: true},
+		{name: "already in another week before the change", first: "2026-02-05", day: "2026-02-06", startedAt: "2026-02-12T05:00:00Z"},
+		{name: "already outside the challenge before the change", first: "2026-02-05", day: "2026-02-05", startedAt: "2026-02-05T04:59:59Z"},
+		{name: "an active author", first: "2026-02-04", day: "2026-02-12", startedAt: "2026-02-12T04:59:59Z", refused: true},
+		{name: "gone a second before the lock of the week of the wod", first: "2026-02-04", day: "2026-02-12", startedAt: "2026-02-12T04:59:59Z", inactive: true, leftAt: leftAt("2026-02-18T11:59:59Z")},
+		{name: "gone at the lock of the week of the wod before the change, before the one after", first: "2026-02-04", day: "2026-02-12", startedAt: "2026-02-12T04:59:59Z", inactive: true, leftAt: leftAt("2026-02-18T12:00:00Z"), refused: true},
+		{name: "gone after the lock of the week of the wod", first: "2026-02-04", day: "2026-02-12", startedAt: "2026-02-12T04:59:59Z", inactive: true, leftAt: leftAt("2026-02-18T13:00:00Z"), refused: true},
+		{name: "gone before the locks of the week of the wod before and after the change", first: "2026-02-06", day: "2026-02-06", startedAt: "2026-02-12T05:00:00Z", inactive: true, leftAt: leftAt("2026-02-12T11:59:59Z")},
+		{name: "gone at the lock of the week of the wod after the change, before the one before", first: "2026-02-06", day: "2026-02-06", startedAt: "2026-02-12T05:00:00Z", inactive: true, leftAt: leftAt("2026-02-12T12:00:00Z"), refused: true},
+		{name: "no participant row", first: "2026-02-04", day: "2026-02-12", startedAt: "2026-02-12T04:59:59Z", inactive: true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			startedAt, err := time.Parse(time.RFC3339, tt.startedAt)
 			if err != nil {
 				t.Fatal(err)
 			}
-			err = AdminSessionsRefusal(window, []WODSession{{Day: "2026-02-06", StartedAt: window.Start}, {Day: tt.day, StartedAt: startedAt}})
+			sessions := []WODSession{
+				{Day: "2026-02-06", StartedAt: next.Start.Add(24 * time.Hour), Active: true},
+				{Day: tt.day, StartedAt: startedAt, Active: !tt.inactive, LeftAt: tt.leftAt},
+			}
+			err = AdminSessionsRefusal(current(tt.first), next, sessions)
 			if refused := errors.Is(err, apperr.New(apperr.CodeWODSessionSeparated, nil)); refused != tt.refused || (err != nil) != tt.refused {
 				t.Errorf("AdminSessionsRefusal() = %v, want refused %v", err, tt.refused)
 			}
@@ -910,11 +943,11 @@ func TestAdminSessionsRefusal(t *testing.T) {
 // could act on; a challenge without any session has nothing to separate.
 func TestAdminSessionsRefusalWithoutReadableSession(t *testing.T) {
 	window := scoring.Window{Start: scoring.StartOfDay(2026, 2, 5, time.UTC), End: scoring.StartOfDay(2026, 4, 2, time.UTC), Location: time.UTC}
-	err := AdminSessionsRefusal(window, []WODSession{{Day: "05/02/2026", StartedAt: window.Start}})
+	err := AdminSessionsRefusal(window, window, []WODSession{{Day: "05/02/2026", StartedAt: window.Start, Active: true}})
 	if _, refused := errors.AsType[*apperr.Error](err); err == nil || refused {
 		t.Errorf("AdminSessionsRefusal() of an unreadable day = %v, want an error that is no refusal", err)
 	}
-	if err := AdminSessionsRefusal(window, nil); err != nil {
+	if err := AdminSessionsRefusal(window, window, nil); err != nil {
 		t.Errorf("AdminSessionsRefusal() without any session = %v, want nil", err)
 	}
 }

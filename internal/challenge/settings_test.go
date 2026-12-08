@@ -553,7 +553,7 @@ func TestServiceAdminUpdateKeepsSessions(t *testing.T) {
 			}
 			wods := &fakeSessions{
 				fakeWODs: fakeWODs{"2026-02-10"},
-				sessions: []WODSession{{Day: "2026-02-10", StartedAt: time.Date(2026, 2, 13, 17, 0, 0, 0, time.UTC)}},
+				sessions: []WODSession{{Day: "2026-02-10", StartedAt: time.Date(2026, 2, 13, 17, 0, 0, 0, time.UTC), Active: true}},
 				err:      tt.readErr,
 			}
 			svc := NewService(repo, fakeProfiles{}, fakeCatalogue{factors: suggested()}, fakeStandings{}, clock.NewFake(now)).WithWODs(wods)
