@@ -1348,15 +1348,17 @@ paths:
         sets them: an omitted title is removed, the parts are matched by their
         ids (README §2.5): one without an id is new, those left out are
         removed, and reordering keeps each score on its part. Creators only,
-        even after abandoning. Once a score of a part counts (its author an
-        active participant), the day stays, no part is added or removed, and
-        such a part changes its description only (Q9, Q10); scores that no
-        longer count go with a new score type or a time cap they do not fit,
-        stay with a new unit. Once its week is locked, nothing changes, with or
-        without a score. It moves to today or a later day only, but may keep
-        a past day: a new past day of a week not locked answers
-        `validation_failed` (`params.fields` = `day`), or `wod_scored` once a
-        score counts; one of a locked week, 422 `week_locked`.
+        even after abandoning. Once a score of a part counts (its author
+        ranked in the week of the WOD: an active participant, or one who left
+        at or after that week locked), the day stays, no part is added or
+        removed, and such a part changes its description only (Q9, Q10);
+        scores that no longer count go with a new score type or a time cap
+        they do not fit, stay with a new unit. Once its week is locked,
+        nothing changes, with or without a score. It moves to today or a
+        later day only, but may keep a past day: a new past day of a week not
+        locked answers `validation_failed` (`params.fields` = `day`), or
+        `wod_scored` once a score counts; one of a locked week, 422
+        `week_locked`.
 
         Refusals, in this order: a body that does not match the schema (400),
         the rights (404 `challenge_not_found`, 403 `forbidden`, 422
@@ -1428,9 +1430,10 @@ paths:
       description: |
         Deletes a WOD of a CrossFit challenge and its parts (README §2.5).
         Creators only, even after abandoning; never once a score of a part
-        counts (Q9), its author an active participant, nor once its week is
-        locked, with or without a score. The scores that no longer count go
-        with it.
+        counts (Q9), its author ranked in the week of the WOD (an active
+        participant, or one who left at or after that week locked), nor once
+        its week is locked, with or without a score. The scores that no longer
+        count go with it.
       tags: [wods]
       parameters:
         - name: challengeId
@@ -2614,13 +2617,15 @@ paths:
         Admin only (404 `not_found` otherwise). Replaces every field of a WOD
         at any time, scored or in a locked week included (README §2.12): an
         omitted title is removed. A part with the `id` of a part of the WOD is
-        that part and keeps its scores, unless its score type changes; one
-        without is new; those left out are removed. The scores of a part
-        removed or of another type are deleted, so a body without any `id`
-        deletes every score of the WOD: preview it with `dry_run`, whose
-        answer shows who would lose points. The activities stay. An unknown or
-        repeated `id` answers 400 `validation_failed` on `parts.<i>.id`.
-        Judged again, journal and `dry_run` as for `POST …/participants`.
+        that part and keeps its scores, unless its score type changes or, for
+        the scores that no longer count only, a new time cap makes them
+        invalid; one without is new; those left out are removed. The scores
+        of a part removed or of another type are deleted, so a body without
+        any `id` deletes every score of the WOD: preview it with `dry_run`,
+        whose answer shows who would lose points. The activities stay. An
+        unknown or repeated `id` answers 400 `validation_failed` on
+        `parts.<i>.id`. Judged again, journal and `dry_run` as for
+        `POST …/participants`.
       tags: [admin]
       parameters:
         - name: challengeId
@@ -2662,9 +2667,13 @@ paths:
                 $ref: "#/components/schemas/Error"
         "422":
           description: |
-            Not a CrossFit challenge (`not_crossfit_challenge`), a scored WOD
-            moved to another week (`wod_session_separated`), or a time cap a
-            score does not fit in (`wod_part_scored`).
+            Not a CrossFit challenge (`not_crossfit_challenge`), a WOD moved
+            to another week while a score that counts stays on one of its
+            parts (`wod_session_separated`), or a time cap, changed or
+            removed, that a score that counts no longer fits in
+            (`wod_part_scored`). Only a score that counts refuses (README
+            §2.5, §2.12): the others that the time cap makes invalid are
+            deleted.
           content:
             application/json:
               schema:
@@ -5132,8 +5141,9 @@ components:
           type: boolean
           description: |
             Whether its creators may still change its score type, time cap
-            and unit: false once a score of it counts (its author an active
-            participant) or once the week of its WOD is locked (Q9, Q10).
+            and unit: false once a score of it counts (its author ranked in
+            the week of its WOD: an active participant, or one who left at or
+            after that week locked) or once that week is locked (Q9, Q10).
     ChallengeCreate:
       type: object
       required: [title, visibility, timezone, start_date, weeks]
