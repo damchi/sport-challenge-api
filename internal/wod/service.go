@@ -272,7 +272,8 @@ func (s *Service) window(c challenge.Challenge) (scoring.Window, error) {
 // and may refuse: first read unlocked (Repository.PeekTargets), so that a
 // refusal locks no WOD, then again with their WODs FOR SHARE
 // (Repository.Targets), so that none is deleted nor changed until the
-// transaction ends, judged as they are now; each
+// transaction ends, judged as they are now (judge, called twice, has no side
+// effect); each
 // score is checked against its part (ValidateScore: 400 validation_failed on
 // scores.<i>.<field>); another part of one of their WODs that userID scored
 // on another activity gives 422 wod_already_entered (Q3: a WOD on a single
