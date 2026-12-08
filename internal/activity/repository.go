@@ -275,14 +275,15 @@ func (r *Repository) List(ctx context.Context, q ListQuery) ([]Activity, error) 
 	return rows, nil
 }
 
-// Scores returns the WOD scores of the activities of ids, in one query,
-// those of a deleted challenge left out and only those of the WODs of
-// challenge challengeID when set, by day of their WOD, then challenge and
-// part. The load, kept in grams, is given in the unit of its part, rounded
-// to 0.01 lbs (scoring.GramsPerPound, as module wod converts it).
+// Scores returns, in the transaction of ctx if any, the WOD scores of the
+// activities of ids, in one query, those of a deleted challenge left out and
+// only those of the WODs of challenge challengeID when set, by day of their
+// WOD, then challenge and part. The load, kept in grams, is given in the
+// unit of its part, rounded to 0.01 lbs (scoring.GramsPerPound, as module wod
+// converts it).
 func (r *Repository) Scores(ctx context.Context, ids []string, challengeID *string) ([]WODScore, error) {
 	var rows []WODScore
-	err := r.db.WithContext(ctx).Raw(`SELECT s.activity_id, w.challenge_id, w.id AS wod_id, w.title AS wod_title, w.day,
+	err := db.Conn(ctx, r.db).Raw(`SELECT s.activity_id, w.challenge_id, w.id AS wod_id, w.title AS wod_title, w.day,
 			s.wod_part_id AS part_id, p.position AS part_position, p.score_type, p.load_unit,
 			s.rx, s.time_seconds, s.rounds, s.reps, s.calories,
 			CASE p.load_unit WHEN 'lbs' THEN round(s.load_grams / CAST(? AS numeric), 2) ELSE s.load_grams / 1000.0 END::float8 AS load,
