@@ -141,7 +141,7 @@ func (f fakeProfiles) Names(context.Context, []string) (map[string]Name, error) 
 	return f.names, f.err
 }
 
-func toronto(t *testing.T) *time.Location {
+func toronto(t testing.TB) *time.Location {
 	t.Helper()
 	loc, err := time.LoadLocation("America/Toronto")
 	if err != nil {
@@ -156,7 +156,7 @@ func pseudo(s string) *string { return &s }
 
 // twoWeeks is a challenge of 2 weeks from June 1, 2026 (Toronto) with the
 // three categories, the way the challenge module freezes them.
-func twoWeeks(t *testing.T) Challenge {
+func twoWeeks(t testing.TB) Challenge {
 	t.Helper()
 	start := time.Date(2026, 6, 1, 0, 0, 0, 0, toronto(t))
 	return Challenge{

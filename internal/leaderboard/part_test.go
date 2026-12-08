@@ -228,3 +228,116 @@ func TestFrozenPartPage(t *testing.T) {
 		}
 	}
 }
+
+// BenchmarkPartPage measures a page of the scratch ranking of a part, 50
+// lines, for 1 000 and 10 000 participants (SC-API-479), the storage faked:
+// its queries are not measured.
+//   - live kept: the leaderboard of the challenge kept, what each page
+//     computes again (the part, its unscored and their sort by name);
+//   - live computed: the leaderboard computed for the page, as once in 5 s;
+//   - frozen: from the frozen results, read and decoded for each page.
+func BenchmarkPartPage(b *testing.B) {
+	for _, count := range []int{1000, 10000} {
+		challenge, repo, profiles := partFixture(b, count)
+		now := clock.NewFake(time.Date(2026, 6, 3, 12, 0, 0, 0, toronto(b)))
+		challenges := &fakeChallenges{c: challenge}
+		page := PageRequest{Division: scoring.RankingScratch, Limit: 50}
+		measure := func(bench *testing.B, service func() *Service, wantReads int) {
+			bench.ReportAllocs()
+			// Warmed up, and checked to measure what it says.
+			reads := repo.calls
+			got, err := service().PartPage(bench.Context(), auth.Actor{ID: "u00001"}, "c1", "w1", "p1", page)
+			if err != nil || len(got.Categories[0].Entries) == 0 {
+				bench.Fatalf("PartPage() = %+v, %v; want a page", got, err)
+			}
+			if repo.calls-reads != wantReads {
+				bench.Fatalf("%d reads of the activities, want %d", repo.calls-reads, wantReads)
+			}
+			for bench.Loop() {
+				if _, err := service().PartPage(bench.Context(), auth.Actor{ID: "u00001"}, "c1", "w1", "p1", page); err != nil {
+					bench.Fatal(err)
+				}
+			}
+		}
+		keptService := NewService(challenges, profiles, repo, now, time.Hour)
+		if _, err := keptService.PartPage(b.Context(), auth.Actor{ID: "u00001"}, "c1", "w1", "p1", page); err != nil {
+			b.Fatal(err)
+		}
+		b.Run(fmt.Sprintf("live kept, %d", count), func(bench *testing.B) {
+			measure(bench, func() *Service { return keptService }, 0)
+		})
+		// A new service has no leaderboard kept; building it costs little.
+		b.Run(fmt.Sprintf("live computed, %d", count), func(bench *testing.B) {
+			measure(bench, func() *Service { return NewService(challenges, profiles, repo, now, time.Hour) }, 3)
+		})
+		frozenService := NewService(challenges, profiles, frozenPartRepo(b, challenge, repo), clock.NewFake(challenge.EndsAt.AddDate(0, 1, 0)), time.Hour)
+		b.Run(fmt.Sprintf("frozen, %d", count), func(bench *testing.B) {
+			measure(bench, func() *Service { return frozenService }, 0)
+		})
+	}
+}
+
+// partFixture is a CrossFit challenge of count participants, a third of men,
+// a third of women, a third without a division, each with a CrossFit session,
+// and WOD w1 of one timed part, p1, that four in five of them scored.
+func partFixture(tb testing.TB, count int) (Challenge, *fakeRepo, fakeProfiles) {
+	tb.Helper()
+	challenge := twoWeeks(tb)
+	challenge.Categories = []Category{{Type: CategoryAttendance}, {Type: CategoryWOD}}
+	challenge.ReadsActivities = true
+	location := toronto(tb)
+	divisions := []string{scoring.DivisionMen, scoring.DivisionWomen, ""}
+	repo := &fakeRepo{settings: map[string]PartSettings{"p1": {ScoreType: scoring.ScoreTime}}}
+	names := make(map[string]Name, count)
+	var scores []scoring.PartScore
+	for index := range count {
+		userID := fmt.Sprintf("u%05d", index)
+		names[userID] = Name{Pseudo: pseudo(fmt.Sprintf("Élodie %05d", count-index))}
+		repo.participants = append(repo.participants, scoring.Participant{UserID: userID, Division: divisions[index%len(divisions)]})
+		session := scoring.Activity{UserID: userID, SportCode: scoring.CrossFitSport, StartedAt: time.Date(2026, 6, 2, 18, 0, 0, 0, location).UTC(), DurationSeconds: 3600}
+		repo.activities = append(repo.activities, session)
+		if index%5 != 0 { // a fifth without a score yet
+			scores = append(scores, scoring.PartScore{UserID: userID, Rx: index%2 == 0, TimeSeconds: 200 + index%300})
+		}
+	}
+	repo.workouts = []scoring.Workout{{ID: "w1", Day: scoring.StartOfDay(2026, 6, 2, location), Parts: []scoring.WODPart{{ID: "p1", ScoreType: scoring.ScoreTime, Scores: scores}}}}
+	return challenge, repo, fakeProfiles{names: names}
+}
+
+// frozenPartRepo is a storage whose frozen results are those of live, a
+// fixture of partFixture, once over: the WOD category ranked by
+// scoring.WOD.Score, each participant with a line, scored or not, as the
+// closure freezes it.
+func frozenPartRepo(tb testing.TB, challenge Challenge, live *fakeRepo) *fakeRepo {
+	tb.Helper()
+	window := scoring.Window{Start: challenge.StartsAt, End: challenge.EndsAt, Location: toronto(tb), Now: challenge.EndsAt.Add(7 * time.Hour)}
+	rankings, scores, found := scoring.WOD{Workouts: live.workouts}.Part(window, live.participants, "w1", "p1")
+	if !found {
+		tb.Fatal("part p1 of w1 not found")
+	}
+	byDivision := map[string][]scoring.PartLine{scoring.DivisionMen: rankings.Men, scoring.DivisionWomen: rankings.Women, scoring.RankingScratch: rankings.Scratch}
+	var frozen []string
+	for _, division := range []string{scoring.DivisionMen, scoring.DivisionWomen, scoring.RankingScratch} {
+		ranked := make(map[string]scoring.PartLine, len(byDivision[division]))
+		for _, line := range byDivision[division] {
+			ranked[line.UserID] = line
+		}
+		var lines []string
+		for _, participant := range live.participants {
+			if division != scoring.RankingScratch && participant.Division != division {
+				continue
+			}
+			line, score := ranked[participant.UserID], "null"
+			if entered, ok := scores[participant.UserID]; ok {
+				score = fmt.Sprintf(`{"rx":%t,"time_seconds":%d}`, entered.Rx, entered.TimeSeconds)
+			}
+			lines = append(lines, fmt.Sprintf(`{"user_id":%q,"rank":%[2]d,"value":%[3]d,"wod_weeks":[{"week":1,"points":%[3]d,"parts":[`+
+				`{"wod_id":"w1","part_id":"p1","rank":%[2]d,"points":%[3]d,"score":%[4]s}]}]}`, participant.UserID, line.Rank, line.Points, score))
+		}
+		frozen = append(frozen, fmt.Sprintf(`{"division":%q,"entries":[%s]}`, division, strings.Join(lines, ",")))
+	}
+	return &fakeRepo{frozenAt: window.Now, settings: live.settings, snapshots: map[string]json.RawMessage{
+		CategoryAttendance: json.RawMessage(`{"entries":[]}`),
+		CategoryWOD:        json.RawMessage(`{"rankings":[` + strings.Join(frozen, ",") + `]}`),
+	}}
+}
