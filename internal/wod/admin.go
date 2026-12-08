@@ -90,10 +90,11 @@ func (s *Service) AdminUpdate(ctx context.Context, actor auth.Actor, challengeID
 	if err != nil {
 		return nil, nil, fmt.Errorf("admin update wod: %w", err)
 	}
-	changed := newWOD(crossFit.ID, "", checked) // its creator is not written
-	changed.ID = wodID
-	changed, err = s.repo.Update(ctx, changed, func(context.Context) error { return nil }, func(day string, parts []StoredPart) error {
-		return AdminChangeRefusal(window, day, parts, checked)
+	changed, err := s.repo.Update(ctx, crossFit.ID, wodID, func(context.Context) error { return nil }, func(day string, parts []StoredPart) (WOD, error) {
+		if err := AdminChangeRefusal(window, day, parts, checked); err != nil {
+			return WOD{}, err
+		}
+		return newWOD(crossFit.ID, "", checked), nil // its creator is not written
 	})
 	switch {
 	case errors.Is(err, errWODNotFound):

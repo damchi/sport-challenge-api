@@ -1291,7 +1291,9 @@ paths:
       description: |
         Adds a WOD to a CrossFit challenge (README §2.5). Creators only, even
         after abandoning; one WOD per local day of the challenge, today or a
-        later day (a past day: `validation_failed`, `params.fields` = `day`).
+        later day. A past day of a week not locked answers
+        `validation_failed` (`params.fields` = `day`); one of a locked week,
+        422 `week_locked`.
       tags: [wods]
       parameters:
         - name: challengeId
@@ -1351,8 +1353,20 @@ paths:
         such a part changes its description only (Q9, Q10); scores that no
         longer count go with a new score type or a time cap they do not fit,
         stay with a new unit. Once its week is locked, nothing changes, with or
-        without a score. It moves to today or a later
-        day only (`validation_failed` on `day`), but may keep a past day.
+        without a score. It moves to today or a later day only, but may keep
+        a past day: a new past day of a week not locked answers
+        `validation_failed` (`params.fields` = `day`), or `wod_scored` once a
+        score counts; one of a locked week, 422 `week_locked`.
+
+        Refusals, in this order: a body that does not match the schema (400),
+        the rights (404 `challenge_not_found`, 403 `forbidden`, 422
+        `not_crossfit_challenge`), the WOD (404 `wod_not_found`, as for its
+        deletion), the body (400 `validation_failed`, 422 `week_locked` for a
+        day of a locked week), then the locks (400 `validation_failed` for an
+        unknown or repeated part id, 422 `week_locked`, then, once a score
+        counts, `wod_scored` and `wod_part_scored`, else 400
+        `validation_failed` for a new past day) and the day (409
+        `wod_day_taken`).
       tags: [wods]
       parameters:
         - name: challengeId
