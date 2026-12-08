@@ -47,7 +47,7 @@ internal/
   api         code generated from api/openapi.yaml (make generate)
   health      GET /health, GET /ready
   user, challenge, invitation, sport, activity, scoring,
-  leaderboard, closure, workerrun, admin, badge (V1.1), integration (V2+), notification (V3)
+  leaderboard, closure, workerrun, admin, wod, badge (V1.1), integration (V2+), notification (V3)
 migrations/   api/openapi.yaml   deploy/   .github/workflows/
 ```
 
