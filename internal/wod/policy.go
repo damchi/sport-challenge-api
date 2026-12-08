@@ -122,10 +122,11 @@ func counted(parts []StoredPart) bool {
 }
 
 // countsIn reports whether a score of part counts in week n of w at any time
-// (README §2.5): its author is active, or left at or after that week locks.
-// A day out of the challenge (n 0, Q7) has no week to be ranked in.
+// (README §2.5): its author is active, or left at or after that week locks
+// (scoring.RankedAfterLeaving). A day out of the challenge (n 0, Q7) has no
+// week to be ranked in.
 func countsIn(w scoring.Window, n int, part StoredPart) bool {
-	return part.Counted || (n > 0 && part.LatestDeparture != nil && !part.LatestDeparture.Before(w.WeekLocksAt(n)))
+	return part.Counted || scoring.RankedAfterLeaving(w, n, part.LatestDeparture)
 }
 
 // countsFrom is when the week of day locks in w: the author of a score who

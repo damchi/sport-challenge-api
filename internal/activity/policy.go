@@ -108,7 +108,7 @@ func IsLocked(now time.Time, a Activity, challenges []Participation) bool {
 		switch {
 		case c.Active && !now.Before(locksAt):
 			return true
-		case !c.Active && !c.AbandonedAt.Before(locksAt):
+		case !c.Active && scoring.RankedAfterLeaving(w, w.WeekOf(a.StartedAt), c.AbandonedAt):
 			// Locked by the time they left (never after now).
 			return true
 		}
@@ -147,7 +147,7 @@ func keptAfterLeaving(c Participation, startedAt time.Time) bool {
 	if c.Location == nil {
 		return true
 	}
-	return !c.AbandonedAt.Before(w.WeekLocksAt(w.WeekOf(startedAt)))
+	return scoring.RankedAfterLeaving(w, w.WeekOf(startedAt), c.AbandonedAt)
 }
 
 // adminScored gives challenges as the scores an admin enters on an activity
