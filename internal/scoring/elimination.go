@@ -117,13 +117,11 @@ func (e Elimination) Eliminations(w Window, participants []Participant, activiti
 }
 
 // lockedWhenLeft is how many of the judged weeks were locked when a
-// participant left at left (nil: none).
+// participant left at left (nil: none), the weeks they are still ranked in
+// (RankedAfterLeaving).
 func lockedWhenLeft(w Window, left *time.Time, judged int) int {
-	if left == nil {
-		return 0
-	}
 	n := 0
-	for n < judged && !left.Before(w.WeekLocksAt(n+1)) {
+	for n < judged && RankedAfterLeaving(w, n+1, left) {
 		n++
 	}
 	return n

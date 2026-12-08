@@ -591,9 +591,9 @@ func AdminSessionsRefusal(current, next scoring.Window, sessions []WODSession) e
 }
 
 // rankedIn reports whether the author of session is ranked in week of window:
-// active, or gone at its lock or later (scoring.rankedIn); gone, never in week 0.
+// active, or gone at its lock or later (scoring.RankedAfterLeaving).
 func (session WODSession) rankedIn(window scoring.Window, week int) bool {
-	return session.Active || week > 0 && session.LeftAt != nil && !session.LeftAt.Before(window.WeekLocksAt(week))
+	return session.Active || scoring.RankedAfterLeaving(window, week, session.LeftAt)
 }
 
 // wodWeek is the week of window that the local day of a WOD falls in; 0
