@@ -659,6 +659,34 @@ func TestAdminUpdate(t *testing.T) {
 	if err != nil || stored.Day != "2026-03-05" || *stored.Parts[0].TimeCapSeconds != 300 || *stored.Parts[1].LoadUnit != "lbs" || !stored.Parts[0].Counted {
 		t.Errorf("stored %+v, %v, want the change accepted, its score kept", stored, err)
 	}
+	// A move is judged on the scores that remain and count in the week of the
+	// WOD, locked at 2026-03-09 11:00Z (README §2.5, §2.12): its scorer leaves
+	// at that lock, then before it, then is back while their part is retyped.
+	for _, tt := range []struct {
+		name, sql, day string
+		retyped        bool
+		want           apperr.Code
+	}{
+		{"left at the lock", "UPDATE participants SET status = 'abandoned', abandoned_at = '2026-03-09 11:00Z' WHERE user_id = $1", "2026-03-10", false, apperr.CodeWODSessionSeparated},
+		{"left before it", "UPDATE participants SET abandoned_at = '2026-03-09 10:59Z' WHERE user_id = $1", "2026-03-10", false, ""},
+		{"back, the part retyped", "UPDATE participants SET status = 'active', abandoned_at = NULL WHERE user_id = $1", "2026-03-04", true, ""},
+	} {
+		if _, err := pool.Exec(t.Context(), tt.sql, users["participant"]); err != nil {
+			t.Fatal(err)
+		}
+		draft := valid()
+		draft.Day, draft.Parts[0].ID, draft.Parts[1].ID = tt.day, scored.Parts[0].ID, scored.Parts[1].ID
+		if tt.retyped {
+			draft.Parts[0].ScoreType, draft.Parts[0].TimeCapSeconds = "reps", nil
+		}
+		if _, _, err := svc.AdminUpdate(t.Context(), admin, ids[0], scored.ID, draft); code(err) != tt.want {
+			t.Errorf("%s: AdminUpdate() = %v, want %q", tt.name, err, tt.want)
+		}
+	}
+	var scores int
+	if err := pool.QueryRow(t.Context(), "SELECT count(*) FROM wod_scores").Scan(&scores); err != nil || scores != 0 {
+		t.Errorf("%d scores, %v, want those of the retyped part deleted", scores, err)
+	}
 }
 
 // An admin removes, swaps, adds and retypes the parts of a scored WOD: the

@@ -221,9 +221,10 @@ func (r *Repository) Update(ctx context.Context, challengeID, id string, authori
 		}
 		var stored []StoredPart
 		err = tx.Raw(`SELECT p.id, p.description, p.score_type, p.time_cap_seconds, p.load_unit,
-			count(s.wod_part_id) > 0 AS scored, max(s.time_seconds) AS longest_seconds,
+			count(s.wod_part_id) > 0 AS scored, max(s.time_seconds) AS longest_seconds, max(pa.abandoned_at) AS latest_departure,
 			COALESCE(bool_or(s.score_type = 'time' AND s.reps IS NOT NULL), false) AS stopped, `+countedPart+`
 			FROM wods w JOIN wod_parts p ON p.wod_id = w.id LEFT JOIN wod_scores s ON s.wod_part_id = p.id
+			LEFT JOIN participants pa ON pa.challenge_id = w.challenge_id AND pa.user_id = s.user_id
 			WHERE w.id = ? GROUP BY w.id, p.id ORDER BY p.position`, id).Scan(&stored).Error
 		if err != nil {
 			return fmt.Errorf("read wod parts: %w", err)

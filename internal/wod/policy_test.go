@@ -408,3 +408,38 @@ func TestAdminChangeRefusal(t *testing.T) {
 		})
 	}
 }
+
+// An admin moves a WOD out of its week unless a score that remains after the
+// change counts in that week (README §2.5, §2.12).
+func TestAdminChangeRefusalOnMove(t *testing.T) {
+	lock1 := window(t, time.Time{}).WeekLocksAt(1)
+	for _, tt := range []struct {
+		name    string
+		counted bool       // the first part, the only one scored
+		left    *time.Time // when its scorer who left did
+		change  func(*Draft)
+		want    apperr.Code
+	}{
+		{"a score that counts, its part kept", true, nil, func(*Draft) {}, apperr.CodeWODSessionSeparated},
+		{"its type changed", true, nil, func(draft *Draft) { draft.Parts[0].ScoreType = scoring.ScoreReps }, ""},
+		{"its part removed", true, nil, func(draft *Draft) { draft.Parts = draft.Parts[1:] }, ""},
+		{"its scorer left before the lock of the week", false, ptr(lock1.Add(-time.Second)), func(*Draft) {}, ""},
+		{"its scorer left at the lock of the week", false, ptr(lock1), func(*Draft) {}, apperr.CodeWODSessionSeparated},
+		{"moved in its week", true, nil, func(draft *Draft) { draft.Day = "2026-03-08" }, ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			parts, draft := stored(true), kept()
+			parts[0].Counted, parts[0].LatestDeparture, draft.Day = tt.counted, tt.left, "2026-03-09"
+			tt.change(&draft)
+			if got := code(AdminChangeRefusal(window(t, time.Date(2026, 5, 1, 0, 0, 0, 0, time.UTC)), storedDay, parts, draft)); got != tt.want {
+				t.Errorf("AdminChangeRefusal() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+	// From a day out of the challenge (Q7), in no week, a departure ranks nobody.
+	parts := stored(true)
+	parts[0].Counted, parts[0].LatestDeparture = false, ptr(lock1)
+	if got := code(AdminChangeRefusal(window(t, time.Date(2026, 5, 1, 0, 0, 0, 0, time.UTC)), "2026-03-01", parts, kept())); got != "" {
+		t.Errorf("AdminChangeRefusal(from a day out of the challenge) = %q, want accepted", got)
+	}
+}
