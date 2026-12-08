@@ -916,7 +916,7 @@ func TestAdminSessionsRefusal(t *testing.T) {
 		{name: "already outside the challenge before the change", first: "2026-02-05", day: "2026-02-05", startedAt: "2026-02-05T04:59:59Z"},
 		{name: "an active author", first: "2026-02-04", day: "2026-02-12", startedAt: "2026-02-12T04:59:59Z", refused: true},
 		{name: "gone a second before the lock of the week of the wod", first: "2026-02-04", day: "2026-02-12", startedAt: "2026-02-12T04:59:59Z", inactive: true, leftAt: leftAt("2026-02-18T11:59:59Z")},
-		{name: "gone at the lock of the week of the wod", first: "2026-02-04", day: "2026-02-12", startedAt: "2026-02-12T04:59:59Z", inactive: true, leftAt: leftAt("2026-02-18T12:00:00Z"), refused: true},
+		{name: "gone at the lock of the week of the wod before the change, before the one after", first: "2026-02-04", day: "2026-02-12", startedAt: "2026-02-12T04:59:59Z", inactive: true, leftAt: leftAt("2026-02-18T12:00:00Z"), refused: true},
 		{name: "gone after the lock of the week of the wod", first: "2026-02-04", day: "2026-02-12", startedAt: "2026-02-12T04:59:59Z", inactive: true, leftAt: leftAt("2026-02-18T13:00:00Z"), refused: true},
 		{name: "gone before the locks of the week of the wod before and after the change", first: "2026-02-06", day: "2026-02-06", startedAt: "2026-02-12T05:00:00Z", inactive: true, leftAt: leftAt("2026-02-12T11:59:59Z")},
 		{name: "gone at the lock of the week of the wod after the change, before the one before", first: "2026-02-06", day: "2026-02-06", startedAt: "2026-02-12T05:00:00Z", inactive: true, leftAt: leftAt("2026-02-12T12:00:00Z"), refused: true},
