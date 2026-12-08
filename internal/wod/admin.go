@@ -92,7 +92,7 @@ func (s *Service) AdminUpdate(ctx context.Context, actor auth.Actor, challengeID
 	}
 	// The day read is the one Update reads: admin.Corrections holds the week
 	// lock exclusively, so no other change of the WOD runs; read out of it,
-	// countsFrom would judge another week, which is refused.
+	// countsFrom would judge another week: an internal error, never expected.
 	changed, err := s.repo.Update(ctx, crossFit.ID, wodID, countsFrom(window, stored.Day), func(context.Context) error { return nil }, func(day string, parts []StoredPart) (WOD, error) {
 		if day != stored.Day {
 			return WOD{}, fmt.Errorf("wod moved from %s to %s since its read", stored.Day, day)

@@ -141,3 +141,18 @@ func TestAdminChangeOfAVanishedWOD(t *testing.T) {
 		})
 	}
 }
+
+// A WOD read on another day than the one Update locks is never judged on the
+// week of the first read: the change fails, nothing written.
+func TestAdminChangeOfAMovedWOD(t *testing.T) {
+	week := window(t, time.Date(2026, 5, 1, 0, 0, 0, 0, time.UTC))
+	crossFit := challenge.Challenge{ID: "c1", ReferenceSport: "crossfit", Timezone: "America/Toronto", StartsAt: week.Start, EndsAt: week.End}
+	stored := newWOD("c1", "creator", valid())
+	stored.ID = "w1"
+	repo := fakeRepository{day: "2026-03-11", wods: func() []WOD { return []WOD{stored} }}
+	svc := NewService(fakeChallenges{c: crossFit}, repo, clock.NewFake(week.Now))
+	_, _, err := svc.AdminUpdate(t.Context(), auth.Actor{ID: "admin", Admin: true}, "c1", "w1", valid())
+	if err == nil || code(err) == apperr.CodeWODNotFound {
+		t.Errorf("AdminUpdate() of a WOD moved since its read = %v, want an internal error", err)
+	}
+}

@@ -207,12 +207,12 @@ func (r *Repository) Delete(ctx context.Context, challengeID, id string, authori
 // keeps its scores unless its type changes, but those its new time cap makes
 // invalid; one without is new; those left out are deleted with their scores.
 // A score counts for StoredPart.CountedLongestSeconds and CountedStopped when
-// its author is active or left at or after countsFrom; with nil, only an
+// its author is active or left at or after countingFrom; with nil, only an
 // active author counts.
 // It returns w with the ids of its parts and whether each is Counted. A WOD of
 // another challenge gives errWODNotFound, a day the challenge already has a
 // WOD on errDayTaken.
-func (r *Repository) Update(ctx context.Context, challengeID, id string, countsFrom *time.Time, authorize func(ctx context.Context) error, decide func(day string, parts []StoredPart) (WOD, error)) (WOD, error) {
+func (r *Repository) Update(ctx context.Context, challengeID, id string, countingFrom *time.Time, authorize func(ctx context.Context) error, decide func(day string, parts []StoredPart) (WOD, error)) (WOD, error) {
 	var w WOD
 	err := db.InTx(ctx, r.db, func(ctx context.Context) error {
 		tx := db.Conn(ctx, r.db)
@@ -240,7 +240,7 @@ func (r *Repository) Update(ctx context.Context, challengeID, id string, countsF
 			FROM wods w JOIN wod_parts p ON p.wod_id = w.id LEFT JOIN wod_scores s ON s.wod_part_id = p.id
 			LEFT JOIN participants pa ON pa.challenge_id = w.challenge_id AND pa.user_id = s.user_id
 			WHERE w.id = @id GROUP BY w.id, p.id ORDER BY p.position`,
-			map[string]any{"id": id, "counts_from": countsFrom}).Scan(&stored).Error
+			map[string]any{"id": id, "counts_from": countingFrom}).Scan(&stored).Error
 		if err != nil {
 			return fmt.Errorf("read wod parts: %w", err)
 		}
