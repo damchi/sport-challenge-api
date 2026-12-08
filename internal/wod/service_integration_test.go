@@ -895,6 +895,26 @@ func TestRecordScoresJudgesBeforeLocking(t *testing.T) {
 	if want := []string{fmt.Sprint(*part.TimeCapSeconds), fmt.Sprint(*part.TimeCapSeconds + 300)}; err != nil || !slices.Equal(judged, want) {
 		t.Errorf("RecordScores() = %v, time caps judged %v; want %v, the stored one then the changed one", err, judged, want)
 	}
+
+	// The WOD deleted once the author is judged, before the lock: refused
+	// then, as the part is no longer found.
+	gone := create(t, svc, users["creator"], ids[0], "2026-03-05")
+	refused := apperr.New(apperr.CodeWODPartUnavailable, nil)
+	judged = nil
+	err = db.InTx(t.Context(), gdb, func(ctx context.Context) error {
+		goneEntry := []ScoreEntry{{PartID: gone.Parts[0].ID, ScoreDraft: ScoreDraft{Rx: true, TimeSeconds: ptr(300)}}}
+		return svc.RecordScores(ctx, newActivity(ctx, t, gdb, users["participant"]), users["participant"], goneEntry, func(targets []*Target) error {
+			judged = append(judged, fmt.Sprint(targets[0] != nil))
+			if targets[0] == nil {
+				return refused
+			}
+			_, err := pool.Exec(t.Context(), "DELETE FROM wods WHERE id = $1", gone.ID)
+			return err
+		})
+	})
+	if !errors.Is(err, refused) || !slices.Equal(judged, []string{"true", "false"}) {
+		t.Errorf("RecordScores() = %v, parts found at each judgment %v; want refused, found then gone", err, judged)
+	}
 }
 
 // newActivity inserts a CrossFit activity of userID in the transaction of
