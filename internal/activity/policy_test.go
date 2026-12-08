@@ -158,7 +158,7 @@ func TestIsLocked(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := IsLocked(tt.now, tt.startedAt, tt.challenges); got != tt.want {
+			if got := IsLocked(tt.now, Activity{SportCode: "run", StartedAt: tt.startedAt}, tt.challenges); got != tt.want {
 				t.Fatalf("IsLocked(now %s, started %s) = %v, want %v", tt.now, tt.startedAt, got, tt.want)
 			}
 		})
@@ -313,10 +313,75 @@ func TestTouched(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := Touched(tt.challenges, tt.starts...); !slices.Equal(got, tt.want) {
+			activities := make([]Activity, len(tt.starts))
+			for index, start := range tt.starts {
+				activities[index] = Activity{SportCode: "run", StartedAt: start}
+			}
+			if got := Touched(tt.challenges, activities...); !slices.Equal(got, tt.want) {
 				t.Fatalf("Touched = %v, want %v", got, tt.want)
 			}
 		})
+	}
+}
+
+// TestCrossFitChallenge checks that a CrossFit challenge counts, locks and
+// recomputes CrossFit sessions only, any other challenge every sport (README
+// §2.3, SC-API-463).
+func TestCrossFitChallenge(t *testing.T) {
+	// Monday 2026-06-01, 3 weeks: week 1 locks on Monday 2026-06-08 at 7 am.
+	crossFit := participation(t, [3]int{2026, 6, 1}, 3)
+	crossFit.ChallengeID, crossFit.ReferenceSport = "crossfit", "crossfit"
+	running := participation(t, [3]int{2026, 6, 1}, 3)
+	running.ChallengeID, running.ReferenceSport = "running", "run"
+	lock := toronto(t, 2026, 6, 8, 7)
+	session := Activity{SportCode: "crossfit", StartedAt: toronto(t, 2026, 6, 3, 12), DurationSeconds: 3600}
+	run := Activity{SportCode: "run", StartedAt: session.StartedAt, DurationSeconds: 1800}
+
+	tests := []struct {
+		name        string
+		activity    Activity
+		challenge   Participation
+		now         time.Time
+		wantCounts  bool
+		wantLocked  bool
+		wantTouched bool
+	}{
+		{name: "run in a CrossFit challenge, open week", activity: run, challenge: crossFit, now: lock.Add(-time.Second)},
+		{name: "run in a CrossFit challenge, locked week", activity: run, challenge: crossFit, now: lock},
+		{name: "run in a CrossFit challenge left after the lock", activity: run, challenge: leftAt(crossFit, lock), now: lock},
+		{name: "session in a CrossFit challenge, open week", activity: session, challenge: crossFit, now: lock.Add(-time.Second), wantCounts: true, wantTouched: true},
+		{name: "session in a CrossFit challenge, locked week", activity: session, challenge: crossFit, now: lock, wantCounts: true, wantLocked: true, wantTouched: true},
+		{name: "session in a CrossFit challenge left after the lock", activity: session, challenge: leftAt(crossFit, lock), now: lock, wantLocked: true, wantTouched: true},
+		{name: "run in a running challenge, locked week", activity: run, challenge: running, now: lock, wantCounts: true, wantLocked: true, wantTouched: true},
+		{name: "session in a running challenge, open week", activity: session, challenge: running, now: lock.Add(-time.Second), wantCounts: true, wantTouched: true},
+		{name: "session in a running challenge, locked week", activity: session, challenge: running, now: lock, wantCounts: true, wantLocked: true, wantTouched: true},
+		{name: "session in a running challenge left after the lock", activity: session, challenge: leftAt(running, lock), now: lock, wantLocked: true, wantTouched: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			challenges := []Participation{tt.challenge}
+			if got := len(Contributions(tt.activity, challenges)) == 1; got != tt.wantCounts {
+				t.Errorf("counts = %v, want %v", got, tt.wantCounts)
+			}
+			if got := IsLocked(tt.now, tt.activity, challenges); got != tt.wantLocked {
+				t.Errorf("IsLocked = %v, want %v", got, tt.wantLocked)
+			}
+			if got := len(Touched(challenges, tt.activity)) == 1; got != tt.wantTouched {
+				t.Errorf("touched = %v, want %v", got, tt.wantTouched)
+			}
+		})
+	}
+
+	// A run keeps its place in the other challenges; turned into a session,
+	// or a session into a run, an admin change recomputes the CrossFit one.
+	if got := Touched([]Participation{crossFit, running}, run, session); !slices.Equal(got, []string{"crossfit", "running"}) {
+		t.Fatalf("Touched(run to session) = %v, want both challenges", got)
+	}
+	if !IsLocked(lock, run, []Participation{leftAt(crossFit, lock), running}) {
+		t.Fatal("run in a locked week of the running challenge: not locked")
+	}
+	if got := Contributions(run, []Participation{crossFit, running}); len(got) != 1 || got[0].ChallengeID != "running" || got[0].DurationSeconds != 1800 {
+		t.Fatalf("Contributions(run) = %+v, want the running challenge only", got)
 	}
 }
 

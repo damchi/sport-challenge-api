@@ -126,7 +126,7 @@ func (s *Service) Record(ctx context.Context, actorID string, idempotencyKey *st
 		if err != nil {
 			return fmt.Errorf("read participations: %w", err)
 		}
-		if IsLocked(s.clock.Now(), a.StartedAt, ps) {
+		if IsLocked(s.clock.Now(), a, ps) {
 			return apperr.New(apperr.CodeWeekLocked, nil)
 		}
 		challenges = ps
@@ -151,7 +151,7 @@ func (s *Service) Record(ctx context.Context, actorID string, idempotencyKey *st
 		Activity:      stored,
 		Contributions: Contributions(stored, challenges),
 		Created:       created,
-		Locked:        IsLocked(s.clock.Now(), stored.StartedAt, challenges),
+		Locked:        IsLocked(s.clock.Now(), stored, challenges),
 	}, nil
 }
 
@@ -181,7 +181,7 @@ func (s *Service) Update(ctx context.Context, actorID, id string, draft Draft) (
 		if err != nil {
 			return err
 		}
-		if IsLocked(s.clock.Now(), a.StartedAt, ps) {
+		if IsLocked(s.clock.Now(), a, ps) {
 			return apperr.New(apperr.CodeWeekLocked, nil)
 		}
 		challenges = ps
@@ -195,7 +195,7 @@ func (s *Service) Update(ctx context.Context, actorID, id string, draft Draft) (
 	return Recorded{
 		Activity:      stored,
 		Contributions: Contributions(stored, challenges),
-		Locked:        IsLocked(s.clock.Now(), stored.StartedAt, challenges),
+		Locked:        IsLocked(s.clock.Now(), stored, challenges),
 	}, nil
 }
 
@@ -479,7 +479,7 @@ func (s *Service) page(ctx context.Context, q ListQuery, limit int, scoresOf *st
 		page.Items = append(page.Items, Recorded{
 			Activity:      a,
 			Contributions: Contributions(a, ps),
-			Locked:        IsLocked(now, a.StartedAt, ps),
+			Locked:        IsLocked(now, a, ps),
 			Scores:        scores[a.ID],
 		})
 	}
@@ -529,7 +529,7 @@ func (s *Service) changeable(ctx context.Context, actorID string, current Activi
 	if err != nil {
 		return nil, fmt.Errorf("read participations: %w", err)
 	}
-	if IsLocked(s.clock.Now(), current.StartedAt, ps) {
+	if IsLocked(s.clock.Now(), current, ps) {
 		return nil, apperr.New(apperr.CodeWeekLocked, nil)
 	}
 	return ps, nil

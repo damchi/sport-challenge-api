@@ -273,6 +273,7 @@ func (r *Repository) Memberships(ctx context.Context, userID string) ([]UserChal
 		ID             string
 		Title          string
 		Timezone       string
+		ReferenceSport string
 		StartsAt       time.Time
 		EndsAt         time.Time
 		Creator        bool
@@ -280,7 +281,7 @@ func (r *Repository) Memberships(ctx context.Context, userID string) ([]UserChal
 		AbandonedAt    *time.Time
 		DistanceParams Params
 	}
-	err := db.Conn(ctx, r.db).Raw(`SELECT c.id, c.title, c.timezone, c.starts_at, c.ends_at, p.status AS participant, p.abandoned_at,
+	err := db.Conn(ctx, r.db).Raw(`SELECT c.id, c.title, c.timezone, c.reference_sport, c.starts_at, c.ends_at, p.status AS participant, p.abandoned_at,
 		EXISTS (SELECT 1 FROM challenge_creators WHERE challenge_id = c.id AND user_id = p.user_id) AS creator,
 		COALESCE(cat.params, '{}') AS distance_params
 		FROM participants p JOIN challenges c ON c.id = p.challenge_id
@@ -293,13 +294,14 @@ func (r *Repository) Memberships(ctx context.Context, userID string) ([]UserChal
 	out := make([]UserChallenge, 0, len(rows))
 	for _, row := range rows {
 		out = append(out, UserChallenge{
-			ID:         row.ID,
-			Title:      row.Title,
-			Timezone:   row.Timezone,
-			StartsAt:   row.StartsAt,
-			EndsAt:     row.EndsAt,
-			Factors:    row.DistanceParams.Factors,
-			Membership: Membership{Creator: row.Creator, Participant: ParticipantStatus(row.Participant), AbandonedAt: row.AbandonedAt},
+			ID:             row.ID,
+			Title:          row.Title,
+			Timezone:       row.Timezone,
+			ReferenceSport: row.ReferenceSport,
+			StartsAt:       row.StartsAt,
+			EndsAt:         row.EndsAt,
+			Factors:        row.DistanceParams.Factors,
+			Membership:     Membership{Creator: row.Creator, Participant: ParticipantStatus(row.Participant), AbandonedAt: row.AbandonedAt},
 		})
 	}
 	return out, nil

@@ -35,6 +35,9 @@ type Participation struct {
 	StartsAt    time.Time
 	EndsAt      time.Time
 	Location    *time.Location
+	// ReferenceSport is the reference sport of the challenge: a CrossFit
+	// challenge counts CrossFit sessions only (README §2.3).
+	ReferenceSport string
 	// Factors are those of the cumulative distance category of the
 	// challenge, frozen at its creation.
 	Factors map[string]float64
@@ -61,13 +64,14 @@ type Contribution struct {
 
 // Contributions returns what a brings to each challenge, in the order of
 // challenges, where it counts (ADR 0001): finished ones included, whose
-// window holds its start and where the author is an active participant.
+// window holds its start and where the author is an active participant, a
+// CrossFit challenge only for a CrossFit session (sportCounts).
 // The weighted distance is the one of the ranking (scoring.Distance). Never
 // a reason to refuse an activity: it may count nowhere.
 func Contributions(a Activity, challenges []Participation) []Contribution {
 	var out []Contribution
 	for _, c := range challenges {
-		if !counts(c, a.StartedAt) {
+		if !counts(c, a) {
 			continue
 		}
 		out = append(out, Contribution{
@@ -80,18 +84,19 @@ func Contributions(a Activity, challenges []Participation) []Contribution {
 	return out
 }
 
-// IsLocked reports whether an activity started at startedAt is locked at now
+// IsLocked reports whether activity a is locked at now
 // (from platform/clock, never the worker): its week is locked in at least
 // one challenge where it counts (Contributions), from 7 am, local time of
 // that challenge, on the first day of the next week (scoring.Window.WeekLocksAt),
 // or in a challenge the author left once that week was locked (AbandonedAt,
 // the bound scoring.Points keeps them in a week by). An activity across the
-// end of a week belongs to the week it starts in.
-func IsLocked(now, startedAt time.Time, challenges []Participation) bool {
+// end of a week belongs to the week it starts in. A CrossFit challenge never
+// locks an activity of another sport (sportCounts).
+func IsLocked(now time.Time, a Activity, challenges []Participation) bool {
 	for _, c := range challenges {
 		// A participation abandoned always has its instant (schema check).
 		w := window(c)
-		if (!c.Active && c.AbandonedAt == nil) || !w.Contains(startedAt) {
+		if (!c.Active && c.AbandonedAt == nil) || !sportCounts(c, a.SportCode) || !w.Contains(a.StartedAt) {
 			continue
 		}
 		// A challenge whose weeks cannot be cut locks rather than lets an
@@ -99,7 +104,7 @@ func IsLocked(now, startedAt time.Time, challenges []Participation) bool {
 		if c.Location == nil {
 			return true
 		}
-		locksAt := w.WeekLocksAt(w.WeekOf(startedAt))
+		locksAt := w.WeekLocksAt(w.WeekOf(a.StartedAt))
 		switch {
 		case c.Active && !now.Before(locksAt):
 			return true
@@ -112,17 +117,17 @@ func IsLocked(now, startedAt time.Time, challenges []Participation) bool {
 }
 
 // Touched returns the ids of the challenges, in the order of challenges,
-// whose rankings an activity of their author started at one of starts is
-// part of: those where it counts (Contributions), and those the author left
-// once its week was locked, where the points category and the elimination
-// still judge them (README §2.3). An admin change of the activity, its start moving from the first
-// of starts to the second maybe, recomputes each of them (README §2.12). A
-// challenge left whose weeks cannot be cut is touched rather than missed.
-func Touched(challenges []Participation, starts ...time.Time) []string {
+// whose rankings any of activities, all of one author, is part of: those
+// where it counts (Contributions), and those the author left once its week
+// was locked, where the points category and the elimination still judge them
+// (README §2.3). An admin change of an activity, from the first of activities
+// to the second maybe, recomputes each of them (README §2.12). A challenge
+// left whose weeks cannot be cut is touched rather than missed.
+func Touched(challenges []Participation, activities ...Activity) []string {
 	var out []string
 	for _, c := range challenges {
-		for _, at := range starts {
-			if counts(c, at) || keptAfterLeaving(c, at) {
+		for _, a := range activities {
+			if counts(c, a) || (sportCounts(c, a.SportCode) && keptAfterLeaving(c, a.StartedAt)) {
 				out = append(out, c.ChallengeID)
 				break
 			}
@@ -182,7 +187,7 @@ func ScoresRefusal(a Activity, targets []*ScoreTarget, challenges []Participatio
 		i := -1
 		if t != nil {
 			i = slices.IndexFunc(challenges, func(c Participation) bool {
-				return c.ChallengeID == t.ChallengeID && counts(c, a.StartedAt)
+				return c.ChallengeID == t.ChallengeID && counts(c, a)
 			})
 		}
 		// A challenge whose weeks cannot be cut holds no WOD that counts.
@@ -235,9 +240,16 @@ func sameLocalDay(first, second time.Time, challengeID string, challenges []Part
 	return first.In(location).Format(time.DateOnly) == second.In(location).Format(time.DateOnly)
 }
 
-// counts reports whether an activity started at startedAt counts in c.
-func counts(c Participation, startedAt time.Time) bool {
-	return c.Active && window(c).Contains(startedAt)
+// counts reports whether activity a counts in c.
+func counts(c Participation, a Activity) bool {
+	return c.Active && sportCounts(c, a.SportCode) && window(c).Contains(a.StartedAt)
+}
+
+// sportCounts reports whether an activity of sportCode may count in c: a
+// CrossFit challenge has the presence and the WOD only, which count CrossFit
+// sessions alone (README §2.3); any other counts every sport.
+func sportCounts(c Participation, sportCode string) bool {
+	return c.ReferenceSport != scoring.CrossFitSport || sportCode == scoring.CrossFitSport
 }
 
 func window(c Participation) scoring.Window {

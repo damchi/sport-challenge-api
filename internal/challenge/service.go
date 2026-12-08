@@ -684,7 +684,7 @@ func (s *Service) userChallenge(ctx context.Context, c Challenge) (UserChallenge
 	if err != nil {
 		return UserChallenge{}, err
 	}
-	out := UserChallenge{ID: c.ID, Title: c.Title, Timezone: c.Timezone, StartsAt: c.StartsAt, EndsAt: c.EndsAt}
+	out := UserChallenge{ID: c.ID, Title: c.Title, Timezone: c.Timezone, ReferenceSport: c.ReferenceSport, StartsAt: c.StartsAt, EndsAt: c.EndsAt}
 	for _, cat := range cats {
 		if cat.Type == CategoryCumulativeDistance {
 			out.Factors = cat.Params.Factors

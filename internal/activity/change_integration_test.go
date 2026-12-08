@@ -166,3 +166,44 @@ func TestChangeActivityAccountDeleted(t *testing.T) {
 	wantCode(t, err, apperr.CodeAccountDeleted)
 	wantCode(t, svc.Delete(t.Context(), f.user, rec.ID), apperr.CodeAccountDeleted)
 }
+
+// TestChangeSportInLockedCrossFitWeek checks that in a locked week of a
+// CrossFit challenge, a run does not become a CrossFit session, nor a session
+// another sport (SC-API-463), while the run itself stays free there.
+func TestChangeSportInLockedCrossFitWeek(t *testing.T) {
+	f := setupRecord(t)
+	crossFit := challengeOf(t, "c1")
+	crossFit.ReferenceSport = "crossfit"
+	at := func(now time.Time) *Service {
+		return NewService(NewRepository(f.gdb), fakeProfiles{complete: true}, catalogue, staticParticipations{crossFit}, nil, &recordedScores{}, clock.NewFake(now))
+	}
+	// Week 1 locks on Monday 2026-06-08 at 7 am.
+	inWeek1, open, locked := toronto(t, 2026, 6, 3, 7), at(toronto(t, 2026, 6, 8, 6)), at(toronto(t, 2026, 6, 8, 7))
+	session := Draft{SportCode: "crossfit", StartedAt: inWeek1, DurationSeconds: 3600}
+
+	ran, err := locked.Record(t.Context(), f.user, nil, run(inWeek1))
+	if err != nil || len(ran.Contributions) != 0 || ran.Locked {
+		t.Fatalf("Record(run) = %+v, %v; want it counting nowhere, not locked", ran, err)
+	}
+	_, err = locked.Update(t.Context(), f.user, ran.ID, session)
+	wantCode(t, err, apperr.CodeWeekLocked)
+	if s := f.stored(ran.ID); s.sportCode != "run" {
+		t.Fatalf("sport %s, want the run unchanged", s.sportCode)
+	}
+	if _, err := locked.Update(t.Context(), f.user, ran.ID, run(inWeek1.Add(time.Hour))); err != nil {
+		t.Fatalf("update of the run: %v", err)
+	}
+	if err := locked.Delete(t.Context(), f.user, ran.ID); err != nil {
+		t.Fatalf("delete of the run: %v", err)
+	}
+
+	trained, err := open.Record(t.Context(), f.user, nil, Draft{SportCode: "crossfit", StartedAt: toronto(t, 2026, 6, 4, 7), DurationSeconds: 3600})
+	if err != nil || len(trained.Contributions) != 1 {
+		t.Fatalf("Record(session) = %+v, %v; want it counting in c1", trained, err)
+	}
+	_, err = locked.Update(t.Context(), f.user, trained.ID, run(toronto(t, 2026, 6, 4, 7)))
+	wantCode(t, err, apperr.CodeWeekLocked)
+	if s := f.stored(trained.ID); s.sportCode != "crossfit" {
+		t.Fatalf("sport %s, want the session unchanged", s.sportCode)
+	}
+}
