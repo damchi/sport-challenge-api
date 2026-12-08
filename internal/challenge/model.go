@@ -285,6 +285,9 @@ type UserChallenge struct {
 	Timezone string
 	StartsAt time.Time
 	EndsAt   time.Time
+	// ReferenceSport is the sport of the challenge: a CrossFit challenge
+	// counts CrossFit sessions only.
+	ReferenceSport string
 	// Factors are those of the cumulative distance category: what an
 	// activity brings to it.
 	Factors map[string]float64

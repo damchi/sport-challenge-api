@@ -450,9 +450,10 @@ func TestMembershipsListsTheChallengesJoined(t *testing.T) {
 			m.Timezone != created.Timezone || !m.StartsAt.Equal(created.StartsAt) || !m.EndsAt.Equal(created.EndsAt) {
 			t.Fatalf("membership %+v, want %+v with the window of the challenge", m, w)
 		}
-		// The title and the factors of the distance category, frozen.
-		if m.Title != created.Title || len(factors) == 0 || !maps.Equal(m.Factors, factors) {
-			t.Fatalf("membership %+v, want the title %q and the factors %v", m, created.Title, factors)
+		// The title, the reference sport and the factors of the distance
+		// category, frozen.
+		if m.Title != created.Title || m.ReferenceSport != created.ReferenceSport || len(factors) == 0 || !maps.Equal(m.Factors, factors) {
+			t.Fatalf("membership %+v, want the title %q, the sport %q and the factors %v", m, created.Title, created.ReferenceSport, factors)
 		}
 	}
 

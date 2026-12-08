@@ -77,7 +77,7 @@ func (s *Service) AdminRecord(ctx context.Context, actor auth.Actor, userID stri
 	a := draftActivity(draft)
 	a.UserID, a.Source, a.IdempotencyKey = userID, SourceManual, idempotencyKey
 	return AdminWrite{
-		Touched: Touched(ps, a.StartedAt),
+		Touched: Touched(ps, a),
 		Write: func(ctx context.Context) (AdminChange, error) {
 			// Nothing to decide: no week lock applies (anyActivity).
 			stored, created, err := s.repo.Record(ctx, a, func(context.Context) error { return nil }, func(ctx context.Context, stored Activity) error {
@@ -122,7 +122,7 @@ func (s *Service) AdminUpdate(ctx context.Context, actor auth.Actor, id string, 
 	}
 	a := draftActivity(draft)
 	return AdminWrite{
-		Touched: Touched(ps, current.StartedAt, a.StartedAt),
+		Touched: Touched(ps, current, a),
 		Write: func(ctx context.Context) (AdminChange, error) {
 			before, err := s.repo.JournalScores(ctx, id)
 			if err != nil {
@@ -160,7 +160,7 @@ func (s *Service) AdminDelete(ctx context.Context, actor auth.Actor, id string) 
 		return AdminWrite{}, err
 	}
 	return AdminWrite{
-		Touched: Touched(ps, current.StartedAt),
+		Touched: Touched(ps, current),
 		Write: func(ctx context.Context) (AdminChange, error) {
 			scores, err := s.repo.JournalScores(ctx, id)
 			if err != nil {
@@ -205,7 +205,7 @@ func (s *Service) AdminPlaces(ctx context.Context, actor auth.Actor, userID stri
 	now := s.clock.Now()
 	out := make([]Recorded, len(as))
 	for i, a := range as {
-		out[i] = Recorded{Activity: a, Contributions: Contributions(a, ps), Locked: IsLocked(now, a.StartedAt, ps), Scores: scores[a.ID]}
+		out[i] = Recorded{Activity: a, Contributions: Contributions(a, ps), Locked: IsLocked(now, a, ps), Scores: scores[a.ID]}
 	}
 	return out, nil
 }

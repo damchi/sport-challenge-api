@@ -126,12 +126,13 @@ func toParticipation(m challenge.UserChallenge) (activity.Participation, error) 
 		return activity.Participation{}, fmt.Errorf("time zone of challenge %s: %w", m.ID, err)
 	}
 	return withMembership(activity.Participation{
-		ChallengeID: m.ID,
-		Title:       m.Title,
-		StartsAt:    m.StartsAt,
-		EndsAt:      m.EndsAt,
-		Location:    loc,
-		Factors:     m.Factors,
+		ChallengeID:    m.ID,
+		Title:          m.Title,
+		StartsAt:       m.StartsAt,
+		EndsAt:         m.EndsAt,
+		Location:       loc,
+		ReferenceSport: m.ReferenceSport,
+		Factors:        m.Factors,
 	}, m.Membership), nil
 }
 
