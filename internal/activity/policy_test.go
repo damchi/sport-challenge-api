@@ -429,3 +429,62 @@ func TestWODDayRefusal(t *testing.T) {
 		})
 	}
 }
+
+// TestAdminScored: the scores an admin enters are judged on a challenge its
+// author left once the week of the activity was locked as on an active one,
+// where they still count; left before, it stays left (README §2.12,
+// SC-API-329).
+func TestAdminScored(t *testing.T) {
+	// Monday 2026-06-01, 3 weeks: week 1 locks on Monday 2026-06-08 at 7:00.
+	june := participation(t, [3]int{2026, 6, 1}, 3)
+	june.ChallengeID = "june"
+	left := func(at time.Time) Participation {
+		gone := june
+		gone.Active, gone.AbandonedAt = false, &at
+		return gone
+	}
+	noZone := left(toronto(t, 2026, 6, 5, 12))
+	noZone.Location = nil
+	wednesday := toronto(t, 2026, 6, 3, 18) // in week 1
+	// Week 1 of march spans the switch to daylight time (Sunday 2026-03-08):
+	// it lasts 167 hours and locks on Monday 2026-03-09 at 7:00 EDT, 174
+	// hours after its start.
+	march := participation(t, [3]int{2026, 3, 2}, 3)
+	marchLeft := func(hour int) Participation {
+		gone := march
+		at := toronto(t, 2026, 3, 9, hour)
+		gone.Active, gone.AbandonedAt = false, &at
+		return gone
+	}
+	marchDay := toronto(t, 2026, 3, 4, 18)
+	for _, tt := range []struct {
+		name          string
+		participation Participation
+		startedAt     time.Time
+		active        bool
+	}{
+		{"active", june, wednesday, true},
+		{"left after the lock of the week", left(toronto(t, 2026, 6, 9, 12)), wednesday, true},
+		{"left at the lock of the week", left(toronto(t, 2026, 6, 8, 7)), wednesday, true},
+		{"left before the lock of the week", left(toronto(t, 2026, 6, 8, 6)), wednesday, false},
+		{"left after the lock, an activity of a later week", left(toronto(t, 2026, 6, 9, 12)), toronto(t, 2026, 6, 10, 18), false},
+		{"left, an activity outside the challenge", left(toronto(t, 2026, 6, 30, 12)), toronto(t, 2026, 5, 30, 18), false},
+		{"left, an activity at the first instant of the challenge", left(toronto(t, 2026, 6, 9, 12)), june.StartsAt, true},
+		{"left, an activity at the end of the challenge, excluded", left(toronto(t, 2026, 6, 30, 12)), june.EndsAt, false},
+		{"left at the lock of a week with the switch to daylight time", marchLeft(7), marchDay, true},
+		{"left an hour before the lock of a week with the switch to daylight time", marchLeft(6), marchDay, false},
+		// Without a zone the lock cannot be told: kept, as keptAfterLeaving does.
+		{"left, a challenge whose zone is unknown", noZone, wednesday, true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			challenges := []Participation{tt.participation}
+			judged := adminScored(challenges, tt.startedAt)
+			if len(judged) != 1 || judged[0].Active != tt.active {
+				t.Fatalf("adminScored() = %+v, want active %v", judged, tt.active)
+			}
+			if challenges[0].Active != tt.participation.Active {
+				t.Errorf("adminScored() changed its input: %+v", challenges[0])
+			}
+		})
+	}
+}
