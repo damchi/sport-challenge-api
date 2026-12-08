@@ -424,7 +424,7 @@ func TestDeleteActivityScores(t *testing.T) {
 
 	fran := []activity.Score{{PartID: parts[0], TimeSeconds: &seconds}, {PartID: parts[1], Load: &kg}}
 	thirtyReps := activity.Score{PartID: grace.Parts[0].ID, Reps: &reps}
-	changed := wod.Draft{Day: "2026-06-09", Description: "Fran", Parts: []wod.PartDraft{{Description: "21-15-9", ScoreType: "time"}, {Description: "Row", ScoreType: "calories"}}}
+	changed := wod.Draft{Day: "2026-06-09", Description: "Fran", Parts: []wod.PartDraft{{ID: parts[0], Description: "21-15-9", ScoreType: "time"}, {ID: parts[1], Description: "Row", ScoreType: "calories"}}}
 	first := mustRecord(9, 6, fran...)
 	_, err = record(9, 8, thirtyReps)
 	wantRefused(err, apperr.CodeWODDayAlreadyEntered)

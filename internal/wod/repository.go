@@ -194,12 +194,12 @@ func (r *Repository) Delete(ctx context.Context, challengeID, id string, authori
 
 // Update replaces WOD w.ID of challenge w.ChallengeID, its day, title,
 // description and parts, if decide allows it, locked as Delete is: decide sees
-// a score written at the same time, and may set the ids of w.Parts (those of a
-// creator, by position). A part with the id of a stored one is that part, which
-// keeps its scores unless its type changes, but those its new time cap makes
-// invalid; one without is new; those left out are deleted with their scores.
-// It returns w with the ids of its parts and whether each is Counted. A WOD of another challenge gives errWODNotFound, a
-// day the challenge already has a WOD on errDayTaken.
+// a score written at the same time. A part with the id of a stored one is
+// that part, which keeps its scores unless its type changes, but those its new
+// time cap makes invalid; one without is new; those left out are deleted with
+// their scores. It returns w with the ids of its parts and whether each is
+// Counted. A WOD of another challenge gives errWODNotFound, a day the
+// challenge already has a WOD on errDayTaken.
 func (r *Repository) Update(ctx context.Context, w WOD, authorize func(ctx context.Context) error, decide func(day string, parts []StoredPart) error) (WOD, error) {
 	err := db.InTx(ctx, r.db, func(ctx context.Context) error {
 		tx := db.Conn(ctx, r.db)

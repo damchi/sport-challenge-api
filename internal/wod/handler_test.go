@@ -76,12 +76,16 @@ func (f fakeRepository) Update(ctx context.Context, changed WOD, authorize func(
 	if err := authorize(ctx); err != nil {
 		return WOD{}, err
 	}
-	if err := decide(f.day, []StoredPart{{PartDraft: PartDraft{ScoreType: "reps"}, Scored: f.scored, Counted: f.scored}, {}}); err != nil {
+	const first = "c81e728d-9d4c-4f63-ae5b-0c0b6b9b6c00" // the part f.scored scores
+	stored := []StoredPart{{PartDraft: PartDraft{ID: first, ScoreType: "reps"}, Scored: f.scored, Counted: f.scored}, {PartDraft: PartDraft{ID: "c81e728d-9d4c-4f63-ae5b-0c0b6b9b6c01"}}}
+	if err := decide(f.day, stored); err != nil {
 		return WOD{}, err
 	}
 	for index := range changed.Parts {
-		changed.Parts[index].ID = fmt.Sprintf("c81e728d-9d4c-4f63-ae5b-0c0b6b9b6c0%d", index)
-		changed.Parts[index].Counted = f.scored && index == 0
+		if changed.Parts[index].ID == "" { // a new part
+			changed.Parts[index].ID = fmt.Sprintf("c81e728d-9d4c-4f63-ae5b-0c0b6b9b6c0%d", index)
+		}
+		changed.Parts[index].Counted = f.scored && changed.Parts[index].ID == first
 	}
 	return changed, nil
 }
@@ -353,7 +357,11 @@ func TestUpdateWod(t *testing.T) {
 	running.ReferenceSport = "run"
 	creator := fakeChallenges{c: crossFit, m: challenge.Membership{Creator: true, Participant: challenge.ParticipantActive}}
 	free, scored := fakeRepository{day: "2026-06-17"}, fakeRepository{day: "2026-06-17", scored: true}
-	const valid = `{"day": "2026-06-17", "title": "Fran", "description": "21-15-9", "parts": [{"description": "Thrusters", "score_type": "reps"}, {"description": "Max deadlift", "score_type": "load", "load_unit": "kg"}]}`
+	const (
+		thrusters = `{"id": "c81e728d-9d4c-4f63-ae5b-0c0b6b9b6c00", "description": "Thrusters", "score_type": "reps"}`
+		deadlift  = `{"id": "c81e728d-9d4c-4f63-ae5b-0c0b6b9b6c01", "description": "Max deadlift", "score_type": "load", "load_unit": "kg"}`
+		valid     = `{"day": "2026-06-17", "title": "Fran", "description": "21-15-9", "parts": [` + thrusters + `, ` + deadlift + `]}`
+	)
 	const updated = `{"day":"2026-06-17","description":"21-15-9","id":"c4ca4238-a0b9-4382-8dcc-509a6f75849b","parts":[{"description":"Thrusters","editable":%t,"id":"c81e728d-9d4c-4f63-ae5b-0c0b6b9b6c00","load_unit":null,"position":1,"score_type":"reps","time_cap_seconds":null},{"description":"Max deadlift","editable":true,"id":"c81e728d-9d4c-4f63-ae5b-0c0b6b9b6c01","load_unit":"kg","position":2,"score_type":"load","time_cap_seconds":null}],"title":"Fran"}`
 	tests := []struct {
 		name          string
@@ -366,6 +374,10 @@ func TestUpdateWod(t *testing.T) {
 	}{
 		{name: "no part scored", challenges: creator, repo: free, body: valid, wantStatus: http.StatusOK, wantBody: fmt.Sprintf(updated, true)},
 		{name: "a part scored: not editable", challenges: creator, repo: scored, body: valid, wantStatus: http.StatusOK, wantBody: fmt.Sprintf(updated, false)},
+		{name: "a part scored: the parts reordered", challenges: creator, repo: scored, body: strings.Replace(valid, thrusters+`, `+deadlift, deadlift+`, `+thrusters, 1), wantStatus: http.StatusOK, wantBody: `{"day":"2026-06-17","description":"21-15-9","id":"c4ca4238-a0b9-4382-8dcc-509a6f75849b","parts":[{"description":"Max deadlift","editable":true,"id":"c81e728d-9d4c-4f63-ae5b-0c0b6b9b6c01","load_unit":"kg","position":1,"score_type":"load","time_cap_seconds":null},{"description":"Thrusters","editable":false,"id":"c81e728d-9d4c-4f63-ae5b-0c0b6b9b6c00","load_unit":null,"position":2,"score_type":"reps","time_cap_seconds":null}],"title":"Fran"}`},
+		{name: "a part scored: a part replaced by a new one", challenges: creator, repo: scored, body: strings.Replace(valid, `"id": "c81e728d-9d4c-4f63-ae5b-0c0b6b9b6c01", `, "", 1), wantStatus: http.StatusUnprocessableEntity, wantErrorCode: apperr.CodeWODScored},
+		{name: "a part of another wod", challenges: creator, repo: free, body: strings.Replace(valid, "6c01", "6c09", 1), wantStatus: http.StatusBadRequest, wantErrorCode: apperr.CodeValidationFailed},
+		{name: "not a uuid part id", challenges: creator, repo: free, body: strings.Replace(valid, "c81e728d-9d4c-4f63-ae5b-0c0b6b9b6c01", "second", 1), wantStatus: http.StatusBadRequest, wantErrorCode: apperr.CodeValidationFailed},
 		{name: "no description", challenges: creator, repo: free, body: strings.Replace(valid, `"description": "21-15-9", `, "", 1), wantStatus: http.StatusBadRequest, wantErrorCode: apperr.CodeValidationFailed},
 		{name: "a load without unit", challenges: creator, repo: free, body: strings.Replace(valid, `, "load_unit": "kg"`, "", 1), wantStatus: http.StatusBadRequest, wantErrorCode: apperr.CodeValidationFailed},
 		{name: "a participant", challenges: fakeChallenges{c: crossFit, m: challenge.Membership{Participant: challenge.ParticipantActive}}, repo: free, body: valid, wantStatus: http.StatusForbidden, wantErrorCode: apperr.CodeForbidden},

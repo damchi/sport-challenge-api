@@ -64,6 +64,15 @@ func setup(t *testing.T, sports ...string) (*Service, *pgxpool.Pool, map[string]
 	return NewService(challenges, NewRepository(gdb), clk), pool, users, ids
 }
 
+// keeping is draft with the ids of the parts of stored, by position: the
+// parts a creator keeps.
+func keeping(draft Draft, stored WOD) Draft {
+	for index := range min(len(draft.Parts), len(stored.Parts)) {
+		draft.Parts[index].ID = stored.Parts[index].ID
+	}
+	return draft
+}
+
 // counts are the WODs and the parts stored.
 func counts(t *testing.T, pool *pgxpool.Pool) (wods, parts int) {
 	t.Helper()
@@ -315,11 +324,11 @@ func TestUpdate(t *testing.T) {
 	free, other := create(t, svc, users["creator"], ids[0], "2026-03-04"), create(t, svc, users["creator"], ids[1], "2026-03-04")
 	scored := create(t, svc, users["creator"], ids[0], "2026-03-05")
 	score(t, pool, users["participant"], scored.Parts[0].ID)
-	draft := func(day string, edit func(*Draft)) Draft {
-		d := valid()
-		d.Day = day
-		edit(&d)
-		return d
+	draft := func(stored WOD, day string, edit func(*Draft)) Draft {
+		changed := keeping(valid(), stored)
+		changed.Day = day
+		edit(&changed)
+		return changed
 	}
 	same := func(*Draft) {}
 	for _, tt := range []struct {
@@ -327,30 +336,31 @@ func TestUpdate(t *testing.T) {
 		draft            Draft
 		want             apperr.Code
 	}{
-		{"a participant", "participant", free.ID, draft("2026-03-04", same), apperr.CodeForbidden},
-		{"an outsider of a private challenge", "outsider", free.ID, draft("2026-03-04", same), apperr.CodeChallengeNotFound},
-		{"a wod of another challenge", "creator", other.ID, draft("2026-03-04", same), apperr.CodeWODNotFound},
-		{"a missing wod", "creator", "00000000-0000-0000-0000-000000000000", draft("2026-03-04", same), apperr.CodeWODNotFound},
-		{"an invalid draft", "creator", free.ID, draft("2026-03-04", func(d *Draft) { d.Description = "" }), apperr.CodeValidationFailed},
-		{"a day taken", "creator", free.ID, draft("2026-03-05", same), apperr.CodeWODDayTaken},
-		{"moved to yesterday", "creator", free.ID, draft("2026-03-02", same), apperr.CodeValidationFailed},
-		{"a scored wod moved", "creator", scored.ID, draft("2026-03-06", same), apperr.CodeWODScored},
-		{"a part added to a scored wod", "creator", scored.ID, draft("2026-03-05", func(d *Draft) { d.Parts = append(d.Parts, d.Parts[1]) }), apperr.CodeWODScored},
-		{"a part removed from a scored wod", "creator", scored.ID, draft("2026-03-05", func(d *Draft) { d.Parts = d.Parts[:1] }), apperr.CodeWODScored},
-		{"a scored part capped otherwise", "creator", scored.ID, draft("2026-03-05", func(d *Draft) { d.Parts[0].TimeCapSeconds = nil }), apperr.CodeWODPartScored},
-		{"a scored part of another type", "creator", scored.ID, draft("2026-03-05", func(d *Draft) { d.Parts[0] = d.Parts[1] }), apperr.CodeWODPartScored},
+		{"a participant", "participant", free.ID, draft(free, "2026-03-04", same), apperr.CodeForbidden},
+		{"an outsider of a private challenge", "outsider", free.ID, draft(free, "2026-03-04", same), apperr.CodeChallengeNotFound},
+		{"a wod of another challenge", "creator", other.ID, draft(other, "2026-03-04", same), apperr.CodeWODNotFound},
+		{"a missing wod", "creator", "00000000-0000-0000-0000-000000000000", draft(WOD{}, "2026-03-04", same), apperr.CodeWODNotFound},
+		{"an invalid draft", "creator", free.ID, draft(free, "2026-03-04", func(changed *Draft) { changed.Description = "" }), apperr.CodeValidationFailed},
+		{"a day taken", "creator", free.ID, draft(free, "2026-03-05", same), apperr.CodeWODDayTaken},
+		{"moved to yesterday", "creator", free.ID, draft(free, "2026-03-02", same), apperr.CodeValidationFailed},
+		{"a part of a wod of another challenge", "creator", free.ID, draft(free, "2026-03-04", func(changed *Draft) { changed.Parts[1].ID = other.Parts[1].ID }), apperr.CodeValidationFailed},
+		{"a scored wod moved", "creator", scored.ID, draft(scored, "2026-03-06", same), apperr.CodeWODScored},
+		{"a part added to a scored wod", "creator", scored.ID, draft(scored, "2026-03-05", func(changed *Draft) { changed.Parts = append(changed.Parts, valid().Parts[1]) }), apperr.CodeWODScored},
+		{"a part removed from a scored wod", "creator", scored.ID, draft(scored, "2026-03-05", func(changed *Draft) { changed.Parts = changed.Parts[:1] }), apperr.CodeWODScored},
+		{"a scored part capped otherwise", "creator", scored.ID, draft(scored, "2026-03-05", func(changed *Draft) { changed.Parts[0].TimeCapSeconds = nil }), apperr.CodeWODPartScored},
+		{"a scored part of another type", "creator", scored.ID, draft(scored, "2026-03-05", func(changed *Draft) { changed.Parts[0].ScoreType, changed.Parts[0].TimeCapSeconds = "reps", nil }), apperr.CodeWODPartScored},
 	} {
 		if _, err := svc.Update(t.Context(), users[tt.actor], ids[0], tt.wod, tt.draft); code(err) != tt.want {
 			t.Errorf("%s: Update() = %v, want %s", tt.name, err, tt.want)
 		}
 	}
-	if _, err := svc.Update(t.Context(), users["creator"], ids[2], free.ID, draft("2026-03-04", same)); code(err) != apperr.CodeChallengeNotFound {
+	if _, err := svc.Update(t.Context(), users["creator"], ids[2], free.ID, draft(free, "2026-03-04", same)); code(err) != apperr.CodeChallengeNotFound {
 		t.Errorf("Update() in a deleted challenge = %v, want challenge_not_found", err)
 	}
 	// A scored part changes its description only, a part without a score
 	// anything (Q9, Q10); a WOD without a score changes entirely.
-	got, err := svc.Update(t.Context(), users["creator"], ids[0], scored.ID, draft("2026-03-05", func(d *Draft) {
-		d.Parts[0].Description, d.Parts[1] = "Fran", PartDraft{Description: "Max reps", ScoreType: "reps"}
+	got, err := svc.Update(t.Context(), users["creator"], ids[0], scored.ID, draft(scored, "2026-03-05", func(changed *Draft) {
+		changed.Parts[0].Description, changed.Parts[1].Description, changed.Parts[1].ScoreType, changed.Parts[1].LoadUnit = "Fran", "Max reps", "reps", nil
 	}))
 	if err != nil || got.Parts[0].ID != scored.Parts[0].ID || got.Parts[0].Editable || !got.Parts[1].Editable {
 		t.Errorf("Update(scored) = %+v, %v, want its parts kept, the scored one not editable", got, err)
@@ -359,7 +369,7 @@ func TestUpdate(t *testing.T) {
 	if err := pool.QueryRow(t.Context(), "SELECT count(*) FROM wod_scores WHERE wod_part_id = $1", scored.Parts[0].ID).Scan(&scores); err != nil || scores != 1 {
 		t.Errorf("%d scores of the part corrected, %v, want 1", scores, err)
 	}
-	if _, err := svc.Update(t.Context(), users["creator"], ids[0], free.ID, draft("2026-03-06", func(d *Draft) { d.Parts = d.Parts[:1] })); err != nil {
+	if free, err = svc.Update(t.Context(), users["creator"], ids[0], free.ID, draft(free, "2026-03-06", func(changed *Draft) { changed.Parts = changed.Parts[:1] })); err != nil {
 		t.Errorf("Update(free) = %v", err)
 	}
 	if l, err := svc.List(t.Context(), auth.Actor{ID: users["creator"]}, ids[0]); err != nil || len(l) != 2 || l[1].Day != "2026-03-06" || len(l[1].Parts) != 1 || l[0].Parts[1].ScoreType != "reps" {
@@ -367,8 +377,37 @@ func TestUpdate(t *testing.T) {
 	}
 	// Its week locked, a WOD no longer changes, even to a week not locked.
 	svc.clock.(*clock.FakeClock).Set(time.Date(2026, 3, 9, 12, 0, 0, 0, time.UTC))
-	if _, err := svc.Update(t.Context(), users["creator"], ids[0], free.ID, draft("2026-03-10", same)); code(err) != apperr.CodeWeekLocked {
+	if _, err := svc.Update(t.Context(), users["creator"], ids[0], free.ID, draft(free, "2026-03-10", same)); code(err) != apperr.CodeWeekLocked {
 		t.Errorf("Update() in a locked week = %v, want week_locked", err)
+	}
+}
+
+// A creator's change finds the parts by their ids (README §2.5): Fran then
+// Helen, both scored, sent as Helen then Fran, each keeps its scores.
+func TestUpdateReorderedParts(t *testing.T) {
+	svc, pool, users, ids := setup(t, "crossfit", "crossfit")
+	fake := svc.clock.(*clock.FakeClock)
+	now := fake.Now()
+	fake.Set(time.Date(2026, 3, 1, 12, 0, 0, 0, time.UTC))
+	draft := Draft{Day: "2026-03-04", Description: "Two girls", Parts: []PartDraft{{Description: "Fran", ScoreType: "time"}, {Description: "Helen", ScoreType: "time"}}}
+	stored, err := svc.Create(t.Context(), users["creator"], ids[0], draft)
+	fake.Set(now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	score(t, pool, users["participant"], stored.Parts[0].ID)
+	score(t, pool, users["creator"], stored.Parts[1].ID)
+	draft = keeping(draft, stored)
+	draft.Parts[0], draft.Parts[1] = draft.Parts[1], draft.Parts[0]
+	got, err := svc.Update(t.Context(), users["creator"], ids[0], stored.ID, draft)
+	if err != nil || got.Parts[0].ID != stored.Parts[1].ID || got.Parts[1].ID != stored.Parts[0].ID || got.Parts[0].Editable || got.Parts[1].Editable {
+		t.Fatalf("Update(reordered) = %+v, %v, want Helen then Fran, both scored", got, err)
+	}
+	var scores string
+	err = pool.QueryRow(t.Context(), `SELECT string_agg(p.position || ' ' || p.description || ' ' || s.user_id, ', ' ORDER BY p.position)
+		FROM wod_scores s JOIN wod_parts p ON p.id = s.wod_part_id`).Scan(&scores)
+	if want := "1 Helen " + users["creator"] + ", 2 Fran " + users["participant"]; err != nil || scores != want {
+		t.Errorf("scores %q, %v, want %q", scores, err, want)
 	}
 }
 
@@ -395,7 +434,7 @@ func TestScoresThatNoLongerCount(t *testing.T) {
 		return count
 	}
 	change := func(edit func(*Draft)) (WOD, error) {
-		draft := valid()
+		draft := keeping(valid(), wod)
 		draft.Day = "2026-03-04"
 		edit(&draft)
 		return svc.Update(t.Context(), users["creator"], ids[0], wod.ID, draft)
@@ -434,7 +473,7 @@ func TestUpdateRace(t *testing.T) {
 		t.Fatal(err)
 	}
 	score(t, tx, users["participant"], w.Parts[0].ID)
-	draft := valid()
+	draft := keeping(valid(), w)
 	draft.Day, draft.Parts[0].TimeCapSeconds = w.Day, nil
 	done := make(chan error, 1)
 	go func() { _, err := svc.Update(t.Context(), users["creator"], ids[0], w.ID, draft); done <- err }()
@@ -1007,9 +1046,9 @@ func TestReplaceScores(t *testing.T) {
 			t.Errorf("RecordScores() = %v, stored %q, %v, want %q", err, stored, scanErr, want)
 		}
 	}
-	changed := valid()
+	changed := keeping(valid(), workout)
 	changed.Day = workout.Day
-	changed.Parts[0] = PartDraft{Description: "Row", ScoreType: "calories"}
+	changed.Parts[0].Description, changed.Parts[0].ScoreType, changed.Parts[0].TimeCapSeconds = "Row", "calories", nil
 
 	// Deleted at the second judgment, once the parts are read locked (Targets).
 	judgments := 0

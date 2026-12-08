@@ -90,11 +90,11 @@ func (s *Service) Create(ctx context.Context, actorID, challengeID string, draft
 }
 
 // newWOD is the WOD draft, already validated, describes for challenge
-// challengeID, created by userID.
+// challengeID, created by userID, each part with the id of its draft.
 func newWOD(challengeID, userID string, draft Draft) WOD {
 	built := WOD{ChallengeID: challengeID, Day: draft.Day, Title: draft.Title, Description: draft.Description, CreatedBy: userID}
 	for index, part := range draft.Parts {
-		built.Parts = append(built.Parts, Part{Position: index + 1, Description: part.Description, ScoreType: part.ScoreType, TimeCapSeconds: part.TimeCapSeconds, LoadUnit: part.LoadUnit})
+		built.Parts = append(built.Parts, Part{ID: part.ID, Position: index + 1, Description: part.Description, ScoreType: part.ScoreType, TimeCapSeconds: part.TimeCapSeconds, LoadUnit: part.LoadUnit})
 	}
 	return built
 }
@@ -125,11 +125,12 @@ func (s *Service) Delete(ctx context.Context, actorID, challengeID, wodID string
 }
 
 // Update replaces WOD wodID of challenge challengeID with draft on behalf of
-// actorID, its parts matched by position. Checks, in this order: the rights
+// actorID, its parts matched by their ids. Checks, in this order: the rights
 // as Create does and the draft (Validate), the WOD itself as Delete does (404
-// wod_not_found), ChangeRefusal (422 week_locked, wod_scored,
-// wod_part_scored, 400 validation_failed for a new past day) under the same
-// locks as Delete, and one WOD per day (409 wod_day_taken). The rights and the draft are checked again once the week
+// wod_not_found), ChangeRefusal (400 validation_failed for an unknown or
+// repeated part id or a new past day, 422 week_locked, wod_scored,
+// wod_part_scored) under the same locks as Delete, and one WOD per day (409
+// wod_day_taken). The rights and the draft are checked again once the week
 // lock is held, for the reason Create gives. Its week not locked, a part is
 // Editable unless a score of it counts.
 func (s *Service) Update(ctx context.Context, actorID, challengeID, wodID string, draft Draft) (WOD, error) {
@@ -140,10 +141,8 @@ func (s *Service) Update(ctx context.Context, actorID, challengeID, wodID string
 	if draft, err = Validate(draft, window); err != nil {
 		return WOD{}, err
 	}
-	wod := WOD{ID: wodID, ChallengeID: found.ID, Day: draft.Day, Title: draft.Title, Description: draft.Description}
-	for i, p := range draft.Parts {
-		wod.Parts = append(wod.Parts, Part{Position: i + 1, Description: p.Description, ScoreType: p.ScoreType, TimeCapSeconds: p.TimeCapSeconds, LoadUnit: p.LoadUnit})
-	}
+	wod := newWOD(found.ID, "", draft) // its creator is not written
+	wod.ID = wodID
 	wod, err = s.repo.Update(ctx, wod, func(ctx context.Context) (err error) {
 		if _, window, err = s.writable(ctx, s.challenges.LockWithMembership, actorID, challengeID); err != nil {
 			return err
@@ -151,11 +150,6 @@ func (s *Service) Update(ctx context.Context, actorID, challengeID, wodID string
 		_, err = Validate(draft, window)
 		return err
 	}, func(day string, parts []StoredPart) error {
-		// A creator's parts are the stored ones by position: repo reads their
-		// ids in wod.Parts, whose array it shares.
-		for index := range min(len(parts), len(wod.Parts)) {
-			wod.Parts[index].ID = parts[index].ID
-		}
 		return ChangeRefusal(window, day, parts, draft)
 	})
 	switch {
