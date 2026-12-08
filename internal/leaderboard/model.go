@@ -174,10 +174,12 @@ type PageRequest struct {
 
 // Position is where the next page of a category starts in its lines after
 // the podium, and the state of the ranking it was given in (Version): a
-// ranking that has changed since refuses it.
+// ranking that has changed since refuses it. Part is the part of a WOD whose
+// ranking gave it (PartPage), empty in the other rankings.
 type Position struct {
 	Category string `json:"c"`
 	Division string `json:"d,omitempty"`
+	Part     string `json:"p,omitempty"`
 	Week     int    `json:"w,omitempty"`
 	Offset   int    `json:"o"`
 	Version  string `json:"v"`
