@@ -128,15 +128,18 @@ func (r *Repository) List(ctx context.Context, challengeID, before string) ([]WO
 }
 
 // Sessions returns the starts of the activities, not deleted, that carry a
-// score of a WOD of challenge challengeID, each once per WOD with its day, in
-// the transaction ctx carries, if any.
+// score of a WOD of challenge challengeID, each once per WOD with its day and
+// the participation of its author in the challenge, in the transaction ctx
+// carries, if any.
 func (r *Repository) Sessions(ctx context.Context, challengeID string) ([]challenge.WODSession, error) {
 	var sessions []challenge.WODSession
-	err := db.Conn(ctx, r.db).Raw(`SELECT DISTINCT to_char(w.day, 'YYYY-MM-DD') AS day, a.started_at
+	err := db.Conn(ctx, r.db).Raw(`SELECT DISTINCT to_char(w.day, 'YYYY-MM-DD') AS day, a.started_at,
+			COALESCE(pa.status = 'active', false) AS active, pa.abandoned_at AS left_at
 		FROM wods w
 		JOIN wod_parts p ON p.wod_id = w.id
 		JOIN wod_scores s ON s.wod_part_id = p.id
 		JOIN activities a ON a.id = s.activity_id AND a.deleted_at IS NULL
+		LEFT JOIN participants pa ON pa.challenge_id = w.challenge_id AND pa.user_id = s.user_id
 		WHERE w.challenge_id = ?`, challengeID).Scan(&sessions).Error
 	if err != nil {
 		return nil, fmt.Errorf("read wod sessions: %w", err)
