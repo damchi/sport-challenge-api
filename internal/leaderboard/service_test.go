@@ -64,7 +64,7 @@ type fakeRepo struct {
 	// its calls, also counted in calls.
 	workouts  []scoring.Workout
 	wodsCalls int
-	// settings are what PartSettings gives, by part ID; its calls are apart.
+	// settings are what PartSettings gives, by "wodID/partID"; its calls are apart.
 	settings      map[string]PartSettings
 	settingsCalls int
 }
@@ -105,9 +105,9 @@ func (f *fakeRepo) WODsOf(_ context.Context, scopes []Scope) (map[string][]scori
 	return out, f.err
 }
 
-func (f *fakeRepo) PartSettings(_ context.Context, _, _, partID string) (PartSettings, bool, error) {
+func (f *fakeRepo) PartSettings(_ context.Context, _, wodID, partID string) (PartSettings, bool, error) {
 	f.settingsCalls++
-	settings, ok := f.settings[partID]
+	settings, ok := f.settings[wodID+"/"+partID]
 	return settings, ok, f.err
 }
 
