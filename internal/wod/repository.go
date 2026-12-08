@@ -38,7 +38,8 @@ const countedPart = `EXISTS (SELECT 1 FROM wod_scores ws
 	WHERE ws.wod_part_id = p.id) AS counted`
 
 // countsSince tells whether the score s of participation pa counts
-// (Repository.Update): its author is active, or left at or after @counts_from.
+// (Repository.Update): its author is active, or left at or after @counts_from;
+// with @counts_from NULL, it is NULL for one who left, which counts as false.
 const countsSince = `pa.status = 'active' OR pa.abandoned_at >= CAST(@counts_from AS timestamptz)`
 
 // Repository stores the WODs.
@@ -208,11 +209,12 @@ func (r *Repository) Delete(ctx context.Context, challengeID, id string, authori
 // invalid; one without is new; those left out are deleted with their scores.
 // A score counts for StoredPart.CountedLongestSeconds and CountedStopped when
 // its author is active or left at or after countingFrom; with nil, only an
-// active author counts.
+// active author counts. When decide tells the WOD changes week, the scores that
+// do not count go, so that none is separated from its session (README §2.5).
 // It returns w with the ids of its parts and whether each is Counted. A WOD of
 // another challenge gives errWODNotFound, a day the challenge already has a
 // WOD on errDayTaken.
-func (r *Repository) Update(ctx context.Context, challengeID, id string, countingFrom *time.Time, authorize func(ctx context.Context) error, decide func(day string, parts []StoredPart) (WOD, error)) (WOD, error) {
+func (r *Repository) Update(ctx context.Context, challengeID, id string, countingFrom *time.Time, authorize func(ctx context.Context) error, decide func(day string, parts []StoredPart) (changed WOD, movedWeek bool, err error)) (WOD, error) {
 	var w WOD
 	err := db.InTx(ctx, r.db, func(ctx context.Context) error {
 		tx := db.Conn(ctx, r.db)
@@ -244,7 +246,8 @@ func (r *Repository) Update(ctx context.Context, challengeID, id string, countin
 		if err != nil {
 			return fmt.Errorf("read wod parts: %w", err)
 		}
-		if w, err = decide(days[0], stored); err != nil {
+		var movedWeek bool
+		if w, movedWeek, err = decide(days[0], stored); err != nil {
 			return err
 		}
 		w.ID, w.ChallengeID = id, challengeID
@@ -255,6 +258,14 @@ func (r *Repository) Update(ctx context.Context, challengeID, id string, countin
 		}
 		if err != nil {
 			return fmt.Errorf("update wod: %w", err)
+		}
+		if movedWeek {
+			err = tx.Exec(`DELETE FROM wod_scores s USING wod_parts p WHERE p.id = s.wod_part_id AND p.wod_id = @id
+				AND NOT EXISTS (SELECT 1 FROM participants pa WHERE pa.challenge_id = @challenge AND pa.user_id = s.user_id AND (`+countsSince+`))`,
+				map[string]any{"id": id, "challenge": challengeID, "counts_from": countingFrom}).Error
+			if err != nil {
+				return fmt.Errorf("delete scores that no longer count: %w", err)
+			}
 		}
 		// The positions are checked once every part has its own.
 		if err := tx.Exec("SET CONSTRAINTS wod_parts_wod_position_key DEFERRED").Error; err != nil {

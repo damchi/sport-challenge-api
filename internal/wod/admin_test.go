@@ -114,7 +114,7 @@ func (vanishingRepository) Delete(context.Context, string, string, func(context.
 	return errWODNotFound
 }
 
-func (vanishingRepository) Update(context.Context, string, string, *time.Time, func(context.Context) error, func(string, []StoredPart) (WOD, error)) (WOD, error) {
+func (vanishingRepository) Update(context.Context, string, string, *time.Time, func(context.Context) error, func(string, []StoredPart) (WOD, bool, error)) (WOD, error) {
 	return WOD{}, errWODNotFound
 }
 
