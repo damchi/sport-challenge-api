@@ -297,22 +297,29 @@ func (r *Repository) PeekTargets(ctx context.Context, ids []string) ([]Target, e
 	return r.targets(ctx, ids, false)
 }
 
-// targets reads the parts of ids for Targets and PeekTargets, their rows and
-// those of their WODs locked FOR SHARE when locked.
-func (r *Repository) targets(ctx context.Context, ids []string, locked bool) ([]Target, error) {
-	lock := ""
-	if locked {
-		lock = " FOR SHARE OF w, p"
-	}
-	var out []Target
-	err := db.Conn(ctx, r.db).Raw(`SELECT p.id, p.wod_id, p.position, p.description, p.score_type, p.time_cap_seconds, p.load_unit,
+// targetsSQL reads the parts a score targets, with their WODs, by WOD id then
+// position; lockedTargetsSQL locks their rows FOR SHARE in that order.
+const (
+	targetsSQL = `SELECT p.id, p.wod_id, p.position, p.description, p.score_type, p.time_cap_seconds, p.load_unit,
 			w.challenge_id, to_char(w.day, 'YYYY-MM-DD') AS day
 		FROM wods w
 		JOIN wod_parts p ON p.wod_id = w.id
 		JOIN challenges c ON c.id = w.challenge_id
 		WHERE p.id = ANY(CAST(? AS uuid[])) AND c.deleted_at IS NULL AND c.reference_sport = ?
-		ORDER BY w.id, p.position`+lock, db.UUIDs(ids), scoring.CrossFitSport).Scan(&out).Error
-	if err != nil {
+		ORDER BY w.id, p.position`
+	lockedTargetsSQL = targetsSQL + `
+		FOR SHARE OF w, p`
+)
+
+// targets reads the parts of ids for Targets and PeekTargets, their rows and
+// those of their WODs locked FOR SHARE when locked.
+func (r *Repository) targets(ctx context.Context, ids []string, locked bool) ([]Target, error) {
+	query := targetsSQL
+	if locked {
+		query = lockedTargetsSQL
+	}
+	var out []Target
+	if err := db.Conn(ctx, r.db).Raw(query, db.UUIDs(ids), scoring.CrossFitSport).Scan(&out).Error; err != nil {
 		return nil, fmt.Errorf("read wod parts: %w", err)
 	}
 	return out, nil
