@@ -296,16 +296,39 @@ func (r *Repository) Update(ctx context.Context, w WOD, authorize func(ctx conte
 // the week lock shared first (db.ShareWeekLock), as Delete does, before
 // reading the clock and the participations it judges the scores with.
 func (r *Repository) Targets(ctx context.Context, ids []string) ([]Target, error) {
-	var out []Target
-	err := db.Conn(ctx, r.db).Raw(`SELECT p.id, p.wod_id, p.position, p.description, p.score_type, p.time_cap_seconds, p.load_unit,
+	return r.targets(ctx, ids, true)
+}
+
+// PeekTargets returns the parts of ids as Targets does, locking none: what
+// the author of the scores is judged on first, so that a refusal locks no
+// WOD (wod.Service.RecordScores).
+func (r *Repository) PeekTargets(ctx context.Context, ids []string) ([]Target, error) {
+	return r.targets(ctx, ids, false)
+}
+
+// targetsSQL reads the parts a score targets, with their WODs, by WOD id then
+// position; lockedTargetsSQL locks their rows FOR SHARE in that order.
+const (
+	targetsSQL = `SELECT p.id, p.wod_id, p.position, p.description, p.score_type, p.time_cap_seconds, p.load_unit,
 			w.challenge_id, to_char(w.day, 'YYYY-MM-DD') AS day
 		FROM wods w
 		JOIN wod_parts p ON p.wod_id = w.id
 		JOIN challenges c ON c.id = w.challenge_id
 		WHERE p.id = ANY(CAST(? AS uuid[])) AND c.deleted_at IS NULL AND c.reference_sport = ?
-		ORDER BY w.id, p.position
-		FOR SHARE OF w, p`, db.UUIDs(ids), scoring.CrossFitSport).Scan(&out).Error
-	if err != nil {
+		ORDER BY w.id, p.position`
+	lockedTargetsSQL = targetsSQL + `
+		FOR SHARE OF w, p`
+)
+
+// targets reads the parts of ids for Targets and PeekTargets, their rows and
+// those of their WODs locked FOR SHARE when locked.
+func (r *Repository) targets(ctx context.Context, ids []string, locked bool) ([]Target, error) {
+	query := targetsSQL
+	if locked {
+		query = lockedTargetsSQL
+	}
+	var out []Target
+	if err := db.Conn(ctx, r.db).Raw(query, db.UUIDs(ids), scoring.CrossFitSport).Scan(&out).Error; err != nil {
 		return nil, fmt.Errorf("read wod parts: %w", err)
 	}
 	return out, nil

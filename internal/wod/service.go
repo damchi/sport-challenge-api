@@ -23,6 +23,7 @@ type repository interface {
 	Delete(ctx context.Context, challengeID, id string, authorize func(ctx context.Context) error, decide func(day string, parts []StoredPart) error) error
 	Update(ctx context.Context, w WOD, authorize func(ctx context.Context) error, decide func(day string, parts []StoredPart) error) (WOD, error)
 	Targets(ctx context.Context, ids []string) ([]Target, error)
+	PeekTargets(ctx context.Context, ids []string) ([]Target, error)
 	EnteredElsewhere(ctx context.Context, userID, activityID string, wodIDs, partIDs []string) (bool, error)
 	DeleteReplacedScores(ctx context.Context, activityID string, partIDs []string) error
 	DeleteScores(ctx context.Context, activityID string) error
@@ -267,9 +268,12 @@ func (s *Service) window(c challenge.Challenge) (scoring.Window, error) {
 // (Repository.DeleteReplacedScores), their WODs not locked: a change of one
 // that still sees them is only refused (Q10). A part targeted twice gives 400
 // validation_failed on scores.<i>.part_id, the second. Then, in this order:
-// the parts are read with their WODs FOR SHARE (Repository.Targets), so that
-// none is deleted nor changed until the transaction ends; judge gets them,
-// one per score in its order, nil for a part not found, and may refuse; each
+// judge gets the parts, one per score in its order, nil for a part not found,
+// and may refuse: first read unlocked (Repository.PeekTargets), so that a
+// refusal locks no WOD, then again with their WODs FOR SHARE
+// (Repository.Targets), so that none is deleted nor changed until the
+// transaction ends, judged as they are now (judge, called twice, has no side
+// effect); each
 // score is checked against its part (ValidateScore: 400 validation_failed on
 // scores.<i>.<field>); another part of one of their WODs that userID scored
 // on another activity gives 422 wod_already_entered (Q3: a WOD on a single
@@ -290,16 +294,18 @@ func (s *Service) RecordScores(ctx context.Context, activityID, userID string, s
 		}
 		ids[i] = e.PartID
 	}
+	peeked, err := s.repo.PeekTargets(ctx, ids)
+	if err != nil {
+		return fmt.Errorf("record scores: %w", err)
+	}
+	if err := judge(targetsOf(peeked, ids)); err != nil {
+		return err
+	}
 	found, err := s.repo.Targets(ctx, ids)
 	if err != nil {
 		return fmt.Errorf("record scores: %w", err)
 	}
-	targets := make([]*Target, len(scores))
-	for i, id := range ids {
-		if j := slices.IndexFunc(found, func(t Target) bool { return t.ID == id }); j >= 0 {
-			targets[i] = &found[j]
-		}
-	}
+	targets := targetsOf(found, ids)
 	if err := judge(targets); err != nil {
 		return err
 	}
@@ -334,6 +340,18 @@ func (s *Service) RecordScores(ctx context.Context, activityID, userID string, s
 		return fmt.Errorf("record scores: %w", err)
 	}
 	return nil
+}
+
+// targetsOf gives the part of found each of ids targets, in their order, nil
+// for one not found.
+func targetsOf(found []Target, ids []string) []*Target {
+	targets := make([]*Target, len(ids))
+	for index, id := range ids {
+		if at := slices.IndexFunc(found, func(target Target) bool { return target.ID == id }); at >= 0 {
+			targets[index] = &found[at]
+		}
+	}
+	return targets
 }
 
 // DeleteScores deletes every score of activity activityID, which is being
