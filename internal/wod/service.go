@@ -185,8 +185,8 @@ func (s *Service) List(ctx context.Context, actor auth.Actor, challengeID string
 	if err != nil {
 		return nil, err
 	}
-	// Not a CrossFit challenge: no WOD, even those of a challenge an admin
-	// took out of CrossFit (decision of 2026-12-01, SC-API-261).
+	// Not a CrossFit challenge: it has no WOD (decision of 2026-12-01,
+	// SC-API-261).
 	if c.ReferenceSport != scoring.CrossFitSport {
 		return nil, nil
 	}
