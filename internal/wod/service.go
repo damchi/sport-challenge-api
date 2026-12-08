@@ -21,7 +21,7 @@ type repository interface {
 	List(ctx context.Context, challengeID, before string) ([]WOD, error)
 	Sessions(ctx context.Context, challengeID string) ([]challenge.WODSession, error)
 	Delete(ctx context.Context, challengeID, id string, authorize func(ctx context.Context) error, decide func(day string, parts []StoredPart) error) error
-	Update(ctx context.Context, challengeID, id string, authorize func(ctx context.Context) error, decide func(day string, parts []StoredPart) (WOD, error)) (WOD, error)
+	Update(ctx context.Context, challengeID, id string, countingFrom *time.Time, authorize func(ctx context.Context) error, decide func(day string, parts []StoredPart) (WOD, error)) (WOD, error)
 	Targets(ctx context.Context, ids []string) ([]Target, error)
 	PeekTargets(ctx context.Context, ids []string) ([]Target, error)
 	EnteredElsewhere(ctx context.Context, userID, activityID string, wodIDs, partIDs []string) (bool, error)
@@ -140,7 +140,8 @@ func (s *Service) Update(ctx context.Context, actorID, challengeID, wodID string
 	if err != nil {
 		return WOD{}, fmt.Errorf("update wod: %w", err)
 	}
-	wod, err := s.repo.Update(ctx, found.ID, wodID, func(ctx context.Context) (err error) {
+	// Before its week locks, no author who left is ranked in it: nil.
+	wod, err := s.repo.Update(ctx, found.ID, wodID, nil, func(ctx context.Context) (err error) {
 		_, window, err = s.writable(ctx, s.challenges.LockWithMembership, actorID, challengeID)
 		return err
 	}, func(day string, parts []StoredPart) (WOD, error) {

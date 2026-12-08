@@ -2,6 +2,7 @@ package wod
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"reflect"
 	"testing"
@@ -113,7 +114,7 @@ func (vanishingRepository) Delete(context.Context, string, string, func(context.
 	return errWODNotFound
 }
 
-func (vanishingRepository) Update(context.Context, string, string, func(context.Context) error, func(string, []StoredPart) (WOD, error)) (WOD, error) {
+func (vanishingRepository) Update(context.Context, string, string, *time.Time, func(context.Context) error, func(string, []StoredPart) (WOD, error)) (WOD, error) {
 	return WOD{}, errWODNotFound
 }
 
@@ -139,5 +140,21 @@ func TestAdminChangeOfAVanishedWOD(t *testing.T) {
 				t.Errorf("Admin %s error = %v, want %q", tt.name, err, apperr.CodeWODNotFound)
 			}
 		})
+	}
+}
+
+// A WOD read on another day than the one Update locks is never judged on the
+// week of the first read: the change fails, nothing written.
+func TestAdminChangeOfAMovedWOD(t *testing.T) {
+	week := window(t, time.Date(2026, 5, 1, 0, 0, 0, 0, time.UTC))
+	crossFit := challenge.Challenge{ID: "c1", ReferenceSport: "crossfit", Timezone: "America/Toronto", StartsAt: week.Start, EndsAt: week.End}
+	stored := newWOD("c1", "creator", valid())
+	stored.ID = "w1"
+	repo := fakeRepository{day: "2026-03-11", wods: func() []WOD { return []WOD{stored} }}
+	svc := NewService(fakeChallenges{c: crossFit}, repo, clock.NewFake(week.Now))
+	_, _, err := svc.AdminUpdate(t.Context(), auth.Actor{ID: "admin", Admin: true}, "c1", "w1", valid())
+	var refusal *apperr.Error
+	if err == nil || errors.As(err, &refusal) {
+		t.Errorf("AdminUpdate() of a WOD moved since its read = %v, want an internal error, no refusal", err)
 	}
 }
