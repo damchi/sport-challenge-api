@@ -130,7 +130,7 @@ func (s *Service) Delete(ctx context.Context, actorID, challengeID, wodID string
 // wod_part_scored, 400 validation_failed for a new past day) under the same
 // locks as Delete, and one WOD per day (409 wod_day_taken). The rights and the draft are checked again once the week
 // lock is held, for the reason Create gives. Its week not locked, a part is
-// Editable unless scored.
+// Editable unless a score of it counts.
 func (s *Service) Update(ctx context.Context, actorID, challengeID, wodID string, draft Draft) (WOD, error) {
 	found, window, err := s.writable(ctx, s.challenges.WithMembership, actorID, challengeID)
 	if err != nil {
@@ -166,7 +166,7 @@ func (s *Service) Update(ctx context.Context, actorID, challengeID, wodID string
 		return WOD{}, fmt.Errorf("update wod: %w", err)
 	}
 	for i := range wod.Parts {
-		wod.Parts[i].Editable = !wod.Parts[i].Scored
+		wod.Parts[i].Editable = !wod.Parts[i].Counted
 	}
 	return wod, nil
 }
@@ -204,7 +204,7 @@ func (s *Service) List(ctx context.Context, actor auth.Actor, challengeID string
 	for i := range wods {
 		locked := weekLocked(w, wods[i].Day)
 		for j := range wods[i].Parts {
-			wods[i].Parts[j].Editable = !locked && !wods[i].Parts[j].Scored
+			wods[i].Parts[j].Editable = !locked && !wods[i].Parts[j].Counted
 		}
 	}
 	return wods, nil

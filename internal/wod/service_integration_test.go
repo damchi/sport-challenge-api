@@ -372,6 +372,54 @@ func TestUpdate(t *testing.T) {
 	}
 }
 
+// The scores of a participant who left before the lock of their week no
+// longer count (README §2.5): they lock nothing, go with a new type or a time
+// cap they do not fit, stay with a new unit (those that count: TestUpdate).
+func TestScoresThatNoLongerCount(t *testing.T) {
+	svc, pool, users, ids := setup(t, "crossfit", "crossfit")
+	wod := create(t, svc, users["creator"], ids[0], "2026-03-04")
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := pool.Exec(t.Context(), sql, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	score(t, pool, users["participant"], wod.Parts[0].ID)
+	exec(`INSERT INTO wod_scores (activity_id, user_id, wod_part_id, score_type, load_grams, rx)
+		SELECT activity_id, user_id, $2, 'load', 100000, true FROM wod_scores WHERE wod_part_id = $1`, wod.Parts[0].ID, wod.Parts[1].ID)
+	scores := func(part string) (count int) {
+		t.Helper()
+		if err := pool.QueryRow(t.Context(), "SELECT count(*) FROM wod_scores WHERE wod_part_id = $1", part).Scan(&count); err != nil {
+			t.Fatal(err)
+		}
+		return count
+	}
+	change := func(edit func(*Draft)) (WOD, error) {
+		draft := valid()
+		draft.Day = "2026-03-04"
+		edit(&draft)
+		return svc.Update(t.Context(), users["creator"], ids[0], wod.ID, draft)
+	}
+	exec("UPDATE participants SET status = 'abandoned', abandoned_at = '2026-03-03 13:00Z' WHERE user_id = $1", users["participant"])
+	if list, err := svc.List(t.Context(), auth.Actor{ID: users["creator"]}, ids[0]); err != nil || len(list) != 1 || !list[0].Parts[0].Editable || !list[0].Parts[1].Editable {
+		t.Errorf("List() = %+v, %v, want its parts editable", list, err)
+	}
+	got, err := change(func(draft *Draft) { draft.Parts[0].TimeCapSeconds, draft.Parts[1].LoadUnit = ptr(200), ptr("lbs") })
+	if err != nil || !got.Parts[0].Editable || scores(wod.Parts[0].ID) != 0 || scores(wod.Parts[1].ID) != 1 {
+		t.Errorf("Update(a lower cap, another unit) = %+v, %v, want the time over the cap deleted, the load kept", got, err)
+	}
+	exec("INSERT INTO wod_scores (activity_id, user_id, wod_part_id, score_type, reps, rx) SELECT activity_id, user_id, $1, 'time', 40, true FROM wod_scores", wod.Parts[0].ID)
+	if _, err := change(func(draft *Draft) {
+		draft.Day, draft.Parts[0].TimeCapSeconds, draft.Parts[1].ScoreType, draft.Parts[1].LoadUnit = "2026-03-05", nil, "reps", nil
+	}); err != nil || scores(wod.Parts[0].ID) != 0 || scores(wod.Parts[1].ID) != 0 {
+		t.Errorf("Update(moved, no cap, another type) = %v, want the reps at the cap and the load deleted", err)
+	}
+	score(t, pool, users["participant"], wod.Parts[0].ID)
+	if err := svc.Delete(t.Context(), users["creator"], ids[0], wod.ID); err != nil || scores(wod.Parts[0].ID) != 0 {
+		t.Errorf("Delete() = %v, want the WOD deleted with its score", err)
+	}
+}
+
 // A score written while the change runs: as in TestDeleteRace, it is seen.
 func TestUpdateRace(t *testing.T) {
 	svc, pool, users, ids := setup(t, "crossfit", "crossfit")
@@ -562,7 +610,7 @@ func TestAdminUpdate(t *testing.T) {
 		}
 	}
 	stored, err := svc.stored(t.Context(), ids[0], scored.ID)
-	if err != nil || stored.Day != "2026-03-05" || *stored.Parts[0].TimeCapSeconds != 300 || *stored.Parts[1].LoadUnit != "lbs" || !stored.Parts[0].Scored {
+	if err != nil || stored.Day != "2026-03-05" || *stored.Parts[0].TimeCapSeconds != 300 || *stored.Parts[1].LoadUnit != "lbs" || !stored.Parts[0].Counted {
 		t.Errorf("stored %+v, %v, want the change accepted, its score kept", stored, err)
 	}
 }

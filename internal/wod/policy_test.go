@@ -62,7 +62,14 @@ func TestWriteRefusal(t *testing.T) {
 // stored on storedDay, of week 1 of window(), which locks at lock1.
 func stored(scored bool) []StoredPart {
 	ps := valid().Parts
-	return []StoredPart{{PartDraft: ps[0], Scored: scored}, {PartDraft: ps[1]}}
+	return []StoredPart{{PartDraft: ps[0], Scored: scored, Counted: scored}, {PartDraft: ps[1]}}
+}
+
+// notCounted is stored with a score that no longer counts (README §2.5).
+func notCounted() []StoredPart {
+	parts := stored(false)
+	parts[0].Scored = true
+	return parts
 }
 
 const storedDay = "2026-03-04"
@@ -85,6 +92,9 @@ func TestDeleteRefusal(t *testing.T) {
 				t.Errorf("DeleteRefusal() = %q, want %q", got, tt.want)
 			}
 		})
+	}
+	if err := DeleteRefusal(window(t, lock1.Add(-time.Second)), storedDay, notCounted()); err != nil {
+		t.Errorf("scores that no longer count: DeleteRefusal() = %v, want nil", err)
 	}
 }
 
@@ -131,6 +141,21 @@ func TestChangeRefusal(t *testing.T) {
 				t.Errorf("ChangeRefusal() = %q, want %q", got, tt.want)
 			}
 		})
+	}
+	// Scores that no longer count lock nothing (README §2.5).
+	for name, change := range map[string]func(*Draft){
+		"moved":          func(draft *Draft) { draft.Day = "2026-03-10" },
+		"a part added":   func(draft *Draft) { draft.Parts = append(draft.Parts, draft.Parts[1]) },
+		"a part removed": func(draft *Draft) { draft.Parts = draft.Parts[1:] },
+		"another type":   func(draft *Draft) { draft.Parts[0].ScoreType, draft.Parts[0].TimeCapSeconds = scoring.ScoreReps, nil },
+		"a lower cap":    func(draft *Draft) { draft.Parts[0].TimeCapSeconds = ptr(60) },
+	} {
+		draft := valid()
+		draft.Day = storedDay
+		change(&draft)
+		if err := ChangeRefusal(window(t, lock1.Add(-time.Second)), storedDay, notCounted(), draft); err != nil {
+			t.Errorf("scores that no longer count, %s: ChangeRefusal() = %v, want nil", name, err)
+		}
 	}
 	// Moved from an open week into a locked one, even if not validated.
 	d := valid()

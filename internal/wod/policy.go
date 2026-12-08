@@ -78,29 +78,39 @@ func visibleBefore(w scoring.Window) string {
 	return next.In(w.Location).Format(time.DateOnly)
 }
 
-// StoredPart is a part of a WOD as stored, in its order, and whether it
-// has a score now: a part whose scores all disappeared has none (Q10). Of a
-// part for time, LongestSeconds is its longest time, nil without one, and
-// Stopped tells whether a score is the reps done at the cap.
+// StoredPart is a part of a WOD as stored, in its order, whether it has a
+// score now (a part whose scores all disappeared has none, Q10) and whether
+// one of them counts. A score counts when its author is ranked in the week of
+// the WOD (README §2.5); the rules of its creators judge it before that week
+// locks only, when nobody has left since: Counted is then whether an active
+// participant scored it. Of a part for time, LongestSeconds is its longest
+// time, nil without one, and Stopped tells whether a score is the reps done at
+// the cap. Repository.Delete reads Counted only.
 type StoredPart struct {
 	PartDraft
 	Scored         bool
+	Counted        bool
 	LongestSeconds *int
 	Stopped        bool
 }
 
 // DeleteRefusal is the rule to delete a WOD stored on day with parts, in
 // the challenge of window w at w.Now: never once its week is locked, with or
-// without a score (422 week_locked); before, not once a part is scored (422
-// wod_scored, Q9).
+// without a score (422 week_locked); before, not once a score of a part
+// counts (422 wod_scored, Q9).
 func DeleteRefusal(w scoring.Window, day string, parts []StoredPart) error {
 	if weekLocked(w, day) {
 		return apperr.New(apperr.CodeWeekLocked, nil)
 	}
-	if scored(parts) {
+	if counted(parts) {
 		return apperr.New(apperr.CodeWODScored, nil)
 	}
 	return nil
+}
+
+// counted reports whether a score of one of parts counts.
+func counted(parts []StoredPart) bool {
+	return slices.ContainsFunc(parts, func(part StoredPart) bool { return part.Counted })
 }
 
 func scored(parts []StoredPart) bool {
@@ -111,17 +121,16 @@ func scored(parts []StoredPart) bool {
 // draft, already validated (Validate), its parts matched by position, in
 // the challenge of window w at w.Now. Once its week is locked, nothing
 // changes any more, with or without a score, and no WOD moves into a locked
-// week (422 week_locked). Before,
-// once a part is scored, the day and the number of parts stay (422
-// wod_scored), and a scored part changes its description only (422
-// wod_part_scored); a part without a score changes freely, the title and
+// week (422 week_locked). Before, once a score of a part counts, the day and
+// the number of parts stay (422 wod_scored), and such a part changes its
+// description only (422 wod_part_scored); others change freely, the title and
 // the descriptions always (Q9, Q10). It moves to today or a later day only
 // (400 validation_failed on day), but may keep a past one.
 func ChangeRefusal(w scoring.Window, day string, parts []StoredPart, draft Draft) error {
 	if weekLocked(w, day) || weekLocked(w, draft.Day) {
 		return apperr.New(apperr.CodeWeekLocked, nil)
 	}
-	if !scored(parts) {
+	if !counted(parts) {
 		if draft.Day != day && pastDay(w, draft.Day) {
 			return apperr.InvalidFields(nil, "day")
 		}
@@ -132,7 +141,7 @@ func ChangeRefusal(w scoring.Window, day string, parts []StoredPart, draft Draft
 	}
 	for i, p := range parts {
 		d := draft.Parts[i]
-		if p.Scored && (d.ScoreType != p.ScoreType || !samePtr(d.TimeCapSeconds, p.TimeCapSeconds) || !samePtr(d.LoadUnit, p.LoadUnit)) {
+		if p.Counted && (d.ScoreType != p.ScoreType || !samePtr(d.TimeCapSeconds, p.TimeCapSeconds) || !samePtr(d.LoadUnit, p.LoadUnit)) {
 			return apperr.New(apperr.CodeWODPartScored, nil)
 		}
 	}
