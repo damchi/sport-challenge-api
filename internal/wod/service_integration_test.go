@@ -665,8 +665,9 @@ func TestAdminUpdate(t *testing.T) {
 // TestAdminFirstDayJudgesSessionsThatCount: a first day moved to Tuesday
 // 2026-03-03 is refused while it separates the WOD of Wednesday 2026-03-04
 // from a session of Monday 2026-03-02 that counts, its author active or gone
-// at the lock of week 1, then accepted once they left before it. The session moved to week 2 while
-// the challenge was deleted, then restored, never blocks it (SC-API-463).
+// at the lock of week 1 (7 am EDT on 2026-03-09), then accepted once they left
+// before it. A session moved to week 2 while the challenge was deleted never
+// blocks it.
 func TestAdminFirstDayJudgesSessionsThatCount(t *testing.T) {
 	svc, pool, users, ids := setup(t, "crossfit", "crossfit")
 	exec := func(sql string, args ...any) {
@@ -683,7 +684,6 @@ func TestAdminFirstDayJudgesSessionsThatCount(t *testing.T) {
 	exec("UPDATE challenges SET deleted_at = '2026-03-03 12:00Z' WHERE id = $1", ids[0])
 	exec("UPDATE activities SET started_at = '2026-03-10 17:00Z' WHERE user_id = $1", users["creator"])
 	exec("UPDATE challenges SET deleted_at = NULL WHERE id = $1", ids[0])
-
 	gdb := svc.repo.(*Repository).db
 	challenges := challenge.NewService(challenge.NewRepository(gdb), nil, sport.NewService(sport.NewRepository(gdb)), nil, svc.clock).WithWODs(svc)
 	admin := auth.Actor{ID: users["outsider"], Admin: true}
@@ -691,7 +691,6 @@ func TestAdminFirstDayJudgesSessionsThatCount(t *testing.T) {
 	if _, err := challenges.AdminUpdate(t.Context(), admin, ids[0], challenge.SettingsChanges{StartDate: &tuesday}); code(err) != apperr.CodeWODSessionSeparated {
 		t.Fatalf("AdminUpdate(Tuesday) = %v, want %s", err, apperr.CodeWODSessionSeparated)
 	}
-	// Week 1 locks at 7 am EDT on Monday 2026-03-09.
 	exec("UPDATE participants SET status = 'abandoned', abandoned_at = '2026-03-09 11:00Z' WHERE user_id = $1", users["participant"])
 	if _, err := challenges.AdminUpdate(t.Context(), admin, ids[0], challenge.SettingsChanges{StartDate: &tuesday}); code(err) != apperr.CodeWODSessionSeparated {
 		t.Fatalf("AdminUpdate(Tuesday), the author gone at the lock = %v, want %s", err, apperr.CodeWODSessionSeparated)

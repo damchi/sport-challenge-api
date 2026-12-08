@@ -2010,8 +2010,8 @@ paths:
         duration or first day that would leave a WOD outside a CrossFit
         challenge answers 422 `wod_outside_challenge`, `dry_run` included: the
         admin deletes or moves the WOD first. A new first day after which a
-        session that carries a score of a WOD is no longer in the week of
-        that WOD, or is outside the challenge, answers 422
+        session that counts (README §2.12) is no longer in the week of its WOD
+        WOD, or is outside the challenge, answers 422
         `wod_session_separated`, `dry_run` included. The body is
         optional in the contract: without one, the missing `reason` answers
         400 `validation_failed` to an admin, 404 `not_found` to anyone else.
@@ -2054,8 +2054,8 @@ paths:
           description: |
             The change would make a challenge without any creator upcoming or
             ongoing (`no_creator`), leave a WOD outside a CrossFit challenge
-            (`wod_outside_challenge`), or take a session out of the week
-            of a WOD it scores (`wod_session_separated`).
+            (`wod_outside_challenge`), or take a session that counts out of
+            the week of a WOD it scores (`wod_session_separated`).
           content:
             application/json:
               schema:

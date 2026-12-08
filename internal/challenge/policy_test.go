@@ -871,10 +871,8 @@ func TestAdminNoCreatorRefusal(t *testing.T) {
 }
 
 // A scored WOD and its sessions stay in one week of the challenge, here of
-// Thursday to Wednesday in Toronto (README §2.12). Only a session that counts
-// is judged: in the week of its WOD before the change, its author ranked in
-// the week of that WOD before or after it, active or gone at its lock or later
-// (SC-API-463).
+// Thursday to Wednesday in Toronto (README §2.12), only a session that counts
+// judged (SC-API-463, SC-API-470).
 func TestAdminSessionsRefusal(t *testing.T) {
 	toronto, err := time.LoadLocation("America/Toronto")
 	if err != nil {
@@ -890,9 +888,7 @@ func TestAdminSessionsRefusal(t *testing.T) {
 		return scoring.Window{Start: start, End: scoring.StartOfDay(day.Year(), day.Month(), day.Day()+63, toronto), Location: toronto}
 	}
 	next := scoring.Window{Start: scoring.StartOfDay(2026, 2, 5, toronto), End: scoring.StartOfDay(2026, 4, 2, toronto), Location: toronto}
-	// Week 2 of the window from Wednesday 2026-02-04 locks at 7 am on
-	// Wednesday 2026-02-18, 12:00Z, a day before that of next. Week 1 of the
-	// window from Friday 2026-02-06 locks at 12:00Z on 2026-02-13, a day after.
+	// Locks: week 2 from 2026-02-04 at 2026-02-18T12:00Z, week 1 from 2026-02-06 at 2026-02-13T12:00Z.
 	leftAt := func(at string) *time.Time {
 		instant, err := time.Parse(time.RFC3339, at)
 		if err != nil {
