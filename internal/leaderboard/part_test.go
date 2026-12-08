@@ -67,7 +67,7 @@ func TestPartPage(t *testing.T) {
 	// Pages: the podium holds the ties at rank 3, then the lines after it.
 	first, err := svc.PartPage(t.Context(), auth.Actor{ID: "a"}, "c1", "w1", "p1", PageRequest{Division: scoring.RankingScratch, Limit: 1})
 	if err != nil || len(first.Categories) != 1 || partLines(first.Categories[0].Podium) != "d:1:25:100 b:2:18:200 c:3:15:250" ||
-		partLines(first.Categories[0].Entries) != "a:4:12:300" || first.Categories[0].Next == nil {
+		partLines(first.Categories[0].Entries) != "a:4:12:300" || first.Categories[0].Next == nil || first.Categories[0].Next.Part != "p1" {
 		t.Fatalf("first page %+v, %v", first, err)
 	}
 	next, err := svc.PartPage(t.Context(), auth.Actor{ID: "a"}, "c1", "w1", "p1", PageRequest{Division: scoring.RankingScratch, Limit: 1, After: first.Categories[0].Next})
@@ -122,7 +122,9 @@ func TestPartPageRefusals(t *testing.T) {
 	actor := auth.Actor{ID: "a"}
 	notCrossFit := NewService(&fakeChallenges{c: twoWeeks(t)}, pseudos, &fakeRepo{}, clock.NewFake(now), 24*time.Hour)
 	invisible := NewService(&fakeChallenges{err: apperr.New(apperr.CodeChallengeNotFound, nil)}, pseudos, &fakeRepo{}, clock.NewFake(now), 24*time.Hour)
-	men := &Position{Category: CategoryWOD, Division: scoring.DivisionMen, Offset: 1, Version: "x"}
+	men := &Position{Category: CategoryWOD, Division: scoring.DivisionMen, Part: "p1", Offset: 1, Version: "x"}
+	wodRanking := &Position{Category: CategoryWOD, Division: scoring.DivisionMen, Offset: 1, Version: "x"}
+	otherPart := &Position{Category: CategoryWOD, Division: scoring.DivisionMen, Part: "p2", Offset: 1, Version: "x"}
 	for _, tt := range []struct {
 		name, wodID, partID, fields string
 		svc                         *Service
@@ -137,7 +139,9 @@ func TestPartPageRefusals(t *testing.T) {
 		{"an unknown division", "w1", "p1", "division", svc, PageRequest{Division: "kids"}, apperr.CodeValidationFailed},
 		{"a negative limit", "w1", "p1", "limit", svc, PageRequest{Limit: -1}, apperr.CodeValidationFailed},
 		{"a cursor of another division", "w1", "p1", "cursor", svc, PageRequest{Division: scoring.DivisionWomen, Limit: 1, After: men}, apperr.CodeValidationFailed},
-		{"a cursor of a week", "w1", "p1", "cursor", svc, PageRequest{Division: scoring.DivisionMen, Limit: 1, After: &Position{Category: CategoryWOD, Division: scoring.DivisionMen, Week: 1, Offset: 1, Version: "x"}}, apperr.CodeValidationFailed},
+		{"a cursor of a week", "w1", "p1", "cursor", svc, PageRequest{Division: scoring.DivisionMen, Limit: 1, After: &Position{Category: CategoryWOD, Division: scoring.DivisionMen, Part: "p1", Week: 1, Offset: 1, Version: "x"}}, apperr.CodeValidationFailed},
+		{"a cursor of the WOD ranking", "w1", "p1", "cursor", svc, PageRequest{Division: scoring.DivisionMen, Limit: 1, After: wodRanking}, apperr.CodeValidationFailed},
+		{"a cursor of another part", "w1", "p1", "cursor", svc, PageRequest{Division: scoring.DivisionMen, Limit: 1, After: otherPart}, apperr.CodeValidationFailed},
 	} {
 		for _, member := range []bool{false, true} {
 			tt.svc.challenges.(*fakeChallenges).c.ReadsActivities = member
@@ -178,7 +182,7 @@ func TestFrozenPartPage(t *testing.T) {
 		CategoryWOD: json.RawMessage(`{"rankings":[` +
 			ranking(scoring.DivisionMen, line("m", 1, 25), line("none", 0, 0)) + `,` +
 			ranking(scoring.DivisionWomen, line("gone", 1, 25), line("w", 2, 18), line("v", 2, 18), line("u", 4, 12)) + `,` +
-			ranking(scoring.RankingScratch, line("gone", 1, 25), line("w", 2, 18), line("v", 2, 18), line("u", 4, 12), line("m", 5, 10), line("none", 0, 0)) + `]}`),
+			ranking(scoring.RankingScratch, line("gone", 1, 25), line("w", 2, 18), line("v", 2, 18), line("u", 4, 12), line("m", 5, 10), line("t", 6, 8), line("none", 0, 0)) + `]}`),
 	}}
 	challenges := &fakeChallenges{c: c}
 	svc := NewService(challenges, pseudos, repo, clock.NewFake(c.EndsAt.AddDate(0, 1, 0)), time.Hour)
@@ -187,7 +191,7 @@ func TestFrozenPartPage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"men m:1:25:110", "women v:1:18:120 w:1:18:120 u:3:12:140", "scratch v:1:18:120 w:1:18:120 u:3:12:140 m:4:10:150"}
+	want := []string{"men m:1:25:110", "women v:1:18:120 w:1:18:120 u:3:12:140", "scratch v:1:18:120 w:1:18:120 u:3:12:140 m:4:10:150 t:5:8:160"}
 	if len(got.Categories) != len(want) || !got.ComputedAt.Equal(frozenAt) || repo.calls != 0 {
 		t.Fatalf("%d rankings at %v, %d activity reads; want %d at %v, none", len(got.Categories), got.ComputedAt, repo.calls, len(want), frozenAt)
 	}
@@ -203,10 +207,16 @@ func TestFrozenPartPage(t *testing.T) {
 		t.Errorf("w's line in the women's = %+v, want first", me)
 	}
 
-	// Pages cut it as the computed one: the podium holds the ties, then m alone.
+	// Pages cut it as the computed one: the podium holds the ties, then m,
+	// and a cursor of the part to t.
 	first, err := svc.PartPage(t.Context(), auth.Actor{ID: "w"}, "c1", "w1", "p1", PageRequest{Division: scoring.RankingScratch, Limit: 1})
-	if err != nil || partLines(first.Categories[0].Podium) != "v:1:18:120 w:1:18:120 u:3:12:140" || partLines(first.Categories[0].Entries) != "m:4:10:150" || first.Categories[0].Next != nil {
-		t.Errorf("first frozen page %+v, %v; want the podium then m, last", first, err)
+	if err != nil || partLines(first.Categories[0].Podium) != "v:1:18:120 w:1:18:120 u:3:12:140" || partLines(first.Categories[0].Entries) != "m:4:10:150" ||
+		first.Categories[0].Next == nil || first.Categories[0].Next.Part != "p1" {
+		t.Fatalf("first frozen page %+v, %v; want the podium, then m and a cursor of p1", first, err)
+	}
+	next, err := svc.PartPage(t.Context(), auth.Actor{ID: "w"}, "c1", "w1", "p1", PageRequest{Division: scoring.RankingScratch, Limit: 1, After: first.Categories[0].Next})
+	if err != nil || partLines(next.Categories[0].Entries) != "t:5:8:160" || next.Categories[0].Next != nil {
+		t.Errorf("next frozen page %+v, %v; want t, last", next, err)
 	}
 
 	// The other part, in week 2, from the same detail.
@@ -218,7 +228,7 @@ func TestFrozenPartPage(t *testing.T) {
 	// A reader who is not a member: the ranks and the points alone.
 	challenges.c.ReadsActivities = false
 	hidden, err := svc.PartPage(t.Context(), auth.Actor{ID: "x"}, "c1", "w1", "p1", PageRequest{Division: scoring.RankingScratch})
-	if err != nil || partLines(hidden.Categories[0].Entries) != "v:1:18:- w:1:18:- u:3:12:- m:4:10:-" {
+	if err != nil || partLines(hidden.Categories[0].Entries) != "v:1:18:- w:1:18:- u:3:12:- m:4:10:- t:5:8:-" {
 		t.Errorf("non member: %+v, %v; want no score", hidden, err)
 	}
 

@@ -23,8 +23,9 @@ const podiumRanks = 3
 // categories when none is asked for, and alone with CategoryOverall. A
 // category not in the challenge (the overall ranking of a CrossFit challenge
 // too), a division or a week outside the WOD category, or a cursor of another
-// category, division or week, answers 400 validation_failed; a cursor given
-// in a ranking that has changed since answers 400 cursor_invalid.
+// category, division or week, or of a part of a WOD (PartPage), answers 400
+// validation_failed; a cursor given in a ranking that has changed since
+// answers 400 cursor_invalid.
 func (s *Service) Page(ctx context.Context, actor auth.Actor, id string, req PageRequest) (Page, error) {
 	// The contract bounds the limit; the page never relies on it alone.
 	if req.Limit < 0 {
@@ -66,7 +67,7 @@ func (s *Service) Page(ctx context.Context, actor auth.Actor, id string, req Pag
 			return Page{}, apperr.InvalidFields(nil, "division")
 		}
 	}
-	if req.After != nil && (req.After.Category != req.Category || req.After.Division != req.Division || req.After.Week != req.Week) {
+	if req.After != nil && (req.After.Category != req.Category || req.After.Division != req.Division || req.After.Part != "" || req.After.Week != req.Week) {
 		return Page{}, apperr.InvalidFields(nil, "cursor")
 	}
 	page := Page{ComputedAt: board.ComputedAt, Week: week, Categories: make([]CategoryPage, len(categories))}

@@ -27,7 +27,8 @@ import (
 // ranked in giving three empty rankings, as live. A challenge without a WOD
 // category, a part not in that WOD of the challenge, or in a week not
 // started, answers 404 not_found; an unknown division, a negative limit or
-// a cursor of another division, 400 validation_failed.
+// a cursor of another division or ranking (that of the WOD, another part),
+// 400 validation_failed. The cursors given carry the part.
 func (s *Service) PartPage(ctx context.Context, actor auth.Actor, id, wodID, partID string, req PageRequest) (Page, error) {
 	divisions := []string{scoring.DivisionMen, scoring.DivisionWomen, scoring.RankingScratch}
 	if req.Division != "" {
@@ -39,7 +40,7 @@ func (s *Service) PartPage(ctx context.Context, actor auth.Actor, id, wodID, par
 	if req.Limit < 0 {
 		return Page{}, apperr.InvalidFields(nil, "limit")
 	}
-	if req.After != nil && (req.After.Category != CategoryWOD || req.After.Division != req.Division || req.After.Week != 0) {
+	if req.After != nil && (req.After.Category != CategoryWOD || req.After.Division != req.Division || req.After.Part != partID || req.After.Week != 0) {
 		return Page{}, apperr.InvalidFields(nil, "cursor")
 	}
 	c, err := s.challenges.Challenge(ctx, actor, id)
@@ -88,6 +89,9 @@ func (s *Service) PartPage(ctx context.Context, actor auth.Actor, id, wodID, par
 				if page.Categories[i], err = paginate(byDivision[d], actor.ID, req.Limit, req.After); err != nil {
 					return Page{}, err
 				}
+				if next := page.Categories[i].Next; next != nil {
+					next.Part = partID
+				}
 				// Every week is locked: no score can be entered any more.
 				page.Categories[i].Unscored = []Named{}
 			}
@@ -116,6 +120,9 @@ func (s *Service) PartPage(ctx context.Context, actor auth.Actor, id, wodID, par
 		}
 		if page.Categories[i], err = paginate(cat, actor.ID, req.Limit, req.After); err != nil {
 			return Page{}, err
+		}
+		if next := page.Categories[i].Next; next != nil {
+			next.Part = partID
 		}
 		page.Categories[i].Unscored = byName(unscored[d], live.names)
 	}

@@ -833,7 +833,7 @@ func TestGetWodPartLeaderboard(t *testing.T) {
 		{"limit 0", base + "?limit=0", http.StatusBadRequest, "validation_failed"},
 		{"limit 101", base + "?limit=101", http.StatusBadRequest, "validation_failed"},
 		{"cursor without division", base + "?limit=1&cursor=" + cursor, http.StatusBadRequest, "validation_failed"},
-		{"cursor of another ranking", scratch + "&cursor=" + cursor, http.StatusBadRequest, "cursor_invalid"},
+		{"cursor of the WOD ranking", scratch + "&cursor=" + cursor, http.StatusBadRequest, "validation_failed"},
 		{"WOD id not a UUID", strings.Replace(base, wodID, "nope", 1), http.StatusBadRequest, "validation_failed"},
 		{"part id not a UUID", strings.Replace(base, partID, "nope", 1), http.StatusBadRequest, "validation_failed"},
 		{"part of another WOD", strings.Replace(base, partID, otherPartID, 1), http.StatusNotFound, "not_found"},
