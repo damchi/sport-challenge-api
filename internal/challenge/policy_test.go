@@ -920,7 +920,7 @@ func TestAdminSessionsRefusal(t *testing.T) {
 		{name: "gone after the lock of the week of the wod", first: "2026-02-04", day: "2026-02-12", startedAt: "2026-02-12T04:59:59Z", inactive: true, leftAt: leftAt("2026-02-18T13:00:00Z"), refused: true},
 		{name: "gone before the locks of the week of the wod before and after the change", first: "2026-02-06", day: "2026-02-06", startedAt: "2026-02-12T05:00:00Z", inactive: true, leftAt: leftAt("2026-02-12T11:59:59Z")},
 		{name: "gone at the lock of the week of the wod after the change, before the one before", first: "2026-02-06", day: "2026-02-06", startedAt: "2026-02-12T05:00:00Z", inactive: true, leftAt: leftAt("2026-02-12T12:00:00Z"), refused: true},
-		{name: "no longer a participant", first: "2026-02-04", day: "2026-02-12", startedAt: "2026-02-12T04:59:59Z", inactive: true},
+		{name: "no participant row", first: "2026-02-04", day: "2026-02-12", startedAt: "2026-02-12T04:59:59Z", inactive: true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			startedAt, err := time.Parse(time.RFC3339, tt.startedAt)
