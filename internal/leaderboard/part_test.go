@@ -357,3 +357,57 @@ func frozenPartRepo(tb testing.TB, challenge Challenge, live *fakeRepo) *fakeRep
 		CategoryWOD:        json.RawMessage(`{"rankings":[` + strings.Join(frozen, ",") + `]}`),
 	}}
 }
+
+// TestByName: the participants without a score are sorted by display name,
+// the pseudo, else the first and last names, case and accents ignored, then
+// by ID for a stable order (README §2.3, SC-API-463).
+func TestByName(t *testing.T) {
+	text := func(value string) *string { return &value }
+	tests := []struct {
+		name  string
+		names map[string]Name
+		want  []string
+	}{
+		{
+			name:  "accent first, same name without accent, by ID",
+			names: map[string]Name{"u1": {Pseudo: text("Zed")}, "u2": {Pseudo: text("elodie")}, "u3": {Pseudo: text("Élodie")}},
+			want:  []string{"u2", "u3", "u1"},
+		},
+		{
+			name:  "same name, accent on the lower ID",
+			names: map[string]Name{"u1": {Pseudo: text("Élodie")}, "u2": {Pseudo: text("elodie")}, "u3": {Pseudo: text("Zed")}},
+			want:  []string{"u1", "u2", "u3"},
+		},
+		{
+			name:  "accent in the middle",
+			names: map[string]Name{"u1": {Pseudo: text("Lez")}, "u2": {Pseudo: text("Léa")}, "u3": {Pseudo: text("Leb")}},
+			want:  []string{"u2", "u3", "u1"},
+		},
+		{
+			name:  "upper case accented letters",
+			names: map[string]Name{"u1": {FirstName: text("ÉRIC"), LastName: text("Zola")}, "u2": {FirstName: text("Emma"), LastName: text("Roy")}, "u3": {FirstName: text("Ève")}},
+			want:  []string{"u2", "u1", "u3"},
+		},
+		{
+			name:  "the pseudo before the first and last names",
+			names: map[string]Name{"u1": {Pseudo: text("Ábel"), FirstName: text("Zoé")}, "u2": {FirstName: text("Bruno"), LastName: text("Àlvarez")}, "u3": {Pseudo: text("aaron"), LastName: text("Zz")}},
+			want:  []string{"u3", "u1", "u2"},
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			userIDs := make([]string, 0, len(test.names))
+			for userID := range test.names {
+				userIDs = append(userIDs, userID)
+			}
+			named := byName(userIDs, test.names)
+			got := make([]string, len(named))
+			for index, participant := range named {
+				got[index] = participant.UserID
+			}
+			if !reflect.DeepEqual(got, test.want) {
+				t.Errorf("byName: %v, want %v", got, test.want)
+			}
+		})
+	}
+}

@@ -6,6 +6,9 @@ import (
 	"math"
 	"slices"
 	"strings"
+	"unicode"
+
+	"golang.org/x/text/unicode/norm"
 
 	"github.com/damchi/sport-challenge-api/internal/platform/apperr"
 	"github.com/damchi/sport-challenge-api/internal/platform/auth"
@@ -121,7 +124,7 @@ func (s *Service) PartPage(ctx context.Context, actor auth.Actor, id, wodID, par
 
 // byName gives each participant of userIDs with their name, sorted by
 // display name, the pseudo, else the first and last names (README §2.3),
-// case ignored, then by ID for a stable order.
+// case and accents ignored, then by ID for a stable order.
 func byName(userIDs []string, names map[string]Name) []Named {
 	out := make([]Named, len(userIDs))
 	for index, userID := range userIDs {
@@ -133,11 +136,11 @@ func byName(userIDs []string, names map[string]Name) []Named {
 	return out
 }
 
-// sortKey is the display name of n, in lower case: the pseudo, else the
-// first and last names.
+// sortKey is the display name of n, in lower case and without accents: the
+// pseudo, else the first and last names.
 func (n Name) sortKey() string {
 	if n.Pseudo != nil && *n.Pseudo != "" {
-		return strings.ToLower(*n.Pseudo)
+		return folded(*n.Pseudo)
 	}
 	var parts []string
 	for _, part := range []*string{n.FirstName, n.LastName} {
@@ -145,7 +148,18 @@ func (n Name) sortKey() string {
 			parts = append(parts, *part)
 		}
 	}
-	return strings.ToLower(strings.Join(parts, " "))
+	return folded(strings.Join(parts, " "))
+}
+
+// folded gives name in lower case, its accents removed: decomposed (NFD),
+// then without its combining marks, so that « Élodie » sorts as « elodie ».
+func folded(name string) string {
+	return strings.ToLower(strings.Map(func(letter rune) rune {
+		if unicode.Is(unicode.Mn, letter) {
+			return -1
+		}
+		return letter
+	}, norm.NFD.String(name)))
 }
 
 // entered gives score as it was entered in a part with settings p: a 0 is a
