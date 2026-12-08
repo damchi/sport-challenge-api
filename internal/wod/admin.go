@@ -70,9 +70,10 @@ func (s *Service) AdminDelete(ctx context.Context, actor auth.Actor, challengeID
 
 // AdminUpdate replaces WOD wodID of challenge challengeID with draft as actor,
 // an admin, at any time (README §2.12, Q11), with the checks of AdminCreate and
-// AdminChangeRefusal. It runs in the transaction of admin.Corrections, as
-// AdminDelete does, and gives the fields changed, former and new, for the
-// journal: none for a change without effect.
+// AdminChangeRefusal; moved to another week, the WOD loses the scores that do
+// not count in its former one (README §2.12). It runs in the transaction of
+// admin.Corrections, as AdminDelete does, and gives the fields changed, former
+// and new, for the journal: none for a change without effect.
 func (s *Service) AdminUpdate(ctx context.Context, actor auth.Actor, challengeID, wodID string, draft Draft) (former, updated map[string]any, err error) {
 	crossFit, err := s.adminChallenge(ctx, actor, challengeID)
 	if err != nil {
@@ -93,14 +94,15 @@ func (s *Service) AdminUpdate(ctx context.Context, actor auth.Actor, challengeID
 	// The day read is the one Update reads: admin.Corrections holds the week
 	// lock exclusively, so no other change of the WOD runs; read out of it,
 	// countsFrom would judge another week: an internal error, never expected.
-	changed, err := s.repo.Update(ctx, crossFit.ID, wodID, countsFrom(window, stored.Day), func(context.Context) error { return nil }, func(day string, parts []StoredPart) (WOD, error) {
+	changed, err := s.repo.Update(ctx, crossFit.ID, wodID, countsFrom(window, stored.Day), func(context.Context) error { return nil }, func(day string, parts []StoredPart) (WOD, bool, error) {
 		if day != stored.Day {
-			return WOD{}, fmt.Errorf("wod moved from %s to %s since its read", stored.Day, day)
+			return WOD{}, false, fmt.Errorf("wod moved from %s to %s since its read", stored.Day, day)
 		}
 		if err := AdminChangeRefusal(window, day, parts, checked); err != nil {
-			return WOD{}, err
+			return WOD{}, false, err
 		}
-		return newWOD(crossFit.ID, "", checked), nil // its creator is not written
+		// its creator is not written
+		return newWOD(crossFit.ID, "", checked), weekOf(window, checked.Day) != weekOf(window, day), nil
 	})
 	switch {
 	case errors.Is(err, errWODNotFound):
