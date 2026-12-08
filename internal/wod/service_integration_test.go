@@ -349,6 +349,7 @@ func TestUpdate(t *testing.T) {
 		{"moved to yesterday", "creator", free.ID, draft(free, "2026-03-02", same), apperr.CodeValidationFailed},
 		{"a part of a wod of another challenge", "creator", free.ID, draft(free, "2026-03-04", func(changed *Draft) { changed.Parts[1].ID = other.Parts[1].ID }), apperr.CodeValidationFailed},
 		{"a scored wod moved", "creator", scored.ID, draft(scored, "2026-03-06", same), apperr.CodeWODScored},
+		{"a scored wod moved to another week", "creator", scored.ID, draft(scored, "2026-03-11", same), apperr.CodeWODScored},
 		{"a part added to a scored wod", "creator", scored.ID, draft(scored, "2026-03-05", func(changed *Draft) { changed.Parts = append(changed.Parts, valid().Parts[1]) }), apperr.CodeWODScored},
 		{"a part removed from a scored wod", "creator", scored.ID, draft(scored, "2026-03-05", func(changed *Draft) { changed.Parts = changed.Parts[:1] }), apperr.CodeWODScored},
 		{"a scored part capped otherwise", "creator", scored.ID, draft(scored, "2026-03-05", func(changed *Draft) { changed.Parts[0].TimeCapSeconds = nil }), apperr.CodeWODPartScored},
