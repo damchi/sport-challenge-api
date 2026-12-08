@@ -851,8 +851,8 @@ func TestGetWodPartLeaderboard(t *testing.T) {
 
 // TestGetWodPartLeaderboardUnscored: each ranking of a part gives its
 // participants without a score, to every reader, whole whatever the limit, by
-// display name, case ignored (README §2.3); nobody once the week is locked;
-// never in the leaderboard of the challenge.
+// display name, case and accents ignored (README §2.3); nobody once the week
+// is locked; never in the leaderboard of the challenge.
 func TestGetWodPartLeaderboardUnscored(t *testing.T) {
 	const lockedWODID, lockedPartID = "55555555-5555-4555-8555-555555555551", "55555555-5555-4555-8555-555555555552"
 	const wodID, partID = "55555555-5555-4555-8555-555555555553", "55555555-5555-4555-8555-555555555554"

@@ -5694,9 +5694,9 @@ components:
             score in the part yet, those of the `division` for the `men` and
             `women` rankings, all of them for `scratch` (one without a division
             is in `scratch` alone). Whole on every page, sorted by display name
-            (the pseudo, else the first and last names, case ignored); empty
-            once the week of the WOD is locked, when no score can be entered
-            any more, and once the results are frozen.
+            (the pseudo, else the first and last names, case and accents
+            ignored); empty once the week of the WOD is locked, when no score
+            can be entered any more, and once the results are frozen.
           items:
             $ref: "#/components/schemas/LeaderboardUser"
     PointsBreakdown:
