@@ -47,6 +47,7 @@ func (s *Service) AdminCreate(ctx context.Context, actor auth.Actor, challengeID
 // going with it, never their activities (README §2.12, Q11). It runs in the
 // transaction of admin.Corrections, which holds the week lock alone (the WOD
 // read is the one deleted), and gives its fields, no score, for the journal.
+// A WOD gone since its read answers 404 wod_not_found.
 func (s *Service) AdminDelete(ctx context.Context, actor auth.Actor, challengeID, wodID string) (map[string]any, error) {
 	c, err := s.adminChallenge(ctx, actor, challengeID)
 	if err != nil {
@@ -57,7 +58,11 @@ func (s *Service) AdminDelete(ctx context.Context, actor auth.Actor, challengeID
 		return nil, fmt.Errorf("admin delete wod: %w", err)
 	}
 	// Nothing to decide: no lock of the creators applies.
-	if err := s.repo.Delete(ctx, c.ID, wodID, func(context.Context) error { return nil }, func(string, []StoredPart) error { return nil }); err != nil {
+	err = s.repo.Delete(ctx, c.ID, wodID, func(context.Context) error { return nil }, func(string, []StoredPart) error { return nil })
+	if errors.Is(err, errWODNotFound) {
+		return nil, apperr.New(apperr.CodeWODNotFound, err)
+	}
+	if err != nil {
 		return nil, fmt.Errorf("admin delete wod: %w", err)
 	}
 	return journalFields(deleted), nil
@@ -93,10 +98,12 @@ func (s *Service) AdminUpdate(ctx context.Context, actor auth.Actor, challengeID
 	changed, err = s.repo.Update(ctx, changed, func(context.Context) error { return nil }, func(day string, parts []StoredPart) error {
 		return AdminChangeRefusal(window, day, parts, checked)
 	})
-	if errors.Is(err, errDayTaken) {
+	switch {
+	case errors.Is(err, errWODNotFound):
+		return nil, nil, apperr.New(apperr.CodeWODNotFound, err)
+	case errors.Is(err, errDayTaken):
 		return nil, nil, apperr.New(apperr.CodeWODDayTaken, err)
-	}
-	if err != nil {
+	case err != nil:
 		return nil, nil, fmt.Errorf("admin update wod: %w", err)
 	}
 	former, updated = journalFields(stored), journalFields(changed)

@@ -30,6 +30,12 @@ var errScoreEntered = errors.New("score already entered")
 // errWODNotFound reports that the challenge has no such WOD.
 var errWODNotFound = errors.New("wod not found")
 
+// countedPart tells whether a score of part p of WOD w counts (StoredPart):
+// its author is an active participant of the challenge of w.
+const countedPart = `EXISTS (SELECT 1 FROM wod_scores ws
+	JOIN participants pa ON pa.challenge_id = w.challenge_id AND pa.user_id = ws.user_id AND pa.status = 'active'
+	WHERE ws.wod_part_id = p.id) AS counted`
+
 // Repository stores the WODs.
 type Repository struct {
 	db *gorm.DB
@@ -83,7 +89,7 @@ func (r *Repository) Create(ctx context.Context, build func(ctx context.Context)
 }
 
 // List returns the WODs of challenge challengeID by day, each with its parts
-// in order and whether each has a score, in one query; only those of a day
+// in order and whether a score of each counts, in one query; only those of a day
 // before before (YYYY-MM-DD), unless it is "".
 func (r *Repository) List(ctx context.Context, challengeID, before string) ([]WOD, error) {
 	var rows []struct {
@@ -93,12 +99,12 @@ func (r *Repository) List(ctx context.Context, challengeID, before string) ([]WO
 		Position                           int
 		TimeCapSeconds                     *int
 		LoadUnit                           *string
-		Scored                             bool
+		Counted                            bool
 	}
 	q := db.Conn(ctx, r.db).Table("wods w").
 		Select(`w.id, to_char(w.day, 'YYYY-MM-DD') AS day, w.title, w.description,
 			p.id AS part_id, p.position, p.description AS part_description, p.score_type, p.time_cap_seconds, p.load_unit,
-			EXISTS (SELECT 1 FROM wod_scores s WHERE s.wod_part_id = p.id) AS scored`).
+			`+countedPart).
 		Joins("JOIN wod_parts p ON p.wod_id = w.id").
 		Where("w.challenge_id = ?", challengeID)
 	if before != "" {
@@ -115,7 +121,7 @@ func (r *Repository) List(ctx context.Context, challengeID, before string) ([]WO
 		w := &wods[len(wods)-1]
 		w.Parts = append(w.Parts, Part{
 			ID: row.PartID, WODID: row.ID, Position: row.Position, Description: row.PartDescription,
-			ScoreType: row.ScoreType, TimeCapSeconds: row.TimeCapSeconds, LoadUnit: row.LoadUnit, Scored: row.Scored,
+			ScoreType: row.ScoreType, TimeCapSeconds: row.TimeCapSeconds, LoadUnit: row.LoadUnit, Counted: row.Counted,
 		})
 	}
 	return wods, nil
@@ -150,7 +156,7 @@ func (r *Repository) Sessions(ctx context.Context, challengeID string) ([]challe
 // account deletion the account then its challenges, a change of the members
 // or the deletion of a challenge its row and no WOD, and a score the WOD and
 // no challenge. decide gets the day of the WOD, YYYY-MM-DD, and its parts in
-// order, each telling only whether it is Scored. A WOD of another challenge
+// order, each telling only whether it is Counted. A WOD of another challenge
 // gives errWODNotFound, as a missing one does.
 func (r *Repository) Delete(ctx context.Context, challengeID, id string, authorize func(ctx context.Context) error, decide func(day string, parts []StoredPart) error) error {
 	return db.InTx(ctx, r.db, func(ctx context.Context) error {
@@ -169,15 +175,11 @@ func (r *Repository) Delete(ctx context.Context, challengeID, id string, authori
 		if len(days) == 0 {
 			return errWODNotFound
 		}
-		var scored []bool
-		err = tx.Raw(`SELECT EXISTS (SELECT 1 FROM wod_scores s WHERE s.wod_part_id = p.id)
-			FROM wod_parts p WHERE p.wod_id = ? ORDER BY p.position`, id).Scan(&scored).Error
+		var parts []StoredPart
+		err = tx.Raw(`SELECT `+countedPart+` FROM wods w JOIN wod_parts p ON p.wod_id = w.id
+			WHERE w.id = ? ORDER BY p.position`, id).Scan(&parts).Error
 		if err != nil {
 			return fmt.Errorf("read wod scores: %w", err)
-		}
-		parts := make([]StoredPart, len(scored))
-		for i, s := range scored {
-			parts[i].Scored = s
 		}
 		if err := decide(days[0], parts); err != nil {
 			return err
@@ -194,9 +196,9 @@ func (r *Repository) Delete(ctx context.Context, challengeID, id string, authori
 // description and parts, if decide allows it, locked as Delete is: decide sees
 // a score written at the same time, and may set the ids of w.Parts (those of a
 // creator, by position). A part with the id of a stored one is that part, which
-// keeps its scores unless its type changes; one without is new; those left out
-// are deleted with their scores. It returns w with the ids of its parts and
-// whether each is Scored. A WOD of another challenge gives errWODNotFound, a
+// keeps its scores unless its type changes, but those its new time cap makes
+// invalid; one without is new; those left out are deleted with their scores.
+// It returns w with the ids of its parts and whether each is Counted. A WOD of another challenge gives errWODNotFound, a
 // day the challenge already has a WOD on errDayTaken.
 func (r *Repository) Update(ctx context.Context, w WOD, authorize func(ctx context.Context) error, decide func(day string, parts []StoredPart) error) (WOD, error) {
 	err := db.InTx(ctx, r.db, func(ctx context.Context) error {
@@ -218,9 +220,9 @@ func (r *Repository) Update(ctx context.Context, w WOD, authorize func(ctx conte
 		var stored []StoredPart
 		err = tx.Raw(`SELECT p.id, p.description, p.score_type, p.time_cap_seconds, p.load_unit,
 			count(s.wod_part_id) > 0 AS scored, max(s.time_seconds) AS longest_seconds,
-			COALESCE(bool_or(s.score_type = 'time' AND s.reps IS NOT NULL), false) AS stopped
-			FROM wod_parts p LEFT JOIN wod_scores s ON s.wod_part_id = p.id
-			WHERE p.wod_id = ? GROUP BY p.id ORDER BY p.position`, w.ID).Scan(&stored).Error
+			COALESCE(bool_or(s.score_type = 'time' AND s.reps IS NOT NULL), false) AS stopped, `+countedPart+`
+			FROM wods w JOIN wod_parts p ON p.wod_id = w.id LEFT JOIN wod_scores s ON s.wod_part_id = p.id
+			WHERE w.id = ? GROUP BY w.id, p.id ORDER BY p.position`, w.ID).Scan(&stored).Error
 		if err != nil {
 			return fmt.Errorf("read wod parts: %w", err)
 		}
@@ -246,8 +248,15 @@ func (r *Repository) Update(ctx context.Context, w WOD, authorize func(ctx conte
 				err = tx.Exec("DELETE FROM wod_parts WHERE id = ?", part.ID).Error
 			case part.Scored && w.Parts[index].ScoreType != part.ScoreType:
 				err = tx.Exec("DELETE FROM wod_scores WHERE wod_part_id = ?", part.ID).Error
+			case part.Scored && !fitsCap(part, w.Parts[index].TimeCapSeconds):
+				// Those that no longer count only, decide refusing the others;
+				// the scores fitsCap rejects, as ValidateScore does.
+				w.Parts[index].Counted = part.Counted
+				err = tx.Exec(`DELETE FROM wod_scores WHERE wod_part_id = @part AND score_type = 'time'
+					AND (time_seconds > CAST(@cap AS int) OR (CAST(@cap AS int) IS NULL AND reps IS NOT NULL))`,
+					map[string]any{"part": part.ID, "cap": w.Parts[index].TimeCapSeconds}).Error
 			default:
-				w.Parts[index].Scored = part.Scored
+				w.Parts[index].Counted = part.Counted
 			}
 			if err != nil {
 				return fmt.Errorf("delete wod part or scores: %w", err)
@@ -287,16 +296,39 @@ func (r *Repository) Update(ctx context.Context, w WOD, authorize func(ctx conte
 // the week lock shared first (db.ShareWeekLock), as Delete does, before
 // reading the clock and the participations it judges the scores with.
 func (r *Repository) Targets(ctx context.Context, ids []string) ([]Target, error) {
-	var out []Target
-	err := db.Conn(ctx, r.db).Raw(`SELECT p.id, p.wod_id, p.position, p.description, p.score_type, p.time_cap_seconds, p.load_unit,
+	return r.targets(ctx, ids, true)
+}
+
+// PeekTargets returns the parts of ids as Targets does, locking none: what
+// the author of the scores is judged on first, so that a refusal locks no
+// WOD (wod.Service.RecordScores).
+func (r *Repository) PeekTargets(ctx context.Context, ids []string) ([]Target, error) {
+	return r.targets(ctx, ids, false)
+}
+
+// targetsSQL reads the parts a score targets, with their WODs, by WOD id then
+// position; lockedTargetsSQL locks their rows FOR SHARE in that order.
+const (
+	targetsSQL = `SELECT p.id, p.wod_id, p.position, p.description, p.score_type, p.time_cap_seconds, p.load_unit,
 			w.challenge_id, to_char(w.day, 'YYYY-MM-DD') AS day
 		FROM wods w
 		JOIN wod_parts p ON p.wod_id = w.id
 		JOIN challenges c ON c.id = w.challenge_id
 		WHERE p.id = ANY(CAST(? AS uuid[])) AND c.deleted_at IS NULL AND c.reference_sport = ?
-		ORDER BY w.id, p.position
-		FOR SHARE OF w, p`, db.UUIDs(ids), scoring.CrossFitSport).Scan(&out).Error
-	if err != nil {
+		ORDER BY w.id, p.position`
+	lockedTargetsSQL = targetsSQL + `
+		FOR SHARE OF w, p`
+)
+
+// targets reads the parts of ids for Targets and PeekTargets, their rows and
+// those of their WODs locked FOR SHARE when locked.
+func (r *Repository) targets(ctx context.Context, ids []string, locked bool) ([]Target, error) {
+	query := targetsSQL
+	if locked {
+		query = lockedTargetsSQL
+	}
+	var out []Target
+	if err := db.Conn(ctx, r.db).Raw(query, db.UUIDs(ids), scoring.CrossFitSport).Scan(&out).Error; err != nil {
 		return nil, fmt.Errorf("read wod parts: %w", err)
 	}
 	return out, nil

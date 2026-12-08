@@ -64,7 +64,7 @@ type fakeRepo struct {
 	// its calls, also counted in calls.
 	workouts  []scoring.Workout
 	wodsCalls int
-	// settings are what PartSettings gives, by part ID; its calls are apart.
+	// settings are what PartSettings gives, by "wodID/partID"; its calls are apart.
 	settings      map[string]PartSettings
 	settingsCalls int
 }
@@ -105,9 +105,9 @@ func (f *fakeRepo) WODsOf(_ context.Context, scopes []Scope) (map[string][]scori
 	return out, f.err
 }
 
-func (f *fakeRepo) PartSettings(_ context.Context, _, _, partID string) (PartSettings, bool, error) {
+func (f *fakeRepo) PartSettings(_ context.Context, _, wodID, partID string) (PartSettings, bool, error) {
 	f.settingsCalls++
-	settings, ok := f.settings[partID]
+	settings, ok := f.settings[wodID+"/"+partID]
 	return settings, ok, f.err
 }
 
@@ -141,7 +141,7 @@ func (f fakeProfiles) Names(context.Context, []string) (map[string]Name, error) 
 	return f.names, f.err
 }
 
-func toronto(t *testing.T) *time.Location {
+func toronto(t testing.TB) *time.Location {
 	t.Helper()
 	loc, err := time.LoadLocation("America/Toronto")
 	if err != nil {
@@ -156,7 +156,7 @@ func pseudo(s string) *string { return &s }
 
 // twoWeeks is a challenge of 2 weeks from June 1, 2026 (Toronto) with the
 // three categories, the way the challenge module freezes them.
-func twoWeeks(t *testing.T) Challenge {
+func twoWeeks(t testing.TB) Challenge {
 	t.Helper()
 	start := time.Date(2026, 6, 1, 0, 0, 0, 0, toronto(t))
 	return Challenge{

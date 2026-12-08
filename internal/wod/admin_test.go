@@ -1,6 +1,7 @@
 package wod
 
 import (
+	"context"
 	"fmt"
 	"reflect"
 	"testing"
@@ -99,6 +100,43 @@ func TestAdminUpdateChangedFields(t *testing.T) {
 			former, updated, err := svc.AdminUpdate(t.Context(), auth.Actor{ID: "admin", Admin: true}, "c1", tt.wodID, draft)
 			if code(err) != tt.want || !reflect.DeepEqual(former, tt.former) || !reflect.DeepEqual(updated, tt.updated) {
 				t.Errorf("AdminUpdate() = %v, %v, %v, want %v, %v, %q", former, updated, err, tt.former, tt.updated, tt.want)
+			}
+		})
+	}
+}
+
+// vanishingRepository reads the WOD of wods, then lost it to Delete and
+// Update, as a WOD deleted between the read and the change would be.
+type vanishingRepository struct{ fakeRepository }
+
+func (vanishingRepository) Delete(context.Context, string, string, func(context.Context) error, func(string, []StoredPart) error) error {
+	return errWODNotFound
+}
+
+func (vanishingRepository) Update(context.Context, WOD, func(context.Context) error, func(string, []StoredPart) error) (WOD, error) {
+	return WOD{}, errWODNotFound
+}
+
+// A WOD gone between its read and the change of an admin answers 404
+// wod_not_found, as for a creator, never 500.
+func TestAdminChangeOfAVanishedWOD(t *testing.T) {
+	week := window(t, time.Date(2026, 5, 1, 0, 0, 0, 0, time.UTC))
+	crossFit := challenge.Challenge{ID: "c1", ReferenceSport: "crossfit", Timezone: "America/Toronto", StartsAt: week.Start, EndsAt: week.End}
+	stored := newWOD("c1", "creator", valid())
+	stored.ID = "w1"
+	repo := vanishingRepository{fakeRepository{day: stored.Day, wods: func() []WOD { return []WOD{stored} }}}
+	svc := NewService(fakeChallenges{c: crossFit}, repo, clock.NewFake(week.Now))
+	admin := auth.Actor{ID: "admin", Admin: true}
+	for _, tt := range []struct {
+		name   string
+		change func() error
+	}{
+		{"delete", func() error { _, err := svc.AdminDelete(t.Context(), admin, "c1", "w1"); return err }},
+		{"update", func() error { _, _, err := svc.AdminUpdate(t.Context(), admin, "c1", "w1", valid()); return err }},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if err := tt.change(); code(err) != apperr.CodeWODNotFound {
+				t.Errorf("Admin %s error = %v, want %q", tt.name, err, apperr.CodeWODNotFound)
 			}
 		})
 	}

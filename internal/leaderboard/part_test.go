@@ -36,7 +36,7 @@ func TestPartPage(t *testing.T) {
 	repo.participants = append(repo.participants, scoring.Participant{UserID: "e", Division: scoring.DivisionMen})
 	repo.workouts[0].Parts[0].Scores = append(repo.workouts[0].Parts[0].Scores, scoring.PartScore{UserID: "e", Rx: true, TimeSeconds: 300})
 	c.ReadsActivities = true
-	repo.settings = map[string]PartSettings{"p1": {ScoreType: scoring.ScoreTime}}
+	repo.settings = map[string]PartSettings{"w1/p1": {ScoreType: scoring.ScoreTime}}
 	challenges := &fakeChallenges{c: c}
 	svc := NewService(challenges, pseudos, repo, clock.NewFake(now), 24*time.Hour)
 	board, err := svc.Get(t.Context(), auth.Actor{ID: "a"}, "c1")
@@ -116,7 +116,7 @@ func TestPartPageRefusals(t *testing.T) {
 	loc := toronto(t)
 	// w2, of week 2: started at now, not on the last day of week 1 (early).
 	repo.workouts = append(repo.workouts, scoring.Workout{ID: "w2", Day: scoring.StartOfDay(2026, 6, 9, loc), Parts: []scoring.WODPart{{ID: "p2", ScoreType: scoring.ScoreReps}}})
-	repo.settings = map[string]PartSettings{"p2": {ScoreType: scoring.ScoreReps}}
+	repo.settings = map[string]PartSettings{"w2/p2": {ScoreType: scoring.ScoreReps}}
 	svc := NewService(&fakeChallenges{c: c}, pseudos, repo, clock.NewFake(now), 24*time.Hour)
 	early := NewService(&fakeChallenges{c: c}, pseudos, repo, clock.NewFake(time.Date(2026, 6, 7, 12, 0, 0, 0, loc)), 24*time.Hour)
 	actor := auth.Actor{ID: "a"}
@@ -171,7 +171,8 @@ func TestFrozenPartPage(t *testing.T) {
 		return fmt.Sprintf(`{"division":%q,"entries":[%s]}`, division, strings.Join(lines, ","))
 	}
 	frozenAt := c.EndsAt.Add(7 * time.Hour)
-	settings := map[string]PartSettings{"p1": {ScoreType: scoring.ScoreTime}, "p2": {ScoreType: scoring.ScoreLoad, LoadUnit: "lbs"}}
+	// p3 of w3 is in no frozen line: nobody was ranked in its week.
+	settings := map[string]PartSettings{"w1/p1": {ScoreType: scoring.ScoreTime}, "w2/p2": {ScoreType: scoring.ScoreLoad, LoadUnit: "lbs"}, "w3/p3": {ScoreType: scoring.ScoreReps}}
 	repo := &fakeRepo{frozenAt: frozenAt, settings: settings, deleted: map[string]bool{"gone": true}, snapshots: map[string]json.RawMessage{
 		CategoryAttendance: json.RawMessage(`{"entries":[]}`),
 		CategoryWOD: json.RawMessage(`{"rankings":[` +
@@ -221,10 +222,138 @@ func TestFrozenPartPage(t *testing.T) {
 		t.Errorf("non member: %+v, %v; want no score", hidden, err)
 	}
 
-	// A part the frozen detail does not have is not found, even when computing it would find it.
-	for _, part := range [][2]string{{"w1", "p2"}, {"w9", "p1"}} {
-		if _, err := svc.PartPage(t.Context(), auth.Actor{ID: "w"}, "c1", part[0], part[1], PageRequest{}); !isCode(err, apperr.CodeNotFound, "") || repo.calls != 0 {
-			t.Errorf("part %v: err = %v, %d activity reads; want 404 not_found, none", part, err, repo.calls)
+	for _, member := range []bool{true, false} {
+		challenges.c.ReadsActivities = member
+		repo.settingsCalls = 0
+		// A part nobody is ranked in: three empty rankings, as before the
+		// freeze, its existence read once, for a member as for another reader.
+		empty, err := svc.PartPage(t.Context(), auth.Actor{ID: "w"}, "c1", "w3", "p3", PageRequest{})
+		if err != nil || len(empty.Categories) != 3 || repo.calls != 0 || repo.settingsCalls != 1 {
+			t.Fatalf("member %v, part p3: %+v, %v, %d activity reads, %d part reads; want three empty rankings, none, one", member, empty, err, repo.calls, repo.settingsCalls)
+		}
+		for _, cat := range empty.Categories {
+			if cat.Type != CategoryWOD || cat.RankedCount != 0 || len(cat.Entries) != 0 || cat.Me != nil || cat.Unscored == nil || len(cat.Unscored) != 0 {
+				t.Errorf("member %v, part p3, %s: %+v; want nobody ranked, nobody unscored", member, cat.Division, cat)
+			}
+		}
+		// A part of another WOD, or of no WOD of the challenge, is not found.
+		for _, part := range [][2]string{{"w1", "p2"}, {"w9", "p1"}} {
+			if _, err := svc.PartPage(t.Context(), auth.Actor{ID: "w"}, "c1", part[0], part[1], PageRequest{}); !isCode(err, apperr.CodeNotFound, "") || repo.calls != 0 {
+				t.Errorf("member %v, part %v: err = %v, %d activity reads; want 404 not_found, none", member, part, err, repo.calls)
+			}
 		}
 	}
+}
+
+// BenchmarkPartPage measures a page of the scratch ranking of a part, 50
+// lines, for 1 000 and 10 000 participants (SC-API-479), the storage faked:
+// its queries are not measured.
+//   - live kept: the leaderboard of the challenge kept, what each page
+//     computes again (the part, its unscored and their sort by name);
+//   - live computed: the leaderboard computed for the page, as once in 5 s;
+//   - frozen: from the frozen results, read and decoded for each page.
+func BenchmarkPartPage(b *testing.B) {
+	for _, count := range []int{1000, 10000} {
+		challenge, repo, profiles := partFixture(b, count)
+		now := clock.NewFake(time.Date(2026, 6, 3, 12, 0, 0, 0, toronto(b)))
+		challenges := &fakeChallenges{c: challenge}
+		page := PageRequest{Division: scoring.RankingScratch, Limit: 50}
+		measure := func(bench *testing.B, service func() *Service, wantReads int) {
+			bench.ReportAllocs()
+			// Warmed up, and checked to measure what it says.
+			reads := repo.calls
+			got, err := service().PartPage(bench.Context(), auth.Actor{ID: "u00001"}, "c1", "w1", "p1", page)
+			if err != nil || len(got.Categories[0].Entries) == 0 {
+				bench.Fatalf("PartPage() = %+v, %v; want a page", got, err)
+			}
+			if repo.calls-reads != wantReads {
+				bench.Fatalf("%d reads of the activities, want %d", repo.calls-reads, wantReads)
+			}
+			for bench.Loop() {
+				if _, err := service().PartPage(bench.Context(), auth.Actor{ID: "u00001"}, "c1", "w1", "p1", page); err != nil {
+					bench.Fatal(err)
+				}
+			}
+		}
+		keptService := NewService(challenges, profiles, repo, now, time.Hour)
+		if _, err := keptService.PartPage(b.Context(), auth.Actor{ID: "u00001"}, "c1", "w1", "p1", page); err != nil {
+			b.Fatal(err)
+		}
+		b.Run(fmt.Sprintf("live kept, %d", count), func(bench *testing.B) {
+			measure(bench, func() *Service { return keptService }, 0)
+		})
+		// A new service has no leaderboard kept; building it costs little.
+		b.Run(fmt.Sprintf("live computed, %d", count), func(bench *testing.B) {
+			measure(bench, func() *Service { return NewService(challenges, profiles, repo, now, time.Hour) }, 3)
+		})
+		frozenService := NewService(challenges, profiles, frozenPartRepo(b, challenge, repo), clock.NewFake(challenge.EndsAt.AddDate(0, 1, 0)), time.Hour)
+		b.Run(fmt.Sprintf("frozen, %d", count), func(bench *testing.B) {
+			measure(bench, func() *Service { return frozenService }, 0)
+		})
+	}
+}
+
+// partFixture is a CrossFit challenge of count participants, a third of men,
+// a third of women, a third without a division, each with a CrossFit session,
+// and WOD w1 of one timed part, p1, that four in five of them scored.
+func partFixture(tb testing.TB, count int) (Challenge, *fakeRepo, fakeProfiles) {
+	tb.Helper()
+	challenge := twoWeeks(tb)
+	challenge.Categories = []Category{{Type: CategoryAttendance}, {Type: CategoryWOD}}
+	challenge.ReadsActivities = true
+	location := toronto(tb)
+	divisions := []string{scoring.DivisionMen, scoring.DivisionWomen, ""}
+	repo := &fakeRepo{settings: map[string]PartSettings{"p1": {ScoreType: scoring.ScoreTime}}}
+	names := make(map[string]Name, count)
+	var scores []scoring.PartScore
+	for index := range count {
+		userID := fmt.Sprintf("u%05d", index)
+		names[userID] = Name{Pseudo: pseudo(fmt.Sprintf("Élodie %05d", count-index))}
+		repo.participants = append(repo.participants, scoring.Participant{UserID: userID, Division: divisions[index%len(divisions)]})
+		session := scoring.Activity{UserID: userID, SportCode: scoring.CrossFitSport, StartedAt: time.Date(2026, 6, 2, 18, 0, 0, 0, location).UTC(), DurationSeconds: 3600}
+		repo.activities = append(repo.activities, session)
+		if index%5 != 0 { // a fifth without a score yet
+			scores = append(scores, scoring.PartScore{UserID: userID, Rx: index%2 == 0, TimeSeconds: 200 + index%300})
+		}
+	}
+	repo.workouts = []scoring.Workout{{ID: "w1", Day: scoring.StartOfDay(2026, 6, 2, location), Parts: []scoring.WODPart{{ID: "p1", ScoreType: scoring.ScoreTime, Scores: scores}}}}
+	return challenge, repo, fakeProfiles{names: names}
+}
+
+// frozenPartRepo is a storage whose frozen results are those of live, a
+// fixture of partFixture, once over: the WOD category ranked by
+// scoring.WOD.Score, each participant with a line, scored or not, as the
+// closure freezes it.
+func frozenPartRepo(tb testing.TB, challenge Challenge, live *fakeRepo) *fakeRepo {
+	tb.Helper()
+	window := scoring.Window{Start: challenge.StartsAt, End: challenge.EndsAt, Location: toronto(tb), Now: challenge.EndsAt.Add(7 * time.Hour)}
+	rankings, scores, found := scoring.WOD{Workouts: live.workouts}.Part(window, live.participants, "w1", "p1")
+	if !found {
+		tb.Fatal("part p1 of w1 not found")
+	}
+	byDivision := map[string][]scoring.PartLine{scoring.DivisionMen: rankings.Men, scoring.DivisionWomen: rankings.Women, scoring.RankingScratch: rankings.Scratch}
+	var frozen []string
+	for _, division := range []string{scoring.DivisionMen, scoring.DivisionWomen, scoring.RankingScratch} {
+		ranked := make(map[string]scoring.PartLine, len(byDivision[division]))
+		for _, line := range byDivision[division] {
+			ranked[line.UserID] = line
+		}
+		var lines []string
+		for _, participant := range live.participants {
+			if division != scoring.RankingScratch && participant.Division != division {
+				continue
+			}
+			line, score := ranked[participant.UserID], "null"
+			if entered, ok := scores[participant.UserID]; ok {
+				score = fmt.Sprintf(`{"rx":%t,"time_seconds":%d}`, entered.Rx, entered.TimeSeconds)
+			}
+			lines = append(lines, fmt.Sprintf(`{"user_id":%q,"rank":%[2]d,"value":%[3]d,"wod_weeks":[{"week":1,"points":%[3]d,"parts":[`+
+				`{"wod_id":"w1","part_id":"p1","rank":%[2]d,"points":%[3]d,"score":%[4]s}]}]}`, participant.UserID, line.Rank, line.Points, score))
+		}
+		frozen = append(frozen, fmt.Sprintf(`{"division":%q,"entries":[%s]}`, division, strings.Join(lines, ",")))
+	}
+	return &fakeRepo{frozenAt: window.Now, settings: live.settings, snapshots: map[string]json.RawMessage{
+		CategoryAttendance: json.RawMessage(`{"entries":[]}`),
+		CategoryWOD:        json.RawMessage(`{"rankings":[` + strings.Join(frozen, ",") + `]}`),
+	}}
 }
