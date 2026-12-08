@@ -65,7 +65,7 @@ func (f fakeRepository) Delete(ctx context.Context, _, _ string, authorize func(
 	if err := authorize(ctx); err != nil {
 		return err
 	}
-	return decide(f.day, []StoredPart{{Scored: f.scored}, {}})
+	return decide(f.day, []StoredPart{{Scored: f.scored, Counted: f.scored}, {}})
 }
 
 // Update is as Delete, the first part for reps, and stores the WOD given.
@@ -76,12 +76,12 @@ func (f fakeRepository) Update(ctx context.Context, changed WOD, authorize func(
 	if err := authorize(ctx); err != nil {
 		return WOD{}, err
 	}
-	if err := decide(f.day, []StoredPart{{PartDraft: PartDraft{ScoreType: "reps"}, Scored: f.scored}, {}}); err != nil {
+	if err := decide(f.day, []StoredPart{{PartDraft: PartDraft{ScoreType: "reps"}, Scored: f.scored, Counted: f.scored}, {}}); err != nil {
 		return WOD{}, err
 	}
 	for index := range changed.Parts {
 		changed.Parts[index].ID = fmt.Sprintf("c81e728d-9d4c-4f63-ae5b-0c0b6b9b6c0%d", index)
-		changed.Parts[index].Scored = f.scored && index == 0
+		changed.Parts[index].Counted = f.scored && index == 0
 	}
 	return changed, nil
 }
@@ -234,7 +234,7 @@ func TestListWods(t *testing.T) {
 		wod := func(id, day string, scored ...bool) WOD {
 			w := WOD{ID: "c4ca4238-a0b9-4382-8dcc-509a6f75849" + id, Day: day, Description: "21-15-9"}
 			for i, s := range scored {
-				w.Parts = append(w.Parts, Part{ID: fmt.Sprintf("c81e728d-9d4c-4f63-ae5b-0c0b6b9b6c%s%d", id, i), Position: i + 1, Description: "Thrusters", ScoreType: "reps", Scored: s})
+				w.Parts = append(w.Parts, Part{ID: fmt.Sprintf("c81e728d-9d4c-4f63-ae5b-0c0b6b9b6c%s%d", id, i), Position: i + 1, Description: "Thrusters", ScoreType: "reps", Counted: s})
 			}
 			return w
 		}
