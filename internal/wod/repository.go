@@ -252,7 +252,7 @@ func (r *Repository) Update(ctx context.Context, w WOD, authorize func(ctx conte
 				// Those that no longer count only, decide refusing the others;
 				// the scores fitsCap rejects, as ValidateScore does.
 				w.Parts[index].Counted = part.Counted
-				err = tx.Exec(`DELETE FROM wod_scores WHERE wod_part_id = @part
+				err = tx.Exec(`DELETE FROM wod_scores WHERE wod_part_id = @part AND score_type = 'time'
 					AND (time_seconds > CAST(@cap AS int) OR (CAST(@cap AS int) IS NULL AND reps IS NOT NULL))`,
 					map[string]any{"part": part.ID, "cap": w.Parts[index].TimeCapSeconds}).Error
 			default:
