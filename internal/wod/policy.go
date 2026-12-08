@@ -85,13 +85,16 @@ func visibleBefore(w scoring.Window) string {
 // locks only, when nobody has left since: Counted is then whether an active
 // participant scored it. Of a part for time, LongestSeconds is its longest
 // time, nil without one, and Stopped tells whether a score is the reps done at
-// the cap. Repository.Delete reads Counted only.
+// the cap. LatestDeparture is when the last author of a score who left did,
+// nil without one: a departure at or after the lock of the week of the WOD
+// keeps their scores counting (countsIn). Repository.Delete reads Counted only.
 type StoredPart struct {
 	PartDraft
-	Scored         bool
-	Counted        bool
-	LongestSeconds *int
-	Stopped        bool
+	Scored          bool
+	Counted         bool
+	LatestDeparture *time.Time
+	LongestSeconds  *int
+	Stopped         bool
 }
 
 // DeleteRefusal is the rule to delete a WOD stored on day with parts, in
@@ -113,8 +116,11 @@ func counted(parts []StoredPart) bool {
 	return slices.ContainsFunc(parts, func(part StoredPart) bool { return part.Counted })
 }
 
-func scored(parts []StoredPart) bool {
-	return slices.ContainsFunc(parts, func(p StoredPart) bool { return p.Scored })
+// countsIn reports whether a score of part counts in week n of w at any time
+// (README §2.5): its author is active, or left at or after that week locks.
+// A day out of the challenge (n 0, Q7) has no week to be ranked in.
+func countsIn(w scoring.Window, n int, part StoredPart) bool {
+	return part.Counted || (n > 0 && part.LatestDeparture != nil && !part.LatestDeparture.Before(w.WeekLocksAt(n)))
 }
 
 // ChangeRefusal is the rule to change a WOD stored on day with parts into
@@ -181,20 +187,27 @@ func isNew(part PartDraft) bool { return part.ID == "" }
 // AdminChangeRefusal is the rule for an admin to change a WOD stored on day
 // with parts into draft, valid (validateDraft), at any time (README §2.12): a
 // part with an id is that stored part, once (400 validation_failed), one
-// without is new, those left out go; once scored, a day in the same week (422
-// wod_session_separated) and, for a scored part that keeps its type, a cap its
-// scores fit in (422 wod_part_scored), any unit: loads are in grams.
+// without is new, those left out go; a scored part that keeps its type keeps
+// its scores, and needs a cap they fit in (422 wod_part_scored), any unit:
+// loads are in grams. Once such a score counts in the week of the WOD
+// (countsIn), the WOD stays in that week (422 wod_session_separated); the
+// scores of a part removed or retyped go, and never hold it (README §2.12).
 func AdminChangeRefusal(w scoring.Window, day string, parts []StoredPart, draft Draft) error {
 	matched, err := matchParts(parts, draft.Parts)
 	if err != nil {
 		return err
 	}
-	var misfit bool
+	week := weekOf(w, day)
+	var misfit, held bool
 	for index, part := range matched {
 		changed := draft.Parts[index]
-		misfit = misfit || part.Scored && changed.ScoreType == part.ScoreType && !fitsCap(part, changed.TimeCapSeconds)
+		if !part.Scored || changed.ScoreType != part.ScoreType {
+			continue // new, without a score, or its scores go
+		}
+		misfit = misfit || !fitsCap(part, changed.TimeCapSeconds)
+		held = held || countsIn(w, week, part)
 	}
-	if scored(parts) && weekOf(w, draft.Day) != weekOf(w, day) {
+	if held && weekOf(w, draft.Day) != week {
 		return apperr.New(apperr.CodeWODSessionSeparated, nil)
 	}
 	if misfit {
