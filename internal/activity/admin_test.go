@@ -355,14 +355,26 @@ func (j *judgedScores) RecordScores(_ context.Context, _, _ string, scores []Sco
 	return nil
 }
 
-// An admin keeps the WOD score of a participant who left the challenge once
-// the week of the activity was locked, where it still counts; left before,
-// the score is refused, as for its author (README §2.12, SC-API-329).
-func TestAdminUpdateScoresOfALeaver(t *testing.T) {
+// An admin enters and keeps the WOD score of a participant who left the
+// challenge once the week of the activity was locked, where it still counts,
+// by adding or changing the activity; left before, the score is refused, as
+// for its author (README §2.12, SC-API-329).
+func TestAdminScoresOfALeaver(t *testing.T) {
 	// Wednesday of week 1 of june, which locks on Monday 2026-06-08 at 7:00.
 	wednesday := toronto(t, 2026, 6, 3, 18)
 	current := Activity{ID: "a1", UserID: author, SportCode: "crossfit", StartedAt: wednesday, DurationSeconds: 3600, Source: SourceManual}
 	draft := Draft{SportCode: "crossfit", StartedAt: wednesday, DurationSeconds: 3600, Scores: []Score{{PartID: partID, Rx: true, TimeSeconds: ptr(300)}}}
+	useCases := map[string]struct {
+		stored map[string]Activity
+		write  func(service *Service) (AdminWrite, error)
+	}{
+		"record": {nil, func(service *Service) (AdminWrite, error) {
+			return service.AdminRecord(t.Context(), admin, author, nil, draft)
+		}},
+		"update": {map[string]Activity{"a1": current}, func(service *Service) (AdminWrite, error) {
+			return service.AdminUpdate(t.Context(), admin, "a1", draft)
+		}},
+	}
 	for _, tt := range []struct {
 		name string
 		left *time.Time
@@ -372,33 +384,34 @@ func TestAdminUpdateScoresOfALeaver(t *testing.T) {
 		{"left after the lock of the week", ptr(toronto(t, 2026, 6, 9, 12)), ""},
 		{"left before the lock of the week", ptr(toronto(t, 2026, 6, 5, 12)), apperr.CodeWODPartUnavailable},
 	} {
-		t.Run(tt.name, func(t *testing.T) {
-			june := challengeOf(t, "june")
-			if tt.left != nil {
-				june.Active, june.AbandonedAt = false, tt.left
-			}
-			repo := &fakeRepository{stored: map[string]Activity{"a1": current}}
-			service := adminService(t, repo, false, june)
-			wods := &judgedScores{target: ScoreTarget{ChallengeID: "june", Day: "2026-06-02"}}
-			service.wods = wods
-			write, err := service.AdminUpdate(t.Context(), admin, "a1", draft)
-			if err != nil {
-				t.Fatal(err)
-			}
-			_, err = write.Write(t.Context())
-			if tt.want != "" {
-				checkError(t, err, tt.want, nil)
-				if wods.scores != nil {
-					t.Errorf("scores recorded %+v, want none", wods.scores)
+		for name, useCase := range useCases {
+			t.Run(name+", "+tt.name, func(t *testing.T) {
+				june := challengeOf(t, "june")
+				if tt.left != nil {
+					june.Active, june.AbandonedAt = false, tt.left
 				}
-				return
-			}
-			if err != nil {
-				t.Fatal(err)
-			}
-			if len(wods.scores) != 1 {
-				t.Fatalf("scores recorded %+v, want the score kept", wods.scores)
-			}
-		})
+				service := adminService(t, &fakeRepository{stored: useCase.stored}, true, june)
+				wods := &judgedScores{target: ScoreTarget{ChallengeID: "june", Day: "2026-06-02"}}
+				service.wods = wods
+				write, err := useCase.write(service)
+				if err != nil {
+					t.Fatal(err)
+				}
+				_, err = write.Write(t.Context())
+				if tt.want != "" {
+					checkError(t, err, tt.want, nil)
+					if wods.scores != nil {
+						t.Errorf("scores recorded %+v, want none", wods.scores)
+					}
+					return
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+				if len(wods.scores) != 1 {
+					t.Fatalf("scores recorded %+v, want the score kept", wods.scores)
+				}
+			})
+		}
 	}
 }
