@@ -863,3 +863,41 @@ func TestWeekRankingMatchesRank(t *testing.T) {
 		})
 	}
 }
+
+// RankedAfterLeaving at the lock of a week (7:00 local, whatever the offset
+// that day), at the ends of the window and across time changes.
+func TestRankedAfterLeaving(t *testing.T) {
+	winterWindow := window(t, "America/Toronto", [3]int{2026, 1, 5}, 3)
+	springWindow := window(t, "America/Toronto", [3]int{2026, 3, 2}, 2)   // time change on Sunday March 8
+	autumnWindow := window(t, "America/Toronto", [3]int{2026, 10, 26}, 2) // time change on Sunday November 1
+	winterLock := winterWindow.WeekLocksAt(1)
+	tests := []struct {
+		name   string
+		window Window
+		week   int
+		leftAt *time.Time
+		want   bool
+	}{
+		{"left a second before the lock", winterWindow, 1, at(winterLock.Add(-time.Second)), false},
+		{"left at the lock", winterWindow, 1, at(winterLock), true},
+		{"left after the lock", winterWindow, 1, at(winterLock.Add(time.Hour)), true},
+		{"never left", winterWindow, 1, nil, false},
+		{"week 0, out of the window", winterWindow, 0, at(winterWindow.WeekLocksAt(3)), false},
+		{"last week: a second before its lock", springWindow, 2, at(springWindow.WeekLocksAt(2).Add(-time.Second)), false},
+		{"last week: at its lock", springWindow, 2, at(springWindow.WeekLocksAt(2)), true},
+		{"last week: left at the window end, before the lock", springWindow, 2, at(springWindow.End), false},
+		{"spring: a second before the lock at 7:00 EDT", springWindow, 1, at(time.Date(2026, 3, 9, 10, 59, 59, 0, time.UTC)), false},
+		{"spring: at the lock, 7:00 EDT", springWindow, 1, at(time.Date(2026, 3, 9, 11, 0, 0, 0, time.UTC)), true},
+		{"autumn: a second before the lock at 7:00 EST", autumnWindow, 1, at(time.Date(2026, 11, 2, 11, 59, 59, 0, time.UTC)), false},
+		{"autumn: at the lock, 7:00 EST", autumnWindow, 1, at(time.Date(2026, 11, 2, 12, 0, 0, 0, time.UTC)), true},
+		{"left in an earlier week is not ranked in a later one", springWindow, 2, at(springWindow.WeekLocksAt(1)), false},
+		{"left after the whole window is ranked in every week", springWindow, 1, at(springWindow.WeekLocksAt(2).Add(24 * time.Hour)), true},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			if got := RankedAfterLeaving(test.window, test.week, test.leftAt); got != test.want {
+				t.Errorf("RankedAfterLeaving(week %d, %v) = %t, want %t", test.week, test.leftAt, got, test.want)
+			}
+		})
+	}
+}

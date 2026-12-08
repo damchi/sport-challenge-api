@@ -467,6 +467,172 @@ func TestScoresThatNoLongerCount(t *testing.T) {
 	}
 }
 
+// countFixture is the WOD of valid() on Wednesday 2026-03-04, in week 1 of
+// the challenge of setup, changed by its creator.
+type countFixture struct {
+	t         *testing.T
+	svc       *Service
+	pool      *pgxpool.Pool
+	users     map[string]string
+	challenge string
+	wod       WOD
+}
+
+func newCountFixture(t *testing.T) countFixture {
+	svc, pool, users, ids := setup(t, "crossfit", "crossfit")
+	return countFixture{t: t, svc: svc, pool: pool, users: users, challenge: ids[0], wod: create(t, svc, users["creator"], ids[0], "2026-03-04")}
+}
+
+func (f countFixture) exec(sql string, args ...any) {
+	f.t.Helper()
+	if _, err := f.pool.Exec(f.t.Context(), sql, args...); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+// leave makes user leave the challenge before the lock of week 1: their
+// scores no longer count.
+func (f countFixture) leave(user string) {
+	f.t.Helper()
+	f.exec("UPDATE participants SET status = 'abandoned', abandoned_at = '2026-03-03 11:00Z' WHERE challenge_id = $1 AND user_id = $2", f.challenge, f.users[user])
+}
+
+// scores counts the scores of part.
+func (f countFixture) scores(part int) (count int) {
+	f.t.Helper()
+	if err := f.pool.QueryRow(f.t.Context(), "SELECT count(*) FROM wod_scores WHERE wod_part_id = $1", f.wod.Parts[part].ID).Scan(&count); err != nil {
+		f.t.Fatal(err)
+	}
+	return count
+}
+
+// change sends valid() on 2026-03-04, edited, as the change of the WOD.
+func (f countFixture) change(edit func(*Draft)) (WOD, error) {
+	draft := keeping(valid(), f.wod)
+	draft.Day = f.wod.Day
+	edit(&draft)
+	return f.svc.Update(f.t.Context(), f.users["creator"], f.challenge, f.wod.ID, draft)
+}
+
+// editable tells, by part, whether the creator may still change it (List).
+func (f countFixture) editable() []bool {
+	f.t.Helper()
+	list, err := f.svc.List(f.t.Context(), auth.Actor{ID: f.users["creator"]}, f.challenge)
+	if err != nil || len(list) != 1 {
+		f.t.Fatalf("List() = %+v, %v, want the WOD", list, err)
+	}
+	editable := make([]bool, len(list[0].Parts))
+	for index, part := range list[0].Parts {
+		editable[index] = part.Editable
+	}
+	return editable
+}
+
+// The parts whose scores no longer count beside those that do, a participant
+// reinstated, a move to another week and the bounds of a new time cap
+// (README §2.5; those that count: TestUpdate).
+func TestPartsOfScoresThatNoLongerCount(t *testing.T) {
+	t.Run("a part scored by an active and a gone participant stays locked", func(t *testing.T) {
+		f := newCountFixture(t)
+		score(t, f.pool, f.users["creator"], f.wod.Parts[0].ID)
+		score(t, f.pool, f.users["participant"], f.wod.Parts[0].ID)
+		f.leave("participant")
+		if _, err := f.change(func(draft *Draft) { draft.Parts[0].TimeCapSeconds = ptr(200) }); code(err) != apperr.CodeWODPartScored {
+			t.Errorf("Update(a lower cap) = %v, want %s", err, apperr.CodeWODPartScored)
+		}
+		if editable := f.editable(); editable[0] || !editable[1] || f.scores(0) != 2 {
+			t.Errorf("editable %v, %d scores, want the part not editable, both scores kept", editable, f.scores(0))
+		}
+	})
+	t.Run("a locked part leaves another one free", func(t *testing.T) {
+		f := newCountFixture(t)
+		timed := func(timeCap *int) func(*Draft) {
+			return func(draft *Draft) {
+				draft.Parts[1].ScoreType, draft.Parts[1].TimeCapSeconds, draft.Parts[1].LoadUnit = "time", timeCap, nil
+			}
+		}
+		score(t, f.pool, f.users["creator"], f.wod.Parts[0].ID)
+		if _, err := f.change(timed(ptr(600))); err != nil {
+			t.Fatalf("Update(the second part timed) = %v", err)
+		}
+		score(t, f.pool, f.users["participant"], f.wod.Parts[1].ID) // 300 s
+		f.leave("participant")
+		if _, err := f.change(timed(ptr(200))); err != nil || f.scores(0) != 1 || f.scores(1) != 0 {
+			t.Errorf("Update(the second part capped lower) = %v, %d and %d scores, want 1 and 0", err, f.scores(0), f.scores(1))
+		}
+		score(t, f.pool, f.users["participant"], f.wod.Parts[1].ID)
+		reps := func(draft *Draft) {
+			draft.Parts[1].ScoreType, draft.Parts[1].TimeCapSeconds, draft.Parts[1].LoadUnit = "reps", nil, nil
+		}
+		if _, err := f.change(reps); err != nil || f.scores(0) != 1 || f.scores(1) != 0 {
+			t.Errorf("Update(the second part retyped) = %v, %d and %d scores, want 1 and 0", err, f.scores(0), f.scores(1))
+		}
+		for _, refused := range []struct {
+			name string
+			edit func(*Draft)
+		}{
+			{"moved", func(draft *Draft) { reps(draft); draft.Day = "2026-03-05" }},
+			{"a part removed", func(draft *Draft) { draft.Parts = draft.Parts[:1] }},
+			{"a part added", func(draft *Draft) { reps(draft); draft.Parts = append(draft.Parts, valid().Parts[1]) }},
+		} {
+			if _, err := f.change(refused.edit); code(err) != apperr.CodeWODScored {
+				t.Errorf("Update(%s) = %v, want %s", refused.name, err, apperr.CodeWODScored)
+			}
+		}
+		if editable := f.editable(); len(editable) != 2 || f.scores(0) != 1 {
+			t.Errorf("editable %v, %d scores, want the refusals to write nothing", editable, f.scores(0))
+		}
+	})
+	t.Run("the scores of a participant reinstated lock again", func(t *testing.T) {
+		f := newCountFixture(t)
+		score(t, f.pool, f.users["participant"], f.wod.Parts[0].ID)
+		f.leave("participant")
+		if editable := f.editable(); !editable[0] {
+			t.Errorf("editable %v once left, want the part editable", editable)
+		}
+		f.exec("UPDATE participants SET status = 'active', abandoned_at = NULL WHERE challenge_id = $1 AND user_id = $2", f.challenge, f.users["participant"])
+		if _, err := f.change(func(draft *Draft) { draft.Day = "2026-03-05" }); code(err) != apperr.CodeWODScored {
+			t.Errorf("Update(moved) = %v, want %s", err, apperr.CodeWODScored)
+		}
+		if editable := f.editable(); editable[0] {
+			t.Errorf("editable %v, want the scored part not editable", editable)
+		}
+	})
+	t.Run("a WOD moves to another week with its scores", func(t *testing.T) {
+		f := newCountFixture(t)
+		score(t, f.pool, f.users["participant"], f.wod.Parts[0].ID)
+		f.leave("participant")
+		got, err := f.change(func(draft *Draft) { draft.Day = "2026-03-11" })
+		if err != nil || got.Day != "2026-03-11" || f.scores(0) != 1 {
+			t.Errorf("Update(moved to week 2) = %+v, %v, %d scores, want moved, its score kept", got, err, f.scores(0))
+		}
+	})
+	t.Run("a new time cap keeps the scores at its bounds", func(t *testing.T) {
+		f := newCountFixture(t)
+		f.exec("INSERT INTO participants (challenge_id, user_id, status, joined_at, abandoned_at) VALUES ($1, $2, 'abandoned', '2026-03-01Z', '2026-03-03 11:00Z')",
+			f.challenge, f.users["outsider"])
+		score(t, f.pool, f.users["participant"], f.wod.Parts[0].ID) // 300 s
+		score(t, f.pool, f.users["outsider"], f.wod.Parts[0].ID)
+		f.exec("UPDATE wod_scores SET time_seconds = 301 WHERE user_id = $1", f.users["outsider"])
+		f.leave("participant")
+		if _, err := f.change(func(draft *Draft) { draft.Parts[0].TimeCapSeconds = ptr(300) }); err != nil {
+			t.Fatalf("Update(a cap of 300 s) = %v", err)
+		}
+		var kept string
+		err := f.pool.QueryRow(t.Context(), "SELECT COALESCE(string_agg(user_id::text, ','), '') FROM wod_scores WHERE wod_part_id = $1", f.wod.Parts[0].ID).Scan(&kept)
+		if err != nil || kept != f.users["participant"] {
+			t.Errorf("scores of %q kept, %v, want the 300 s only", kept, err)
+		}
+		f.exec("UPDATE wod_scores SET time_seconds = NULL, reps = 40 WHERE wod_part_id = $1", f.wod.Parts[0].ID)
+		if _, err := f.change(func(draft *Draft) { draft.Parts[0].TimeCapSeconds = ptr(400) }); err != nil || f.scores(0) != 1 {
+			t.Errorf("Update(another cap) = %v, %d scores, want the reps at the cap kept", err, f.scores(0))
+		}
+		if _, err := f.change(func(draft *Draft) { draft.Parts[0].TimeCapSeconds = nil }); err != nil || f.scores(0) != 0 {
+			t.Errorf("Update(no cap) = %v, %d scores, want the reps at the cap deleted", err, f.scores(0))
+		}
+	})
+}
+
 // A score written while the change runs: as in TestDeleteRace, it is seen.
 func TestUpdateRace(t *testing.T) {
 	svc, pool, users, ids := setup(t, "crossfit", "crossfit")
