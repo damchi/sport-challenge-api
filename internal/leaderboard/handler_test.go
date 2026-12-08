@@ -772,7 +772,7 @@ func TestGetWodPartLeaderboard(t *testing.T) {
 	part := &repo.workouts[0].Parts[0]
 	repo.workouts[0].ID, part.ID = wodID, partID
 	repo.workouts[1].Parts[0].ID = otherPartID
-	repo.settings = map[string]PartSettings{partID: {ScoreType: scoring.ScoreTime}}
+	repo.settings = map[string]PartSettings{wodID + "/" + partID: {ScoreType: scoring.ScoreTime}}
 	part.Scores[2].TimeSeconds = 200 // a tie with bob
 	part.Scores = append(part.Scores, scoring.PartScore{UserID: "44444444-4444-4444-8444-444444444442", TimeSeconds: 100})
 	base := "/api/v1/challenges/" + challengeID + "/wods/" + wodID + "/parts/" + partID + "/leaderboard"
@@ -863,7 +863,7 @@ func TestGetWodPartLeaderboardUnscored(t *testing.T) {
 	// division) and carl (men) none, the one who left is not listed.
 	repo.workouts[0].ID, repo.workouts[0].Parts[0].ID = lockedWODID, lockedPartID
 	repo.workouts[1].ID, repo.workouts[1].Parts[0].ID = wodID, partID
-	repo.settings = map[string]PartSettings{lockedPartID: {ScoreType: scoring.ScoreTime}, partID: {ScoreType: scoring.ScoreReps}}
+	repo.settings = map[string]PartSettings{lockedWODID + "/" + lockedPartID: {ScoreType: scoring.ScoreTime}, wodID + "/" + partID: {ScoreType: scoring.ScoreReps}}
 	svc.profiles = fakeProfiles{names: map[string]Name{
 		ann: annName, bob: bobName,
 		gone: {FirstName: pseudo("alice"), LastName: pseudo("Zed")},
@@ -947,7 +947,7 @@ func TestGetFrozenWodPartLeaderboard(t *testing.T) {
 	}
 	entries := strings.Join(lines, ",")
 	repo := &fakeRepo{
-		frozenAt: challenge.EndsAt.Add(7 * time.Hour), settings: map[string]PartSettings{partID: {ScoreType: scoring.ScoreLoad, LoadUnit: "kg"}},
+		frozenAt: challenge.EndsAt.Add(7 * time.Hour), settings: map[string]PartSettings{wodID + "/" + partID: {ScoreType: scoring.ScoreLoad, LoadUnit: "kg"}},
 		snapshots: map[string]json.RawMessage{
 			CategoryAttendance: json.RawMessage(`{"entries":[]}`),
 			CategoryWOD:        json.RawMessage(`{"rankings":[{"division":"men","entries":[]},{"division":"women","entries":[]},{"division":"scratch","entries":[` + entries + `]}]}`),

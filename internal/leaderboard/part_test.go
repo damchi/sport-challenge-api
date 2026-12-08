@@ -36,7 +36,7 @@ func TestPartPage(t *testing.T) {
 	repo.participants = append(repo.participants, scoring.Participant{UserID: "e", Division: scoring.DivisionMen})
 	repo.workouts[0].Parts[0].Scores = append(repo.workouts[0].Parts[0].Scores, scoring.PartScore{UserID: "e", Rx: true, TimeSeconds: 300})
 	c.ReadsActivities = true
-	repo.settings = map[string]PartSettings{"p1": {ScoreType: scoring.ScoreTime}}
+	repo.settings = map[string]PartSettings{"w1/p1": {ScoreType: scoring.ScoreTime}}
 	challenges := &fakeChallenges{c: c}
 	svc := NewService(challenges, pseudos, repo, clock.NewFake(now), 24*time.Hour)
 	board, err := svc.Get(t.Context(), auth.Actor{ID: "a"}, "c1")
@@ -116,7 +116,7 @@ func TestPartPageRefusals(t *testing.T) {
 	loc := toronto(t)
 	// w2, of week 2: started at now, not on the last day of week 1 (early).
 	repo.workouts = append(repo.workouts, scoring.Workout{ID: "w2", Day: scoring.StartOfDay(2026, 6, 9, loc), Parts: []scoring.WODPart{{ID: "p2", ScoreType: scoring.ScoreReps}}})
-	repo.settings = map[string]PartSettings{"p2": {ScoreType: scoring.ScoreReps}}
+	repo.settings = map[string]PartSettings{"w2/p2": {ScoreType: scoring.ScoreReps}}
 	svc := NewService(&fakeChallenges{c: c}, pseudos, repo, clock.NewFake(now), 24*time.Hour)
 	early := NewService(&fakeChallenges{c: c}, pseudos, repo, clock.NewFake(time.Date(2026, 6, 7, 12, 0, 0, 0, loc)), 24*time.Hour)
 	actor := auth.Actor{ID: "a"}
@@ -171,7 +171,8 @@ func TestFrozenPartPage(t *testing.T) {
 		return fmt.Sprintf(`{"division":%q,"entries":[%s]}`, division, strings.Join(lines, ","))
 	}
 	frozenAt := c.EndsAt.Add(7 * time.Hour)
-	settings := map[string]PartSettings{"p1": {ScoreType: scoring.ScoreTime}, "p2": {ScoreType: scoring.ScoreLoad, LoadUnit: "lbs"}}
+	// p3 of w3 is in no frozen line: nobody was ranked in its week.
+	settings := map[string]PartSettings{"w1/p1": {ScoreType: scoring.ScoreTime}, "w2/p2": {ScoreType: scoring.ScoreLoad, LoadUnit: "lbs"}, "w3/p3": {ScoreType: scoring.ScoreReps}}
 	repo := &fakeRepo{frozenAt: frozenAt, settings: settings, deleted: map[string]bool{"gone": true}, snapshots: map[string]json.RawMessage{
 		CategoryAttendance: json.RawMessage(`{"entries":[]}`),
 		CategoryWOD: json.RawMessage(`{"rankings":[` +
@@ -221,10 +222,25 @@ func TestFrozenPartPage(t *testing.T) {
 		t.Errorf("non member: %+v, %v; want no score", hidden, err)
 	}
 
-	// A part the frozen detail does not have is not found, even when computing it would find it.
-	for _, part := range [][2]string{{"w1", "p2"}, {"w9", "p1"}} {
-		if _, err := svc.PartPage(t.Context(), auth.Actor{ID: "w"}, "c1", part[0], part[1], PageRequest{}); !isCode(err, apperr.CodeNotFound, "") || repo.calls != 0 {
-			t.Errorf("part %v: err = %v, %d activity reads; want 404 not_found, none", part, err, repo.calls)
+	for _, member := range []bool{true, false} {
+		challenges.c.ReadsActivities = member
+		repo.settingsCalls = 0
+		// A part nobody is ranked in: three empty rankings, as before the
+		// freeze, its existence read once, for a member as for another reader.
+		empty, err := svc.PartPage(t.Context(), auth.Actor{ID: "w"}, "c1", "w3", "p3", PageRequest{})
+		if err != nil || len(empty.Categories) != 3 || repo.calls != 0 || repo.settingsCalls != 1 {
+			t.Fatalf("member %v, part p3: %+v, %v, %d activity reads, %d part reads; want three empty rankings, none, one", member, empty, err, repo.calls, repo.settingsCalls)
+		}
+		for _, cat := range empty.Categories {
+			if cat.Type != CategoryWOD || cat.RankedCount != 0 || len(cat.Entries) != 0 || cat.Me != nil || cat.Unscored == nil || len(cat.Unscored) != 0 {
+				t.Errorf("member %v, part p3, %s: %+v; want nobody ranked, nobody unscored", member, cat.Division, cat)
+			}
+		}
+		// A part of another WOD, or of no WOD of the challenge, is not found.
+		for _, part := range [][2]string{{"w1", "p2"}, {"w9", "p1"}} {
+			if _, err := svc.PartPage(t.Context(), auth.Actor{ID: "w"}, "c1", part[0], part[1], PageRequest{}); !isCode(err, apperr.CodeNotFound, "") || repo.calls != 0 {
+				t.Errorf("member %v, part %v: err = %v, %d activity reads; want 404 not_found, none", member, part, err, repo.calls)
+			}
 		}
 	}
 }

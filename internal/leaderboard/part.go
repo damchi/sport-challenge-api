@@ -20,7 +20,8 @@ import (
 // WOD category ranks the part (scoring.WOD.Part), from the leaderboard kept
 // or computed at the same instant; its score, as entered, only for a reader
 // who may see the activities (README §2.3, Q15); once the challenge is over
-// and frozen, from its frozen results (thawed.part). A challenge without a WOD
+// and frozen, from its frozen results (thawed.part), a part nobody was
+// ranked in giving three empty rankings, as live. A challenge without a WOD
 // category, a part not in that WOD of the challenge, or in a week not
 // started, answers 404 not_found; an unknown division, a negative limit or
 // a cursor of another division, 400 validation_failed.
@@ -68,7 +69,15 @@ func (s *Service) PartPage(ctx context.Context, actor auth.Actor, id, wodID, par
 		}
 		if ok {
 			byDivision, found := f.part(c.Categories, wodID, partID, settings)
-			if !found {
+			// A part nobody was ranked in is absent from the frozen detail:
+			// it exists if the database has it, as for a live part (a
+			// member's was read above).
+			if !found && settings == nil {
+				if _, found, err = s.repo.PartSettings(ctx, id, wodID, partID); err != nil {
+					return Page{}, err
+				}
+			}
+			if !found && settings == nil {
 				return Page{}, apperr.New(apperr.CodeNotFound, nil)
 			}
 			page := Page{ComputedAt: f.at, Categories: make([]CategoryPage, len(divisions))}
