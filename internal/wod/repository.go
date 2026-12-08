@@ -192,15 +192,17 @@ func (r *Repository) Delete(ctx context.Context, challengeID, id string, authori
 	})
 }
 
-// Update replaces WOD w.ID of challenge w.ChallengeID, its day, title,
-// description and parts, if decide allows it, locked as Delete is: decide sees
-// a score written at the same time. A part with the id of a stored one is
-// that part, which keeps its scores unless its type changes, but those its new
-// time cap makes invalid; one without is new; those left out are deleted with
-// their scores. It returns w with the ids of its parts and whether each is
-// Counted. A WOD of another challenge gives errWODNotFound, a day the
-// challenge already has a WOD on errDayTaken.
-func (r *Repository) Update(ctx context.Context, w WOD, authorize func(ctx context.Context) error, decide func(day string, parts []StoredPart) error) (WOD, error) {
+// Update replaces WOD id of challenge challengeID, its day, title,
+// description and parts, with the WOD w decide gives from those stored, locked
+// as Delete is: decide sees a score written at the same time, and refuses the
+// change with an error. A part with the id of a stored one is that part, which
+// keeps its scores unless its type changes, but those its new time cap makes
+// invalid; one without is new; those left out are deleted with their scores.
+// It returns w with the ids of its parts and whether each is Counted. A WOD of
+// another challenge gives errWODNotFound, a day the challenge already has a
+// WOD on errDayTaken.
+func (r *Repository) Update(ctx context.Context, challengeID, id string, authorize func(ctx context.Context) error, decide func(day string, parts []StoredPart) (WOD, error)) (WOD, error) {
+	var w WOD
 	err := db.InTx(ctx, r.db, func(ctx context.Context) error {
 		tx := db.Conn(ctx, r.db)
 		if err := db.ShareWeekLock(tx); err != nil {
@@ -210,7 +212,7 @@ func (r *Repository) Update(ctx context.Context, w WOD, authorize func(ctx conte
 			return err
 		}
 		var days []string
-		err := tx.Raw("SELECT to_char(day, 'YYYY-MM-DD') FROM wods WHERE id = ? AND challenge_id = ? FOR UPDATE", w.ID, w.ChallengeID).Scan(&days).Error
+		err := tx.Raw("SELECT to_char(day, 'YYYY-MM-DD') FROM wods WHERE id = ? AND challenge_id = ? FOR UPDATE", id, challengeID).Scan(&days).Error
 		if err != nil {
 			return fmt.Errorf("lock wod: %w", err)
 		}
@@ -222,13 +224,14 @@ func (r *Repository) Update(ctx context.Context, w WOD, authorize func(ctx conte
 			count(s.wod_part_id) > 0 AS scored, max(s.time_seconds) AS longest_seconds,
 			COALESCE(bool_or(s.score_type = 'time' AND s.reps IS NOT NULL), false) AS stopped, `+countedPart+`
 			FROM wods w JOIN wod_parts p ON p.wod_id = w.id LEFT JOIN wod_scores s ON s.wod_part_id = p.id
-			WHERE w.id = ? GROUP BY w.id, p.id ORDER BY p.position`, w.ID).Scan(&stored).Error
+			WHERE w.id = ? GROUP BY w.id, p.id ORDER BY p.position`, id).Scan(&stored).Error
 		if err != nil {
 			return fmt.Errorf("read wod parts: %w", err)
 		}
-		if err := decide(days[0], stored); err != nil {
+		if w, err = decide(days[0], stored); err != nil {
 			return err
 		}
+		w.ID, w.ChallengeID = id, challengeID
 		err = tx.Model(&w).Where("challenge_id = ?", w.ChallengeID).Select("day", "title", "description").Updates(&w).Error
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.ConstraintName == dayKey {

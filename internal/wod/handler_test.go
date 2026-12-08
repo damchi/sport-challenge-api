@@ -68,8 +68,9 @@ func (f fakeRepository) Delete(ctx context.Context, _, _ string, authorize func(
 	return decide(f.day, []StoredPart{{Scored: f.scored, Counted: f.scored}, {}})
 }
 
-// Update is as Delete, the first part for reps, and stores the WOD given.
-func (f fakeRepository) Update(ctx context.Context, changed WOD, authorize func(context.Context) error, decide func(string, []StoredPart) error) (WOD, error) {
+// Update is as Delete, the first part for reps, and stores the WOD decide
+// gives.
+func (f fakeRepository) Update(ctx context.Context, challengeID, id string, authorize func(context.Context) error, decide func(string, []StoredPart) (WOD, error)) (WOD, error) {
 	if f.err != nil {
 		return WOD{}, f.err
 	}
@@ -78,9 +79,11 @@ func (f fakeRepository) Update(ctx context.Context, changed WOD, authorize func(
 	}
 	const first = "c81e728d-9d4c-4f63-ae5b-0c0b6b9b6c00" // the part f.scored scores
 	stored := []StoredPart{{PartDraft: PartDraft{ID: first, ScoreType: "reps"}, Scored: f.scored, Counted: f.scored}, {PartDraft: PartDraft{ID: "c81e728d-9d4c-4f63-ae5b-0c0b6b9b6c01"}}}
-	if err := decide(f.day, stored); err != nil {
+	changed, err := decide(f.day, stored)
+	if err != nil {
 		return WOD{}, err
 	}
+	changed.ID, changed.ChallengeID = id, challengeID
 	for index := range changed.Parts {
 		if changed.Parts[index].ID == "" { // a new part
 			changed.Parts[index].ID = fmt.Sprintf("c81e728d-9d4c-4f63-ae5b-0c0b6b9b6c0%d", index)
@@ -384,10 +387,14 @@ func TestUpdateWod(t *testing.T) {
 		{name: "an outsider of a private challenge", challenges: fakeChallenges{c: crossFit}, repo: free, body: valid, wantStatus: http.StatusNotFound, wantErrorCode: apperr.CodeChallengeNotFound},
 		{name: "unknown or deleted challenge", challenges: fakeChallenges{err: apperr.New(apperr.CodeChallengeNotFound, nil)}, repo: free, body: valid, wantStatus: http.StatusNotFound, wantErrorCode: apperr.CodeChallengeNotFound},
 		{name: "no such wod in the challenge", challenges: creator, repo: fakeRepository{err: errWODNotFound}, body: valid, wantStatus: http.StatusNotFound, wantErrorCode: apperr.CodeWODNotFound},
+		// The WOD is found before the change is judged, as DELETE does.
+		{name: "no such wod, moved into a locked week", challenges: creator, repo: fakeRepository{err: errWODNotFound}, body: strings.Replace(valid, "2026-06-17", "2026-06-10", 1), wantStatus: http.StatusNotFound, wantErrorCode: apperr.CodeWODNotFound},
+		{name: "no such wod, a day out of the challenge", challenges: creator, repo: fakeRepository{err: errWODNotFound}, body: strings.Replace(valid, "2026-06-17", "2026-07-30", 1), wantStatus: http.StatusNotFound, wantErrorCode: apperr.CodeWODNotFound},
 		{name: "day taken", challenges: creator, repo: fakeRepository{err: errDayTaken}, body: valid, wantStatus: http.StatusConflict, wantErrorCode: apperr.CodeWODDayTaken},
 		{name: "not a crossfit challenge", challenges: fakeChallenges{c: running, m: creator.m}, repo: free, body: valid, wantStatus: http.StatusUnprocessableEntity, wantErrorCode: apperr.CodeNotCrossFitChallenge},
 		{name: "week locked", challenges: creator, repo: fakeRepository{day: "2026-06-10"}, body: valid, wantStatus: http.StatusUnprocessableEntity, wantErrorCode: apperr.CodeWeekLocked},
 		{name: "moved into a locked week", challenges: creator, repo: free, body: strings.Replace(valid, "2026-06-17", "2026-06-10", 1), wantStatus: http.StatusUnprocessableEntity, wantErrorCode: apperr.CodeWeekLocked},
+		{name: "moved to a past day of the week in progress", challenges: creator, repo: free, body: strings.Replace(valid, "2026-06-17", "2026-06-16", 1), wantStatus: http.StatusBadRequest, wantErrorCode: apperr.CodeValidationFailed},
 		{name: "a scored wod moved", challenges: creator, repo: scored, body: strings.Replace(valid, "2026-06-17", "2026-06-18", 1), wantStatus: http.StatusUnprocessableEntity, wantErrorCode: apperr.CodeWODScored},
 		{name: "a scored part of another type", challenges: creator, repo: scored, body: strings.Replace(valid, `"reps"`, `"calories"`, 1), wantStatus: http.StatusUnprocessableEntity, wantErrorCode: apperr.CodeWODPartScored},
 		{name: "storage error", challenges: creator, repo: fakeRepository{err: errors.New("connection reset")}, body: valid, wantStatus: http.StatusInternalServerError, wantErrorCode: apperr.CodeInternal},

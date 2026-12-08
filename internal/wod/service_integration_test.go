@@ -340,6 +340,9 @@ func TestUpdate(t *testing.T) {
 		{"an outsider of a private challenge", "outsider", free.ID, draft(free, "2026-03-04", same), apperr.CodeChallengeNotFound},
 		{"a wod of another challenge", "creator", other.ID, draft(other, "2026-03-04", same), apperr.CodeWODNotFound},
 		{"a missing wod", "creator", "00000000-0000-0000-0000-000000000000", draft(WOD{}, "2026-03-04", same), apperr.CodeWODNotFound},
+		{"a participant, a missing wod", "participant", "00000000-0000-0000-0000-000000000000", draft(WOD{}, "2026-03-04", same), apperr.CodeForbidden},
+		{"an outsider, a missing wod", "outsider", "00000000-0000-0000-0000-000000000000", draft(WOD{}, "2026-03-04", same), apperr.CodeChallengeNotFound},
+		{"a missing wod, its draft invalid", "creator", "00000000-0000-0000-0000-000000000000", draft(WOD{}, "2026-03-04", func(changed *Draft) { changed.Description = "" }), apperr.CodeWODNotFound},
 		{"an invalid draft", "creator", free.ID, draft(free, "2026-03-04", func(changed *Draft) { changed.Description = "" }), apperr.CodeValidationFailed},
 		{"a day taken", "creator", free.ID, draft(free, "2026-03-05", same), apperr.CodeWODDayTaken},
 		{"moved to yesterday", "creator", free.ID, draft(free, "2026-03-02", same), apperr.CodeValidationFailed},
@@ -379,6 +382,10 @@ func TestUpdate(t *testing.T) {
 	svc.clock.(*clock.FakeClock).Set(time.Date(2026, 3, 9, 12, 0, 0, 0, time.UTC))
 	if _, err := svc.Update(t.Context(), users["creator"], ids[0], free.ID, draft(free, "2026-03-10", same)); code(err) != apperr.CodeWeekLocked {
 		t.Errorf("Update() in a locked week = %v, want week_locked", err)
+	}
+	// The WOD is found before its change is judged, as Delete does.
+	if _, err := svc.Update(t.Context(), users["creator"], ids[0], "00000000-0000-0000-0000-000000000000", draft(WOD{}, "2026-03-04", same)); code(err) != apperr.CodeWODNotFound {
+		t.Errorf("Update() of a missing wod into a locked week = %v, want wod_not_found", err)
 	}
 }
 
@@ -740,9 +747,9 @@ func TestWritesHoldWeekLock(t *testing.T) {
 			})
 		},
 		"update": func(ctx context.Context, repo *Repository, stored WOD, check func()) error {
-			_, err := repo.Update(ctx, stored, func(context.Context) error { return nil }, func(string, []StoredPart) error {
+			_, err := repo.Update(ctx, stored.ChallengeID, stored.ID, func(context.Context) error { return nil }, func(string, []StoredPart) (WOD, error) {
 				check()
-				return nil
+				return stored, nil
 			})
 			return err
 		},

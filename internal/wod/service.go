@@ -21,7 +21,7 @@ type repository interface {
 	List(ctx context.Context, challengeID, before string) ([]WOD, error)
 	Sessions(ctx context.Context, challengeID string) ([]challenge.WODSession, error)
 	Delete(ctx context.Context, challengeID, id string, authorize func(ctx context.Context) error, decide func(day string, parts []StoredPart) error) error
-	Update(ctx context.Context, w WOD, authorize func(ctx context.Context) error, decide func(day string, parts []StoredPart) error) (WOD, error)
+	Update(ctx context.Context, challengeID, id string, authorize func(ctx context.Context) error, decide func(day string, parts []StoredPart) (WOD, error)) (WOD, error)
 	Targets(ctx context.Context, ids []string) ([]Target, error)
 	PeekTargets(ctx context.Context, ids []string) ([]Target, error)
 	EnteredElsewhere(ctx context.Context, userID, activityID string, wodIDs, partIDs []string) (bool, error)
@@ -126,31 +126,32 @@ func (s *Service) Delete(ctx context.Context, actorID, challengeID, wodID string
 
 // Update replaces WOD wodID of challenge challengeID with draft on behalf of
 // actorID, its parts matched by their ids. Checks, in this order: the rights
-// as Create does and the draft (Validate), the WOD itself as Delete does (404
-// wod_not_found), ChangeRefusal (400 validation_failed for an unknown or
-// repeated part id or a new past day, 422 week_locked, wod_scored,
-// wod_part_scored) under the same locks as Delete, and one WOD per day (409
-// wod_day_taken). The rights and the draft are checked again once the week
-// lock is held, for the reason Create gives. Its week not locked, a part is
-// Editable unless a score of it counts.
+// as Create does, the WOD itself as Delete does (404 wod_not_found), the draft
+// (Validate: 400 validation_failed, 422 week_locked for a day of a locked
+// week), ChangeRefusal (400 validation_failed for an unknown or repeated part
+// id, 422 week_locked, then wod_scored and wod_part_scored once a score
+// counts, else 400 validation_failed for a new past day) under the same locks
+// as Delete, and one WOD per day (409 wod_day_taken). The
+// rights are checked again once the week lock is held, and the draft judged
+// then, for the reason Create gives. Its week not locked, a part is Editable
+// unless a score of it counts.
 func (s *Service) Update(ctx context.Context, actorID, challengeID, wodID string, draft Draft) (WOD, error) {
 	found, window, err := s.writable(ctx, s.challenges.WithMembership, actorID, challengeID)
 	if err != nil {
 		return WOD{}, fmt.Errorf("update wod: %w", err)
 	}
-	if draft, err = Validate(draft, window); err != nil {
-		return WOD{}, err
-	}
-	wod := newWOD(found.ID, "", draft) // its creator is not written
-	wod.ID = wodID
-	wod, err = s.repo.Update(ctx, wod, func(ctx context.Context) (err error) {
-		if _, window, err = s.writable(ctx, s.challenges.LockWithMembership, actorID, challengeID); err != nil {
-			return err
-		}
-		_, err = Validate(draft, window)
+	wod, err := s.repo.Update(ctx, found.ID, wodID, func(ctx context.Context) (err error) {
+		_, window, err = s.writable(ctx, s.challenges.LockWithMembership, actorID, challengeID)
 		return err
-	}, func(day string, parts []StoredPart) error {
-		return ChangeRefusal(window, day, parts, draft)
+	}, func(day string, parts []StoredPart) (WOD, error) {
+		checked, err := Validate(draft, window)
+		if err != nil {
+			return WOD{}, err
+		}
+		if err := ChangeRefusal(window, day, parts, checked); err != nil {
+			return WOD{}, err
+		}
+		return newWOD(found.ID, "", checked), nil // its creator is not written
 	})
 	switch {
 	case errors.Is(err, errWODNotFound):
