@@ -61,8 +61,15 @@ func TestWriteRefusal(t *testing.T) {
 // stored is the WOD of valid(), its first part scored when scored. It is
 // stored on storedDay, of week 1 of window(), which locks at lock1.
 func stored(scored bool) []StoredPart {
-	ps := valid().Parts
-	return []StoredPart{{PartDraft: ps[0], Scored: scored, Counted: scored}, {PartDraft: ps[1]}}
+	parts := kept().Parts
+	return []StoredPart{{PartDraft: parts[0], Scored: scored, Counted: scored}, {PartDraft: parts[1]}}
+}
+
+// kept is valid with the ids of the parts of stored, as a change sends them.
+func kept() Draft {
+	draft := valid()
+	draft.Parts[0].ID, draft.Parts[1].ID = "first", "second"
+	return draft
 }
 
 // notCounted is stored with a score that no longer counts (README §2.5).
@@ -112,14 +119,25 @@ func TestChangeRefusal(t *testing.T) {
 			d.Title, d.Description, d.Parts[0].Description, d.Parts[1].Description = ptr("Fran"), "Fran", "21-15-9 thrusters", "Squat"
 		}, ""},
 		{"a part scored: the day stays", true, false, func(d *Draft) { d.Day = "2026-03-05" }, apperr.CodeWODScored},
-		{"a part scored: no part added", true, false, func(d *Draft) { d.Parts = append(d.Parts, d.Parts[1]) }, apperr.CodeWODScored},
+		{"a part scored: no part added", true, false, func(draft *Draft) { draft.Parts = append(draft.Parts, newPart()) }, apperr.CodeWODScored},
 		{"a part scored: no part removed", true, false, func(d *Draft) { d.Parts = d.Parts[:1] }, apperr.CodeWODScored},
+		{"a part scored: not removed", true, false, func(draft *Draft) { draft.Parts = draft.Parts[1:] }, apperr.CodeWODScored},
+		{"a part scored: no part replaced by a new one", true, false, func(draft *Draft) { draft.Parts[1].ID = "" }, apperr.CodeWODScored},
 		{"a part scored: its score type stays", true, false, func(d *Draft) { d.Parts[0].ScoreType, d.Parts[0].TimeCapSeconds = scoring.ScoreReps, nil }, apperr.CodeWODPartScored},
 		{"a part scored: its time cap stays", true, false, func(d *Draft) { d.Parts[0].TimeCapSeconds = ptr(900) }, apperr.CodeWODPartScored},
 		{"a part scored: its time cap is not removed", true, false, func(d *Draft) { d.Parts[0].TimeCapSeconds = nil }, apperr.CodeWODPartScored},
 		{"a part scored: its unit stays", true, false, func(d *Draft) { d.Parts[0].LoadUnit = ptr("lbs") }, apperr.CodeWODPartScored},
 		{"a part scored: the same time cap by another pointer", true, false, func(d *Draft) { d.Parts[0].TimeCapSeconds = ptr(600) }, ""},
-		{"a part scored: the parts are not swapped", true, false, func(d *Draft) { d.Parts[0], d.Parts[1] = d.Parts[1], d.Parts[0] }, apperr.CodeWODPartScored},
+		{"a part scored: the parts reordered", true, false, func(draft *Draft) { draft.Parts[0], draft.Parts[1] = draft.Parts[1], draft.Parts[0] }, ""},
+		{"a part scored: reordered, its time cap stays", true, false, func(draft *Draft) {
+			draft.Parts[0], draft.Parts[1] = draft.Parts[1], draft.Parts[0]
+			draft.Parts[1].TimeCapSeconds = ptr(900)
+		}, apperr.CodeWODPartScored},
+		{"a part scored: reordered, the part without a score changes its unit", true, false, func(draft *Draft) {
+			draft.Parts[0], draft.Parts[1] = draft.Parts[1], draft.Parts[0]
+			draft.Parts[0].LoadUnit = ptr("lbs")
+		}, ""},
+		{"without a score: a part left out and a new one", false, false, func(draft *Draft) { draft.Parts = append(draft.Parts[1:], newPart()) }, ""},
 		{"a part scored: a part without a score changes", true, false, func(d *Draft) { d.Parts[1].LoadUnit = ptr("lbs") }, ""},
 		{"every score of the WOD gone: it changes again (Q10)", false, false, func(d *Draft) { d.Parts[0].ScoreType, d.Parts[0].TimeCapSeconds = scoring.ScoreReps, nil }, ""},
 		{"its week locked, without a score: not even the title", false, true, func(d *Draft) { d.Title = ptr("Fran") }, apperr.CodeWeekLocked},
@@ -134,10 +152,10 @@ func TestChangeRefusal(t *testing.T) {
 			if tt.locked {
 				now = lock1
 			}
-			d := valid()
-			d.Day = storedDay
-			tt.change(&d)
-			if got := code(ChangeRefusal(window(t, now), storedDay, stored(tt.scored), d)); got != tt.want {
+			draft := kept()
+			draft.Day = storedDay
+			tt.change(&draft)
+			if got := code(ChangeRefusal(window(t, now), storedDay, stored(tt.scored), draft)); got != tt.want {
 				t.Errorf("ChangeRefusal() = %q, want %q", got, tt.want)
 			}
 		})
@@ -145,12 +163,16 @@ func TestChangeRefusal(t *testing.T) {
 	// Scores that no longer count lock nothing (README §2.5).
 	for name, change := range map[string]func(*Draft){
 		"moved":          func(draft *Draft) { draft.Day = "2026-03-10" },
-		"a part added":   func(draft *Draft) { draft.Parts = append(draft.Parts, draft.Parts[1]) },
+		"a part added":   func(draft *Draft) { draft.Parts = append(draft.Parts, newPart()) },
 		"a part removed": func(draft *Draft) { draft.Parts = draft.Parts[1:] },
 		"another type":   func(draft *Draft) { draft.Parts[0].ScoreType, draft.Parts[0].TimeCapSeconds = scoring.ScoreReps, nil },
 		"a lower cap":    func(draft *Draft) { draft.Parts[0].TimeCapSeconds = ptr(60) },
+		"reordered, another type": func(draft *Draft) {
+			draft.Parts[0], draft.Parts[1] = draft.Parts[1], draft.Parts[0]
+			draft.Parts[1].ScoreType, draft.Parts[1].TimeCapSeconds = scoring.ScoreReps, nil
+		},
 	} {
-		draft := valid()
+		draft := kept()
 		draft.Day = storedDay
 		change(&draft)
 		if err := ChangeRefusal(window(t, lock1.Add(-time.Second)), storedDay, notCounted(), draft); err != nil {
@@ -158,10 +180,80 @@ func TestChangeRefusal(t *testing.T) {
 		}
 	}
 	// Moved from an open week into a locked one, even if not validated.
-	d := valid()
-	d.Day = storedDay
-	if got := code(ChangeRefusal(window(t, lock1), "2026-03-10", stored(false), d)); got != apperr.CodeWeekLocked {
+	draft := kept()
+	draft.Day = storedDay
+	if got := code(ChangeRefusal(window(t, lock1), "2026-03-10", stored(false), draft)); got != apperr.CodeWeekLocked {
 		t.Errorf("into a locked week: ChangeRefusal() = %q, want week_locked", got)
+	}
+}
+
+// A part scored without counting is still a part: with another that counts,
+// leaving it out changes the parts (wod_scored), and reordering it changes
+// nothing it is judged on (README §2.5).
+func TestChangeRefusalCountedAndNotCounted(t *testing.T) {
+	lock1 := window(t, time.Time{}).WeekLocksAt(1)
+	for _, tt := range []struct {
+		name   string
+		change func(*Draft)
+		want   apperr.Code
+	}{
+		{"the part not counted left out", func(draft *Draft) { draft.Parts = draft.Parts[:1] }, apperr.CodeWODScored},
+		{"reordered, the part not counted changes type", func(draft *Draft) {
+			draft.Parts[0], draft.Parts[1] = draft.Parts[1], draft.Parts[0]
+			draft.Parts[0].ScoreType, draft.Parts[0].LoadUnit = scoring.ScoreReps, nil
+		}, ""},
+		{"reordered, the counted part changes type", func(draft *Draft) {
+			draft.Parts[0], draft.Parts[1] = draft.Parts[1], draft.Parts[0]
+			draft.Parts[1].ScoreType, draft.Parts[1].TimeCapSeconds = scoring.ScoreReps, nil
+		}, apperr.CodeWODPartScored},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			parts := stored(true)
+			parts[1].Scored = true // scored, no longer counting
+			draft := kept()
+			draft.Day = storedDay
+			tt.change(&draft)
+			if got := code(ChangeRefusal(window(t, lock1.Add(-time.Second)), storedDay, parts, draft)); got != tt.want {
+				t.Errorf("ChangeRefusal() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+// newPart is a part without an id: a new one.
+func newPart() PartDraft {
+	return PartDraft{Description: "Max pull-ups", ScoreType: scoring.ScoreReps}
+}
+
+// The parts are found by their ids, as for an admin (README §2.5): an
+// unknown or repeated one answers validation_failed on it, before any other
+// refusal.
+func TestChangeRefusalPartIDs(t *testing.T) {
+	lock1 := window(t, time.Time{}).WeekLocksAt(1)
+	for _, tt := range []struct {
+		name           string
+		scored, locked bool
+		change         func(*Draft)
+		want           string
+	}{
+		{"an unknown id", false, false, func(draft *Draft) { draft.Parts[1].ID = "elsewhere" }, "parts.1.id"},
+		{"an unknown id, a part scored", true, false, func(draft *Draft) { draft.Parts[1].ID = "elsewhere" }, "parts.1.id"},
+		{"an id twice", false, false, func(draft *Draft) { draft.Parts = append(draft.Parts, draft.Parts[0]) }, "parts.2.id"},
+		{"an id twice, a part scored", true, false, func(draft *Draft) { draft.Parts[1].ID = "first" }, "parts.1.id"},
+		{"an unknown id, its week locked", false, true, func(draft *Draft) { draft.Parts[0].ID = "elsewhere" }, "parts.0.id"},
+		{"a blank id is not an empty one", false, false, func(draft *Draft) { draft.Parts[0].ID = " " }, "parts.0.id"},
+		{"an empty id twice: two new parts", false, false, func(draft *Draft) { draft.Parts[0].ID, draft.Parts[1].ID = "", "" }, ""},
+	} {
+		now := lock1.Add(-time.Second)
+		if tt.locked {
+			now = lock1
+		}
+		draft := kept()
+		draft.Day = storedDay
+		tt.change(&draft)
+		if got := outcome(ChangeRefusal(window(t, now), storedDay, stored(tt.scored), draft)); got != tt.want {
+			t.Errorf("%s: ChangeRefusal() = %q, want %q", tt.name, got, tt.want)
+		}
 	}
 }
 
@@ -181,14 +273,14 @@ func TestChangeRefusalPastDay(t *testing.T) {
 		{"its past day kept, a part scored", storedDay, true, ""},
 		{"a part scored, moved to a past day", "2026-03-03", true, apperr.CodeWODScored},
 	} {
-		draft := valid()
+		draft := kept()
 		draft.Day, draft.Title = tt.day, ptr("Fran")
 		err := ChangeRefusal(window(t, now), storedDay, stored(tt.scored), draft)
 		if got := code(err); got != tt.want || got == apperr.CodeValidationFailed && outcome(err) != "day" {
 			t.Errorf("%s: ChangeRefusal() = %v, want %q", tt.name, err, tt.want)
 		}
 	}
-	draft := valid() // the week lock comes before the past day
+	draft := kept() // the week lock comes before the past day
 	draft.Day = "2026-03-03"
 	if got := code(ChangeRefusal(window(t, now.AddDate(0, 0, 5)), storedDay, stored(false), draft)); got != apperr.CodeWeekLocked {
 		t.Errorf("moved to a past day of a locked week: ChangeRefusal() = %q, want week_locked", got)
@@ -212,12 +304,12 @@ func TestStoredWeekLockInstants(t *testing.T) {
 		{"day before the challenge: refused", "2026-03-01", utc(5, 0, 0, 0), apperr.CodeWeekLocked},
 		{"day after the challenge: refused", "2026-03-16", utc(5, 0, 0, 0), apperr.CodeWeekLocked},
 	} {
-		w, d := window(t, tt.now), valid()
-		d.Day = tt.day
-		if got := code(DeleteRefusal(w, tt.day, stored(false))); got != tt.want {
+		challengeWindow, draft := window(t, tt.now), kept()
+		draft.Day = tt.day
+		if got := code(DeleteRefusal(challengeWindow, tt.day, stored(false))); got != tt.want {
 			t.Errorf("%s: DeleteRefusal() = %q, want %q", tt.name, got, tt.want)
 		}
-		if got := code(ChangeRefusal(w, tt.day, stored(false), d)); got != tt.want {
+		if got := code(ChangeRefusal(challengeWindow, tt.day, stored(false), draft)); got != tt.want {
 			t.Errorf("%s: ChangeRefusal() = %q, want %q", tt.name, got, tt.want)
 		}
 	}

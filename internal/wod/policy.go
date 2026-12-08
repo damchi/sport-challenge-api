@@ -118,15 +118,20 @@ func scored(parts []StoredPart) bool {
 }
 
 // ChangeRefusal is the rule to change a WOD stored on day with parts into
-// draft, already validated (Validate), its parts matched by position, in
-// the challenge of window w at w.Now. Once its week is locked, nothing
-// changes any more, with or without a score, and no WOD moves into a locked
-// week (422 week_locked). Before, once a score of a part counts, the day and
-// the number of parts stay (422 wod_scored), and such a part changes its
-// description only (422 wod_part_scored); others change freely, the title and
-// the descriptions always (Q9, Q10). It moves to today or a later day only
-// (400 validation_failed on day), but may keep a past one.
+// draft, already validated (Validate), in the challenge of window w at w.Now.
+// Its parts are first matched by their ids (matchParts: 400
+// validation_failed), reordering them allowed (README §2.5). Once its week is
+// locked, nothing changes any more, with or without a score, and no WOD moves
+// into a locked week (422 week_locked). Before, once a score of a part counts,
+// the day stays and no part is added or removed (422 wod_scored), and such a
+// part changes its description only (422 wod_part_scored); others change
+// freely, the title and the descriptions always (Q9, Q10). It moves to today
+// or a later day only (400 validation_failed on day), but may keep a past one.
 func ChangeRefusal(w scoring.Window, day string, parts []StoredPart, draft Draft) error {
+	matched, err := matchParts(parts, draft.Parts)
+	if err != nil {
+		return err
+	}
 	if weekLocked(w, day) || weekLocked(w, draft.Day) {
 		return apperr.New(apperr.CodeWeekLocked, nil)
 	}
@@ -136,17 +141,42 @@ func ChangeRefusal(w scoring.Window, day string, parts []StoredPart, draft Draft
 		}
 		return nil
 	}
-	if draft.Day != day || len(draft.Parts) != len(parts) {
+	// The ids are distinct and stored (matchParts): with as many parts, none
+	// is added or removed.
+	if draft.Day != day || len(draft.Parts) != len(parts) || slices.ContainsFunc(draft.Parts, isNew) {
 		return apperr.New(apperr.CodeWODScored, nil)
 	}
-	for i, p := range parts {
-		d := draft.Parts[i]
-		if p.Counted && (d.ScoreType != p.ScoreType || !samePtr(d.TimeCapSeconds, p.TimeCapSeconds) || !samePtr(d.LoadUnit, p.LoadUnit)) {
+	for index, part := range matched {
+		changed := draft.Parts[index]
+		if part.Counted && (changed.ScoreType != part.ScoreType || !samePtr(changed.TimeCapSeconds, part.TimeCapSeconds) || !samePtr(changed.LoadUnit, part.LoadUnit)) {
 			return apperr.New(apperr.CodeWODPartScored, nil)
 		}
 	}
 	return nil
 }
+
+// matchParts gives, for each part of changes, the stored part of parts with
+// its id, the zero StoredPart for a new one (no id). An id that is not one of
+// parts, or already given, answers 400 validation_failed on it.
+func matchParts(parts []StoredPart, changes []PartDraft) ([]StoredPart, error) {
+	stored := make(map[string]StoredPart, len(parts))
+	for _, part := range parts {
+		stored[part.ID] = part
+	}
+	matched := make([]StoredPart, len(changes))
+	for index, changed := range changes {
+		part, found := stored[changed.ID]
+		if !isNew(changed) && !found {
+			return nil, apperr.InvalidFields(nil, fmt.Sprintf("parts.%d.id", index))
+		}
+		delete(stored, changed.ID)
+		matched[index] = part
+	}
+	return matched, nil
+}
+
+// isNew reports whether part is a new one: it has no id.
+func isNew(part PartDraft) bool { return part.ID == "" }
 
 // AdminChangeRefusal is the rule for an admin to change a WOD stored on day
 // with parts into draft, valid (validateDraft), at any time (README §2.12): a
@@ -155,17 +185,13 @@ func ChangeRefusal(w scoring.Window, day string, parts []StoredPart, draft Draft
 // wod_session_separated) and, for a scored part that keeps its type, a cap its
 // scores fit in (422 wod_part_scored), any unit: loads are in grams.
 func AdminChangeRefusal(w scoring.Window, day string, parts []StoredPart, draft Draft) error {
-	stored := make(map[string]StoredPart, len(parts))
-	for _, part := range parts {
-		stored[part.ID] = part
+	matched, err := matchParts(parts, draft.Parts)
+	if err != nil {
+		return err
 	}
 	var misfit bool
-	for index, changed := range draft.Parts {
-		part, found := stored[changed.ID]
-		if changed.ID != "" && !found {
-			return apperr.InvalidFields(nil, fmt.Sprintf("parts.%d.id", index))
-		}
-		delete(stored, changed.ID)
+	for index, part := range matched {
+		changed := draft.Parts[index]
 		misfit = misfit || part.Scored && changed.ScoreType == part.ScoreType && !fitsCap(part, changed.TimeCapSeconds)
 	}
 	if scored(parts) && weekOf(w, draft.Day) != weekOf(w, day) {

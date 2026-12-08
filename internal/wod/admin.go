@@ -92,9 +92,6 @@ func (s *Service) AdminUpdate(ctx context.Context, actor auth.Actor, challengeID
 	}
 	changed := newWOD(crossFit.ID, "", checked) // its creator is not written
 	changed.ID = wodID
-	for index, part := range checked.Parts {
-		changed.Parts[index].ID = part.ID
-	}
 	changed, err = s.repo.Update(ctx, changed, func(context.Context) error { return nil }, func(day string, parts []StoredPart) error {
 		return AdminChangeRefusal(window, day, parts, checked)
 	})

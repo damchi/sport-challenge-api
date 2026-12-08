@@ -32,7 +32,7 @@ type Draft struct {
 
 // PartDraft is a part of a WOD. TimeCapSeconds is optional, for a part for
 // time only; LoadUnit, "kg" or "lbs", is set for a part for load only. ID is
-// that of the stored part, for an admin change only (AdminChangeRefusal).
+// that of the stored part, for a change only (matchParts), empty for a new one.
 type PartDraft struct {
 	ID             string
 	Description    string

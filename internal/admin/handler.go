@@ -306,14 +306,7 @@ func (h *Handler) UpdateAdminWod(ctx context.Context, req api.UpdateAdminWodRequ
 	if body == nil {
 		body = &api.AdminWODUpdate{}
 	}
-	draft := wod.DraftOf(api.WODCreate{Day: body.Day, Title: body.Title, Description: body.Description})
-	for _, part := range body.Parts {
-		changed := wod.PartDraft{Description: part.Description, ScoreType: string(part.ScoreType), TimeCapSeconds: part.TimeCapSeconds, LoadUnit: (*string)(part.LoadUnit)}
-		if part.Id != nil {
-			changed.ID = part.Id.String()
-		}
-		draft.Parts = append(draft.Parts, changed)
-	}
+	draft := wod.ChangeDraftOf(api.WODUpdate{Day: body.Day, Title: body.Title, Description: body.Description, Parts: body.Parts})
 	dryRun := isDryRun(body.DryRun)
 	previews, err := h.wods.Update(ctx, actor, req.ChallengeId.String(), req.WodId.String(), draft, body.Reason, dryRun)
 	if err != nil {

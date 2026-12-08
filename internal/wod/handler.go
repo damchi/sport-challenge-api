@@ -49,7 +49,7 @@ func (h *Handler) UpdateWod(ctx context.Context, req api.UpdateWodRequestObject)
 	if !ok {
 		return nil, apperr.New(apperr.CodeUnauthenticated, nil)
 	}
-	updated, err := h.service.Update(ctx, actorID, req.ChallengeId.String(), req.WodId.String(), DraftOf(*req.Body))
+	updated, err := h.service.Update(ctx, actorID, req.ChallengeId.String(), req.WodId.String(), ChangeDraftOf(*req.Body))
 	if err != nil {
 		return nil, err
 	}
@@ -98,6 +98,20 @@ func DraftOf(body api.WODCreate) Draft {
 	draft := Draft{Day: body.Day.String(), Title: body.Title, Description: body.Description}
 	for _, part := range body.Parts {
 		draft.Parts = append(draft.Parts, PartDraft{Description: part.Description, ScoreType: string(part.ScoreType), TimeCapSeconds: part.TimeCapSeconds, LoadUnit: (*string)(part.LoadUnit)})
+	}
+	return draft
+}
+
+// ChangeDraftOf converts the body of a change to a Draft, not validated yet,
+// each part with the id of the stored part it is, empty for a new one.
+func ChangeDraftOf(body api.WODUpdate) Draft {
+	draft := DraftOf(api.WODCreate{Day: body.Day, Title: body.Title, Description: body.Description})
+	for _, part := range body.Parts {
+		changed := PartDraft{Description: part.Description, ScoreType: string(part.ScoreType), TimeCapSeconds: part.TimeCapSeconds, LoadUnit: (*string)(part.LoadUnit)}
+		if part.Id != nil {
+			changed.ID = part.Id.String()
+		}
+		draft.Parts = append(draft.Parts, changed)
 	}
 	return draft
 }
