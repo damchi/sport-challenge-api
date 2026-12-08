@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
 	"gorm.io/gorm"
@@ -35,6 +36,10 @@ var errWODNotFound = errors.New("wod not found")
 const countedPart = `EXISTS (SELECT 1 FROM wod_scores ws
 	JOIN participants pa ON pa.challenge_id = w.challenge_id AND pa.user_id = ws.user_id AND pa.status = 'active'
 	WHERE ws.wod_part_id = p.id) AS counted`
+
+// countsSince tells whether the score s of participation pa counts
+// (Repository.Update): its author is active, or left at or after @counts_from.
+const countsSince = `pa.status = 'active' OR pa.abandoned_at >= CAST(@counts_from AS timestamptz)`
 
 // Repository stores the WODs.
 type Repository struct {
@@ -201,10 +206,13 @@ func (r *Repository) Delete(ctx context.Context, challengeID, id string, authori
 // change with an error. A part with the id of a stored one is that part, which
 // keeps its scores unless its type changes, but those its new time cap makes
 // invalid; one without is new; those left out are deleted with their scores.
+// A score counts for StoredPart.CountedLongestSeconds and CountedStopped when
+// its author is active or left at or after countsFrom; with nil, only an
+// active author counts.
 // It returns w with the ids of its parts and whether each is Counted. A WOD of
 // another challenge gives errWODNotFound, a day the challenge already has a
 // WOD on errDayTaken.
-func (r *Repository) Update(ctx context.Context, challengeID, id string, authorize func(ctx context.Context) error, decide func(day string, parts []StoredPart) (WOD, error)) (WOD, error) {
+func (r *Repository) Update(ctx context.Context, challengeID, id string, countsFrom *time.Time, authorize func(ctx context.Context) error, decide func(day string, parts []StoredPart) (WOD, error)) (WOD, error) {
 	var w WOD
 	err := db.InTx(ctx, r.db, func(ctx context.Context) error {
 		tx := db.Conn(ctx, r.db)
@@ -225,10 +233,14 @@ func (r *Repository) Update(ctx context.Context, challengeID, id string, authori
 		var stored []StoredPart
 		err = tx.Raw(`SELECT p.id, p.description, p.score_type, p.time_cap_seconds, p.load_unit,
 			count(s.wod_part_id) > 0 AS scored, max(s.time_seconds) AS longest_seconds, max(pa.abandoned_at) AS latest_departure,
-			COALESCE(bool_or(s.score_type = 'time' AND s.reps IS NOT NULL), false) AS stopped, `+countedPart+`
+			COALESCE(bool_or(s.score_type = 'time' AND s.reps IS NOT NULL), false) AS stopped,
+			max(s.time_seconds) FILTER (WHERE `+countsSince+`) AS counted_longest_seconds,
+			COALESCE(bool_or(s.score_type = 'time' AND s.reps IS NOT NULL) FILTER (WHERE `+countsSince+`), false) AS counted_stopped,
+			`+countedPart+`
 			FROM wods w JOIN wod_parts p ON p.wod_id = w.id LEFT JOIN wod_scores s ON s.wod_part_id = p.id
 			LEFT JOIN participants pa ON pa.challenge_id = w.challenge_id AND pa.user_id = s.user_id
-			WHERE w.id = ? GROUP BY w.id, p.id ORDER BY p.position`, id).Scan(&stored).Error
+			WHERE w.id = @id GROUP BY w.id, p.id ORDER BY p.position`,
+			map[string]any{"id": id, "counts_from": countsFrom}).Scan(&stored).Error
 		if err != nil {
 			return fmt.Errorf("read wod parts: %w", err)
 		}
@@ -255,7 +267,7 @@ func (r *Repository) Update(ctx context.Context, challengeID, id string, authori
 				err = tx.Exec("DELETE FROM wod_parts WHERE id = ?", part.ID).Error
 			case part.Scored && w.Parts[index].ScoreType != part.ScoreType:
 				err = tx.Exec("DELETE FROM wod_scores WHERE wod_part_id = ?", part.ID).Error
-			case part.Scored && !fitsCap(part, w.Parts[index].TimeCapSeconds):
+			case part.Scored && !fitsCap(part.LongestSeconds, part.Stopped, w.Parts[index].TimeCapSeconds):
 				// Those that no longer count only, decide refusing the others;
 				// the scores fitsCap rejects, as ValidateScore does.
 				w.Parts[index].Counted = part.Counted

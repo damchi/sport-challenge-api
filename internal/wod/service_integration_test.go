@@ -690,6 +690,50 @@ func TestAdminUpdate(t *testing.T) {
 	}
 }
 
+// An admin lowers the time cap of a scored part to 8:00 once every week is
+// locked (README §2.12): refused while the 9:00 of the participant counts,
+// active or gone at the lock of the week of the WOD (2026-03-09 11:00Z), then
+// accepted once they left before it, their score deleted and the 5:00 of the
+// creator, who counts, kept. A refusal deletes nothing, not even the 9:00 of
+// the outsider, who left before the lock.
+func TestAdminCapJudgesScoresThatCount(t *testing.T) {
+	svc, pool, users, ids := setup(t, "crossfit", "crossfit")
+	scored := create(t, svc, users["creator"], ids[0], "2026-03-04")
+	if _, err := pool.Exec(t.Context(), `INSERT INTO participants (challenge_id, user_id, status, joined_at, abandoned_at)
+		VALUES ($1, $2, 'abandoned', '2026-03-01Z', '2026-03-05Z')`, ids[0], users["outsider"]); err != nil {
+		t.Fatal(err)
+	}
+	score(t, pool, users["creator"], scored.Parts[0].ID) // 300 s
+	score(t, pool, users["participant"], scored.Parts[0].ID)
+	score(t, pool, users["outsider"], scored.Parts[0].ID)
+	svc.clock.(*clock.FakeClock).Set(time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC))
+	admin := auth.Actor{ID: users["outsider"], Admin: true}
+	for _, tt := range []struct {
+		name, sql string
+		want      apperr.Code
+		scores    int
+	}{
+		{"active", "UPDATE wod_scores SET time_seconds = 540 WHERE user_id = $1 OR user_id IN (SELECT user_id FROM participants WHERE status = 'abandoned')", apperr.CodeWODPartScored, 3},
+		{"left at the lock", "UPDATE participants SET status = 'abandoned', abandoned_at = '2026-03-09 11:00Z' WHERE user_id = $1", apperr.CodeWODPartScored, 3},
+		{"left before it", "UPDATE participants SET abandoned_at = '2026-03-09 10:59Z' WHERE user_id = $1", "", 1},
+	} {
+		if _, err := pool.Exec(t.Context(), tt.sql, users["participant"]); err != nil {
+			t.Fatal(err)
+		}
+		draft := valid()
+		draft.Day, draft.Parts[0].ID, draft.Parts[1].ID, draft.Parts[0].TimeCapSeconds = "2026-03-04", scored.Parts[0].ID, scored.Parts[1].ID, ptr(480)
+		if _, _, err := svc.AdminUpdate(t.Context(), admin, ids[0], scored.ID, draft); code(err) != tt.want {
+			t.Errorf("%s: AdminUpdate() = %v, want %q", tt.name, err, tt.want)
+		}
+		var scores int
+		var kept bool
+		err := pool.QueryRow(t.Context(), "SELECT count(*), bool_or(user_id = $1) FROM wod_scores", users["creator"]).Scan(&scores, &kept)
+		if err != nil || scores != tt.scores || !kept {
+			t.Errorf("%s: %d scores, that of the creator kept %t, %v, want %d, kept", tt.name, scores, kept, err, tt.scores)
+		}
+	}
+}
+
 // TestAdminFirstDayJudgesSessionsThatCount: a first day moved to Tuesday
 // 2026-03-03 is refused while it separates the WOD of Wednesday 2026-03-04
 // from a session of Monday 2026-03-02 that counts, its author active or gone
@@ -815,7 +859,7 @@ func TestWritesHoldWeekLock(t *testing.T) {
 			})
 		},
 		"update": func(ctx context.Context, repo *Repository, stored WOD, check func()) error {
-			_, err := repo.Update(ctx, stored.ChallengeID, stored.ID, func(context.Context) error { return nil }, func(string, []StoredPart) (WOD, error) {
+			_, err := repo.Update(ctx, stored.ChallengeID, stored.ID, nil, func(context.Context) error { return nil }, func(string, []StoredPart) (WOD, error) {
 				check()
 				return stored, nil
 			})

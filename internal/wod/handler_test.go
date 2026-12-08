@@ -70,7 +70,7 @@ func (f fakeRepository) Delete(ctx context.Context, _, _ string, authorize func(
 
 // Update is as Delete, the first part for reps, and stores the WOD decide
 // gives.
-func (f fakeRepository) Update(ctx context.Context, challengeID, id string, authorize func(context.Context) error, decide func(string, []StoredPart) (WOD, error)) (WOD, error) {
+func (f fakeRepository) Update(ctx context.Context, challengeID, id string, _ *time.Time, authorize func(context.Context) error, decide func(string, []StoredPart) (WOD, error)) (WOD, error) {
 	if f.err != nil {
 		return WOD{}, f.err
 	}

@@ -400,12 +400,53 @@ func TestAdminChangeRefusal(t *testing.T) {
 			parts, draft := stored(tt.scored), valid()
 			parts[0].ID, parts[1].ID, draft.Parts[0].ID, draft.Parts[1].ID = "first", "second", "first", "second"
 			parts[0].LongestSeconds, parts[0].Stopped, parts[1].Scored, draft.Day = ptr(300), tt.stopped, tt.scored, storedDay
+			parts[0].CountedLongestSeconds, parts[0].CountedStopped = parts[0].LongestSeconds, parts[0].Stopped
 			tt.change(&draft)
 			// At any time: both weeks are locked.
 			if got := code(AdminChangeRefusal(window(t, time.Date(2026, 5, 1, 0, 0, 0, 0, time.UTC)), storedDay, parts, draft)); got != tt.want {
 				t.Errorf("AdminChangeRefusal() = %q, want %q", got, tt.want)
 			}
 		})
+	}
+}
+
+// A time cap changed or removed by an admin is refused for a score that
+// counts only: those that no longer count and do not fit go (README §2.12).
+func TestAdminChangeRefusalOnCountedScores(t *testing.T) {
+	for _, tt := range []struct {
+		name           string
+		countedLongest *int // of the scores that count; every time is 300 s at most
+		countedStopped bool // a score that counts is the reps done at the cap
+		timeCap        *int
+		want           apperr.Code
+	}{
+		{"a cap below a time that counts", ptr(300), false, ptr(299), apperr.CodeWODPartScored},
+		{"a cap below a time that no longer counts", nil, false, ptr(299), ""},
+		{"a cap below a time that no longer counts, above those that count", ptr(250), false, ptr(299), ""},
+		{"a cap below a time that no longer counts and one that counts", ptr(300), false, ptr(250), apperr.CodeWODPartScored},
+		{"no cap, reps done at it that count", ptr(250), true, nil, apperr.CodeWODPartScored},
+		{"no cap, reps done at it that no longer count", ptr(250), false, nil, ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			parts, draft := stored(true), kept()
+			parts[0].LongestSeconds, parts[0].Stopped, draft.Day = ptr(300), true, storedDay
+			parts[0].CountedLongestSeconds, parts[0].CountedStopped = tt.countedLongest, tt.countedStopped
+			draft.Parts[0].TimeCapSeconds = tt.timeCap
+			if got := code(AdminChangeRefusal(window(t, time.Date(2026, 5, 1, 0, 0, 0, 0, time.UTC)), storedDay, parts, draft)); got != tt.want {
+				t.Errorf("AdminChangeRefusal() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+// countsFrom is the lock of the week of the WOD, none out of the challenge.
+func TestCountsFrom(t *testing.T) {
+	challengeWindow := window(t, time.Time{})
+	if got := countsFrom(challengeWindow, storedDay); got == nil || !got.Equal(challengeWindow.WeekLocksAt(1)) {
+		t.Errorf("countsFrom(%s) = %v, want %v", storedDay, got, challengeWindow.WeekLocksAt(1))
+	}
+	if got := countsFrom(challengeWindow, "2026-03-01"); got != nil {
+		t.Errorf("countsFrom(a day out of the challenge) = %v, want nil", got)
 	}
 }
 

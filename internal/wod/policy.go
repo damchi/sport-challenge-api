@@ -87,14 +87,19 @@ func visibleBefore(w scoring.Window) string {
 // time, nil without one, and Stopped tells whether a score is the reps done at
 // the cap. LatestDeparture is when the last author of a score who left did,
 // nil without one: a departure at or after the lock of the week of the WOD
-// keeps their scores counting (countsIn). Repository.Delete reads Counted only.
+// keeps their scores counting (countsIn). CountedLongestSeconds and
+// CountedStopped are LongestSeconds and Stopped of the scores that count in
+// that week only, read by Repository.Update for the admin (countsFrom).
+// Repository.Delete reads Counted only.
 type StoredPart struct {
 	PartDraft
-	Scored          bool
-	Counted         bool
-	LatestDeparture *time.Time
-	LongestSeconds  *int
-	Stopped         bool
+	Scored                bool
+	Counted               bool
+	LatestDeparture       *time.Time
+	LongestSeconds        *int
+	Stopped               bool
+	CountedLongestSeconds *int
+	CountedStopped        bool
 }
 
 // DeleteRefusal is the rule to delete a WOD stored on day with parts, in
@@ -121,6 +126,18 @@ func counted(parts []StoredPart) bool {
 // A day out of the challenge (n 0, Q7) has no week to be ranked in.
 func countsIn(w scoring.Window, n int, part StoredPart) bool {
 	return part.Counted || (n > 0 && part.LatestDeparture != nil && !part.LatestDeparture.Before(w.WeekLocksAt(n)))
+}
+
+// countsFrom is when the week of day locks in w: the author of a score who
+// left at or after it is still ranked in that week, their score counting
+// (README §2.5); nil for a day out of the challenge (Q7), in no week.
+func countsFrom(w scoring.Window, day string) *time.Time {
+	n := weekOf(w, day)
+	if n == 0 {
+		return nil
+	}
+	locksAt := w.WeekLocksAt(n)
+	return &locksAt
 }
 
 // ChangeRefusal is the rule to change a WOD stored on day with parts into
@@ -204,7 +221,7 @@ func AdminChangeRefusal(w scoring.Window, day string, parts []StoredPart, draft 
 		if !part.Scored || changed.ScoreType != part.ScoreType {
 			continue // new, without a score, or its scores go
 		}
-		misfit = misfit || !fitsCap(part, changed.TimeCapSeconds)
+		misfit = misfit || !fitsCap(part.CountedLongestSeconds, part.CountedStopped, changed.TimeCapSeconds)
 		held = held || countsIn(w, week, part)
 	}
 	if held && weekOf(w, draft.Day) != week {
@@ -216,13 +233,14 @@ func AdminChangeRefusal(w scoring.Window, day string, parts []StoredPart, draft 
 	return nil
 }
 
-// fitsCap reports whether the scores of part stay valid (ValidateScore) with
-// timeCap, nil for none.
-func fitsCap(part StoredPart, timeCap *int) bool {
+// fitsCap reports whether scores stay valid (ValidateScore) with timeCap, nil
+// for none: longest is their longest time, nil without one, and stopped tells
+// whether one is the reps done at the cap.
+func fitsCap(longest *int, stopped bool, timeCap *int) bool {
 	if timeCap == nil {
-		return !part.Stopped
+		return !stopped
 	}
-	return part.LongestSeconds == nil || *part.LongestSeconds <= *timeCap
+	return longest == nil || *longest <= *timeCap
 }
 
 // samePtr reports whether a and b are both nil or point to equal values.
