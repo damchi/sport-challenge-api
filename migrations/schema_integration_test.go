@@ -31,8 +31,10 @@ const (
 	// Two activities, of the fixture user for the first.
 	activityID      = "00000000-0000-0000-0000-0000000000ac"
 	otherActivityID = "00000000-0000-0000-0000-0000000000ad"
-	// A WOD of the fixture challenge.
-	wodID = "00000000-0000-0000-0000-0000000000d1"
+	// A WOD of the fixture challenge, and another one with its part.
+	wodID       = "00000000-0000-0000-0000-0000000000d1"
+	otherWODID  = "00000000-0000-0000-0000-0000000000d2"
+	otherPartID = "00000000-0000-0000-0000-0000000000e7"
 	// The parts of the WOD wodID in scoreFixture, one per score type.
 	timePartID           = "00000000-0000-0000-0000-0000000000e1"
 	roundsRepsPartID     = "00000000-0000-0000-0000-0000000000e2"
@@ -122,6 +124,21 @@ INSERT INTO activities (id, user_id, sport_code, started_at, duration_seconds) V
 func scoreRow(activity, user, part, scoreType, columns, values string) string {
 	return `INSERT INTO wod_scores (activity_id, user_id, wod_part_id, score_type, rx, ` + columns + `) VALUES ('` + activity + `', '` + user + `', '` + part + `', '` + scoreType + `', true, ` + values + `);`
 }
+
+// resultRow is the insertion of a result of the user for the WOD on the
+// activity, with an SQL expression for its time.
+func resultRow(activity, user, wod, timeSeconds string) string {
+	return `INSERT INTO wod_results (activity_id, user_id, wod_id, time_seconds, rx) VALUES ('` + activity + `', '` + user + `', '` + wod + `', ` + timeSeconds + `, true);`
+}
+
+// resultPartRow is the insertion of the reps of a part of the WOD in the
+// result of the activity, with an SQL expression for the reps.
+func resultPartRow(activity, wod, part, reps string) string {
+	return `INSERT INTO wod_result_parts (activity_id, wod_id, wod_part_id, reps) VALUES ('` + activity + `', '` + wod + `', '` + part + `', ` + reps + `);`
+}
+
+// otherActivityFixture is a second crossfit activity of the fixture user.
+const otherActivityFixture = `INSERT INTO activities (id, user_id, sport_code, started_at, duration_seconds) VALUES ('` + otherActivityID + `', '` + userID + `', 'crossfit', '2026-12-03Z', 3600);`
 
 // TestConstraints runs each statement on the fixture, in a transaction rolled
 // back afterwards, and checks the constraint that refuses it (none: accepted).
@@ -257,6 +274,29 @@ func TestConstraints(t *testing.T) {
 		{name: "deleting an activity with its scores", sql: scoreFixture + scoreRow(activityID, userID, repsPartID, "reps", "reps", "10") + `DELETE FROM activities WHERE id = '` + activityID + `'`},
 		{name: "deleting a wod with its scores", sql: scoreFixture + scoreRow(activityID, userID, repsPartID, "reps", "reps", "10") + `DELETE FROM wods WHERE id = '` + wodID + `'`},
 		{name: "changing the score type of a scored part", sql: scoreFixture + scoreRow(activityID, userID, repsPartID, "reps", "reps", "10") + `UPDATE wod_parts SET score_type = 'calories' WHERE id = '` + repsPartID + `'`, constraint: "wod_scores_wod_part_fkey"},
+
+		// wod_results and wod_result_parts (000037)
+		{name: "result of 4 h", sql: scoreFixture + resultRow(activityID, userID, wodID, "14400")},
+		{name: "0 reps of a part", sql: scoreFixture + resultRow(activityID, userID, wodID, "600") + resultPartRow(activityID, wodID, repsPartID, "0")},
+		{name: "10000 reps of a part", sql: scoreFixture + resultRow(activityID, userID, wodID, "600") + resultPartRow(activityID, wodID, repsPartID, "10000")},
+		{name: "result of 1 s", sql: scoreFixture + resultRow(activityID, userID, wodID, "1")},
+		{name: "result not finished", sql: scoreFixture + resultRow(activityID, userID, wodID, "NULL")},
+		{name: "result of 0 s", sql: scoreFixture + resultRow(activityID, userID, wodID, "0"), constraint: "wod_results_time_seconds_check"},
+		{name: "result over 4 h", sql: scoreFixture + resultRow(activityID, userID, wodID, "14401"), constraint: "wod_results_time_seconds_check"},
+		{name: "same wod twice on an activity", sql: scoreFixture + resultRow(activityID, userID, wodID, "600") + resultRow(activityID, userID, wodID, "700"), constraint: "wod_results_pkey"},
+		{name: "same wod on two activities of a user", sql: scoreFixture + otherActivityFixture + resultRow(activityID, userID, wodID, "600") + resultRow(otherActivityID, userID, wodID, "700"), constraint: "wod_results_wod_user_key"},
+		{name: "same wod by two users", sql: scoreFixture + `INSERT INTO users (id, auth_subject) VALUES ('` + otherUserID + `', 'schema|2'); INSERT INTO activities (id, user_id, sport_code, started_at, duration_seconds) VALUES ('` + otherActivityID + `', '` + otherUserID + `', 'crossfit', '2026-12-02Z', 3600);` + resultRow(activityID, userID, wodID, "600") + resultRow(otherActivityID, otherUserID, wodID, "700")},
+		{name: "result of another user than the activity", sql: scoreFixture + `INSERT INTO users (id, auth_subject) VALUES ('` + otherUserID + `', 'schema|2');` + resultRow(activityID, otherUserID, wodID, "600"), constraint: "wod_results_activity_fkey"},
+		{name: "result of an unknown wod", sql: scoreFixture + resultRow(activityID, userID, deadID, "600"), constraint: "wod_results_wod_id_fkey"},
+		{name: "negative reps of a part", sql: scoreFixture + resultRow(activityID, userID, wodID, "600") + resultPartRow(activityID, wodID, repsPartID, "-1"), constraint: "wod_result_parts_reps_check"},
+		{name: "10001 reps of a part", sql: scoreFixture + resultRow(activityID, userID, wodID, "600") + resultPartRow(activityID, wodID, repsPartID, "10001"), constraint: "wod_result_parts_reps_check"},
+		{name: "same part twice in a result", sql: scoreFixture + resultRow(activityID, userID, wodID, "600") + resultPartRow(activityID, wodID, repsPartID, "10") + resultPartRow(activityID, wodID, repsPartID, "12"), constraint: "wod_result_parts_pkey"},
+		{name: "reps of a part without its result", sql: scoreFixture + resultPartRow(activityID, wodID, repsPartID, "10"), constraint: "wod_result_parts_result_fkey"},
+		{name: "reps of a part of another wod", sql: scoreFixture + wodRow("'"+otherWODID+"'", challengeID, "2026-12-02", "NULL", "'AMRAP'", userID) + `INSERT INTO wod_parts (id, wod_id, position, description, score_type) VALUES ('` + otherPartID + `', '` + otherWODID + `', 1, 'Max', 'reps');` + resultRow(activityID, userID, wodID, "600") + resultPartRow(activityID, wodID, otherPartID, "10"), constraint: "wod_result_parts_wod_part_fkey"},
+		{name: "deleting an activity with its result", sql: scoreFixture + resultRow(activityID, userID, wodID, "600") + resultPartRow(activityID, wodID, repsPartID, "10") + `DELETE FROM activities WHERE id = '` + activityID + `'`},
+		{name: "deleting a wod with its results", sql: scoreFixture + resultRow(activityID, userID, wodID, "600") + resultPartRow(activityID, wodID, repsPartID, "10") + `DELETE FROM wods WHERE id = '` + wodID + `'`},
+		{name: "deleting a part with its reps", sql: scoreFixture + resultRow(activityID, userID, wodID, "600") + resultPartRow(activityID, wodID, repsPartID, "10") + `DELETE FROM wod_parts WHERE id = '` + repsPartID + `'`},
+		{name: "deleting a result with its reps", sql: scoreFixture + resultRow(activityID, userID, wodID, "600") + resultPartRow(activityID, wodID, repsPartID, "10") + `DELETE FROM wod_results WHERE activity_id = '` + activityID + `'`},
 
 		// participants (000004)
 		{name: "active participant", sql: `INSERT INTO participants VALUES ('` + challengeID + `', '` + userID + `', 'active', '2026-12-02Z', NULL)`},
@@ -440,6 +480,15 @@ func TestQueryIndexes(t *testing.T) {
 		// The check of one WOD per day (SC-API-282), from the activities of the
 		// day, and the cascade from activities.
 		{name: "scores of an activity", query: "SELECT wod_part_id FROM wod_scores WHERE activity_id = '" + activityID + "'", index: "wod_scores_pkey"},
+		// The leaderboard of a WOD (SC-API-491), a WOD entered once per user,
+		// and the cascade from wods.
+		{name: "results of a wod", query: "SELECT user_id FROM wod_results WHERE wod_id = '" + wodID + "'", index: "wod_results_wod_user_key"},
+		// The results of an activity, and the cascade from activities.
+		{name: "results of an activity", query: "SELECT wod_id FROM wod_results WHERE activity_id = '" + activityID + "'", index: "wod_results_pkey"},
+		// The reps of the results of an activity, and the cascade from wod_results.
+		{name: "reps of the results of an activity", query: "SELECT reps FROM wod_result_parts WHERE activity_id = '" + activityID + "'", index: "wod_result_parts_pkey"},
+		// The cascade from wod_parts.
+		{name: "reps of a wod part", query: "SELECT activity_id FROM wod_result_parts WHERE wod_part_id = '" + repsPartID + "'", index: "wod_result_parts_wod_part_id_idx"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
