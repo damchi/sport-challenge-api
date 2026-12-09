@@ -3967,7 +3967,7 @@ components:
           description: IANA time zone of the challenge, the one its days and weeks follow.
         reference_sport:
           type: string
-          description: Code of the sport the distances are brought back to and the elimination is run in, as `ChallengeSummary.reference_sport`.
+          description: Code of the sport the elimination is run in, as `ChallengeSummary.reference_sport`.
           example: ride
         status:
           type: string
@@ -4496,8 +4496,8 @@ components:
         reference_sport:
           type: string
           description: |
-            Code of the sport the distances are brought back to and the
-            elimination is run in: a sport of the catalogue whose distance is
+            Code of the sport the elimination is run in: a sport of the
+            catalogue whose distance is
             required or none (`distance_mode` `required` or `none`), otherwise
             400 `validation_failed` on `reference_sport`; `crossfit` is refused
             the same way until its own challenge ships (README §2.1). Without
@@ -4605,7 +4605,7 @@ components:
           type: string
         reference_sport:
           type: string
-          description: Code of the sport the distances are brought back to and the elimination is run in.
+          description: Code of the sport the elimination is run in.
         starts_at:
           type: string
           format: date-time
@@ -5135,7 +5135,7 @@ components:
           type: string
         reference_sport:
           type: string
-          description: Code of the sport the distances are brought back to and the elimination is run in.
+          description: Code of the sport the elimination is run in.
           example: ride
         starts_at:
           type: string
@@ -5291,7 +5291,7 @@ components:
           type: string
         reference_sport:
           type: string
-          description: Code of the sport the distances are brought back to and the elimination is run in.
+          description: Code of the sport the elimination is run in.
         starts_at:
           type: string
           format: date-time
