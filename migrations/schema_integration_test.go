@@ -613,6 +613,8 @@ func TestAddWODTimeCapsDownKeepsData(t *testing.T) {
 	}{
 		{name: "wod with a time cap", data: wod + `UPDATE wods SET time_cap_seconds = 1200;`, err: "a WOD has a time cap"},
 		{name: "part of a fixed duration", data: wod + modeRow("NULL", "600", "true", "NULL", "NULL"), err: `"score_type"`},
+		{name: "capped part for time", data: wod + modeRow("NULL", "NULL", "false", "480", "100"), err: `"score_type"`},
+		{name: "part for time without a cap", data: wod + modeRow("NULL", "NULL", "false", "NULL", "NULL"), err: `"score_type"`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -628,7 +630,7 @@ func TestAddWODTimeCapsDownKeepsData(t *testing.T) {
 				t.Fatalf("rollback error %v, want one with %s", err, tt.err)
 			}
 			const kept = `SELECT count(*) FROM wods w LEFT JOIN wod_parts p ON p.wod_id = w.id
-				WHERE w.time_cap_seconds IS NOT NULL OR (p.fixed_duration_seconds IS NOT NULL AND p.reps_counted)`
+				WHERE w.time_cap_seconds IS NOT NULL OR p.score_type IS NULL`
 			var rows int
 			if err := pool.QueryRow(t.Context(), kept).Scan(&rows); err != nil {
 				t.Fatalf("columns gone after the refusal: %v", err)
