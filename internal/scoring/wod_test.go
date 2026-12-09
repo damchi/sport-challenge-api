@@ -478,3 +478,105 @@ func TestWODWeek(t *testing.T) {
 		t.Errorf("scratch with a tie = %q", s)
 	}
 }
+
+// typedWODFixture adds typed workouts to the WOD of wodFixture: t0 in week
+// 1 by rounds and reps, w1 without a result; t7 in week 2 for time, w1
+// stopped at the cap.
+func typedWODFixture(t *testing.T) (Window, WOD, func(int) time.Time) {
+	w, c, lock := wodFixture(t)
+	roundsReps := func(user string, rounds, reps int) PartScore {
+		return PartScore{UserID: user, Rx: true, Rounds: rounds, Reps: reps}
+	}
+	c.Workouts = append(c.Workouts,
+		Workout{ID: "t0", Day: StartOfDay(2026, 1, 5, w.Location), Counting: ScoreRoundsReps, Results: []PartScore{roundsReps("m1", 5, 10), roundsReps("m2", 5, 12), roundsReps("n1", 6, 0), roundsReps("gone", 9, 0)}},
+		Workout{ID: "t7", Day: StartOfDay(2026, 1, 12, w.Location), Counting: ScoreTime, Results: []PartScore{{UserID: "m1", TimeSeconds: 300}, {UserID: "m2", TimeSeconds: 200}, {UserID: "w1", Reps: 50}}},
+	)
+	return w, c, lock
+}
+
+// TestWODRankWorkout: a typed WOD ranks its results among the participants
+// ranked in its week, each in their division and in the scratch.
+func TestWODRankWorkout(t *testing.T) {
+	w, c, lock := typedWODFixture(t)
+	w.Now = lock(2)
+	for _, tt := range []struct {
+		name, wodID         string
+		abandon             *time.Time
+		men, women, scratch string
+	}{
+		{name: "t0, a non participant ignored", wodID: "t0", men: "m2:1:25 m1:2:18", scratch: "n1:1:25 m2:2:18 m1:3:15"},
+		{name: "t7 for time, w1 stopped at the cap behind", wodID: "t7", men: "m2:1:25 m1:2:18", women: "w1:1:25", scratch: "m2:1:25 m1:2:18 w1:3:15"},
+		{name: "t0, m2 left after the lock of week 1: ranked", wodID: "t0", abandon: at(lock(1).Add(time.Hour)), men: "m2:1:25 m1:2:18", scratch: "n1:1:25 m2:2:18 m1:3:15"},
+		{name: "t7, m2 left after the lock of week 1: out", wodID: "t7", abandon: at(lock(1).Add(time.Hour)), men: "m1:1:25", women: "w1:1:25", scratch: "m1:1:25 w1:2:18"},
+		{name: "t0, m2 left before the lock of week 1: out", wodID: "t0", abandon: at(lock(1).Add(-time.Hour)), men: "m1:1:25", scratch: "n1:1:25 m1:2:18"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			participants := wodParticipants()
+			if tt.abandon != nil {
+				participants[1].Abandoned, participants[1].AbandonedAt = true, tt.abandon
+			}
+			got, results, ok := c.RankWorkout(w, participants, tt.wodID)
+			for _, r := range []struct{ name, got, want string }{
+				{"men", partLines(got.Men), tt.men},
+				{"women", partLines(got.Women), tt.women},
+				{"scratch", partLines(got.Scratch), tt.scratch},
+			} {
+				if r.got != r.want {
+					t.Errorf("%s = %q, want %q", r.name, r.got, r.want)
+				}
+			}
+			if !ok || len(results) != len(got.Scratch) || results["m1"].Division != DivisionMen {
+				t.Errorf("results = %+v, found %t", results, ok)
+			}
+		})
+	}
+	notStarted, before := w, w
+	notStarted.Now = StartOfDay(2026, 1, 12, w.Location).Add(-time.Nanosecond)
+	before.Now = w.Start.Add(-time.Nanosecond)
+	for _, missing := range []struct {
+		name, wodID string
+		w           Window
+	}{
+		{"unknown wod", "nope", w},
+		{"wod before the window", "d-1", w},
+		{"week not started", "t7", notStarted},
+		{"before the window", "t0", before},
+	} {
+		if _, _, ok := c.RankWorkout(missing.w, wodParticipants(), missing.wodID); ok {
+			t.Errorf("%s: found", missing.name)
+		}
+		if unscored := c.UnscoredWorkout(missing.w, wodParticipants(), missing.wodID); unscored != nil {
+			t.Errorf("%s: unscored %v", missing.name, unscored)
+		}
+	}
+}
+
+// TestWODUnscoredWorkout: the active participants without a result until
+// the week of the typed WOD locks, in their division and the scratch.
+func TestWODUnscoredWorkout(t *testing.T) {
+	w, c, lock := typedWODFixture(t)
+	abandoned := wodParticipants()
+	abandoned[2].Abandoned, abandoned[2].AbandonedAt = true, at(lock(1).Add(-time.Hour))
+	for _, tt := range []struct {
+		name                string
+		now                 time.Time
+		participants        []Participant
+		wodID               string
+		men, women, scratch string
+	}{
+		{name: "t0, the last instant of its week", now: lock(1).Add(-time.Nanosecond), participants: wodParticipants(), wodID: "t0", women: "w1", scratch: "w1"},
+		{name: "t0 at the lock of its week", now: lock(1), participants: wodParticipants(), wodID: "t0"},
+		{name: "t0, w1 abandoned", now: lock(1).Add(-time.Nanosecond), participants: abandoned, wodID: "t0"},
+		{name: "t7, n1 without a division", now: lock(2).Add(-time.Nanosecond), participants: wodParticipants(), wodID: "t7", scratch: "n1"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			w.Now = tt.now
+			got := c.UnscoredWorkout(w, tt.participants, tt.wodID)
+			for ranking, want := range map[string]string{DivisionMen: tt.men, DivisionWomen: tt.women, RankingScratch: tt.scratch} {
+				if users := strings.Join(got[ranking], " "); users != want {
+					t.Errorf("%s = %q, want %q", ranking, users, want)
+				}
+			}
+		})
+	}
+}
