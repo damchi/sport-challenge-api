@@ -109,3 +109,35 @@ func TestRecordResults(t *testing.T) {
 		}
 	}
 }
+
+// A WOD of a challenge where the activity does not count is refused as
+// unavailable before its result is checked: a time over its cap or a WOD
+// without a format tell nothing of it.
+func TestRecordResultsUnavailable(t *testing.T) {
+	r := newRecording(t)
+	overCap := 700
+	for _, tt := range []struct {
+		name, status string
+		deleted      bool
+	}{
+		{name: "not a participant"},
+		{name: "abandoned", status: "abandoned"},
+		{name: "deleted challenge", status: "active", deleted: true},
+	} {
+		untyped := r.crossFit([3]int{2026, 6, 1}, 3, tt.status, "2026-06-09")
+		typed := r.forTime(untyped[0], "2026-06-10")
+		var untypedID string
+		if err := r.pool.QueryRow(t.Context(), `WITH capped AS (UPDATE wods SET time_cap_seconds = 600 WHERE id = $1 RETURNING challenge_id)
+			UPDATE challenges SET deleted_at = CASE WHEN $2 THEN now() END WHERE id = (SELECT challenge_id FROM capped)
+			RETURNING (SELECT wod_id FROM wod_parts WHERE id = $3)`, typed.wodID, tt.deleted, untyped[0]).Scan(&untypedID); err != nil {
+			t.Fatal(err)
+		}
+		for _, result := range []activity.Result{{WODID: typed.wodID, TimeSeconds: &overCap}, {WODID: untypedID, TimeSeconds: &overCap}} {
+			before := r.count()
+			_, err := r.activities.Record(t.Context(), r.user, nil, activity.Draft{SportCode: "crossfit", StartedAt: toronto(t, 2026, 6, 10, 6), DurationSeconds: 3600, Results: []activity.Result{result}})
+			if !errors.Is(err, apperr.New(apperr.CodeWODPartUnavailable, nil)) || r.count() != before {
+				t.Errorf("%s, WOD %s: %v, %d activities, want wod_part_unavailable and %d", tt.name, result.WODID, err, r.count(), before)
+			}
+		}
+	}
+}

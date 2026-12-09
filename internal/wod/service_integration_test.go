@@ -1614,9 +1614,9 @@ func TestRecordResults(t *testing.T) {
 		want    string // the WODs judged last then the error
 	}{
 		{"valid", []ResultEntry{timed}, false, ids[0] + " 2026-03-04 for_time: <nil>"},
-		{"WOD twice", []ResultEntry{timed, timed}, false, "validation_failed results.1.wod_id"},
-		{"invalid value", []ResultEntry{{WODID: typed.ID, ResultDraft: ResultDraft{Reps: ptr(5)}}}, false, ids[0] + " 2026-03-04 for_time: validation_failed results.0.reps,results.0.time_seconds"},
-		{"a WOD without a type (Q-A)", []ResultEntry{{WODID: untyped.ID, ResultDraft: ResultDraft{Reps: ptr(5)}}}, false, ids[0] + " 2026-03-05 : validation_failed results.0.wod_id"},
+		{"WOD twice", []ResultEntry{timed, timed}, false, "validation_failed wod_results.1.wod_id"},
+		{"invalid value", []ResultEntry{{WODID: typed.ID, ResultDraft: ResultDraft{Reps: ptr(5)}}}, false, ids[0] + " 2026-03-04 for_time: validation_failed wod_results.0.reps,wod_results.0.time_seconds"},
+		{"a WOD without a type (Q-A)", []ResultEntry{{WODID: untyped.ID, ResultDraft: ResultDraft{Reps: ptr(5)}}}, false, ids[0] + " 2026-03-05 : validation_failed wod_results.0.wod_id"},
 		{"refused", []ResultEntry{timed}, true, ids[0] + " 2026-03-04 for_time: wod_part_unavailable"},
 		{"wod not found", []ResultEntry{{WODID: "00000000-0000-0000-0000-000000000000"}}, true, "none: wod_part_unavailable"},
 	} {
