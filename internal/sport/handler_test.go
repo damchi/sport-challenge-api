@@ -87,14 +87,17 @@ func TestGetSports(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []map[string]any{
-		{"code": "other", "distance_mode": "optional", "suggested_factor": 1.0, "elevation_allowed": true},
-		{"code": "ride", "distance_mode": "required", "suggested_factor": 0.3, "elevation_allowed": true},
-		{"code": "yoga", "distance_mode": "none", "suggested_factor": nil, "elevation_allowed": false},
+		{"code": "other", "distance_mode": "optional", "elevation_allowed": true},
+		{"code": "ride", "distance_mode": "required", "elevation_allowed": true},
+		{"code": "yoga", "distance_mode": "none", "elevation_allowed": false},
 	}
 	if len(body.Sports) != len(want) {
 		t.Fatalf("sports = %v, want %v", body.Sports, want)
 	}
 	for i, w := range want {
+		if _, ok := body.Sports[i]["suggested_factor"]; ok {
+			t.Fatalf("sports[%d] = %v, want no suggested factor (README §2.4)", i, body.Sports[i])
+		}
 		for k, v := range w {
 			if got, ok := body.Sports[i][k]; !ok || got != v {
 				t.Fatalf("sports[%d][%s] = %v, want %v", i, k, got, v)

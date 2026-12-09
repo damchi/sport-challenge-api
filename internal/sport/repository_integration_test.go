@@ -81,9 +81,9 @@ func TestGetSportsServesTheCatalogue(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := map[string]map[string]any{
-		"crossfit":    {"distance_mode": "none", "suggested_factor": nil, "elevation_allowed": false},
-		"hyrox":       {"distance_mode": "optional", "suggested_factor": 1.0, "elevation_allowed": false},
-		"paragliding": {"distance_mode": "required", "suggested_factor": 0.3, "elevation_allowed": false},
+		"crossfit":    {"distance_mode": "none", "elevation_allowed": false},
+		"hyrox":       {"distance_mode": "optional", "elevation_allowed": false},
+		"paragliding": {"distance_mode": "required", "elevation_allowed": false},
 	}
 	for _, s := range body.Sports {
 		code, _ := s["code"].(string)
