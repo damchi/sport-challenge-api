@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -134,15 +135,11 @@ func TestConstraints(t *testing.T) {
 		{name: "participation divisions", sql: `INSERT INTO participants VALUES ('` + challengeID + `', '` + userID + `', 'active', '2026-12-02Z', NULL, 'men'); UPDATE participants SET division = 'women'; UPDATE participants SET division = NULL`},
 		{name: "other participation division", sql: `INSERT INTO participants VALUES ('` + challengeID + `', '` + userID + `', 'active', '2026-12-02Z', NULL, 'mixed')`, constraint: "participants_division_check"},
 
-		// sports (000003)
-		{name: "factor for a sport without distance", sql: `INSERT INTO sports VALUES ('dance', 'none', 1)`, constraint: "sports_suggested_factor_by_mode"},
-		{name: "no factor for a sport with distance", sql: `INSERT INTO sports VALUES ('canoe', 'required', NULL)`, constraint: "sports_suggested_factor_by_mode"},
-		{name: "factor under 0.1", sql: `INSERT INTO sports VALUES ('canoe', 'required', 0.05)`, constraint: "sports_suggested_factor_check"},
-		{name: "factor over 2", sql: `INSERT INTO sports VALUES ('canoe', 'required', 2.5)`, constraint: "sports_suggested_factor_check"},
-		{name: "unknown distance mode", sql: `INSERT INTO sports VALUES ('canoe', 'sometimes', 1)`, constraint: "sports_distance_mode_check"},
-		{name: "uppercase code", sql: `INSERT INTO sports VALUES ('Canoe', 'required', 1)`, constraint: "sports_code_check"},
-		{name: "elevation gain for a sport without distance", sql: `INSERT INTO sports (code, distance_mode, suggested_factor, elevation_allowed) VALUES ('dance', 'none', NULL, true)`, constraint: "sports_elevation_allowed_by_mode"},
-		{name: "factor bounds included", sql: `INSERT INTO sports VALUES ('canoe', 'required', 0.1), ('kayak', 'optional', 2)`},
+		// sports (000003, without the suggested factor since 000041)
+		{name: "unknown distance mode", sql: `INSERT INTO sports (code, distance_mode) VALUES ('canoe', 'sometimes')`, constraint: "sports_distance_mode_check"},
+		{name: "uppercase code", sql: `INSERT INTO sports (code, distance_mode) VALUES ('Canoe', 'required')`, constraint: "sports_code_check"},
+		{name: "elevation gain for a sport without distance", sql: `INSERT INTO sports (code, distance_mode, elevation_allowed) VALUES ('dance', 'none', true)`, constraint: "sports_elevation_allowed_by_mode"},
+		{name: "every distance mode", sql: `INSERT INTO sports (code, distance_mode) VALUES ('canoe', 'required'), ('kayak', 'optional'), ('dance', 'none')`},
 
 		// challenges (000004)
 		{name: "valid challenge", sql: `INSERT INTO challenges (title, visibility, timezone, starts_at, ends_at, created_by) VALUES ('T', 'private', 'UTC', '2026-12-01Z', '2026-12-15Z', '` + userID + `')`},
@@ -618,6 +615,9 @@ func run(t *testing.T, pool *pgxpool.Pool, files []string, reverse bool) {
 // up seeds them again.
 func TestAddSportsDownKeepsTheSportsInUse(t *testing.T) {
 	pool := testdb.New(t) // every up applied
+	// 000020 runs on the catalogue it was written for: with its suggested
+	// factors, which 000041 dropped.
+	run(t, pool, []string{"000041_drop_distance_factors.down.sql"}, false)
 	if _, err := pool.Exec(t.Context(), fixture+otherChallengeFixture+`
 		UPDATE challenges SET reference_sport = 'paragliding' WHERE id = '`+otherChallengeID+`';
 		INSERT INTO categories (id, challenge_id, type, position, params) VALUES ('`+categoryID+`', '`+challengeID+`', 'cumulative_distance', 2, '{"factors": {"run": 1, "hyrox": 1}}');
@@ -783,5 +783,71 @@ func TestEliminationFirstWeekMinimum(t *testing.T) {
 	}
 	if _, err := pool.Exec(t.Context(), `UPDATE challenges SET elimination_first_week_min_meters = -1`); err == nil || !strings.Contains(err.Error(), "challenges_elimination_first_week_min_meters_check") {
 		t.Fatalf("negative minimum: error = %v, want the check constraint", err)
+	}
+}
+
+// TestDropDistanceFactors rolls 000041 back and applies it again: the down
+// gives every sport its suggested factor of the catalogue back (1 for a sport
+// added since, with a distance; none without) and its constraints; the up
+// drops the factors frozen in the categories, their other settings kept, and
+// the column.
+func TestDropDistanceFactors(t *testing.T) {
+	const (
+		up   = "000041_drop_distance_factors.up.sql"
+		down = "000041_drop_distance_factors.down.sql"
+	)
+	pool := testdb.New(t) // every up applied
+	if _, err := pool.Exec(t.Context(), `INSERT INTO sports (code, distance_mode) VALUES ('canoe', 'required'), ('dance', 'none')`); err != nil {
+		t.Fatal(err)
+	}
+	column := func(query string) []string {
+		t.Helper()
+		rows, err := pool.Query(t.Context(), query)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+
+	run(t, pool, []string{down}, false)
+	want := []string{
+		"canoe 1.00", "climbing -", "crossfit -", "dance -", "hike 1.00", "hyrox 1.00", "other 1.00", "paragliding 0.30",
+		"ride 0.30", "roller 0.50", "rowing 0.50", "run 1.00", "strength -", "swim 1.00", "walk 1.00", "xc_ski 0.50", "yoga -",
+	}
+	if got := column(`SELECT code || ' ' || coalesce(suggested_factor::text, '-') FROM sports ORDER BY code`); !slices.Equal(got, want) {
+		t.Fatalf("suggested factors after down = %v, want %v", got, want)
+	}
+	for statement, constraint := range map[string]string{
+		`INSERT INTO sports (code, distance_mode, suggested_factor) VALUES ('kayak', 'none', 1)`:     "sports_suggested_factor_by_mode",
+		`INSERT INTO sports (code, distance_mode, suggested_factor) VALUES ('kayak', 'required', 3)`: "sports_suggested_factor_check",
+	} {
+		var pgErr *pgconn.PgError
+		if err := inRolledBackTx(t, pool, statement); !errors.As(err, &pgErr) || pgErr.ConstraintName != constraint {
+			t.Fatalf("%s: error = %v, want constraint %s", statement, err, constraint)
+		}
+	}
+
+	if _, err := pool.Exec(t.Context(), fixture+`
+		INSERT INTO categories (challenge_id, type, position, params) VALUES
+		('`+challengeID+`', 'cumulative_distance', 2, '{"factors": {"run": 1, "ride": 0.3}}'),
+		('`+challengeID+`', 'points', 3, '{"criteria": ["longest_distance"], "podium": 5, "factors": {"run": 1}}'),
+		('`+challengeID+`', 'elimination', 4, '{"step_meters": 2000}')`); err != nil {
+		t.Fatal(err)
+	}
+	run(t, pool, []string{up}, false)
+	want = []string{
+		`cumulative_distance {}`,
+		`points {"podium": 5, "criteria": ["longest_distance"]}`,
+		`elimination {"step_meters": 2000}`,
+	}
+	if got := column(`SELECT type || ' ' || params::text FROM categories ORDER BY position`); !slices.Equal(got, want) {
+		t.Fatalf("categories after up = %v, want %v", got, want)
+	}
+	if got := column(`SELECT column_name::text FROM information_schema.columns WHERE table_name = 'sports' AND column_name = 'suggested_factor'`); len(got) != 0 {
+		t.Fatalf("columns %v after up, want suggested_factor dropped", got)
 	}
 }
