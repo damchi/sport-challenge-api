@@ -55,10 +55,13 @@ func TestAdminCreate(t *testing.T) {
 			if id == "" || id != created.ID || created.ChallengeID != "c1" || created.CreatedBy != "admin" {
 				t.Errorf("AdminCreate() = %q, stored %+v, want the wod of c1 by the admin", id, created)
 			}
-			want := map[string]any{"day": "2026-03-10", "title": (*string)(nil), "description": "Fran, then a heavy squat", "parts": []map[string]any{
-				{"description": "21-15-9", "score_type": "time", "time_cap_seconds": ptr(600), "load_unit": (*string)(nil)},
-				{"description": "Back squat\n5 x 3", "score_type": "load", "time_cap_seconds": (*int)(nil), "load_unit": ptr("kg")},
-			}}
+			want := map[string]any{
+				"day": "2026-03-10", "title": (*string)(nil), "description": "Fran, then a heavy squat",
+				"format": (*string)(nil), "variant": (*string)(nil), "duration_seconds": (*int)(nil), "time_cap_seconds": (*int)(nil), "parts": []map[string]any{
+					{"description": "21-15-9", "score_type": "time", "time_cap_seconds": ptr(600), "load_unit": (*string)(nil)},
+					{"description": "Back squat\n5 x 3", "score_type": "load", "time_cap_seconds": (*int)(nil), "load_unit": ptr("kg")},
+				},
+			}
 			if !reflect.DeepEqual(journal, want) {
 				t.Errorf("AdminCreate() journal = %v, want %v", journal, want)
 			}

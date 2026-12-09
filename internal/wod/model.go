@@ -10,7 +10,13 @@ type WOD struct {
 	Day         string `gorm:"type:date"`
 	Title       *string
 	Description string
-	CreatedBy   string
+	// Format, Variant, DurationSeconds and TimeCapSeconds are nil for a WOD
+	// of the model before typed WODs, its parts with a score type.
+	Format          *string
+	Variant         *string
+	DurationSeconds *int
+	TimeCapSeconds  *int
+	CreatedBy       string
 	// Parts are rows of the wod_parts table, written with the WOD.
 	Parts []Part `gorm:"-"`
 	// Editable tells whether its creators may still change it (ChangeRefusal:

@@ -72,7 +72,8 @@ func TestAdminDeletesAScoredWOD(t *testing.T) {
 		var stored string
 		if err := r.pool.QueryRow(t.Context(), `SELECT concat_ws(' ', (SELECT count(*) FROM wods WHERE challenge_id = $1), (SELECT count(*) FROM wod_scores),
 			(SELECT count(*) FROM activities), (SELECT count(*) FROM admin_actions WHERE action = 'wod.delete' AND target_type = 'wod' AND target_id = $2
-				AND challenge_ids = ARRAY[$1::uuid] AND new_value IS NULL AND old_value = $3))`, id, wodID, `{"day": "2026-06-02", "title": null, "description": "Fran", "parts": [
+				AND challenge_ids = ARRAY[$1::uuid] AND new_value IS NULL AND old_value = $3))`, id, wodID, `{"day": "2026-06-02", "title": null, "description": "Fran",
+			"format": null, "variant": null, "duration_seconds": null, "time_cap_seconds": null, "parts": [
 			{"description": "21-15-9", "score_type": "time", "time_cap_seconds": 600, "load_unit": null},
 			{"description": "Squat", "score_type": "load", "time_cap_seconds": null, "load_unit": "kg"}]}`).Scan(&stored); err != nil || stored != tt.stored {
 			t.Errorf("%s: stored %s, %v, want %s", tt.name, stored, err, tt.stored)
@@ -135,6 +136,7 @@ func TestAdminAddsAWOD(t *testing.T) {
 		if err := fixture.pool.QueryRow(t.Context(), `SELECT concat_ws(' ', (SELECT count(*) FROM wods WHERE challenge_id = $1),
 			(SELECT count(*) FROM admin_actions a JOIN wods w ON w.id = a.target_id WHERE a.action = 'wod.create' AND a.target_type = 'wod'
 				AND a.challenge_ids = ARRAY[$1::uuid] AND a.old_value IS NULL AND a.new_value = $2))`, id, `{"day": "2026-06-04", "title": null, "description": "Cindy",
+			"format": null, "variant": null, "duration_seconds": null, "time_cap_seconds": null,
 			"parts": [{"description": "AMRAP", "score_type": "reps", "time_cap_seconds": null, "load_unit": null}]}`).Scan(&stored); err != nil || stored != tt.stored {
 			t.Errorf("%s: stored %s, %v, want %s", tt.name, stored, err, tt.stored)
 		}
