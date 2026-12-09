@@ -603,28 +603,40 @@ func TestDownThenUp(t *testing.T) {
 	}
 }
 
-// TestAddWODTimeCapsDownKeepsParts rolls 000036 back with a part without a
-// score type: refused on its NOT NULL, the part and its columns kept.
-func TestAddWODTimeCapsDownKeepsParts(t *testing.T) {
-	pool := testdb.New(t)
-	if _, err := pool.Exec(t.Context(), fixture+wod+modeRow("NULL", "600", "true", "NULL", "NULL")); err != nil {
-		t.Fatal(err)
+// TestAddWODTimeCapsDownKeepsData rolls 000036 back with a WOD time cap or a
+// part without a score type: refused, the data and the columns kept.
+func TestAddWODTimeCapsDownKeepsData(t *testing.T) {
+	tests := []struct {
+		name string
+		data string
+		err  string // in the error of the rollback
+	}{
+		{name: "wod with a time cap", data: wod + `UPDATE wods SET time_cap_seconds = 1200;`, err: "a WOD has a time cap"},
+		{name: "part of a fixed duration", data: wod + modeRow("NULL", "600", "true", "NULL", "NULL"), err: `"score_type"`},
 	}
-	sql, err := os.ReadFile("000036_add_wod_time_caps.down.sql")
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, err = pool.Exec(t.Context(), string(sql))
-	var pgErr *pgconn.PgError
-	if !errors.As(err, &pgErr) || pgErr.Code != "23502" || pgErr.ColumnName != "score_type" {
-		t.Fatalf("error = %v, want score_type NOT NULL", err)
-	}
-	var parts int
-	if err := pool.QueryRow(t.Context(), `SELECT count(*) FROM wod_parts WHERE fixed_duration_seconds = 600 AND reps_counted`).Scan(&parts); err != nil {
-		t.Fatal(err)
-	}
-	if parts != 1 {
-		t.Fatalf("%d parts of a fixed duration after the refusal, want 1", parts)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			pool := testdb.New(t)
+			if _, err := pool.Exec(t.Context(), fixture+tt.data); err != nil {
+				t.Fatal(err)
+			}
+			sql, err := os.ReadFile("000036_add_wod_time_caps.down.sql")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := pool.Exec(t.Context(), string(sql)); err == nil || !strings.Contains(err.Error(), tt.err) {
+				t.Fatalf("rollback error %v, want one with %s", err, tt.err)
+			}
+			const kept = `SELECT count(*) FROM wods w LEFT JOIN wod_parts p ON p.wod_id = w.id
+				WHERE w.time_cap_seconds IS NOT NULL OR (p.fixed_duration_seconds IS NOT NULL AND p.reps_counted)`
+			var rows int
+			if err := pool.QueryRow(t.Context(), kept).Scan(&rows); err != nil {
+				t.Fatalf("columns gone after the refusal: %v", err)
+			}
+			if rows != 1 {
+				t.Fatalf("%d WODs or parts kept after the refusal, want 1", rows)
+			}
+		})
 	}
 }
 
