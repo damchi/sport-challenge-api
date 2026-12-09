@@ -2,8 +2,6 @@ package challenge
 
 import (
 	"errors"
-	"maps"
-	"math"
 	"net/http"
 	"reflect"
 	"strings"
@@ -16,10 +14,6 @@ import (
 	"github.com/damchi/sport-challenge-api/internal/platform/apperr"
 	"github.com/damchi/sport-challenge-api/internal/scoring"
 )
-
-// distanceSports is the catalogue part the rules need: the sports that have
-// a distance (required or optional).
-var distanceSports = map[string]bool{"run": true, "walk": true, "ride": true, "other": true}
 
 // unknownSport marks a reference sport the catalogue does not have, whose
 // distance mode is empty.
@@ -167,36 +161,16 @@ func TestValidate(t *testing.T) {
 		{name: "negative step", draft: with(func(d *Draft) { d.Elimination.StepMeters = -1 }), wantFields: "categories.elimination.step_meters"},
 		{name: "step over 100 km", draft: with(func(d *Draft) { d.Elimination.StepMeters = 100_001 }), wantFields: "categories.elimination.step_meters"},
 
-		// Distance factors only serve the cumulative distance: without it,
-		// even none or invalid ones are refused, and the keys never echoed.
-		{name: "factors without distance", draft: with(func(d *Draft) {
-			d.Distance = false
-			d.DistanceFactors = map[string]float64{"ride": 0.25}
-		}), wantFields: "distance_factors"},
-		{name: "empty factors without distance", draft: with(func(d *Draft) {
-			d.Distance = false
-			d.DistanceFactors = map[string]float64{}
-		}), wantFields: "distance_factors"},
-		{name: "invalid factors without distance: the field only", draft: with(func(d *Draft) {
-			d.Distance = false
-			d.DistanceFactors = map[string]float64{"ride": 3, "quidditch": 1}
-		}), wantFields: "distance_factors"},
-
 		// Points: at least one known criterion, each once; a podium of 5 or
 		// 10; a minimum session of 1 to 180 minutes.
 		{name: "points with every criterion", draft: with(func(d *Draft) {
 			d.Points = points(scoring.CriterionLongestDuration, scoring.CriterionLongestDistance, scoring.CriterionSessionCount, scoring.CriterionWeeklyElevation, scoring.CriterionFastestRun)
 		})},
 		{name: "points with the weekly elevation alone", draft: with(func(d *Draft) { d.Points = points(scoring.CriterionWeeklyElevation) })},
-		{name: "points with the fastest run alone needs no factors", draft: with(func(d *Draft) {
+		{name: "points with the fastest run alone, without distance", draft: with(func(d *Draft) {
 			d.Distance = false
 			d.Points = points(scoring.CriterionFastestRun)
 		})},
-		{name: "factors for the fastest run alone", draft: with(func(d *Draft) {
-			d.Distance = false
-			d.Points = points(scoring.CriterionFastestRun)
-			d.DistanceFactors = map[string]float64{"ride": 0.25}
-		}), wantFields: "distance_factors"},
 		{name: "points in a top 10", draft: with(func(d *Draft) { d.Points = points(scoring.CriterionSessionCount); d.Points.Podium = 10 })},
 		{name: "points with a session of 1 min", draft: with(func(d *Draft) {
 			d.Points = points(scoring.CriterionSessionCount)
@@ -228,39 +202,6 @@ func TestValidate(t *testing.T) {
 		}), wantFields: "categories.points.min_session_minutes"},
 		{name: "points with every setting invalid", draft: with(func(d *Draft) { d.Points = &PointsDraft{MinSessionMinutes: minutes(0)} }), wantFields: "categories.points.criteria,categories.points.min_session_minutes,categories.points.podium"},
 
-		// The longest distance of the points uses the factors too.
-		{name: "factors for the longest distance alone", draft: with(func(d *Draft) {
-			d.Distance = false
-			d.Points = points(scoring.CriterionLongestDistance)
-			d.DistanceFactors = map[string]float64{"ride": 0.25}
-		})},
-		{name: "invalid factor for the longest distance", draft: with(func(d *Draft) {
-			d.Distance = false
-			d.Points = points(scoring.CriterionLongestDistance)
-			d.DistanceFactors = map[string]float64{"ride": 3}
-		}), wantFields: "distance_factors.ride"},
-		{name: "factors for points without the longest distance", draft: with(func(d *Draft) {
-			d.Distance = false
-			d.Points = points(scoring.CriterionLongestDuration, scoring.CriterionSessionCount)
-			d.DistanceFactors = map[string]float64{"ride": 0.25}
-		}), wantFields: "distance_factors"},
-
-		// Distance factors chosen by the creator: distance sports, 0.1 to 2,
-		// two decimals at most.
-		{name: "factors at the bounds", draft: with(func(d *Draft) { d.DistanceFactors = map[string]float64{"ride": 0.1, "walk": 2, "other": 0.35} })},
-		{name: "factors with float noise", draft: with(func(d *Draft) {
-			d.DistanceFactors = map[string]float64{"ride": 0.29, "walk": 0.57, "other": 1.15}
-		})},
-		{name: "run is the fixed reference", draft: with(func(d *Draft) { d.DistanceFactors = map[string]float64{"run": 1} }), wantFields: "distance_factors.run"},
-		{name: "the reference is fixed, whatever the sport", draft: with(func(d *Draft) {
-			d.ReferenceSport = sportCode("ride")
-			d.DistanceFactors = map[string]float64{"ride": 1}
-		}), wantFields: "distance_factors.ride"},
-		{name: "run is free under another reference", draft: with(func(d *Draft) {
-			d.ReferenceSport = sportCode("ride")
-			d.DistanceFactors = map[string]float64{"run": 0.5}
-		})},
-
 		// Reference sport: a sport of the catalogue whose distance is
 		// required or none (SC-API-212), run when none is given.
 		{name: "ride as the reference", draft: with(func(d *Draft) { d.ReferenceSport = sportCode("ride") })},
@@ -274,7 +215,7 @@ func TestValidate(t *testing.T) {
 			d.Points = points(scoring.CriterionLongestDuration, scoring.CriterionSessionCount)
 		}), referenceMode: "none"},
 		// Without distance, the choices that need one are refused, one by
-		// one (README §2.1), and so are the factors (§2.4).
+		// one (README §2.1).
 		{name: "no distance: cumulative distance", draft: noDistance("strength", func(d *Draft) { d.Distance = true }), referenceMode: "none", wantFields: "categories.cumulative_distance"},
 		{name: "no distance: cumulative elevation", draft: noDistance("strength", func(d *Draft) { d.Elevation = true }), referenceMode: "none", wantFields: "categories.cumulative_elevation"},
 		// Without distance, the elimination is refused too (README §2.1,
@@ -288,31 +229,16 @@ func TestValidate(t *testing.T) {
 			d.Points = points(scoring.CriterionSessionCount, scoring.CriterionWeeklyElevation)
 		}), referenceMode: "none", wantFields: "categories.points.criteria"},
 		{name: "no distance: fastest run", draft: noDistance("strength", func(d *Draft) { d.Points = points(scoring.CriterionFastestRun) }), referenceMode: "none", wantFields: "categories.points.criteria"},
-		{name: "no distance: factors", draft: noDistance("strength", func(d *Draft) { d.DistanceFactors = map[string]float64{"ride": 0.25} }), referenceMode: "none", wantFields: "distance_factors"},
-		{name: "no distance: factors with the cumulative distance", draft: noDistance("strength", func(d *Draft) {
-			d.Distance = true
-			d.DistanceFactors = map[string]float64{"ride": 0.25}
-		}), referenceMode: "none", wantFields: "categories.cumulative_distance,distance_factors"},
-		{name: "no distance: empty factors", draft: noDistance("strength", func(d *Draft) { d.DistanceFactors = map[string]float64{} }), referenceMode: "none", wantFields: "distance_factors"},
 		{name: "no distance: every refused choice, sorted", draft: noDistance("strength", func(d *Draft) {
 			d.Distance, d.Elevation = true, true
 			d.Elimination = &EliminationDraft{StepMeters: 2000}
 			d.Points = points(scoring.CriterionLongestDistance)
-			d.DistanceFactors = map[string]float64{"ride": 0.25}
-		}), referenceMode: "none", wantFields: "categories.cumulative_distance,categories.cumulative_elevation,categories.elimination,categories.points.criteria,distance_factors"},
+		}), referenceMode: "none", wantFields: "categories.cumulative_distance,categories.cumulative_elevation,categories.elimination,categories.points.criteria"},
 		{name: "no distance: two refused criteria and a duplicate, the field once", draft: noDistance("strength", func(d *Draft) {
 			d.Points = points(scoring.CriterionLongestDistance, scoring.CriterionFastestRun, scoring.CriterionFastestRun)
 		}), referenceMode: "none", wantFields: "categories.points.criteria"},
 		{name: "reference with an optional distance", draft: with(func(d *Draft) { d.ReferenceSport = sportCode("other") }), referenceMode: "optional", wantFields: "reference_sport"},
 		{name: "unknown reference", draft: with(func(d *Draft) { d.ReferenceSport = sportCode("quidditch") }), referenceMode: unknownSport, wantFields: "reference_sport"},
-		{name: "factor under 0.1", draft: with(func(d *Draft) { d.DistanceFactors = map[string]float64{"ride": 0.09} }), wantFields: "distance_factors.ride"},
-		{name: "factor over 2", draft: with(func(d *Draft) { d.DistanceFactors = map[string]float64{"ride": 2.01} }), wantFields: "distance_factors.ride"},
-		{name: "factor with 3 decimals", draft: with(func(d *Draft) { d.DistanceFactors = map[string]float64{"ride": 0.125} }), wantFields: "distance_factors.ride"},
-		{name: "sport without distance", draft: with(func(d *Draft) { d.DistanceFactors = map[string]float64{"yoga": 1} }), wantFields: "distance_factors"},
-		{name: "unknown sport", draft: with(func(d *Draft) { d.DistanceFactors = map[string]float64{"quidditch": 1} }), wantFields: "distance_factors"},
-		{name: "NaN factor", draft: with(func(d *Draft) { d.DistanceFactors = map[string]float64{"ride": math.NaN()} }), wantFields: "distance_factors.ride"},
-		{name: "infinite factor", draft: with(func(d *Draft) { d.DistanceFactors = map[string]float64{"ride": math.Inf(1)} }), wantFields: "distance_factors.ride"},
-		{name: "unknown sport and invalid factor", draft: with(func(d *Draft) { d.DistanceFactors = map[string]float64{"quidditch": 1, "ride": 3} }), wantFields: "distance_factors,distance_factors.ride"},
 		{name: "invalid time zone with a past date: only the time zone", draft: with(func(d *Draft) { d.Timezone = "Mars/Olympus"; d.StartDate = "2020-01-01" }), wantFields: "timezone"},
 
 		{
@@ -336,13 +262,13 @@ func TestValidate(t *testing.T) {
 			}
 			for _, v := range []struct {
 				name     string
-				validate func(Draft, time.Time, map[string]bool, string) (Window, error)
+				validate func(Draft, time.Time, string) (Window, error)
 				want     string
 			}{
 				{"Validate", Validate, tt.wantFields},
 				{"ValidateSettings", ValidateSettings, adminFields},
 			} {
-				_, err := v.validate(tt.draft, now, distanceSports, mode)
+				_, err := v.validate(tt.draft, now, mode)
 				if v.want == "" {
 					if err != nil {
 						t.Fatalf("%s() error = %v, want nil", v.name, err)
@@ -434,7 +360,7 @@ func TestValidateWindow(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			w, err := Validate(tt.draft, tt.now, distanceSports, distanceRequired)
+			w, err := Validate(tt.draft, tt.now, distanceRequired)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -461,7 +387,7 @@ func TestValidateWindowIsNeverFixedDurations(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			w, err := Validate(with(func(d *Draft) { d.StartDate = tt.start; d.Weeks = 2 }), tt.now, distanceSports, distanceRequired)
+			w, err := Validate(with(func(d *Draft) { d.StartDate = tt.start; d.Weeks = 2 }), tt.now, distanceRequired)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -485,7 +411,7 @@ func TestValidateStartsOnTheChosenLocalDay(t *testing.T) {
 		t.Skip("this zone database does not skip midnight on 2027-09-05 in Santiago")
 	}
 	draft := with(func(d *Draft) { d.Timezone = "America/Santiago"; d.StartDate = "2027-09-05"; d.Weeks = 2 })
-	w, err := Validate(draft, time.Date(2027, 9, 1, 12, 0, 0, 0, time.UTC), distanceSports, distanceRequired)
+	w, err := Validate(draft, time.Date(2027, 9, 1, 12, 0, 0, 0, time.UTC), distanceRequired)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -496,12 +422,12 @@ func TestValidateStartsOnTheChosenLocalDay(t *testing.T) {
 		t.Fatalf("ends at %s local, want 2027-09-19 00:00", got)
 	}
 	// On that day, starting the same day is still allowed at its first instant.
-	if _, err := Validate(draft, w.StartsAt, distanceSports, distanceRequired); err != nil {
+	if _, err := Validate(draft, w.StartsAt, distanceRequired); err != nil {
 		t.Fatalf("start today refused at the first instant of the day: %v", err)
 	}
 	// And the day before is yesterday from that first instant.
 	yesterday := with(func(d *Draft) { d.Timezone = "America/Santiago"; d.StartDate = "2027-09-04"; d.Weeks = 2 })
-	if _, err := Validate(yesterday, w.StartsAt, distanceSports, distanceRequired); err == nil {
+	if _, err := Validate(yesterday, w.StartsAt, distanceRequired); err == nil {
 		t.Fatal("start yesterday accepted at the first instant of the day")
 	}
 }
@@ -510,10 +436,10 @@ func TestValidateAYearAheadIsACalendarYear(t *testing.T) {
 	// From 2027-03-01, a year ahead is 2028-03-01: 366 days later, since
 	// 2028-02-29 exists. 365 days would stop at 2028-02-29.
 	from := time.Date(2027, 3, 1, 17, 0, 0, 0, time.UTC)
-	if _, err := Validate(with(func(d *Draft) { d.StartDate = "2028-03-01" }), from, distanceSports, distanceRequired); err != nil {
+	if _, err := Validate(with(func(d *Draft) { d.StartDate = "2028-03-01" }), from, distanceRequired); err != nil {
 		t.Fatalf("start the same day next year refused: %v", err)
 	}
-	if _, err := Validate(with(func(d *Draft) { d.StartDate = "2028-03-02" }), from, distanceSports, distanceRequired); err == nil {
+	if _, err := Validate(with(func(d *Draft) { d.StartDate = "2028-03-02" }), from, distanceRequired); err == nil {
 		t.Fatal("start after the same day next year accepted")
 	}
 }
@@ -525,11 +451,11 @@ func TestValidateStartAtTheEdgesOfToday(t *testing.T) {
 	}
 	draft := with(func(d *Draft) { d.StartDate = "2026-03-04" })
 	// Last second of the local 2026-03-04: starting that day is allowed.
-	if _, err := Validate(draft, time.Date(2026, 3, 4, 23, 59, 59, 0, toronto), distanceSports, distanceRequired); err != nil {
+	if _, err := Validate(draft, time.Date(2026, 3, 4, 23, 59, 59, 0, toronto), distanceRequired); err != nil {
 		t.Fatalf("start today at 23:59:59 refused: %v", err)
 	}
 	// Local midnight of 2026-03-05: 2026-03-04 is now yesterday.
-	if _, err := Validate(draft, time.Date(2026, 3, 5, 0, 0, 0, 0, toronto), distanceSports, distanceRequired); err == nil {
+	if _, err := Validate(draft, time.Date(2026, 3, 5, 0, 0, 0, 0, toronto), distanceRequired); err == nil {
 		t.Fatal("start yesterday accepted at local midnight")
 	}
 }
@@ -537,12 +463,12 @@ func TestValidateStartAtTheEdgesOfToday(t *testing.T) {
 func TestValidateTodayIsInTheChallengeTimeZone(t *testing.T) {
 	// 02:00 UTC on 2026-03-05 is still 2026-03-04 in Toronto (21:00).
 	late := time.Date(2026, 3, 5, 2, 0, 0, 0, time.UTC)
-	if _, err := Validate(with(func(d *Draft) { d.StartDate = "2026-03-04" }), late, distanceSports, distanceRequired); err != nil {
+	if _, err := Validate(with(func(d *Draft) { d.StartDate = "2026-03-04" }), late, distanceRequired); err != nil {
 		t.Fatalf("start on the local today refused: %v", err)
 	}
 	// In Paris it is already 2026-03-05 (03:00): 2026-03-04 is in the past.
 	paris := with(func(d *Draft) { d.Timezone = "Europe/Paris"; d.StartDate = "2026-03-04" })
-	if _, err := Validate(paris, late, distanceSports, distanceRequired); err == nil {
+	if _, err := Validate(paris, late, distanceRequired); err == nil {
 		t.Fatal("start on the local yesterday accepted")
 	}
 }
@@ -580,32 +506,6 @@ func TestValidateText(t *testing.T) {
 			}
 			if tt.wantTitle != nil && (got.Title == nil || *got.Title != *tt.wantTitle) {
 				t.Fatalf("title %v, want %q", got.Title, *tt.wantTitle)
-			}
-		})
-	}
-}
-
-func TestReferenceFactors(t *testing.T) {
-	suggested := map[string]float64{"run": 1, "walk": 1, "ride": 0.3, "rowing": 0.5, "other": 1}
-	tests := []struct {
-		name      string
-		suggested map[string]float64
-		reference string
-		want      map[string]float64
-	}{
-		{name: "run keeps the catalogue", suggested: suggested, reference: "run", want: map[string]float64{"run": 1, "walk": 1, "ride": 0.3, "rowing": 0.5, "other": 1}},
-		{name: "ride: the slower sports capped at 1", suggested: suggested, reference: "ride", want: map[string]float64{"run": 1, "walk": 1, "ride": 1, "rowing": 1, "other": 1}},
-		{name: "rowing: ride 0.3 / 0.5", suggested: suggested, reference: "rowing", want: map[string]float64{"run": 1, "walk": 1, "ride": 0.6, "rowing": 1, "other": 1}},
-		{name: "never under 0.1", suggested: map[string]float64{"fast": 0.1, "slow": 2}, reference: "slow", want: map[string]float64{"fast": 0.1, "slow": 1}},
-		{name: "rounded to two decimals", suggested: map[string]float64{"a": 0.3, "b": 0.7}, reference: "b", want: map[string]float64{"a": 0.43, "b": 1}},
-		{name: "half rounded up", suggested: map[string]float64{"a": 0.1, "b": 0.8}, reference: "b", want: map[string]float64{"a": 0.13, "b": 1}},
-		{name: "reference without a suggested factor: x1", suggested: map[string]float64{"ride": 0.3}, reference: "run", want: map[string]float64{"run": 1, "ride": 0.3}},
-		{name: "reference over 1 in the catalogue", suggested: map[string]float64{"a": 1, "b": 1.5}, reference: "b", want: map[string]float64{"a": 0.67, "b": 1}},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if got := referenceFactors(tt.suggested, tt.reference); !maps.Equal(got, tt.want) {
-				t.Fatalf("referenceFactors() = %v, want %v", got, tt.want)
 			}
 		})
 	}

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
 	"reflect"
 	"strings"
 	"time"
@@ -30,9 +29,6 @@ type SettingsChanges struct {
 	// removed. The cumulative time is always there.
 	Categories     *CategoryChoice
 	ReferenceSport *string
-	// DistanceFactors replaces the factors it names, the others kept (or
-	// suggested again for a new reference sport).
-	DistanceFactors map[string]float64
 }
 
 // CategoryChoice is the choice of the optional categories, as at creation
@@ -64,14 +60,12 @@ var errReferenceChanged = errors.New("reference sport changed meanwhile")
 // (AdminRefusal, 404 not_found otherwise), those frozen at creation
 // included, in progress or finished: the challenge with changes applied is
 // checked as a whole by the rules of the creation, its first day allowed in
-// the past (ValidateSettings). A new reference sport starts again from the
-// suggested factors brought back to it; otherwise the factors of the
-// challenge stay; changes.DistanceFactors then replaces those it names.
-// The categories are written again (categoriesOf), the cumulative time
-// always among them. A change after which a challenge without any creator
-// with an account is upcoming or ongoing answers 422 no_creator
-// (AdminNoCreatorRefusal): the admin names a creator first. A missing or
-// deleted challenge answers 404 challenge_not_found.
+// the past (ValidateSettings). The categories are written again
+// (categoriesOf), the cumulative time always among them. A change after
+// which a challenge without any creator with an account is upcoming or
+// ongoing answers 422 no_creator (AdminNoCreatorRefusal): the admin names a
+// creator first. A missing or deleted challenge answers 404
+// challenge_not_found.
 //
 // It writes in the transaction ctx carries, under the lock of the
 // challenge, and judges nothing: the caller (admin.ChallengeCorrections)
@@ -90,14 +84,6 @@ func (s *Service) AdminUpdate(ctx context.Context, actor auth.Actor, id string, 
 	}
 	// The catalogue is read before the lock of the challenge, in the
 	// transaction ctx carries, which holds the week lock already.
-	suggested, err := s.catalogue.SuggestedFactors(ctx)
-	if err != nil {
-		return SettingsChange{}, fmt.Errorf("read catalogue: %w", err)
-	}
-	distanceSports := make(map[string]bool, len(suggested))
-	for code := range suggested {
-		distanceSports[code] = true
-	}
 	referenceMode, _, err := s.catalogue.DistanceMode(ctx, reference)
 	if err != nil {
 		return SettingsChange{}, fmt.Errorf("read catalogue: %w", err)
@@ -115,17 +101,9 @@ func (s *Service) AdminUpdate(ctx context.Context, actor auth.Actor, id string, 
 		}
 		// One instant for the rules and the status the change gives.
 		at := s.clock.Now()
-		window, err := ValidateSettings(draft, at, distanceSports, referenceMode)
+		window, err := ValidateSettings(draft, at, referenceMode)
 		if err != nil {
 			return Challenge{}, err
-		}
-		var factors map[string]float64
-		if draft.usesFactors() {
-			factors = maps.Clone(factorsOf(cats))
-			if factors == nil || reference != c.ReferenceSport {
-				factors = referenceFactors(suggested, reference)
-			}
-			maps.Copy(factors, draft.DistanceFactors)
 		}
 		next := c
 		next.Title = strings.TrimSpace(draft.Title)
@@ -135,7 +113,7 @@ func (s *Service) AdminUpdate(ctx context.Context, actor auth.Actor, id string, 
 		next.Timezone = draft.Timezone
 		next.ReferenceSport = reference
 		next.StartsAt, next.EndsAt = window.StartsAt, window.EndsAt
-		next.Categories = categoriesOf(draft, factors)
+		next.Categories = categoriesOf(draft)
 		if err := AdminNoCreatorRefusal(StatusAt(at, next.StartsAt, next.EndsAt), creators); err != nil {
 			return Challenge{}, err
 		}
@@ -190,13 +168,12 @@ func (changes SettingsChanges) apply(d Draft) Draft {
 	if cc := changes.Categories; cc != nil {
 		d.Distance, d.Elimination, d.Points, d.Elevation = cc.Distance, cc.Elimination, cc.Points, cc.Elevation
 	}
-	d.DistanceFactors = changes.DistanceFactors
 	return d
 }
 
 // draftOf describes c, with its categories cats, as a draft: its first local
 // day and its number of weeks in its time zone, its categories with their
-// settings; no distance factors (they are those of cats).
+// settings.
 func draftOf(c Challenge, cats []Category) (Draft, error) {
 	loc, err := location(c.Timezone)
 	if err != nil {
@@ -228,23 +205,6 @@ func draftOf(c Challenge, cats []Category) (Draft, error) {
 		}
 	}
 	return d, nil
-}
-
-// factorsOf returns the distance factors frozen in cats: those of the
-// cumulative distance, else those of the points; nil when no category has
-// any.
-func factorsOf(cats []Category) map[string]float64 {
-	var out map[string]float64
-	for _, cat := range cats {
-		if cat.Params.Factors == nil {
-			continue
-		}
-		if cat.Type == CategoryCumulativeDistance {
-			return cat.Params.Factors
-		}
-		out = cat.Params.Factors
-	}
-	return out
 }
 
 // deadlineOf returns the end of week 1 of c.
