@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"maps"
 	"slices"
 	"testing"
 	"time"
@@ -432,6 +431,11 @@ func TestMembershipsListsTheChallengesJoined(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// The factors still frozen are not read: a distance category without
+	// them is found all the same (README §2.4).
+	if _, err := pool.Exec(t.Context(), "UPDATE categories SET params = params - 'factors' WHERE challenge_id = $1 AND type = $2", created.ID, CategoryCumulativeDistance); err != nil {
+		t.Fatal(err)
+	}
 	got, err := svc.Memberships(t.Context(), creatorID)
 	if err != nil {
 		t.Fatal(err)
@@ -444,21 +448,20 @@ func TestMembershipsListsTheChallengesJoined(t *testing.T) {
 	if len(got) != len(want) {
 		t.Fatalf("Memberships() = %+v, want %d challenges", got, len(want))
 	}
-	factors := created.Categories[1].Params.Factors
 	for _, m := range got {
 		if w, ok := want[m.ID]; !ok || withoutAbandonedAt(m.Membership) != withoutAbandonedAt(w) || !sameInstant(m.AbandonedAt, w.AbandonedAt) ||
 			m.Timezone != created.Timezone || !m.StartsAt.Equal(created.StartsAt) || !m.EndsAt.Equal(created.EndsAt) {
 			t.Fatalf("membership %+v, want %+v with the window of the challenge", m, w)
 		}
-		// The title and the factors of the distance category, frozen.
-		if m.Title != created.Title || len(factors) == 0 || !maps.Equal(m.Factors, factors) {
-			t.Fatalf("membership %+v, want the title %q and the factors %v", m, created.Title, factors)
+		// The title, and the distance category, with or without factors.
+		if m.Title != created.Title || !m.CumulativeDistance {
+			t.Fatalf("membership %+v, want the title %q and the cumulative distance", m, created.Title)
 		}
 	}
 
 	// Without a distance category (never the case of a challenge created by
-	// the API), a challenge is still listed, with no factors: the week lock
-	// reads every challenge joined.
+	// the API), a challenge is still listed, without the cumulative
+	// distance: the week lock reads every challenge joined.
 	if _, err := pool.Exec(t.Context(), "DELETE FROM categories WHERE challenge_id = $1 AND type = $2", joined.ID, CategoryCumulativeDistance); err != nil {
 		t.Fatal(err)
 	}
@@ -469,8 +472,8 @@ func TestMembershipsListsTheChallengesJoined(t *testing.T) {
 	ids := make([]string, 0, len(got))
 	for _, m := range got {
 		ids = append(ids, m.ID)
-		if m.ID == joined.ID && m.Factors != nil {
-			t.Fatalf("membership %+v, want no factors without a distance category", m)
+		if m.ID == joined.ID && m.CumulativeDistance {
+			t.Fatalf("membership %+v, want no cumulative distance without its category", m)
 		}
 	}
 	if !slices.Contains(ids, joined.ID) || len(got) != len(want) {

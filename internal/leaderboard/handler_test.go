@@ -300,7 +300,7 @@ func TestGetLeaderboardRefusesBadRequests(t *testing.T) {
 func pagedService(t *testing.T) *Service {
 	t.Helper()
 	c := twoWeeks(t)
-	c.Categories = []Category{{Type: CategoryCumulativeTime}, {Type: CategoryCumulativeDistance, Factors: map[string]float64{"run": 1}}}
+	c.Categories = []Category{{Type: CategoryCumulativeTime}, {Type: CategoryCumulativeDistance}}
 	ids := []string{
 		"44444444-4444-4444-8444-444444444441", "44444444-4444-4444-8444-444444444442",
 		"44444444-4444-4444-8444-444444444443", "44444444-4444-4444-8444-444444444444", ann,

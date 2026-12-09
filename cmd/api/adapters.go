@@ -126,14 +126,12 @@ func toParticipation(m challenge.UserChallenge) (activity.Participation, error) 
 		return activity.Participation{}, fmt.Errorf("time zone of challenge %s: %w", m.ID, err)
 	}
 	return withMembership(activity.Participation{
-		ChallengeID: m.ID,
-		Title:       m.Title,
-		StartsAt:    m.StartsAt,
-		EndsAt:      m.EndsAt,
-		Location:    loc,
-		// A challenge with the cumulative distance froze factors in it; read
-		// from the category itself by SC-API-528.
-		CumulativeDistance: m.Factors != nil,
+		ChallengeID:        m.ID,
+		Title:              m.Title,
+		StartsAt:           m.StartsAt,
+		EndsAt:             m.EndsAt,
+		Location:           loc,
+		CumulativeDistance: m.CumulativeDistance,
 	}, m.Membership), nil
 }
 
@@ -260,7 +258,7 @@ func toLeaderboardChallenge(c challenge.Challenge) leaderboard.Challenge {
 	categories := make([]leaderboard.Category, len(c.Categories))
 	for i, cat := range c.Categories {
 		categories[i] = leaderboard.Category{
-			Type: cat.Type, Factors: cat.Params.Factors, Sport: cat.Params.Sport, StepMeters: cat.Params.StepMeters,
+			Type: cat.Type, Sport: cat.Params.Sport, StepMeters: cat.Params.StepMeters,
 			FirstWeekMinMeters: c.EliminationFirstWeekMinMeters, ChallengeCreatedAt: c.CreatedAt,
 			Criteria: cat.Params.Criteria, Podium: cat.Params.Podium, MinSessionSeconds: cat.Params.MinSessionSeconds,
 		}

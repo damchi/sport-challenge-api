@@ -152,8 +152,7 @@ func twoWeeks(t *testing.T) Challenge {
 		ID: "c1", Timezone: "America/Toronto", StartsAt: start.UTC(), EndsAt: start.AddDate(0, 0, 14).UTC(),
 		Categories: []Category{
 			{Type: CategoryCumulativeTime},
-			// Factors still frozen are ignored: every km counts one km.
-			{Type: CategoryCumulativeDistance, Factors: map[string]float64{"run": 1, "ride": 0.3}},
+			{Type: CategoryCumulativeDistance},
 			{Type: CategoryElimination, Sport: "run", StepMeters: 2000},
 		},
 	}

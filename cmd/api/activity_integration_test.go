@@ -135,14 +135,15 @@ func TestRecordCountsInTheChallengesJoined(t *testing.T) {
 }
 
 // distanceCategory gives challenge id a title and its cumulative distance
-// category with factors.
+// category, with factors as frozen by former challenges, or none when
+// factors is empty.
 func (r recording) distanceCategory(id, title, factors string) {
 	r.t.Helper()
 	if _, err := r.pool.Exec(r.t.Context(), "UPDATE challenges SET title = $1 WHERE id = $2", title, id); err != nil {
 		r.t.Fatal(err)
 	}
 	if _, err := r.pool.Exec(r.t.Context(), `INSERT INTO categories (challenge_id, type, position, params)
-		VALUES ($1, 'cumulative_distance', 2, jsonb_build_object('factors', $2::jsonb))`, id, factors); err != nil {
+		VALUES ($1, 'cumulative_distance', 2, CASE WHEN $2::text = '' THEN '{}'::jsonb ELSE jsonb_build_object('factors', $2::jsonb) END)`, id, factors); err != nil {
 		r.t.Fatal(err)
 	}
 }
@@ -166,7 +167,8 @@ func TestActivityContributions(t *testing.T) {
 	first := r.challenge([3]int{2026, 6, 1}, 3, "active", false)
 	r.distanceCategory(first, "Défi 100 km", `{"run": 1, "ride": 0.3}`)
 	second := r.challenge([3]int{2026, 6, 8}, 2, "active", false)
-	r.distanceCategory(second, "Vélo d'été", `{"run": 1, "ride": 1}`)
+	// No factors at all: the distance counts all the same.
+	r.distanceCategory(second, "Vélo d'été", "")
 	deleted := r.challenge([3]int{2026, 6, 1}, 3, "active", true)
 	r.distanceCategory(deleted, "Supprimé", `{"ride": 1}`)
 	// Without a distance category (the fixtures of the lock tests have

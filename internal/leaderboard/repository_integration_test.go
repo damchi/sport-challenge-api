@@ -113,7 +113,7 @@ func TestGetFromTheDatabase(t *testing.T) {
 		ID: challengeID, Timezone: "America/Toronto", StartsAt: start.UTC(), EndsAt: end.UTC(),
 		Categories: []Category{
 			{Type: CategoryCumulativeTime},
-			{Type: CategoryCumulativeDistance, Factors: map[string]float64{"run": 1, "walk": 1, "ride": 0.3}},
+			{Type: CategoryCumulativeDistance},
 			{Type: CategoryElimination, Sport: "run", StepMeters: 2000},
 		},
 	}

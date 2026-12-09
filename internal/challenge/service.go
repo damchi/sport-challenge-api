@@ -632,8 +632,8 @@ func (s *Service) AllActivitiesScope(ctx context.Context, actor auth.Actor, id s
 	return out, members, nil
 }
 
-// userChallenge returns c as a UserChallenge with the factors of its
-// cumulative distance category, if any, and no membership set.
+// userChallenge returns c as a UserChallenge, with whether it has the
+// cumulative distance category, and no membership set.
 func (s *Service) userChallenge(ctx context.Context, c Challenge) (UserChallenge, error) {
 	cats, err := s.repo.Categories(ctx, c.ID)
 	if err != nil {
@@ -642,7 +642,7 @@ func (s *Service) userChallenge(ctx context.Context, c Challenge) (UserChallenge
 	out := UserChallenge{ID: c.ID, Title: c.Title, Timezone: c.Timezone, StartsAt: c.StartsAt, EndsAt: c.EndsAt}
 	for _, cat := range cats {
 		if cat.Type == CategoryCumulativeDistance {
-			out.Factors = cat.Params.Factors
+			out.CumulativeDistance = true
 			break
 		}
 	}
