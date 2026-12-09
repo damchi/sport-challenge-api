@@ -223,6 +223,16 @@ func TestPartsWithoutScoreType(t *testing.T) {
 	if err != nil || len(parts) != 2 || parts[0]["score_type"] != nil || parts[0]["description"] != "80 back squats" {
 		t.Errorf("AdminUpdate() journal %+v, %v", updated, err)
 	}
+	// Sent back without its format, the WOD would be of the model before
+	// typed WODs with parts without a score type: refused, admin included
+	// (README §5.4), the WOD kept typed.
+	change.Format = nil
+	if _, _, err := svc.AdminUpdate(t.Context(), auth.Actor{ID: users["outsider"], Admin: true}, ids[0], created.ID, change); outcome(err) != "parts.0.score_type,parts.1.score_type" {
+		t.Errorf("AdminUpdate() without a format = %v, want validation_failed on the score types", err)
+	}
+	if listed, err := svc.List(t.Context(), auth.Actor{ID: users["creator"]}, ids[0]); err != nil || len(listed) != 1 || listed[0].Format == nil {
+		t.Errorf("List() after the refusal = %+v, %v, want the WOD still typed", listed, err)
+	}
 }
 
 func TestCreateRefused(t *testing.T) {
