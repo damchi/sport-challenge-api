@@ -97,7 +97,10 @@ func (h *Handler) ListWods(ctx context.Context, req api.ListWodsRequestObject) (
 func DraftOf(body api.WODCreate) Draft {
 	draft := Draft{Day: body.Day.String(), Title: body.Title, Description: body.Description}
 	for _, part := range body.Parts {
-		draft.Parts = append(draft.Parts, PartDraft{Description: part.Description, ScoreType: string(part.ScoreType), TimeCapSeconds: part.TimeCapSeconds, LoadUnit: (*string)(part.LoadUnit)})
+		draft.Parts = append(draft.Parts, PartDraft{
+			Description: part.Description, ScoreType: string(valueOf(part.ScoreType)), TimeCapSeconds: part.TimeCapSeconds, LoadUnit: (*string)(part.LoadUnit),
+			FixedDurationSeconds: part.FixedDurationSeconds, RepsCounted: repsCounted(part.RepsCounted, part.FixedDurationSeconds), TargetReps: part.TargetReps,
+		})
 	}
 	return draft
 }
@@ -107,7 +110,10 @@ func DraftOf(body api.WODCreate) Draft {
 func ChangeDraftOf(body api.WODUpdate) Draft {
 	draft := DraftOf(api.WODCreate{Day: body.Day, Title: body.Title, Description: body.Description})
 	for _, part := range body.Parts {
-		changed := PartDraft{Description: part.Description, ScoreType: string(part.ScoreType), TimeCapSeconds: part.TimeCapSeconds, LoadUnit: (*string)(part.LoadUnit)}
+		changed := PartDraft{
+			Description: part.Description, ScoreType: string(valueOf(part.ScoreType)), TimeCapSeconds: part.TimeCapSeconds, LoadUnit: (*string)(part.LoadUnit),
+			FixedDurationSeconds: part.FixedDurationSeconds, RepsCounted: repsCounted(part.RepsCounted, part.FixedDurationSeconds), TargetReps: part.TargetReps,
+		}
 		if part.Id != nil {
 			changed.ID = part.Id.String()
 		}
@@ -132,7 +138,23 @@ func toAPI(w WOD) (api.WOD, error) {
 		if err != nil {
 			return api.WOD{}, fmt.Errorf("wod part id %q: %w", p.ID, err)
 		}
-		out.Parts = append(out.Parts, api.WODPart{Id: partID, Position: p.Position, Description: p.Description, ScoreType: api.ScoreType(p.ScoreType), TimeCapSeconds: p.TimeCapSeconds, LoadUnit: (*api.LoadUnit)(p.LoadUnit), Editable: p.Editable})
+		var typed *api.ScoreType
+		if p.ScoreType != "" {
+			scoreType := api.ScoreType(p.ScoreType)
+			typed = &scoreType
+		}
+		out.Parts = append(out.Parts, api.WODPart{
+			Id: partID, Position: p.Position, Description: p.Description, ScoreType: typed, TimeCapSeconds: p.TimeCapSeconds, LoadUnit: (*api.LoadUnit)(p.LoadUnit),
+			FixedDurationSeconds: p.FixedDurationSeconds, RepsCounted: p.RepsCounted, TargetReps: p.TargetReps, Editable: p.Editable,
+		})
 	}
 	return out, nil
+}
+
+// valueOf is the value pointer points to, its zero value for nil.
+func valueOf[T any](pointer *T) (zero T) {
+	if pointer == nil {
+		return zero
+	}
+	return *pointer
 }
