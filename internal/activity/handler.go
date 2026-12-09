@@ -304,7 +304,20 @@ func toDraft(b api.ActivityCreate) Draft {
 		DistanceMeters:      b.DistanceMeters,
 		ElevationGainMeters: b.ElevationGainMeters,
 		Scores:              ToScores(b.Scores),
+		Results:             toResults(b.WodResults),
 	}
+}
+
+// toResults are the results of typed WODs of a body, none when left out.
+func toResults(entered *[]api.WODResultCreate) []Result {
+	if entered == nil {
+		return nil
+	}
+	var results []Result
+	for _, result := range *entered {
+		results = append(results, Result{WODID: result.WodId.String(), Rx: result.Rx, TimeSeconds: result.TimeSeconds, Rounds: result.Rounds, Reps: result.Reps})
+	}
+	return results
 }
 
 // ToScores are the WOD scores of a body, none when left out; module admin

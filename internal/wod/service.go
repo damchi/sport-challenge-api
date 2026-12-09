@@ -362,10 +362,10 @@ func (s *Service) RecordScores(ctx context.Context, activityID, userID string, s
 // results, possibly none, in the transaction of ctx, as RecordScores does
 // for scores (README §2.5): those left out are removed, except those of a
 // deleted challenge; a WOD targeted twice gives 400 validation_failed on
-// results.<i>.wod_id, the second; judge gets the WODs, one per result in its
+// wod_results.<i>.wod_id, the second; judge gets the WODs, one per result in its
 // order, nil for one not found, read unlocked then FOR SHARE (WODTargets);
 // each result is checked against its WOD (ValidateResult: validation_failed
-// on results.<i>.<field>, on results.<i>.wod_id for a WOD without a format);
+// on wod_results.<i>.<field>, on wod_results.<i>.wod_id for a WOD without a format);
 // a WOD userID carries on another activity, by a result or by scores of its
 // parts, gives 422 wod_already_entered (Q3), checked under the lock of the
 // WOD and that of the activities of userID, which activity.Repository holds.
@@ -378,7 +378,7 @@ func (s *Service) RecordResults(ctx context.Context, activityID, userID string, 
 	ids := make([]string, len(results))
 	for index, entry := range results {
 		if slices.Contains(ids[:index], entry.WODID) {
-			return apperr.InvalidFields(nil, fmt.Sprintf("results.%d.wod_id", index))
+			return apperr.InvalidFields(nil, fmt.Sprintf("wod_results.%d.wod_id", index))
 		}
 		ids[index] = entry.WODID
 	}
@@ -403,7 +403,7 @@ func (s *Service) RecordResults(ctx context.Context, activityID, userID string, 
 			return fmt.Errorf("record results: wod of result %d not found, yet not refused", index)
 		}
 		if err := ValidateResult(*targets[index], entry.ResultDraft); err != nil {
-			return entryFields(err, fmt.Sprintf("results.%d.", index))
+			return entryFields(err, fmt.Sprintf("wod_results.%d.", index))
 		}
 		rows[index] = StoredResult{ActivityID: activityID, UserID: userID, WODID: entry.WODID, Rx: entry.Rx, ResultDraft: entry.ResultDraft}
 	}
@@ -456,7 +456,7 @@ func (s *Service) DeleteScores(ctx context.Context, activityID string) error {
 }
 
 // entryFields names the fields of validation_failed err, as ValidateScore or
-// ValidateResult names them, after prefix: scores.<i>. or results.<i>.; any
+// ValidateResult names them, after prefix: scores.<i>. or wod_results.<i>.; any
 // other error is returned as is.
 func entryFields(err error, prefix string) error {
 	var e *apperr.Error

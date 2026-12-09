@@ -284,6 +284,109 @@ func TestActivityScoresRefusals(t *testing.T) {
 	}
 }
 
+// resultsBody is a CrossFit activity carrying results, a JSON array.
+func resultsBody(results string) string {
+	return `{"sport_code":"crossfit","started_at":"2026-06-10T11:00:00Z","duration_seconds":3600,"wod_results":` + results + `}`
+}
+
+// The results reach module wod as entered, whatever way their WOD counts;
+// the response does not show them.
+func TestCreateActivityResults(t *testing.T) {
+	wods := &recordedScores{}
+	svc := NewService(&fakeRepository{}, fakeProfiles{complete: true}, catalogue, fakeParticipations{t: t}, nil, wods, clock.NewFake(recordNow))
+	rec, body := postActivity(t, svc, resultsBody(`[
+		{"wod_id":"`+partID+`","rx":true,"time_seconds":300},
+		{"wod_id":"4c9e5a7b-2d4f-4a6c-8e1b-5f7a9c0d2e4b","rx":false,"rounds":4,"reps":12},
+		{"wod_id":"5c9e5a7b-2d4f-4a6c-8e1b-5f7a9c0d2e4b","rx":true,"reps":80}]`), nil)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("status %d (%s), want 201", rec.Code, rec.Body)
+	}
+	if _, present := body["wod_results"]; present {
+		t.Errorf("body %v, want no results", body)
+	}
+	seconds, rounds, reps, total := 300, 4, 12, 80
+	want := []Result{
+		{WODID: partID, Rx: true, TimeSeconds: &seconds},
+		{WODID: "4c9e5a7b-2d4f-4a6c-8e1b-5f7a9c0d2e4b", Rounds: &rounds, Reps: &reps},
+		{WODID: "5c9e5a7b-2d4f-4a6c-8e1b-5f7a9c0d2e4b", Rx: true, Reps: &total},
+	}
+	if !reflect.DeepEqual(wods.results, want) {
+		t.Errorf("results %+v, want %+v", wods.results, want)
+	}
+}
+
+// A change replaces the results, those left out of the body being removed;
+// the response does not show them.
+func TestUpdateActivityResults(t *testing.T) {
+	for _, tt := range []struct {
+		name, body string
+		want       []Result
+	}{
+		{name: "sent", body: resultsBody(`[{"wod_id":"` + partID + `","rx":true}]`), want: []Result{{WODID: partID, Rx: true}}},
+		{name: "left out", body: runBody},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			wods := &recordedScores{results: []Result{{WODID: "before"}}}
+			repo := &fakeRepository{stored: map[string]Activity{activityID: storedRun(t)}}
+			svc := NewService(repo, fakeProfiles{}, catalogue, fakeParticipations{t: t}, nil, wods, clock.NewFake(recordNow))
+			rec, body := serve(t, svc, http.MethodPatch, activityTarget, tt.body, nil)
+			if _, present := body["wod_results"]; rec.Code != http.StatusOK || present || !reflect.DeepEqual(wods.results, tt.want) {
+				t.Errorf("got %d %v, results %+v, want 200 without results and %+v", rec.Code, body, wods.results, tt.want)
+			}
+		})
+	}
+}
+
+// Each refusal of a result names its value, by the contract or by module
+// wod, and writes nothing.
+func TestActivityResultsRefusals(t *testing.T) {
+	result := `{"wod_id":"` + partID + `","rx":true,"reps":12}`
+	tests := []struct {
+		name, method, results string
+		refusal               error // of module wod
+		status                int
+		code, fields          string
+	}{
+		{name: "wod_id not a UUID", results: `[{"wod_id":"wod","rx":true}]`, status: 400, code: "validation_failed", fields: "wod_results.0.wod_id"},
+		{name: "rx missing", results: `[{"wod_id":"` + partID + `"}]`, status: 400, code: "validation_failed", fields: "wod_results.0.rx"},
+		{name: "time out of bounds", results: `[{"wod_id":"` + partID + `","rx":true,"time_seconds":0}]`, status: 400, code: "validation_failed", fields: "wod_results.0.time_seconds"},
+		{name: "101 results", results: "[" + strings.Repeat(result+",", 100) + result + "]", status: 400, code: "validation_failed", fields: "wod_results"},
+		{name: "value of another scoring", results: "[" + result + "]", refusal: apperr.InvalidFields(nil, "wod_results.0.reps"), status: 400, code: "validation_failed", fields: "wod_results.0.reps"},
+		{name: "change, value of another scoring", method: http.MethodPatch, results: "[" + result + "]", refusal: apperr.InvalidFields(nil, "wod_results.0.reps"), status: 400, code: "validation_failed", fields: "wod_results.0.reps"},
+		{name: "not CrossFit", results: "[" + result + "]", refusal: apperr.New(apperr.CodeScoresNotAllowed, nil), status: 422, code: "scores_not_allowed"},
+		{name: "wod unavailable", results: "[" + result + "]", refusal: apperr.New(apperr.CodeWODPartUnavailable, nil), status: 422, code: "wod_part_unavailable"},
+		{name: "other week", results: "[" + result + "]", refusal: apperr.New(apperr.CodeWODOtherWeek, nil), status: 422, code: "wod_other_week"},
+		{name: "another wod that day", results: "[" + result + "]", refusal: apperr.New(apperr.CodeWODDayAlreadyEntered, nil), status: 422, code: "wod_day_already_entered"},
+		{name: "WOD twice", results: "[" + result + "," + result + "]", refusal: apperr.InvalidFields(nil, "wod_results.1.wod_id"), status: 400, code: "validation_failed", fields: "wod_results.1.wod_id"},
+		{name: "change, already entered", method: http.MethodPatch, results: "[" + result + "]", refusal: apperr.New(apperr.CodeWODAlreadyEntered, nil), status: 422, code: "wod_already_entered"},
+		{name: "change, not CrossFit", method: http.MethodPatch, results: "[" + result + "]", refusal: apperr.New(apperr.CodeScoresNotAllowed, nil), status: 422, code: "scores_not_allowed"},
+		{name: "change, wod unavailable", method: http.MethodPatch, results: "[" + result + "]", refusal: apperr.New(apperr.CodeWODPartUnavailable, nil), status: 422, code: "wod_part_unavailable"},
+		{name: "change, other week", method: http.MethodPatch, results: "[" + result + "]", refusal: apperr.New(apperr.CodeWODOtherWeek, nil), status: 422, code: "wod_other_week"},
+		{name: "change, another wod that day", method: http.MethodPatch, results: "[" + result + "]", refusal: apperr.New(apperr.CodeWODDayAlreadyEntered, nil), status: 422, code: "wod_day_already_entered"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			wods := &recordedScores{err: tt.refusal}
+			repo := &fakeRepository{stored: map[string]Activity{activityID: storedRun(t)}}
+			svc := NewService(repo, fakeProfiles{complete: true}, catalogue, fakeParticipations{t: t}, nil, wods, clock.NewFake(recordNow))
+			method, target := http.MethodPost, "/api/v1/activities"
+			if tt.method == http.MethodPatch {
+				method, target = tt.method, activityTarget
+			}
+			rec, body := serve(t, svc, method, target, resultsBody(tt.results), nil)
+			if rec.Code != tt.status || errorCode(body) != tt.code {
+				t.Fatalf("got %d %v, want %d %s", rec.Code, body, tt.status, tt.code)
+			}
+			if !strings.Contains(rec.Body.String(), `"fields":"`+tt.fields+`"`) && tt.fields != "" {
+				t.Errorf("body %s, want fields %s", rec.Body, tt.fields)
+			}
+			if repo.recorded != nil || repo.updated != nil {
+				t.Error("written despite the refusal")
+			}
+		})
+	}
+}
+
 // The elevation gain is shown as entered; null when not entered
 // (SC-API-149).
 func TestCreateActivityElevationGain(t *testing.T) {
