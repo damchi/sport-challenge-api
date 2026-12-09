@@ -22,11 +22,12 @@ const (
 )
 
 // Draft is a WOD as a creator describes it: a local day of the challenge
-// (YYYY-MM-DD), an optional title (nil without one), and its parts.
+// (YYYY-MM-DD), an optional title and description (nil without one), and its
+// parts.
 type Draft struct {
 	Day         string
 	Title       *string
-	Description string
+	Description *string
 	Parts       []PartDraft
 }
 
@@ -88,7 +89,7 @@ func validateDraft(draft Draft, w scoring.Window) (Draft, error) {
 		}
 		draft.Title = &trimmed
 	}
-	if !validDescription(draft.Description) {
+	if d := draft.Description; d != nil && !validDescription(*d) {
 		fields = append(fields, "description")
 	}
 	if len(draft.Parts) == 0 || len(draft.Parts) > maxParts {

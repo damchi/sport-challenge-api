@@ -55,7 +55,7 @@ func TestAdminCreate(t *testing.T) {
 			if id == "" || id != created.ID || created.ChallengeID != "c1" || created.CreatedBy != "admin" {
 				t.Errorf("AdminCreate() = %q, stored %+v, want the wod of c1 by the admin", id, created)
 			}
-			want := map[string]any{"day": "2026-03-10", "title": (*string)(nil), "description": "Fran, then a heavy squat", "parts": []map[string]any{
+			want := map[string]any{"day": "2026-03-10", "title": (*string)(nil), "description": ptr("Fran, then a heavy squat"), "parts": []map[string]any{
 				{"description": "21-15-9", "score_type": "time", "time_cap_seconds": ptr(600), "load_unit": (*string)(nil)},
 				{"description": "Back squat\n5 x 3", "score_type": "load", "time_cap_seconds": (*int)(nil), "load_unit": ptr("kg")},
 			}}
@@ -92,6 +92,7 @@ func TestAdminUpdateChangedFields(t *testing.T) {
 	}{
 		{"without effect", "w1", func(*Draft) {}, map[string]any{}, map[string]any{}, ""},
 		{"the title", "w1", func(d *Draft) { d.Title = ptr("Fran") }, map[string]any{"title": (*string)(nil)}, map[string]any{"title": ptr("Fran")}, ""},
+		{"the description removed (Q-K)", "w1", func(d *Draft) { d.Description = nil }, map[string]any{"description": ptr("Fran, then a heavy squat")}, map[string]any{"description": (*string)(nil)}, ""},
 		{"the unit", "w1", func(d *Draft) { d.Parts[1].LoadUnit = ptr("lbs") }, map[string]any{"parts": part("kg")}, map[string]any{"parts": part("lbs")}, ""},
 		{"an unknown wod", "w2", func(*Draft) {}, nil, nil, apperr.CodeWODNotFound},
 	} {

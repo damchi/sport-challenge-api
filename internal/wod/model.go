@@ -9,7 +9,7 @@ type WOD struct {
 	ChallengeID string
 	Day         string `gorm:"type:date"`
 	Title       *string
-	Description string
+	Description *string
 	CreatedBy   string
 	// Parts are rows of the wod_parts table, written with the WOD.
 	Parts []Part `gorm:"-"`

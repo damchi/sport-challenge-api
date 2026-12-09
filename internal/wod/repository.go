@@ -99,8 +99,8 @@ func (r *Repository) Create(ctx context.Context, build func(ctx context.Context)
 // before before (YYYY-MM-DD), unless it is "".
 func (r *Repository) List(ctx context.Context, challengeID, before string) ([]WOD, error) {
 	var rows []struct {
-		ID, Day, Description               string
-		Title                              *string
+		ID, Day                            string
+		Title, Description                 *string
 		PartID, PartDescription, ScoreType string
 		Position                           int
 		TimeCapSeconds                     *int
