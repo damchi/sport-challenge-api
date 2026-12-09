@@ -93,7 +93,7 @@ func TestRankWODDivisions(t *testing.T) {
 	}
 }
 
-func TestRankWODPart(t *testing.T) {
+func TestRankWODPartScoreTypes(t *testing.T) {
 	rx := func(s PartScore) PartScore { s.Rx = true; return s }
 	tests := []struct {
 		name, scoreType string
@@ -115,30 +115,30 @@ func TestRankWODPart(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := partLines(RankWODPart(tt.scoreType, tt.scores).Scratch); got != tt.want {
+			if got := partLines(RankWOD(tt.scoreType, tt.scores).Scratch); got != tt.want {
 				t.Errorf("Scratch = %q, want %q", got, tt.want)
 			}
 		})
 	}
 }
 
-func TestRankWODPartTopTen(t *testing.T) {
+func TestRankWODPartScoreTypesTopTen(t *testing.T) {
 	scores := make([]PartScore, 11)
 	for i := range scores {
 		scores[i] = PartScore{UserID: fmt.Sprintf("u%02d", i+1), Reps: 100 - i}
 	}
 	top := "u01:1:25 u02:2:18 u03:3:15 u04:4:12 u05:5:10 u06:6:8 u07:7:6 u08:8:4 u09:9:2 u10:10:1"
-	if got := partLines(RankWODPart(ScoreReps, scores).Scratch); got != top+" u11:11:0" {
+	if got := partLines(RankWOD(ScoreReps, scores).Scratch); got != top+" u11:11:0" {
 		t.Errorf("eleven participants = %q", got)
 	}
 	scores[10].Reps = scores[9].Reps
-	if got := partLines(RankWODPart(ScoreReps, scores).Scratch); got != top+" u11:10:1" {
+	if got := partLines(RankWOD(ScoreReps, scores).Scratch); got != top+" u11:10:1" {
 		t.Errorf("a tie at the tenth rank = %q, want both tenth with the point", got)
 	}
 }
 
-func TestRankWODPartDivisions(t *testing.T) {
-	got := RankWODPart(ScoreReps, []PartScore{
+func TestRankWODPartScoreTypesDivisions(t *testing.T) {
+	got := RankWOD(ScoreReps, []PartScore{
 		{UserID: "m1", Division: DivisionMen, Reps: 90},
 		{UserID: "w1", Division: DivisionWomen, Reps: 90},
 		{UserID: "n1", Reps: 70},

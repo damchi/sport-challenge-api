@@ -62,7 +62,9 @@ type PartRankings struct {
 // rounds and reps the most rounds, then the most reps; for reps the most
 // reps. Equal results share the rank and the points (1, 1, 3), at the edge
 // of the top too. A participant without a result is neither ranked nor
-// scores; without a division, they are in the scratch only (Q16).
+// scores; without a division, they are in the scratch only (Q16). Until the
+// scores by part go (SC-API-494), it also ranks a part by its score type,
+// counting: calories, load or height/distance, the highest value first.
 func RankWOD(counting string, results []PartScore) PartRankings {
 	divisions := make(map[string][]PartScore)
 	for _, result := range results {
@@ -73,13 +75,6 @@ func RankWOD(counting string, results []PartScore) PartRankings {
 		Women:   rankPart(counting, divisions[DivisionWomen]),
 		Scratch: rankPart(counting, results),
 	}
-}
-
-// RankWODPart ranks the scores of a part of type scoreType as RankWOD ranks
-// a WOD; a part for calories, load or height/distance, the highest value
-// first. It goes with the scores by part (SC-API-494).
-func RankWODPart(scoreType string, scores []PartScore) PartRankings {
-	return RankWOD(scoreType, scores)
 }
 
 // partKey orders scores, the higher the better, field by field.
@@ -252,7 +247,7 @@ func (c WOD) Breakdown(w Window, participants []Participant) map[string]map[stri
 			for i, s := range scores {
 				index[s.UserID] = i
 			}
-			pr := RankWODPart(part.ScoreType, scores)
+			pr := RankWOD(part.ScoreType, scores)
 			for k, lines := range [...][]PartLine{pr.Men, pr.Women, pr.Scratch} {
 				for _, l := range lines {
 					weeks := out[rankings[k]][l.UserID] // week n is the last, appended above
@@ -312,7 +307,7 @@ func (c WOD) Part(w Window, participants []Participant, wodID, partID string) (P
 	for _, s := range scores {
 		byUser[s.UserID] = s
 	}
-	return RankWODPart(part.ScoreType, scores), byUser, true
+	return RankWOD(part.ScoreType, scores), byUser, true
 }
 
 // Unscored gives, by ranking (DivisionMen, DivisionWomen, RankingScratch),
