@@ -67,12 +67,15 @@ type Challenges interface {
 	AllActivitiesScope(ctx context.Context, actor auth.Actor, challengeID string) (Participation, map[string]Participation, error)
 }
 
-// WODs writes the scores of an activity in the transaction of ctx (module
-// wod). RecordScores replaces them with scores, possibly none, those of a
-// deleted challenge kept, judge getting their parts, nil when not found;
-// DeleteScores deletes them all, with the activity.
+// WODs writes the scores and results of an activity in the transaction of
+// ctx (module wod). RecordScores replaces its scores with scores, possibly
+// none, those of a deleted challenge kept, judge getting their parts, nil
+// when not found, its last call under their locks; RecordResults replaces its
+// results alike, judge getting their WODs; DeleteScores deletes them all,
+// with the activity.
 type WODs interface {
 	RecordScores(ctx context.Context, activityID, userID string, scores []Score, judge func(targets []*ScoreTarget) error) error
+	RecordResults(ctx context.Context, activityID, userID string, results []Result, judge func(targets []*ScoreTarget) error) error
 	DeleteScores(ctx context.Context, activityID string) error
 }
 
@@ -101,9 +104,9 @@ func NewService(repo repository, profiles Profiles, catalogue Catalogue, partici
 // checked in the transaction of the write; it is recorded even if it counts
 // nowhere (ADR 0001). With idempotencyKey, an activity of the actor recorded
 // before with the same key is returned instead, nothing being written, or 404
-// activity_not_found once deleted. Its WOD scores, if any, are recorded once
-// it is, in the same transaction (WODs), judged by scoresJudge on the
-// participations read there: a refusal writes neither.
+// activity_not_found once deleted. Its WOD scores and results, if any, are
+// recorded once it is, in the same transaction (recordWODs), on the
+// participations read there: a refusal writes none of them.
 func (s *Service) Record(ctx context.Context, actorID string, idempotencyKey *string, draft Draft) (Recorded, error) {
 	complete, err := s.profiles.ProfileComplete(ctx, actorID)
 	if err != nil {
@@ -132,10 +135,7 @@ func (s *Service) Record(ctx context.Context, actorID string, idempotencyKey *st
 		challenges = ps
 		return nil
 	}, func(ctx context.Context, stored Activity) error {
-		if len(draft.Scores) == 0 {
-			return nil
-		}
-		return s.wods.RecordScores(ctx, stored.ID, actorID, draft.Scores, s.scoresJudge(ctx, stored, challenges))
+		return s.recordWODs(ctx, stored, draft, challenges, false)
 	})
 	if err != nil {
 		return Recorded{}, storageError(err)
@@ -160,11 +160,11 @@ func (s *Service) Record(ctx context.Context, actorID string, idempotencyKey *st
 // someone else, a deleted or a missing one gives 404 activity_not_found. It
 // is refused with 422 week_locked when the week of its current start, or of
 // the new one, is locked (IsLocked), checked in the
-// transaction of the write. Its WOD scores are always replaced there, those
-// left out removed, judged by scoresJudge on the activity as replaced: a
-// refusal changes nothing (Q13). The profile is not checked again: the activity
-// was recorded with a complete one. A badge won stays won (README §2.7,
-// V1.1).
+// transaction of the write. Its WOD scores and results are always replaced
+// there, those left out removed, judged on the activity as replaced
+// (recordWODs): a refusal changes nothing (Q13). The profile is not checked
+// again: the activity was recorded with a complete one. A badge won stays
+// won (README §2.7, V1.1).
 func (s *Service) Update(ctx context.Context, actorID, id string, draft Draft) (Recorded, error) {
 	draft, err := s.validate(ctx, draft)
 	if err != nil {
@@ -187,7 +187,7 @@ func (s *Service) Update(ctx context.Context, actorID, id string, draft Draft) (
 		challenges = ps
 		return nil
 	}, func(ctx context.Context, stored Activity) error {
-		return s.wods.RecordScores(ctx, stored.ID, actorID, draft.Scores, s.scoresJudge(ctx, stored, challenges))
+		return s.recordWODs(ctx, stored, draft, challenges, true)
 	})
 	if err != nil {
 		return Recorded{}, storageError(err)
@@ -197,6 +197,31 @@ func (s *Service) Update(ctx context.Context, actorID, id string, draft Draft) (
 		Contributions: Contributions(stored, challenges),
 		Locked:        IsLocked(s.clock.Now(), stored, challenges),
 	}, nil
+}
+
+// recordWODs records the WOD scores of draft on stored, then its results, in
+// the transaction of ctx: scoresJudge judges both together on challenges (one
+// WOD a day, scores and results alike). With replace, each list replaces what
+// stored carried, even empty; otherwise an empty one writes nothing.
+func (s *Service) recordWODs(ctx context.Context, stored Activity, draft Draft, challenges []Participation, replace bool) error {
+	judge := s.scoresJudge(ctx, stored, challenges)
+	// The parts scored, as judged last: under the lock of their WODs.
+	var scored []*ScoreTarget
+	if replace || len(draft.Scores) > 0 {
+		err := s.wods.RecordScores(ctx, stored.ID, stored.UserID, draft.Scores, func(targets []*ScoreTarget) error {
+			scored = targets
+			return judge(targets)
+		})
+		if err != nil {
+			return err
+		}
+	}
+	if !replace && len(draft.Results) == 0 {
+		return nil
+	}
+	return s.wods.RecordResults(ctx, stored.ID, stored.UserID, draft.Results, func(targets []*ScoreTarget) error {
+		return judge(append(slices.Clone(scored), targets...))
+	})
 }
 
 // scoresJudge judges the parts the scores of candidate target: ScoresRefusal,

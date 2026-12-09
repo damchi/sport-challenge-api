@@ -983,3 +983,100 @@ func TestServiceOfChallengeFailures(t *testing.T) {
 		t.Fatalf("names failure: error = %v, want the cause kept", err)
 	}
 }
+
+// judgedResults records the results only if judge accepts the scores' parts
+// with target, the WOD of each result, as module wod judges them.
+type judgedResults struct {
+	judgedScores
+	target ScoreTarget
+}
+
+func (j *judgedResults) RecordResults(_ context.Context, _, _ string, results []Result, judge func([]*ScoreTarget) error) error {
+	targets := make([]*ScoreTarget, len(results))
+	for index := range results {
+		targets[index] = &j.target
+	}
+	if err := judge(targets); err != nil {
+		return err
+	}
+	j.results = results
+	return nil
+}
+
+// The results of an activity follow the rules of its scores, judged with
+// them (README §2.5): a refusal records neither the activity nor its results.
+func TestRecordResults(t *testing.T) {
+	wednesday := toronto(t, 2026, 6, 10, 8) // week 2, not locked yet
+	crossFit := Draft{SportCode: "crossfit", StartedAt: wednesday, DurationSeconds: 3600, Results: []Result{{WODID: "w1", TimeSeconds: ptr(300)}}}
+	scored := crossFit
+	scored.Scores = []Score{{PartID: partID, TimeSeconds: ptr(300)}}
+	running := run(wednesday)
+	running.Results = crossFit.Results
+	for _, tt := range []struct {
+		name  string
+		draft Draft
+		wod   ScoreTarget
+		want  apperr.Code
+	}{
+		{"a WOD of its week", crossFit, ScoreTarget{ChallengeID: "c1", Day: "2026-06-14"}, ""},
+		{"scores and a result of WODs of one day", scored, ScoreTarget{ChallengeID: "c1", Day: "2026-06-09"}, ""},
+		{"not a CrossFit activity", running, ScoreTarget{ChallengeID: "c1", Day: "2026-06-09"}, apperr.CodeScoresNotAllowed},
+		{"a WOD of another week", crossFit, ScoreTarget{ChallengeID: "c1", Day: "2026-06-15"}, apperr.CodeWODOtherWeek},
+		{"a WOD of a challenge it does not count in", crossFit, ScoreTarget{ChallengeID: "c2", Day: "2026-06-09"}, apperr.CodeWODPartUnavailable},
+		{"scores and a result of WODs of two days", scored, ScoreTarget{ChallengeID: "c1", Day: "2026-06-10"}, apperr.CodeWODDayAlreadyEntered},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			repo := &fakeRepository{}
+			service := newService(t, repo, fakeParticipations{challenges: []Participation{challengeOf(t, "c1")}})
+			wods := &judgedResults{judgedScores: judgedScores{target: ScoreTarget{ChallengeID: "c1", Day: "2026-06-09"}}, target: tt.wod}
+			service.wods = wods
+			_, err := service.Record(t.Context(), actor, nil, tt.draft)
+			if tt.want == "" {
+				if err != nil || repo.recorded == nil || len(wods.results) != 1 {
+					t.Fatalf("error = %v, recorded %+v, results %+v: want both recorded", err, repo.recorded, wods.results)
+				}
+				return
+			}
+			checkError(t, err, tt.want, nil)
+			if repo.recorded != nil || wods.results != nil {
+				t.Fatalf("recorded %+v, results %+v: want neither", repo.recorded, wods.results)
+			}
+		})
+	}
+}
+
+// A change replaces the results of an activity, those left out removed,
+// judged on the activity as replaced (README §2.5, Q13): a refusal keeps them.
+func TestUpdateResults(t *testing.T) {
+	stored := Activity{ID: activityID, UserID: actor, SportCode: "crossfit", StartedAt: toronto(t, 2026, 6, 10, 8), DurationSeconds: 3600, Source: SourceManual}
+	running := run(stored.StartedAt)
+	running.Results = []Result{{WODID: "w1", TimeSeconds: ptr(300)}}
+	scored := Draft{SportCode: "crossfit", StartedAt: stored.StartedAt, DurationSeconds: 3600, Scores: []Score{{PartID: partID}}, Results: running.Results}
+	for name, tt := range map[string]struct {
+		draft Draft
+		want  apperr.Code
+	}{
+		"results left out":                        {Draft{SportCode: "crossfit", StartedAt: stored.StartedAt, DurationSeconds: 3600}, ""},
+		"no longer a CrossFit activity":           {running, apperr.CodeScoresNotAllowed},
+		"scores and a result of WODs of two days": {scored, apperr.CodeWODDayAlreadyEntered},
+	} {
+		t.Run(name, func(t *testing.T) {
+			repo := &fakeRepository{stored: map[string]Activity{activityID: stored}}
+			service := newService(t, repo, fakeParticipations{challenges: []Participation{challengeOf(t, "c1")}})
+			wods := &judgedResults{judgedScores: judgedScores{target: ScoreTarget{ChallengeID: "c1", Day: "2026-06-10"}}, target: ScoreTarget{ChallengeID: "c1", Day: "2026-06-09"}}
+			wods.results = []Result{{WODID: "w1"}}
+			service.wods = wods
+			_, err := service.Update(t.Context(), actor, activityID, tt.draft)
+			if tt.want == "" {
+				if err != nil || wods.results != nil {
+					t.Fatalf("error = %v, results %+v: want them removed", err, wods.results)
+				}
+				return
+			}
+			checkError(t, err, tt.want, nil)
+			if repo.updated != nil || len(wods.results) != 1 {
+				t.Fatalf("updated %+v, results %+v: want both kept", repo.updated, wods.results)
+			}
+		})
+	}
+}
