@@ -28,6 +28,12 @@ const scoreKey = "wod_scores_wod_part_user_key"
 // errScoreEntered reports that the user already scored the part.
 var errScoreEntered = errors.New("score already entered")
 
+// resultKey is the constraint of one result per WOD and user (Q3).
+const resultKey = "wod_results_wod_user_key"
+
+// errResultEntered reports that the user already entered a result of the WOD.
+var errResultEntered = errors.New("result already entered")
+
 // errWODNotFound reports that the challenge has no such WOD.
 var errWODNotFound = errors.New("wod not found")
 
@@ -406,11 +412,14 @@ func (r *Repository) DeleteReplacedScores(ctx context.Context, activityID string
 	return nil
 }
 
-// DeleteScores deletes the scores of activity activityID, if any, those of a
-// deleted challenge included, in the transaction of ctx.
+// DeleteScores deletes the scores and the results of activity activityID, if
+// any, those of a deleted challenge included, in the transaction of ctx.
 func (r *Repository) DeleteScores(ctx context.Context, activityID string) error {
 	if err := db.Conn(ctx, r.db).Exec("DELETE FROM wod_scores WHERE activity_id = ?", activityID).Error; err != nil {
 		return fmt.Errorf("delete wod scores: %w", err)
+	}
+	if err := db.Conn(ctx, r.db).Exec("DELETE FROM wod_results WHERE activity_id = ?", activityID).Error; err != nil {
+		return fmt.Errorf("delete wod results: %w", err)
 	}
 	return nil
 }
@@ -426,6 +435,77 @@ func (r *Repository) InsertScores(ctx context.Context, scores []StoredScore) err
 	}
 	if err != nil {
 		return fmt.Errorf("insert wod scores: %w", err)
+	}
+	return nil
+}
+
+// WODTargets returns the WODs of ids a result targets, in the transaction of
+// ctx, their rows locked FOR SHARE until it ends, by id, as Targets does for
+// the parts a score targets: a WOD unknown, or of a challenge deleted or not
+// a CrossFit one, is left out; the order of ids is not kept.
+func (r *Repository) WODTargets(ctx context.Context, ids []string) ([]WOD, error) {
+	return r.wodTargets(ctx, ids, true)
+}
+
+// PeekWODTargets returns the WODs of ids as WODTargets does, locking none
+// (wod.Service.RecordResults).
+func (r *Repository) PeekWODTargets(ctx context.Context, ids []string) ([]WOD, error) {
+	return r.wodTargets(ctx, ids, false)
+}
+
+// wodTargetsSQL reads the WODs a result targets, by id; lockedWODTargetsSQL
+// locks their rows FOR SHARE in that order, as lockedTargetsSQL does.
+const (
+	wodTargetsSQL = `SELECT w.id, w.challenge_id, to_char(w.day, 'YYYY-MM-DD') AS day,
+			w.format, w.variant, w.duration_seconds, w.time_cap_seconds
+		FROM wods w
+		JOIN challenges c ON c.id = w.challenge_id
+		WHERE w.id = ANY(CAST(? AS uuid[])) AND c.deleted_at IS NULL AND c.reference_sport = ?
+		ORDER BY w.id`
+	lockedWODTargetsSQL = wodTargetsSQL + `
+		FOR SHARE OF w`
+)
+
+// wodTargets reads the WODs of ids for WODTargets and PeekWODTargets, their
+// rows locked FOR SHARE when locked.
+func (r *Repository) wodTargets(ctx context.Context, ids []string, locked bool) ([]WOD, error) {
+	query := wodTargetsSQL
+	if locked {
+		query = lockedWODTargetsSQL
+	}
+	var out []WOD
+	if err := db.Conn(ctx, r.db).Raw(query, db.UUIDs(ids), scoring.CrossFitSport).Scan(&out).Error; err != nil {
+		return nil, fmt.Errorf("read wods: %w", err)
+	}
+	return out, nil
+}
+
+// DeleteReplacedResults deletes, in the transaction of ctx, the results of
+// activity activityID that a change of it replaces, as DeleteReplacedScores
+// does for scores: those of a deleted challenge stay (README §2.5), except
+// those of wodIDs, written again.
+func (r *Repository) DeleteReplacedResults(ctx context.Context, activityID string, wodIDs []string) error {
+	err := db.Conn(ctx, r.db).Exec(`DELETE FROM wod_results r
+		USING wods w, challenges c
+		WHERE r.activity_id = ? AND w.id = r.wod_id AND c.id = w.challenge_id
+			AND (c.deleted_at IS NULL OR r.wod_id = ANY(CAST(? AS uuid[])))`, activityID, db.UUIDs(wodIDs)).Error
+	if err != nil {
+		return fmt.Errorf("delete replaced wod results: %w", err)
+	}
+	return nil
+}
+
+// InsertResults inserts results in the transaction of ctx; the caller locked
+// their WODs (WODTargets). A WOD its user already entered, even by an
+// insertion running at the same time, gives errResultEntered.
+func (r *Repository) InsertResults(ctx context.Context, results []StoredResult) error {
+	err := db.Conn(ctx, r.db).Create(&results).Error
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.ConstraintName == resultKey {
+		return errResultEntered
+	}
+	if err != nil {
+		return fmt.Errorf("insert wod results: %w", err)
 	}
 	return nil
 }
