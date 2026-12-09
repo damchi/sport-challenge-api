@@ -38,8 +38,8 @@ type Challenge struct {
 	Visibility       string
 	MembersCanInvite bool
 	Timezone         string
-	// ReferenceSport is the sport the distances are brought back to and the
-	// elimination is run in, frozen at creation.
+	// ReferenceSport is the sport the elimination is run in, frozen at
+	// creation.
 	ReferenceSport string
 	StartsAt       time.Time
 	EndsAt         time.Time
@@ -72,9 +72,6 @@ type Category struct {
 
 // Params are the frozen settings of a category (column categories.params).
 type Params struct {
-	// Factors is the distance factor by sport code (cumulative_distance,
-	// and points with the longest distance criterion).
-	Factors map[string]float64 `json:"factors,omitempty"`
 	// Sport and StepMeters are the elimination settings.
 	Sport      string `json:"sport,omitempty"`
 	StepMeters int    `json:"step_meters,omitempty"`

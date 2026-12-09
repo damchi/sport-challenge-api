@@ -104,7 +104,7 @@ func serveAs(t *testing.T, svc *Service, token, method, target, body string) (*h
 
 func newTestService(profileComplete bool) (*Service, *fakeRepository) {
 	repo := &fakeRepository{}
-	return NewService(repo, fakeProfiles{complete: profileComplete}, fakeCatalogue{factors: suggested()}, fakeStandings{}, clock.NewFake(now)), repo
+	return NewService(repo, fakeProfiles{complete: profileComplete}, fakeCatalogue{}, fakeStandings{}, clock.NewFake(now)), repo
 }
 
 const validBody = `{"title":"Spring run","visibility":"public","timezone":"America/Toronto","start_date":"2026-03-04","weeks":6,"categories":{"cumulative_distance":{},"elimination":{"step_meters":2000}}}`
