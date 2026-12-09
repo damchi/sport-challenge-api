@@ -53,22 +53,33 @@ type PartRankings struct {
 	Men, Women, Scratch []PartLine
 }
 
-// RankWODPart ranks the scores of a part of type scoreType and gives the
-// points of the top 10, equal scores sharing the rank and the points (1, 1,
-// 3), at the edge of the top too. Rx always comes before Scaled. For time, the
-// shortest first, then those stopped at the cap by reps; rounds and reps,
-// the most rounds then the most reps; the other types, the highest value.
-// A participant without a score is neither ranked nor scores.
-func RankWODPart(scoreType string, scores []PartScore) PartRankings {
+// RankWOD ranks the results of a typed WOD by the way it counts, counting
+// (ScoreTime, ScoreRoundsReps or ScoreReps, README §2.3, Q-C), in the men,
+// the women and the scratch rankings, and gives the points of the top 10, 25
+// to 1 (Q-F). Rx always comes before Scaled; then for time the fastest
+// first, and those who did not finish a For Time within its cap
+// (TimeSeconds 0) behind all who finished, by the most reps (Q-D); for
+// rounds and reps the most rounds, then the most reps; for reps the most
+// reps. Equal results share the rank and the points (1, 1, 3), at the edge
+// of the top too. A participant without a result is neither ranked nor
+// scores; without a division, they are in the scratch only (Q16).
+func RankWOD(counting string, results []PartScore) PartRankings {
 	divisions := make(map[string][]PartScore)
-	for _, s := range scores {
-		divisions[s.Division] = append(divisions[s.Division], s)
+	for _, result := range results {
+		divisions[result.Division] = append(divisions[result.Division], result)
 	}
 	return PartRankings{
-		Men:     rankPart(scoreType, divisions[DivisionMen]),
-		Women:   rankPart(scoreType, divisions[DivisionWomen]),
-		Scratch: rankPart(scoreType, scores),
+		Men:     rankPart(counting, divisions[DivisionMen]),
+		Women:   rankPart(counting, divisions[DivisionWomen]),
+		Scratch: rankPart(counting, results),
 	}
+}
+
+// RankWODPart ranks the scores of a part of type scoreType as RankWOD ranks
+// a WOD; a part for calories, load or height/distance, the highest value
+// first. It goes with the scores by part (SC-API-494).
+func RankWODPart(scoreType string, scores []PartScore) PartRankings {
+	return RankWOD(scoreType, scores)
 }
 
 // partKey orders scores, the higher the better, field by field.
