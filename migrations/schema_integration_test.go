@@ -130,6 +130,15 @@ func TestConstraints(t *testing.T) {
 		{name: "divisions", sql: `UPDATE users SET division = 'men' WHERE id = '` + userID + `'; UPDATE users SET division = 'women' WHERE id = '` + userID + `'`},
 		{name: "other division", sql: `UPDATE users SET division = 'mixed' WHERE id = '` + userID + `'`, constraint: "users_division_check"},
 
+		// challenges teams (000040)
+		// Teams are disabled by default: flipping the default enables them without a size.
+		{name: "default flipped to enabled needs a size", sql: `UPDATE challenges SET teams_enabled = NOT teams_enabled`, constraint: "challenges_team_size_when_enabled"},
+		{name: "teams of 2 and 10 places", sql: `UPDATE challenges SET teams_enabled = true, team_size = 2; UPDATE challenges SET team_size = 10`},
+		{name: "teams disabled keep their size", sql: `UPDATE challenges SET teams_enabled = true, team_size = 4; UPDATE challenges SET teams_enabled = false`},
+		{name: "teams of 1 place", sql: `UPDATE challenges SET team_size = 1`, constraint: "challenges_team_size_check"},
+		{name: "teams of 11 places", sql: `UPDATE challenges SET team_size = 11`, constraint: "challenges_team_size_check"},
+		{name: "teams enabled without size", sql: `UPDATE challenges SET teams_enabled = true`, constraint: "challenges_team_size_when_enabled"},
+
 		// participants division (000028)
 		{name: "participation divisions", sql: `INSERT INTO participants VALUES ('` + challengeID + `', '` + userID + `', 'active', '2026-12-02Z', NULL, 'men'); UPDATE participants SET division = 'women'; UPDATE participants SET division = NULL`},
 		{name: "other participation division", sql: `INSERT INTO participants VALUES ('` + challengeID + `', '` + userID + `', 'active', '2026-12-02Z', NULL, 'mixed')`, constraint: "participants_division_check"},
