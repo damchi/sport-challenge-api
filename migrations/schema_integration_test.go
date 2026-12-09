@@ -99,6 +99,12 @@ func partRow(position, description, scoreType, timeCap, loadUnit string) string 
 	return `INSERT INTO wod_parts (wod_id, position, description, score_type, time_cap_seconds, load_unit) VALUES ('` + wodID + `', ` + position + `, ` + description + `, ` + scoreType + `, ` + timeCap + `, ` + loadUnit + `);`
 }
 
+// modeRow is the insertion of part 1 of the WOD wodID, with SQL expressions
+// for its score type, fixed duration, reps counted, time cap and reps to do.
+func modeRow(scoreType, fixedDuration, repsCounted, timeCap, targetReps string) string {
+	return `INSERT INTO wod_parts (wod_id, position, description, score_type, fixed_duration_seconds, reps_counted, time_cap_seconds, target_reps) VALUES ('` + wodID + `', 1, 'Squats', ` + scoreType + `, ` + fixedDuration + `, ` + repsCounted + `, ` + timeCap + `, ` + targetReps + `);`
+}
+
 // scoreFixture is the WOD wodID with a part of each score type, and the
 // crossfit activity activityID of the fixture user.
 const scoreFixture = wod + `
@@ -199,6 +205,28 @@ func TestConstraints(t *testing.T) {
 		{name: "part description of 2001 characters", sql: wod + partRow("1", "repeat('a', 2001)", "'reps'", "NULL", "NULL"), constraint: "wod_parts_description_check"},
 		{name: "part of an unknown wod", sql: partRow("1", "'Max'", "'reps'", "NULL", "NULL"), constraint: "wod_parts_wod_id_fkey"},
 		{name: "deleting a wod with its parts", sql: wod + partRow("1", "'Max'", "'reps'", "NULL", "NULL") + `DELETE FROM wods WHERE id = '` + wodID + `'`},
+
+		// time caps, parts for time and of a fixed duration (000036)
+		{name: "wod time caps of 1 s and 4 h", sql: wod + wodRow("DEFAULT", challengeID, "2026-12-02", "NULL", "'AMRAP'", userID) + `UPDATE wods SET time_cap_seconds = 1 WHERE id = '` + wodID + `'; UPDATE wods SET time_cap_seconds = 14400 WHERE id <> '` + wodID + `';`},
+		{name: "wod time cap of 0", sql: wod + `UPDATE wods SET time_cap_seconds = 0;`, constraint: "wods_time_cap_seconds_check"},
+		{name: "wod time cap over 4 h", sql: wod + `UPDATE wods SET time_cap_seconds = 14401;`, constraint: "wods_time_cap_seconds_check"},
+		{name: "part for time without a score type", sql: wod + modeRow("NULL", "NULL", "false", "NULL", "NULL")},
+		{name: "capped parts with 1 and 10000 reps to do", sql: wod + modeRow("NULL", "NULL", "false", "1", "1") + `UPDATE wod_parts SET position = 2;` + modeRow("NULL", "NULL", "false", "14400", "10000")},
+		{name: "fixed durations of 1 s and 4 h, reps counted or not", sql: wod + modeRow("NULL", "1", "true", "NULL", "NULL") + `UPDATE wod_parts SET position = 2;` + modeRow("NULL", "14400", "false", "NULL", "NULL")},
+		{name: "fixed duration of 0", sql: wod + modeRow("NULL", "0", "false", "NULL", "NULL"), constraint: "wod_parts_fixed_duration_seconds_check"},
+		{name: "fixed duration over 4 h", sql: wod + modeRow("NULL", "14401", "false", "NULL", "NULL"), constraint: "wod_parts_fixed_duration_seconds_check"},
+		{name: "cap over 4 h without a score type", sql: wod + modeRow("NULL", "NULL", "false", "14401", "100"), constraint: "wod_parts_time_cap_seconds_check"},
+		{name: "0 reps to do", sql: wod + modeRow("NULL", "NULL", "false", "480", "0"), constraint: "wod_parts_target_reps_check"},
+		{name: "10001 reps to do", sql: wod + modeRow("NULL", "NULL", "false", "480", "10001"), constraint: "wod_parts_target_reps_check"},
+		{name: "reps counted without a fixed duration", sql: wod + modeRow("NULL", "NULL", "true", "NULL", "NULL"), constraint: "wod_parts_reps_counted_by_fixed_duration"},
+		{name: "cap without reps to do", sql: wod + modeRow("NULL", "NULL", "false", "480", "NULL"), constraint: "wod_parts_target_reps_by_time_cap"},
+		{name: "reps to do without a cap", sql: wod + modeRow("NULL", "NULL", "false", "NULL", "100"), constraint: "wod_parts_target_reps_by_time_cap"},
+		{name: "cap on a part of a fixed duration", sql: wod + modeRow("NULL", "600", "false", "480", "100"), constraint: "wod_parts_time_cap_by_score_type"},
+		{name: "fixed duration with a score type", sql: wod + modeRow("'reps'", "600", "false", "NULL", "NULL"), constraint: "wod_parts_fixed_duration_by_score_type"},
+		{name: "reps counted with a score type", sql: wod + modeRow("'reps'", "NULL", "true", "NULL", "NULL"), constraint: "wod_parts_reps_counted_by_fixed_duration"},
+		{name: "reps to do with a score type", sql: wod + modeRow("'time'", "NULL", "false", "480", "100"), constraint: "wod_parts_target_reps_by_time_cap"},
+		{name: "unit without a score type", sql: wod + partRow("1", "'Clean'", "NULL", "NULL", "'kg'"), constraint: "wod_parts_load_unit_by_score_type"},
+		{name: "score of a part without a score type", sql: scoreFixture + `UPDATE wod_parts SET score_type = NULL WHERE id = '` + repsPartID + `';` + scoreRow(activityID, userID, repsPartID, "reps", "reps", "10"), constraint: "wod_scores_wod_part_fkey"},
 
 		// wod_scores (000030)
 		{name: "scores of every score type with their bounds", sql: scoreFixture + scoreRow(activityID, userID, timePartID, "time", "time_seconds", "14400") + scoreRow(activityID, userID, roundsRepsPartID, "rounds_reps", "rounds, reps", "10000, 0") + scoreRow(activityID, userID, repsPartID, "reps", "reps", "10000") + scoreRow(activityID, userID, caloriesPartID, "calories", "calories", "10000") + scoreRow(activityID, userID, loadPartID, "load", "load_grams", "500000") + scoreRow(activityID, userID, heightDistancePartID, "height_distance", "height_distance_cm", "1000000")},
@@ -572,6 +600,45 @@ func TestDownThenUp(t *testing.T) {
 	run(t, pool, migrationFiles(t, "up"), false)
 	if err := inRolledBackTx(t, pool, fixture); err != nil {
 		t.Fatalf("schema unusable after down then up: %v", err)
+	}
+}
+
+// TestAddWODTimeCapsDownKeepsData rolls 000036 back with a WOD time cap or a
+// part without a score type: refused, the data and the columns kept.
+func TestAddWODTimeCapsDownKeepsData(t *testing.T) {
+	tests := []struct {
+		name string
+		data string
+		err  string // in the error of the rollback
+	}{
+		{name: "wod with a time cap", data: wod + `UPDATE wods SET time_cap_seconds = 1200;`, err: "a WOD has a time cap"},
+		{name: "part of a fixed duration", data: wod + modeRow("NULL", "600", "true", "NULL", "NULL"), err: `"score_type"`},
+		{name: "capped part for time", data: wod + modeRow("NULL", "NULL", "false", "480", "100"), err: `"score_type"`},
+		{name: "part for time without a cap", data: wod + modeRow("NULL", "NULL", "false", "NULL", "NULL"), err: `"score_type"`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			pool := testdb.New(t)
+			if _, err := pool.Exec(t.Context(), fixture+tt.data); err != nil {
+				t.Fatal(err)
+			}
+			sql, err := os.ReadFile("000036_add_wod_time_caps.down.sql")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := pool.Exec(t.Context(), string(sql)); err == nil || !strings.Contains(err.Error(), tt.err) {
+				t.Fatalf("rollback error %v, want one with %s", err, tt.err)
+			}
+			const kept = `SELECT count(*) FROM wods w LEFT JOIN wod_parts p ON p.wod_id = w.id
+				WHERE w.time_cap_seconds IS NOT NULL OR p.score_type IS NULL`
+			var rows int
+			if err := pool.QueryRow(t.Context(), kept).Scan(&rows); err != nil {
+				t.Fatalf("columns gone after the refusal: %v", err)
+			}
+			if rows != 1 {
+				t.Fatalf("%d WODs or parts kept after the refusal, want 1", rows)
+			}
+		})
 	}
 }
 
