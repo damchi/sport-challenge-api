@@ -147,6 +147,23 @@ func (h *Handler) GetMyActivitySummary(ctx context.Context, req api.GetMyActivit
 	return api.GetMyActivitySummary200JSONResponse(out), nil
 }
 
+// GetMyActivityLock answers until when a CrossFit session of the
+// authenticated user starting at start may change, or 204 when never locked.
+func (h *Handler) GetMyActivityLock(ctx context.Context, req api.GetMyActivityLockRequestObject) (api.GetMyActivityLockResponseObject, error) {
+	actorID, ok := auth.UserID(ctx)
+	if !ok {
+		return nil, apperr.New(apperr.CodeUnauthenticated, nil)
+	}
+	lock, found, err := h.service.SessionLock(ctx, actorID, req.Params.Start)
+	if err != nil {
+		return nil, err
+	}
+	if !found {
+		return api.GetMyActivityLock204Response{}, nil
+	}
+	return api.GetMyActivityLock200JSONResponse{LocksAt: lock.At.UTC(), Timezone: lock.Location.String()}, nil
+}
+
 // ListMyActivityWeeks answers a page of the weeks of the activities of the
 // authenticated user, with their totals.
 func (h *Handler) ListMyActivityWeeks(ctx context.Context, req api.ListMyActivityWeeksRequestObject) (api.ListMyActivityWeeksResponseObject, error) {

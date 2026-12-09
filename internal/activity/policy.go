@@ -94,26 +94,51 @@ func Contributions(a Activity, challenges []Participation) []Contribution {
 // locks an activity of another sport (sportCounts).
 func IsLocked(now time.Time, a Activity, challenges []Participation) bool {
 	for _, c := range challenges {
-		// A participation abandoned always has its instant (schema check).
-		w := window(c)
-		if (!c.Active && c.AbandonedAt == nil) || !sportCounts(c, a.SportCode) || !w.Contains(a.StartedAt) {
-			continue
-		}
-		// A challenge whose weeks cannot be cut locks rather than lets an
-		// activity move: the time zone is validated at creation.
-		if c.Location == nil {
-			return true
-		}
-		locksAt := w.WeekLocksAt(w.WeekOf(a.StartedAt))
-		switch {
-		case c.Active && !now.Before(locksAt):
-			return true
-		case !c.Active && scoring.RankedAfterLeaving(w, w.WeekOf(a.StartedAt), c.AbandonedAt):
-			// Locked by the time they left (never after now).
+		if locksAt, ok := lockOf(c, a); ok && !now.Before(locksAt) {
 			return true
 		}
 	}
 	return false
+}
+
+// Lock is the instant At an activity gets locked and the time zone of the challenge locking it.
+type Lock struct {
+	At       time.Time
+	Location *time.Location
+}
+
+// FirstLock returns the first instant activity a is locked at (IsLocked), with the zone of
+// a challenge locking it then (none: no zone), false when none ever does. It may be past.
+func FirstLock(a Activity, challenges []Participation) (Lock, bool) {
+	var first Lock
+	found := false
+	for _, c := range challenges {
+		if locksAt, ok := lockOf(c, a); ok && (!found || locksAt.Before(first.At)) {
+			first, found = Lock{At: locksAt, Location: c.Location}, true
+		}
+	}
+	return first, found
+}
+
+// lockOf returns the instant from which c locks activity a (IsLocked), and
+// false when it never does.
+func lockOf(c Participation, a Activity) (time.Time, bool) {
+	// A participation abandoned always has its instant (schema check).
+	w := window(c)
+	if (!c.Active && c.AbandonedAt == nil) || !sportCounts(c, a.SportCode) || !w.Contains(a.StartedAt) {
+		return time.Time{}, false
+	}
+	// A challenge whose weeks cannot be cut locks rather than lets an
+	// activity move: the time zone is validated at creation.
+	if c.Location == nil {
+		return time.Time{}, true
+	}
+	week := w.WeekOf(a.StartedAt)
+	// Left once that week was locked (never after now): it stays locked.
+	if c.Active || scoring.RankedAfterLeaving(w, week, c.AbandonedAt) {
+		return w.WeekLocksAt(week), true
+	}
+	return time.Time{}, false
 }
 
 // Touched returns the ids of the challenges, in the order of challenges,

@@ -21,6 +21,7 @@ import (
 	"github.com/damchi/sport-challenge-api/internal/platform/auth"
 	"github.com/damchi/sport-challenge-api/internal/platform/clock"
 	"github.com/damchi/sport-challenge-api/internal/platform/httpx"
+	"github.com/damchi/sport-challenge-api/internal/scoring"
 )
 
 // adminToken is the access token acceptingVerifier grants the admin
@@ -941,6 +942,62 @@ func TestListChallengeActivitiesRefusals(t *testing.T) {
 			}
 			if repo.listed != nil {
 				t.Fatal("activities read despite the refusal")
+			}
+		})
+	}
+}
+
+func TestGetMyActivityLock(t *testing.T) {
+	// A CrossFit session on Friday 2026-06-05, 10 am in Toronto.
+	startQuery := "?start=" + toronto(t, 2026, 6, 5, 10).Format(time.RFC3339)
+	crossFitOn := func(day int) Participation {
+		challenge := participation(t, [3]int{2026, 6, day}, 3)
+		challenge.ReferenceSport = scoring.CrossFitSport
+		return challenge
+	}
+	// Week 1 locks at 7 am in Toronto: on Thursday 2026-06-11, Monday 2026-06-08.
+	crossFitThursday, crossFitMonday := crossFitOn(4), crossFitOn(1)
+	// A run challenge in Vancouver: week 1 locks on 2026-06-08, 7 am there.
+	pacific, err := time.LoadLocation("America/Vancouver")
+	if err != nil {
+		t.Fatal(err)
+	}
+	vancouverStart := time.Date(2026, 6, 1, 0, 0, 0, 0, pacific)
+	runVancouver := Participation{StartsAt: vancouverStart.UTC(), EndsAt: vancouverStart.AddDate(0, 0, 21).UTC(), Location: pacific, Active: true}
+
+	tests := []struct {
+		name       string
+		query      string
+		headers    map[string]string
+		challenges []Participation
+		status     int
+		want       map[string]any
+		code       string
+	}{
+		{name: "one CrossFit challenge", query: startQuery, challenges: []Participation{crossFitThursday}, status: http.StatusOK, want: map[string]any{"locks_at": "2026-06-11T11:00:00Z", "timezone": "America/Toronto"}},
+		{name: "a run challenge in another zone locks first", query: startQuery, challenges: []Participation{crossFitThursday, runVancouver}, status: http.StatusOK, want: map[string]any{"locks_at": "2026-06-08T14:00:00Z", "timezone": "America/Vancouver"}},
+		{name: "two CrossFit challenges", query: startQuery, challenges: []Participation{crossFitThursday, crossFitMonday}, status: http.StatusOK, want: map[string]any{"locks_at": "2026-06-08T11:00:00Z", "timezone": "America/Toronto"}},
+		{name: "a challenge left before the lock is ignored", query: startQuery, challenges: []Participation{crossFitThursday, leftAt(runVancouver, toronto(t, 2026, 6, 3, 10))}, status: http.StatusOK, want: map[string]any{"locks_at": "2026-06-11T11:00:00Z", "timezone": "America/Toronto"}},
+		{name: "a challenge left after the lock still locks", query: startQuery, challenges: []Participation{crossFitThursday, leftAt(runVancouver, toronto(t, 2026, 6, 9, 10))}, status: http.StatusOK, want: map[string]any{"locks_at": "2026-06-08T14:00:00Z", "timezone": "America/Vancouver"}},
+		{name: "outside every window", query: "?start=2026-01-05T15:00:00Z", challenges: []Participation{crossFitThursday, runVancouver}, status: http.StatusNoContent},
+		{name: "no challenge", query: startQuery, status: http.StatusNoContent},
+		{name: "a challenge without a time zone", query: startQuery, challenges: []Participation{func() Participation { noZone := crossFitThursday; noZone.Location = nil; return noZone }()}, status: http.StatusInternalServerError, code: "internal_error"},
+		{name: "no start", status: http.StatusBadRequest, code: "validation_failed"},
+		{name: "malformed start", query: "?start=yesterday", status: http.StatusBadRequest, code: "validation_failed"},
+		{name: "no token", query: startQuery, headers: map[string]string{"Authorization": ""}, status: http.StatusUnauthorized, code: "unauthenticated"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			svc := newService(t, &fakeRepository{}, fakeParticipations{challenges: tt.challenges})
+			rec, body := serve(t, svc, http.MethodGet, "/api/v1/me/activities/lock"+tt.query, "", tt.headers)
+			if rec.Code != tt.status {
+				t.Fatalf("status %d (%s), want %d", rec.Code, rec.Body, tt.status)
+			}
+			if tt.code != "" && errorCode(body) != tt.code {
+				t.Fatalf("body %v, want %s", body, tt.code)
+			}
+			if tt.want != nil && !reflect.DeepEqual(body, tt.want) {
+				t.Fatalf("body %v, want %v", body, tt.want)
 			}
 		})
 	}

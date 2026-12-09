@@ -286,6 +286,43 @@ paths:
           $ref: "#/components/responses/RateLimited"
         "500":
           $ref: "#/components/responses/InternalError"
+  /api/v1/me/activities/lock:
+    get:
+      operationId: getMyActivityLock
+      summary: Tell until when a CrossFit session may change
+      description: |
+        For a CrossFit session of the authenticated user starting at
+        `start`, recorded or not, the instant from which it (its WOD scores
+        and results included) may no longer be recorded or changed
+        (`week_locked`): the earliest lock of its week among the challenges
+        where it would count, CrossFit or not (or left once that week was
+        locked), with that challenge's time zone. It may be past.
+      tags: [activities]
+      parameters:
+        - name: start
+          in: query
+          required: true
+          description: When the session starts.
+          schema:
+            type: string
+            format: date-time
+      responses:
+        "200":
+          description: Until when the session may change.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ActivityLock"
+        "204":
+          description: The session would be locked in no challenge.
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
   /api/v1/me/activities/weeks:
     get:
       operationId: listMyActivityWeeks
@@ -6944,6 +6981,18 @@ components:
         count:
           type: integer
           minimum: 1
+    ActivityLock:
+      type: object
+      required: [locks_at, timezone]
+      additionalProperties: false
+      properties:
+        locks_at:
+          type: string
+          format: date-time
+          description: From when the session may no longer change.
+        timezone:
+          type: string
+          description: IANA time zone of the challenge giving `locks_at`.
     ActivitySummary:
       type: object
       required: [current_week, sports, total, total_duration_seconds, challenge_count]
