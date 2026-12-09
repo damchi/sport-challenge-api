@@ -39,7 +39,7 @@ func outcome(err error) string {
 }
 
 func valid() Draft {
-	return Draft{Day: "2026-03-10", Description: "Fran, then a heavy squat", Parts: []PartDraft{
+	return Draft{Day: "2026-03-10", Description: ptr("Fran, then a heavy squat"), Parts: []PartDraft{
 		{Description: "21-15-9", ScoreType: scoring.ScoreTime, TimeCapSeconds: ptr(600)},
 		{Description: "Back squat\n5 x 3", ScoreType: scoring.ScoreLoad, LoadUnit: ptr("kg")},
 	}}
@@ -72,11 +72,13 @@ func TestValidate(t *testing.T) {
 		{"a blank title", during, func(d *Draft) { d.Title = ptr("   ") }, "title"},
 		{"a title of joiners only, which shows empty", during, func(d *Draft) { d.Title = ptr("\u200d\u200d") }, "title"},
 		{"a title with a hidden character", during, func(d *Draft) { d.Title = ptr("Fran\u200b") }, "title"},
-		{"no description", during, func(d *Draft) { d.Description = " \n" }, "description"},
+		{"no description (Q-K)", during, func(d *Draft) { d.Description = nil }, ""},
+		{"a description of spaces only", during, func(d *Draft) { d.Description = ptr(" \n") }, "description"},
+		{"an empty description", during, func(d *Draft) { d.Description = ptr("") }, "description"},
 		{"a part description of a joiner only", during, func(d *Draft) { d.Parts[0].Description = "\u200d" }, "parts.0.description"},
-		{"a description of 2000 characters", during, func(d *Draft) { d.Description = strings.Repeat("a", 2000) }, ""},
-		{"a description of 2001 characters", during, func(d *Draft) { d.Description = strings.Repeat("a", 2001) }, "description"},
-		{"a description that turns around", during, func(d *Draft) { d.Description = "Fran\u202e" }, "description"},
+		{"a description of 2000 characters", during, func(d *Draft) { d.Description = ptr(strings.Repeat("a", 2000)) }, ""},
+		{"a description of 2001 characters", during, func(d *Draft) { d.Description = ptr(strings.Repeat("a", 2001)) }, "description"},
+		{"a description that turns around", during, func(d *Draft) { d.Description = ptr("Fran\u202e") }, "description"},
 		{"no part", during, func(d *Draft) { d.Parts = nil }, "parts"},
 		{"10 parts", during, func(d *Draft) { d.Parts = slices.Repeat(d.Parts[:1], 10) }, ""},
 		{"11 parts", during, func(d *Draft) { d.Parts = slices.Repeat([]PartDraft{{}}, 11) }, "parts"},
@@ -102,7 +104,7 @@ func TestValidate(t *testing.T) {
 			d.Parts[0] = described
 			d.Parts[0].TimeCapSeconds, d.Parts[0].LoadUnit = ptr(480), ptr("kg")
 		}, "parts.0.load_unit,parts.0.time_cap_seconds"},
-		{"every invalid field, sorted", lock1, func(d *Draft) { d.Day, d.Description, d.Parts[1].ScoreType = "2026-03-08", "", "weight" }, "description,parts.1.score_type"},
+		{"every invalid field, sorted", lock1, func(d *Draft) { d.Day, d.Description, d.Parts[1].ScoreType = "2026-03-08", ptr(""), "weight" }, "description,parts.1.score_type"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -1345,8 +1345,8 @@ paths:
       summary: Change a WOD
       description: |
         Replaces every field of a WOD of a CrossFit challenge, as its creation
-        sets them: an omitted title is removed, the parts are matched by their
-        ids (README §2.5): one without an id is new, those left out are
+        sets them: an omitted title or description is removed, the parts are
+        matched by their ids (README §2.5): one without an id is new, those left out are
         removed, and reordering keeps each score on its part. Creators only,
         even after abandoning. Once a score of a part counts (its author
         ranked in the week of the WOD: an active participant, or one who left
@@ -2616,7 +2616,7 @@ paths:
       description: |
         Admin only (404 `not_found` otherwise). Replaces every field of a WOD
         at any time, scored or in a locked week included (README §2.12): an
-        omitted title is removed. A part with the `id` of a part of the WOD is
+        omitted title or description is removed. A part with the `id` of a part of the WOD is
         that part and keeps its scores, unless its score type changes or, for
         the scores that no longer count only, a new time cap makes them
         invalid; one without is new; those left out are removed. The scores
@@ -4200,7 +4200,7 @@ components:
             $ref: "#/components/schemas/ScoreCreate"
     AdminWODCreate:
       type: object
-      required: [day, description, parts]
+      required: [day, parts]
       additionalProperties: false
       description: |
         A WOD added by an admin: the fields of `WODCreate`, with their bounds
@@ -4223,7 +4223,9 @@ components:
           nullable: true
           description: As in `WODCreate`.
         description:
-          $ref: "#/components/schemas/WODText"
+          type: string
+          nullable: true
+          description: Optional, absent or `null` for none; when present, as `WODText`.
         parts:
           type: array
           minItems: 1
@@ -4232,7 +4234,7 @@ components:
             $ref: "#/components/schemas/WODPartCreate"
     AdminWODUpdate:
       type: object
-      required: [day, description, parts]
+      required: [day, parts]
       additionalProperties: false
       description: A WOD changed by an admin, as `AdminWODCreate`, its parts found by their ids.
       properties:
@@ -4253,7 +4255,9 @@ components:
           nullable: true
           description: As in `WODCreate`.
         description:
-          $ref: "#/components/schemas/WODText"
+          type: string
+          nullable: true
+          description: Optional, absent or `null` for none; when present, as `WODText`.
         parts:
           type: array
           description: Those kept with their `id`; the scores of those left out are deleted.
@@ -5020,7 +5024,7 @@ components:
             sport without distance.
     WODCreate:
       type: object
-      required: [day, description, parts]
+      required: [day, parts]
       additionalProperties: false
       properties:
         day:
@@ -5032,7 +5036,9 @@ components:
           nullable: true
           description: Optional, 80 characters at most once trimmed (checked by the service).
         description:
-          $ref: "#/components/schemas/WODText"
+          type: string
+          nullable: true
+          description: Optional, absent or `null` for none; when present, as `WODText`.
         parts:
           type: array
           minItems: 1
@@ -5041,7 +5047,7 @@ components:
             $ref: "#/components/schemas/WODPartCreate"
     WODUpdate:
       type: object
-      required: [day, description, parts]
+      required: [day, parts]
       additionalProperties: false
       description: A WOD changed, as `WODCreate`, its parts found by their ids.
       properties:
@@ -5054,7 +5060,9 @@ components:
           nullable: true
           description: As in `WODCreate`.
         description:
-          $ref: "#/components/schemas/WODText"
+          type: string
+          nullable: true
+          description: Optional, absent or `null` for none; when present, as `WODText`.
         parts:
           type: array
           description: Those kept with their `id`, in their new order, a new part without one (omitted, never `null`); an `id` that is not one of a part of this WOD, or repeated, answers `validation_failed` on `parts.<index>.id`.
@@ -5108,6 +5116,8 @@ components:
           nullable: true
         description:
           type: string
+          nullable: true
+          description: "`null` for a WOD without one."
         parts:
           type: array
           items:

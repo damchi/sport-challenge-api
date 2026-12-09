@@ -99,14 +99,14 @@ func (r *Repository) Create(ctx context.Context, build func(ctx context.Context)
 // before before (YYYY-MM-DD), unless it is "".
 func (r *Repository) List(ctx context.Context, challengeID, before string) ([]WOD, error) {
 	var rows []struct {
-		ID, Day, Description               string
-		Title, Format, Variant             *string
-		DurationSeconds, WODTimeCapSeconds *int
-		PartID, PartDescription, ScoreType string
-		Position                           int
-		TimeCapSeconds                     *int
-		LoadUnit                           *string
-		Counted                            bool
+		ID, Day                             string
+		Title, Description, Format, Variant *string
+		DurationSeconds, WODTimeCapSeconds  *int
+		PartID, PartDescription, ScoreType  string
+		Position                            int
+		TimeCapSeconds                      *int
+		LoadUnit                            *string
+		Counted                             bool
 	}
 	q := db.Conn(ctx, r.db).Table("wods w").
 		Select(`w.id, to_char(w.day, 'YYYY-MM-DD') AS day, w.title, w.description,

@@ -126,7 +126,7 @@ func TestAdminAddsAWOD(t *testing.T) {
 		{"a preview without a reason", id, "2026-06-04", "", true, "", "1 0"},
 		{"the addition, in a locked week", id, "2026-06-04", "WOD oublié", false, "", "2 1"},
 	} {
-		draft := wod.Draft{Day: tt.day, Description: "Cindy", Parts: []wod.PartDraft{{Description: "AMRAP", ScoreType: "reps"}}}
+		draft := wod.Draft{Day: tt.day, Description: new("Cindy"), Parts: []wod.PartDraft{{Description: "AMRAP", ScoreType: "reps"}}}
 		previews, err := svc.wodCorrections.Create(t.Context(), adminActor, tt.challenge, draft, tt.reason, tt.dryRun)
 		refusal, _ := errors.AsType[*apperr.Error](err)
 		if tt.want == "" && (err != nil || len(previews) != 1 || previews[0].Results != admin.ResultsRefrozen || len(previews[0].Points) != 0) || tt.want != "" && (refusal == nil || refusal.Code != tt.want) {
@@ -195,7 +195,7 @@ func TestAdminChangesAScoredWOD(t *testing.T) {
 		{"the change", "Mauvais time cap", adminActor, 900, false, "", "900 lbs 100000 1 1 0"},
 		{"the same again, without effect", "Mauvais time cap", adminActor, 900, false, "", "900 lbs 100000 2 1 1"},
 	} {
-		draft := wod.Draft{Day: "2026-06-02", Description: "Fran", Parts: []wod.PartDraft{
+		draft := wod.Draft{Day: "2026-06-02", Description: new("Fran"), Parts: []wod.PartDraft{
 			{ID: parts[0], Description: "21-15-9", ScoreType: "time", TimeCapSeconds: &tt.timeCap}, {ID: parts[1], Description: "Squat", ScoreType: "load", LoadUnit: &pounds},
 		}}
 		_, frozenAt := load()
@@ -226,7 +226,7 @@ func TestAdminChangesAScoredWOD(t *testing.T) {
 	}
 	// The timed part replaced by the same one without its id: its scores go, not
 	// the attendance, and the journal names the parts, no score.
-	replaced := wod.Draft{Day: "2026-06-02", Description: "Fran", Parts: []wod.PartDraft{
+	replaced := wod.Draft{Day: "2026-06-02", Description: new("Fran"), Parts: []wod.PartDraft{
 		{Description: "21-15-9", ScoreType: "time", TimeCapSeconds: new(900)}, {ID: parts[1], Description: "Squat", ScoreType: "load", LoadUnit: &pounds},
 	}}
 	for _, dryRun := range []bool{true, false} {
