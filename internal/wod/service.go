@@ -133,7 +133,7 @@ func (s *Service) Delete(ctx context.Context, actorID, challengeID, wodID string
 // (Validate: 400 validation_failed, 422 week_locked for a day of a locked
 // week), ChangeRefusal (400 validation_failed for an unknown or repeated part
 // id, 422 week_locked, then wod_scored and wod_part_scored once a score
-// counts, else 400 validation_failed for a new past day) under the same locks
+// counts, then 400 validation_failed for a new past day) under the same locks
 // as Delete, and one WOD per day (409 wod_day_taken). Moved to another week,
 // the WOD loses the scores that no longer count (README §2.5). The
 // rights are checked again once the week lock is held, and the draft judged
