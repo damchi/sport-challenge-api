@@ -39,6 +39,9 @@ type fakeRepository struct {
 	scoresReads   int
 	scoresErr     error
 	journalScores []JournalScore
+	// results serve Results; resultsOf records its challenge.
+	results   []WODResult
+	resultsOf *string
 	// days serve DayTotals (zeros when nil), bounds records its bounds;
 	// sports and sportsDuration serve SportCounts; weeks serve Weeks,
 	// weekQuery records its query and weeksErr fails it.
@@ -112,6 +115,11 @@ func (f *fakeRepository) Scores(_ context.Context, _ []string, challengeID *stri
 	f.scoresOf = challengeID
 	f.scoresReads++
 	return f.scores, f.scoresErr
+}
+
+func (f *fakeRepository) Results(_ context.Context, _ []string, challengeID *string) ([]WODResult, error) {
+	f.resultsOf = challengeID
+	return f.results, nil
 }
 
 func (f *fakeRepository) JournalScores(context.Context, string) ([]JournalScore, error) {

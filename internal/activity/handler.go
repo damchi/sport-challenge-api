@@ -382,6 +382,42 @@ func toAPI(rec Recorded) (api.Activity, error) {
 		}
 		out.Scores = &scores
 	}
+	if rec.Results != nil { // read by the lists only
+		results, err := toWODResults(rec.Results)
+		if err != nil {
+			return api.Activity{}, err
+		}
+		out.WodResults = &results
+	}
+	return out, nil
+}
+
+// toWODResults are results as the contract gives them.
+func toWODResults(results []WODResult) ([]api.WODResult, error) {
+	out := make([]api.WODResult, 0, len(results))
+	for _, result := range results {
+		challengeID, err := uuid.Parse(result.ChallengeID)
+		if err != nil {
+			return nil, fmt.Errorf("result challenge id: %w", err)
+		}
+		wodID, err := uuid.Parse(result.WODID)
+		if err != nil {
+			return nil, fmt.Errorf("result wod id: %w", err)
+		}
+		out = append(out, api.WODResult{
+			ChallengeId: challengeID,
+			WodId:       wodID,
+			WodTitle:    result.WODTitle,
+			Day:         openapi_types.Date{Time: result.Day},
+			Format:      api.WODFormat(result.Format),
+			Variant:     (*api.WODVariant)(result.Variant),
+			Scoring:     api.WODScoring(result.Scoring),
+			Rx:          result.Rx,
+			TimeSeconds: result.TimeSeconds,
+			Rounds:      result.Rounds,
+			Reps:        result.Reps,
+		})
+	}
 	return out, nil
 }
 
