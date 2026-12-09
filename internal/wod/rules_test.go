@@ -136,6 +136,24 @@ func TestValidate(t *testing.T) {
 	}
 }
 
+func TestRepsCounted(t *testing.T) {
+	for _, tt := range []struct {
+		name          string
+		sent          *bool
+		fixedDuration *int
+		want          bool
+	}{
+		{"not sent, a fixed duration: checked by default (Q-B)", nil, ptr(600), true},
+		{"not sent, a part for time", nil, nil, false},
+		{"unchecked with a fixed duration", ptr(false), ptr(600), false},
+		{"checked without a fixed duration, refused later by invalidPart", ptr(true), nil, true},
+	} {
+		if got := repsCounted(tt.sent, tt.fixedDuration); got != tt.want {
+			t.Errorf("%s: repsCounted() = %t, want %t", tt.name, got, tt.want)
+		}
+	}
+}
+
 // A creator adds a WOD for today or a later day only, the local day of the
 // challenge (README §2.5); a locked week still answers week_locked.
 func TestValidateNew(t *testing.T) {
