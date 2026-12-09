@@ -99,16 +99,18 @@ func (r *Repository) Create(ctx context.Context, build func(ctx context.Context)
 // before before (YYYY-MM-DD), unless it is "".
 func (r *Repository) List(ctx context.Context, challengeID, before string) ([]WOD, error) {
 	var rows []struct {
-		ID, Day                            string
-		Title, Description                 *string
-		PartID, PartDescription, ScoreType string
-		Position                           int
-		TimeCapSeconds                     *int
-		LoadUnit                           *string
-		Counted                            bool
+		ID, Day                             string
+		Title, Description, Format, Variant *string
+		DurationSeconds, WODTimeCapSeconds  *int
+		PartID, PartDescription, ScoreType  string
+		Position                            int
+		TimeCapSeconds                      *int
+		LoadUnit                            *string
+		Counted                             bool
 	}
 	q := db.Conn(ctx, r.db).Table("wods w").
 		Select(`w.id, to_char(w.day, 'YYYY-MM-DD') AS day, w.title, w.description,
+			w.format, w.variant, w.duration_seconds, w.time_cap_seconds AS wod_time_cap_seconds,
 			p.id AS part_id, p.position, p.description AS part_description, p.score_type, p.time_cap_seconds, p.load_unit,
 			`+countedPart).
 		Joins("JOIN wod_parts p ON p.wod_id = w.id").
@@ -122,7 +124,10 @@ func (r *Repository) List(ctx context.Context, challengeID, before string) ([]WO
 	var wods []WOD
 	for _, row := range rows {
 		if len(wods) == 0 || wods[len(wods)-1].ID != row.ID {
-			wods = append(wods, WOD{ID: row.ID, ChallengeID: challengeID, Day: row.Day, Title: row.Title, Description: row.Description})
+			wods = append(wods, WOD{
+				ID: row.ID, ChallengeID: challengeID, Day: row.Day, Title: row.Title, Description: row.Description,
+				Format: row.Format, Variant: row.Variant, DurationSeconds: row.DurationSeconds, TimeCapSeconds: row.WODTimeCapSeconds,
+			})
 		}
 		w := &wods[len(wods)-1]
 		w.Parts = append(w.Parts, Part{
@@ -251,7 +256,8 @@ func (r *Repository) Update(ctx context.Context, challengeID, id string, countin
 			return err
 		}
 		w.ID, w.ChallengeID = id, challengeID
-		err = tx.Model(&w).Where("challenge_id = ?", w.ChallengeID).Select("day", "title", "description").Updates(&w).Error
+		columns := []string{"day", "title", "description", "format", "variant", "duration_seconds", "time_cap_seconds"}
+		err = tx.Model(&w).Where("challenge_id = ?", w.ChallengeID).Select(columns).Updates(&w).Error
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.ConstraintName == dayKey {
 			return errDayTaken

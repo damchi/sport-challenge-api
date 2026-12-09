@@ -175,5 +175,8 @@ func journalFields(w WOD) map[string]any {
 			"description": p.Description, "score_type": typed, "time_cap_seconds": p.TimeCapSeconds, "load_unit": p.LoadUnit,
 		}
 	}
-	return map[string]any{"day": w.Day, "title": w.Title, "description": w.Description, "parts": parts}
+	return map[string]any{
+		"day": w.Day, "title": w.Title, "description": w.Description, "parts": parts,
+		"format": w.Format, "variant": w.Variant, "duration_seconds": w.DurationSeconds, "time_cap_seconds": w.TimeCapSeconds,
+	}
 }
