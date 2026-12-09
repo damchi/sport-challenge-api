@@ -87,10 +87,12 @@ func TestRecordResults(t *testing.T) {
 		t.Errorf("another WOD scored the day of a deleted result: %v", err)
 	}
 	// Scores accepted, then a result of another day: nothing written.
-	refused("scores and a result of two days", record(10, 20, result(9), scores(14))(), r.count())
+	before = r.count()
+	refused("scores and a result of two days", record(10, 20, result(9), scores(14))(), before)
 	var written int
-	if err := r.pool.QueryRow(t.Context(), "SELECT count(*) FROM wod_scores WHERE wod_part_id = $1", wods[14].partID).Scan(&written); err != nil || written != 0 {
-		t.Errorf("scores of a refused activity: %d, %v, want none", written, err)
+	if err := r.pool.QueryRow(t.Context(), `SELECT (SELECT count(*) FROM wod_scores WHERE wod_part_id = $1)
+		+ (SELECT count(*) FROM wod_results WHERE wod_id = $2)`, wods[14].partID, wods[9].wodID).Scan(&written); err != nil || written != 0 {
+		t.Errorf("scores or result of a refused activity: %d, %v, want none", written, err)
 	}
 	for _, tt := range []struct {
 		name          string
