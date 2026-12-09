@@ -199,7 +199,7 @@ func TestConstraints(t *testing.T) {
 		{name: "wods the same day in two challenges", sql: otherChallengeFixture + wod + wodRow("DEFAULT", otherChallengeID, "2026-12-01", "NULL", "'Again'", userID)},
 		{name: "empty wod title", sql: wodRow("DEFAULT", challengeID, "2026-12-01", "''", "'For time'", userID), constraint: "wods_title_check"},
 		{name: "wod title of 81 characters", sql: wodRow("DEFAULT", challengeID, "2026-12-01", "repeat('a', 81)", "'For time'", userID), constraint: "wods_title_check"},
-		{name: "wod without description (000039)", sql: wodRow("DEFAULT", challengeID, "2026-12-01", "NULL", "NULL", userID)},
+		{name: "wod without description (000040)", sql: wodRow("DEFAULT", challengeID, "2026-12-01", "NULL", "NULL", userID)},
 		{name: "empty wod description", sql: wodRow("DEFAULT", challengeID, "2026-12-01", "NULL", "''", userID), constraint: "wods_description_check"},
 		{name: "wod description of 2001 characters", sql: wodRow("DEFAULT", challengeID, "2026-12-01", "NULL", "repeat('a', 2001)", userID), constraint: "wods_description_check"},
 		{name: "wod of an unknown challenge", sql: wodRow("DEFAULT", deadID, "2026-12-01", "NULL", "'For time'", userID), constraint: "wods_challenge_id_fkey"},
@@ -219,12 +219,12 @@ func TestConstraints(t *testing.T) {
 		{name: "part of an unknown wod", sql: partRow("1", "'Max'", "'reps'", "NULL", "NULL"), constraint: "wod_parts_wod_id_fkey"},
 		{name: "deleting a wod with its parts", sql: wod + partRow("1", "'Max'", "'reps'", "NULL", "NULL") + `DELETE FROM wods WHERE id = '` + wodID + `'`},
 
-		// time caps, parts for time and of a fixed duration (000036)
+		// time caps, parts for time and of a fixed duration (000037)
 		{name: "wod time caps of 1 s and 4 h", sql: wod + wodRow("DEFAULT", challengeID, "2026-12-02", "NULL", "'AMRAP'", userID) + `UPDATE wods SET format = 'for_time', time_cap_seconds = 1 WHERE id = '` + wodID + `'; UPDATE wods SET format = 'for_time', time_cap_seconds = 14400 WHERE id <> '` + wodID + `';`},
 		{name: "wod time cap of 0", sql: wod + `UPDATE wods SET format = 'for_time', time_cap_seconds = 0;`, constraint: "wods_time_cap_seconds_check"},
 		{name: "wod time cap over 4 h", sql: wod + `UPDATE wods SET format = 'for_time', time_cap_seconds = 14401;`, constraint: "wods_time_cap_seconds_check"},
 
-		// typed WODs, parts that only describe them (000038)
+		// typed WODs, parts that only describe them (000039)
 		{name: "part without a score type", sql: wod + partRow("1", "'Squats'", "NULL", "NULL", "NULL")},
 		{name: "cap on a part without a score type", sql: wod + partRow("1", "'Squats'", "NULL", "480", "NULL"), constraint: "wod_parts_time_cap_by_score_type"},
 		{name: "amraps of 1 min and 4 h", sql: wod + typed("'amrap'", "NULL", "60", "NULL") + wodRow("DEFAULT", challengeID, "2026-12-02", "NULL", "'AMRAP'", userID) + `UPDATE wods SET format = 'amrap', duration_seconds = 14400 WHERE id <> '` + wodID + `';`},
@@ -288,7 +288,7 @@ func TestConstraints(t *testing.T) {
 		{name: "deleting a wod with its scores", sql: scoreFixture + scoreRow(activityID, userID, repsPartID, "reps", "reps", "10") + `DELETE FROM wods WHERE id = '` + wodID + `'`},
 		{name: "changing the score type of a scored part", sql: scoreFixture + scoreRow(activityID, userID, repsPartID, "reps", "reps", "10") + `UPDATE wod_parts SET score_type = 'calories' WHERE id = '` + repsPartID + `'`, constraint: "wod_scores_wod_part_fkey"},
 
-		// wod_results (000037), rounds and reps (000038)
+		// wod_results (000038), rounds and reps (000039)
 		{name: "result of 4 h", sql: scoreFixture + resultRow(activityID, userID, wodID, "14400")},
 		{name: "0 rounds and 10000 reps", sql: scoreFixture + resultRow(activityID, userID, wodID, "NULL") + `UPDATE wod_results SET rounds = 0, reps = 10000;`},
 		{name: "10000 rounds and 0 reps", sql: scoreFixture + resultRow(activityID, userID, wodID, "NULL") + `UPDATE wod_results SET rounds = 10000, reps = 0;`},
@@ -401,7 +401,7 @@ func TestConstraints(t *testing.T) {
 		{name: "admin action by an unknown admin", sql: `INSERT INTO admin_actions (admin_id, created_at, action, target_type, target_id, reason) VALUES ('` + deadID + `', '2026-12-02Z', 'user.block', 'user', '` + userID + `', 'abc')`, constraint: "admin_actions_admin_id_fkey"},
 		{name: "admin action of free text", sql: adminActionRow("'Changed the weeks'", "'challenge'", "'{}'", "NULL", "'abc'"), constraint: "admin_actions_action_check"},
 		{name: "admin action of 65 characters", sql: adminActionRow("repeat('a', 65)", "'challenge'", "'{}'", "NULL", "'abc'"), constraint: "admin_actions_action_check"},
-		{name: "admin action on a wod (000034)", sql: adminActionRow("'wod.delete'", "'wod'", "ARRAY['"+challengeID+"']::uuid[]", "NULL", "'abc'")},
+		{name: "admin action on a wod (000035)", sql: adminActionRow("'wod.delete'", "'wod'", "ARRAY['"+challengeID+"']::uuid[]", "NULL", "'abc'")},
 		{name: "admin action on an unknown target type", sql: adminActionRow("'team.update'", "'team'", "'{}'", "NULL", "'abc'"), constraint: "admin_actions_target_type_check"},
 		{name: "admin action touching a null challenge", sql: adminActionRow("'challenge.update'", "'challenge'", "ARRAY[NULL]::uuid[]", "NULL", "'abc'"), constraint: "admin_actions_challenge_ids_check"},
 		{name: "admin action new value not an object", sql: adminActionRow("'challenge.update'", "'challenge'", "'{}'", "'[2]'", "'abc'"), constraint: "admin_actions_new_value_check"},
@@ -658,7 +658,7 @@ func TestDownThenUp(t *testing.T) {
 	}
 }
 
-// TestAddWODTimeCapsDownKeepsData rolls 000036 back, on the schema of 000037,
+// TestAddWODTimeCapsDownKeepsData rolls 000037 back, on the schema of 000038,
 // with a WOD time cap or a part without a score type: refused, the data and
 // the columns kept.
 func TestAddWODTimeCapsDownKeepsData(t *testing.T) {
@@ -676,15 +676,15 @@ func TestAddWODTimeCapsDownKeepsData(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			pool, _ := testdb.NewEmpty(t)
 			ups := migrationFiles(t, "up")
-			index := slices.Index(ups, "000038_add_wod_formats.up.sql")
+			index := slices.Index(ups, "000039_add_wod_formats.up.sql")
 			if index < 0 {
-				t.Fatal("no 000038 up migration")
+				t.Fatal("no 000039 up migration")
 			}
 			run(t, pool, ups[:index], false)
 			if _, err := pool.Exec(t.Context(), fixture+tt.data); err != nil {
 				t.Fatal(err)
 			}
-			sql, err := os.ReadFile("000036_add_wod_time_caps.down.sql")
+			sql, err := os.ReadFile("000037_add_wod_time_caps.down.sql")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -704,7 +704,7 @@ func TestAddWODTimeCapsDownKeepsData(t *testing.T) {
 	}
 }
 
-// TestAddWODFormatsDownKeepsData rolls 000038 back with a typed WOD or a
+// TestAddWODFormatsDownKeepsData rolls 000039 back with a typed WOD or a
 // result with rounds or reps: refused, the data and the columns kept.
 func TestAddWODFormatsDownKeepsData(t *testing.T) {
 	tests := []struct {
@@ -722,7 +722,7 @@ func TestAddWODFormatsDownKeepsData(t *testing.T) {
 			if _, err := pool.Exec(t.Context(), fixture+tt.data); err != nil {
 				t.Fatal(err)
 			}
-			sql, err := os.ReadFile("000038_add_wod_formats.down.sql")
+			sql, err := os.ReadFile("000039_add_wod_formats.down.sql")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -741,14 +741,14 @@ func TestAddWODFormatsDownKeepsData(t *testing.T) {
 	}
 }
 
-// TestWODDescriptionOptionalDown rolls 000039 back once a WOD has no
+// TestWODDescriptionOptionalDown rolls 000040 back once a WOD has no
 // description: refused, the WOD kept without one.
 func TestWODDescriptionOptionalDown(t *testing.T) {
 	pool := testdb.New(t)
 	if _, err := pool.Exec(t.Context(), fixture+wodRow("DEFAULT", challengeID, "2026-12-01", "NULL", "NULL", userID)); err != nil {
 		t.Fatal(err)
 	}
-	sql, err := os.ReadFile("000039_make_wod_description_optional.down.sql")
+	sql, err := os.ReadFile("000040_make_wod_description_optional.down.sql")
 	if err != nil {
 		t.Fatal(err)
 	}

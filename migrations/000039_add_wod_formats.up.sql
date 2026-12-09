@@ -1,7 +1,7 @@
 -- Typed WODs (README §2.3, §2.5, decisions Q-A to Q-I of 2026-12-09,
 -- SC-API-517): the creator picks the format of a WOD, which decides what a
--- participant enters. They replace the mode of a part of 000036 (fixed
--- duration, reps counted, reps to do) and the reps by part of 000037, which
+-- participant enters. They replace the mode of a part of 000037 (fixed
+-- duration, reps counted, reps to do) and the reps by part of 000038, which
 -- nothing reads since SC-API-518. The crossfit branch is not in production:
 -- no data to convert.
 
@@ -28,12 +28,12 @@ ALTER TABLE wods
         WHEN 'amrap' THEN duration_seconds IS NOT NULL
         WHEN 'emom' THEN duration_seconds IS NOT NULL AND duration_seconds % 60 = 0
         ELSE duration_seconds IS NULL END),
-    -- The time cap of 000036 is that of a For Time only (README §5.4), never
+    -- The time cap of 000037 is that of a For Time only (README §5.4), never
     -- of a WOD without a format, which nothing gave one. IS NOT DISTINCT
     -- FROM: a NULL format must not let the check pass.
     ADD CONSTRAINT wods_time_cap_by_format CHECK (format IS NOT DISTINCT FROM 'for_time' OR time_cap_seconds IS NULL);
 
--- A part only describes the exercises of a typed WOD: the mode of 000036
+-- A part only describes the exercises of a typed WOD: the mode of 000037
 -- goes, with its constraints, and the cap of a part is again that of a part
 -- scored for time. IS NOT DISTINCT FROM: a NULL score type must not let the
 -- check pass.
