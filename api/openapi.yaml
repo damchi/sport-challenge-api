@@ -5113,7 +5113,7 @@ components:
       description: Required for a part scored for `load`, refused otherwise.
     WOD:
       type: object
-      required: [id, day, title, description, parts]
+      required: [id, day, title, description, parts, editable]
       additionalProperties: false
       properties:
         id:
@@ -5131,6 +5131,18 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/WODPart"
+        editable:
+          type: boolean
+          description: |
+            Whether its creators may still change its title, its descriptions
+            and the order of its parts (`updateWod`), the same for every
+            reader. True until the week of its day is locked (7 am, local time
+            of the challenge, on the first day of the next week), with or
+            without a score; false from then on (README §2.5, SC-API-288, Q-G).
+
+            It does not cover what a score that counts freezes before that
+            lock: its day, the list of its parts and its deletion (422
+            `wod_scored`), and the mode of a part (that part's `editable`).
     WODList:
       type: object
       required: [wods]
