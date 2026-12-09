@@ -365,11 +365,11 @@ func targetsOf(found []Target, ids []string) []*Target {
 	return targets
 }
 
-// DeleteScores deletes every score of activity activityID, which is being
-// deleted, in the transaction of ctx: those of a deleted challenge too, or they
-// would refuse its WOD on another activity once it is restored. It checks no
-// actor: only activity.Service calls it, for the author (Delete) or an admin
-// (AdminDelete).
+// DeleteScores deletes every score and every result of activity activityID,
+// which is being deleted, in the transaction of ctx: those of a deleted
+// challenge too, or they would refuse its WOD on another activity once it is
+// restored. It checks no actor: only activity.Service calls it, for the
+// author (Delete) or an admin (AdminDelete).
 func (s *Service) DeleteScores(ctx context.Context, activityID string) error {
 	if err := s.repo.DeleteScores(ctx, activityID); err != nil {
 		return fmt.Errorf("delete scores: %w", err)

@@ -413,12 +413,18 @@ func score(t *testing.T, q execer, user, partID string) {
 // before the challenge starts: any of its days, past now or not.
 func create(t *testing.T, svc *Service, creator, c, day string) WOD {
 	t.Helper()
+	draft := valid()
+	draft.Day = day
+	return createDraft(t, svc, creator, c, draft)
+}
+
+// createDraft stores draft in challenge challengeID as create does.
+func createDraft(t *testing.T, svc *Service, creator, challengeID string, draft Draft) WOD {
+	t.Helper()
 	fake := svc.clock.(*clock.FakeClock)
 	defer fake.Set(fake.Now())
 	fake.Set(time.Date(2026, 3, 1, 12, 0, 0, 0, time.UTC))
-	draft := valid()
-	draft.Day = day
-	w, err := svc.Create(t.Context(), creator, c, draft)
+	w, err := svc.Create(t.Context(), creator, challengeID, draft)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1388,6 +1394,86 @@ func TestTargets(t *testing.T) {
 	slices.Sort(want)
 	if err != nil || !slices.Equal(keys, want) {
 		t.Errorf("Targets() = %q, %v, want %q", keys, err, want)
+	}
+}
+
+// The WODs a result targets, with their format: none of a challenge deleted
+// or not a CrossFit one, nor an unknown one.
+func TestWODTargets(t *testing.T) {
+	svc, pool, users, ids := setup(t, "crossfit", "crossfit", "crossfit", "crossfit")
+	gdb, err := db.NewGorm(pool, slog.New(slog.NewJSONHandler(io.Discard, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	typed := createDraft(t, svc, users["creator"], ids[0], withoutScoreType("2026-03-04"))
+	untyped := create(t, svc, users["creator"], ids[0], "2026-03-05")
+	other, gone := createDraft(t, svc, users["creator"], ids[1], withoutScoreType("2026-03-04")), create(t, svc, users["creator"], ids[2], "2026-03-04")
+	// ids[1] not a CrossFit one (a safeguard: a challenge never leaves CrossFit, §2.1), ids[2] deleted since.
+	if _, err := pool.Exec(t.Context(), `UPDATE challenges SET reference_sport = CASE id WHEN $1 THEN 'run' ELSE reference_sport END,
+		deleted_at = CASE id WHEN $2 THEN now() ELSE deleted_at END WHERE id IN ($1, $2)`, ids[1], ids[2]); err != nil {
+		t.Fatal(err)
+	}
+	repo := NewRepository(gdb)
+	for index, read := range []func(context.Context, []string) ([]WOD, error){repo.PeekWODTargets, repo.WODTargets} {
+		got, err := read(t.Context(), []string{untyped.ID, typed.ID, other.ID, gone.ID, "00000000-0000-0000-0000-000000000000"})
+		var keys []string
+		for _, target := range got {
+			keys = append(keys, fmt.Sprintf("%s %s %s %s", target.ID, target.ChallengeID, target.Day, valueOf(target.Format)))
+		}
+		slices.Sort(keys)
+		want := []string{typed.ID + " " + ids[0] + " 2026-03-04 for_time", untyped.ID + " " + ids[0] + " 2026-03-05 "}
+		slices.Sort(want)
+		if err != nil || !slices.Equal(keys, want) {
+			t.Errorf("read %d (unlocked, then locked): targets = %q, %v, want %q", index, keys, err, want)
+		}
+	}
+}
+
+// The results of an activity: one per WOD and user; a change removes those
+// left out, except those of a deleted challenge, kept until the activity is
+// deleted, with its results only.
+func TestStoreResults(t *testing.T) {
+	svc, pool, users, ids := setup(t, "crossfit", "crossfit", "crossfit")
+	gdb, err := db.NewGorm(pool, slog.New(slog.NewJSONHandler(io.Discard, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo, participant := NewRepository(gdb), users["participant"]
+	typed := createDraft(t, svc, users["creator"], ids[0], withoutScoreType("2026-03-04"))
+	kept := createDraft(t, svc, users["creator"], ids[0], withoutScoreType("2026-03-05"))
+	live, other := createDraft(t, svc, users["creator"], ids[1], withoutScoreType("2026-03-04")), createDraft(t, svc, users["creator"], ids[1], withoutScoreType("2026-03-05"))
+	first, second := newActivity(t.Context(), t, gdb, participant), newActivity(t.Context(), t, gdb, participant)
+	results := func() (stored string) {
+		t.Helper()
+		if err := pool.QueryRow(t.Context(), `SELECT COALESCE(string_agg(concat_ws(' ', time_seconds, rounds, reps, rx), ', ' ORDER BY time_seconds), '')
+			FROM wod_results`).Scan(&stored); err != nil {
+			t.Fatal(err)
+		}
+		return stored
+	}
+	err = repo.InsertResults(t.Context(), []StoredResult{
+		{ActivityID: first, UserID: participant, WODID: typed.ID, Rx: true, ResultDraft: ResultDraft{TimeSeconds: ptr(300)}},
+		{ActivityID: first, UserID: participant, WODID: kept.ID, ResultDraft: ResultDraft{TimeSeconds: ptr(400)}},
+		{ActivityID: first, UserID: participant, WODID: live.ID, ResultDraft: ResultDraft{TimeSeconds: ptr(500)}},
+	})
+	if err == nil {
+		err = repo.InsertResults(t.Context(), []StoredResult{{ActivityID: second, UserID: participant, WODID: other.ID, ResultDraft: ResultDraft{TimeSeconds: ptr(600)}}})
+	}
+	if err != nil || results() != "300 t, 400 f, 500 f, 600 f" {
+		t.Fatalf("InsertResults() = %v, stored %q", err, results())
+	}
+	err = repo.InsertResults(t.Context(), []StoredResult{{ActivityID: second, UserID: participant, WODID: typed.ID, ResultDraft: ResultDraft{Reps: ptr(5)}}})
+	if !errors.Is(err, errResultEntered) {
+		t.Errorf("InsertResults() of a WOD entered = %v, want errResultEntered", err)
+	}
+	if _, err := pool.Exec(t.Context(), "UPDATE challenges SET deleted_at = now() WHERE id = $1", ids[0]); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.DeleteReplacedResults(t.Context(), first, []string{typed.ID}); err != nil || results() != "400 f, 600 f" {
+		t.Errorf("DeleteReplacedResults() = %v, stored %q, want those of a deleted challenge kept but the WOD written again", err, results())
+	}
+	if err := repo.DeleteScores(t.Context(), first); err != nil || results() != "600 f" {
+		t.Errorf("DeleteScores() = %v, stored %q, want those of the other activity only", err, results())
 	}
 }
 

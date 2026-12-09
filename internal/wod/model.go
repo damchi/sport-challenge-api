@@ -65,6 +65,16 @@ type StoredScore struct {
 	Score      `gorm:"embedded"`
 }
 
+// StoredResult is a row of the wod_results table: a valid result of a WOD,
+// carried by an activity of its user.
+type StoredResult struct {
+	ActivityID  string
+	UserID      string
+	WODID       string `gorm:"column:wod_id"`
+	Rx          bool
+	ResultDraft `gorm:"embedded"`
+}
+
 // scoreType is the score type of a part, "" for a part without one (PartDraft),
 // stored as NULL.
 type scoreType string
@@ -85,3 +95,6 @@ func (Part) TableName() string { return "wod_parts" }
 
 // TableName maps StoredScore to its table.
 func (StoredScore) TableName() string { return "wod_scores" }
+
+// TableName maps StoredResult to its table.
+func (StoredResult) TableName() string { return "wod_results" }
