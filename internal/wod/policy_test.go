@@ -498,3 +498,25 @@ func TestAdminChangeRefusalOnMove(t *testing.T) {
 		t.Errorf("AdminChangeRefusal(from a day out of the challenge) = %q, want accepted", got)
 	}
 }
+
+// A WOD stored with a format keeps one, its parts all typed or not; one of
+// the model before typed WODs may get one (README §5.4).
+func TestFormatRemovalRefusal(t *testing.T) {
+	for _, tt := range []struct {
+		name          string
+		stored, draft *string
+		want          string
+	}{
+		{"typed, sent back without a format", ptr(FormatTabata), nil, "format"},
+		{"typed, changed to another format", ptr(FormatTabata), ptr(FormatAMRAP), ""},
+		{"typed, the same format", ptr(FormatForTime), ptr(FormatForTime), ""},
+		{"of the former model, typed", nil, ptr(FormatEMOM), ""},
+		{"of the former model, kept so", nil, nil, ""},
+	} {
+		draft := valid()
+		draft.Format = tt.draft
+		if got := outcome(FormatRemovalRefusal(tt.stored, draft)); got != tt.want {
+			t.Errorf("%s: FormatRemovalRefusal() = %q, want %q", tt.name, got, tt.want)
+		}
+	}
+}

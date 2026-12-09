@@ -235,6 +235,52 @@ func TestPartsWithoutScoreType(t *testing.T) {
 	}
 }
 
+// A typed WOD stays typed, for its creator and the admin, even with a score
+// type on each part; one of the model before typed WODs gets a format
+// (README §5.4).
+func TestTypedWODStaysTyped(t *testing.T) {
+	svc, _, users, ids := setup(t, "crossfit", "crossfit")
+	typed, err := svc.Create(t.Context(), users["creator"], ids[0], withoutScoreType("2026-03-10"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	untyped := keeping(valid(), typed)
+	if _, err := svc.Update(t.Context(), users["creator"], ids[0], typed.ID, untyped); outcome(err) != "format" {
+		t.Errorf("Update() without a format = %v, want validation_failed on format", err)
+	}
+	admin := auth.Actor{ID: users["outsider"], Admin: true}
+	if _, _, err := svc.AdminUpdate(t.Context(), admin, ids[0], typed.ID, untyped); outcome(err) != "format" {
+		t.Errorf("AdminUpdate() without a format = %v, want validation_failed on format", err)
+	}
+	// The format is judged before the parts' ids.
+	unknownPart := keeping(valid(), typed)
+	unknownPart.Parts[0].ID = "00000000-0000-0000-0000-000000000000"
+	if _, err := svc.Update(t.Context(), users["creator"], ids[0], typed.ID, unknownPart); outcome(err) != "format" {
+		t.Errorf("Update() without a format and with an unknown part = %v, want validation_failed on format", err)
+	}
+	former := valid()
+	former.Day = "2026-03-11"
+	created, err := svc.Create(t.Context(), users["creator"], ids[0], former)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Update(t.Context(), users["creator"], ids[0], created.ID, keeping(withoutScoreType("2026-03-11"), created)); err != nil {
+		t.Errorf("Update() of a WOD of the former model with a format = %v, want nil", err)
+	}
+	former.Day = "2026-03-12"
+	adminTyped, err := svc.Create(t.Context(), users["creator"], ids[0], former)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := svc.AdminUpdate(t.Context(), admin, ids[0], adminTyped.ID, keeping(withoutScoreType("2026-03-12"), adminTyped)); err != nil {
+		t.Errorf("AdminUpdate() of a WOD of the former model with a format = %v, want nil", err)
+	}
+	listed, err := svc.List(t.Context(), auth.Actor{ID: users["creator"]}, ids[0])
+	if err != nil || len(listed) != 3 || slices.ContainsFunc(listed, func(listedWOD WOD) bool { return valueOf(listedWOD.Format) != FormatForTime }) {
+		t.Errorf("List() = %+v, %v, want every WOD typed", listed, err)
+	}
+}
+
 func TestCreateRefused(t *testing.T) {
 	svc, pool, users, ids := setup(t, "crossfit", "run", "crossfit")
 	for _, tt := range []struct {
@@ -1282,7 +1328,7 @@ func TestWritesHoldWeekLock(t *testing.T) {
 			})
 		},
 		"update": func(ctx context.Context, repo *Repository, stored WOD, check func()) error {
-			_, err := repo.Update(ctx, stored.ChallengeID, stored.ID, nil, func(context.Context) error { return nil }, func(string, []StoredPart) (WOD, bool, error) {
+			_, err := repo.Update(ctx, stored.ChallengeID, stored.ID, nil, func(context.Context) error { return nil }, func(string, *string, []StoredPart) (WOD, bool, error) {
 				check()
 				return stored, false, nil
 			})

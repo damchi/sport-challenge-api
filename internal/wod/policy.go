@@ -141,6 +141,18 @@ func countsFrom(w scoring.Window, day string) *time.Time {
 	return &locksAt
 }
 
+// FormatRemovalRefusal is the rule, for its creator and the admin alike, to
+// change a WOD stored with format storedFormat, nil for none, into draft: a
+// typed WOD stays typed (README §5.4), even when its parts all have a score
+// type (400 validation_failed on format); one of the model before typed WODs
+// may get a format.
+func FormatRemovalRefusal(storedFormat *string, draft Draft) error {
+	if storedFormat != nil && draft.Format == nil {
+		return apperr.InvalidFields(nil, "format")
+	}
+	return nil
+}
+
 // ChangeRefusal is the rule to change a WOD stored on day with parts into
 // draft, already validated (Validate), in the challenge of window w at w.Now.
 // Its parts are first matched by their ids (matchParts: 400
