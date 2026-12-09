@@ -281,7 +281,10 @@ func (h *Handler) CreateAdminWod(ctx context.Context, req api.CreateAdminWodRequ
 	if body == nil {
 		body = &api.AdminWODCreate{}
 	}
-	draft := wod.DraftOf(api.WODCreate{Day: body.Day, Title: body.Title, Description: body.Description, Parts: body.Parts})
+	draft := wod.DraftOf(api.WODCreate{
+		Day: body.Day, Title: body.Title, Description: body.Description, Parts: body.Parts,
+		Format: body.Format, Variant: body.Variant, DurationSeconds: body.DurationSeconds, TimeCapSeconds: body.TimeCapSeconds,
+	})
 	dryRun := isDryRun(body.DryRun)
 	previews, err := h.wods.Create(ctx, actor, req.ChallengeId.String(), draft, body.Reason, dryRun)
 	if err != nil {
@@ -306,7 +309,10 @@ func (h *Handler) UpdateAdminWod(ctx context.Context, req api.UpdateAdminWodRequ
 	if body == nil {
 		body = &api.AdminWODUpdate{}
 	}
-	draft := wod.ChangeDraftOf(api.WODUpdate{Day: body.Day, Title: body.Title, Description: body.Description, Parts: body.Parts})
+	draft := wod.ChangeDraftOf(api.WODUpdate{
+		Day: body.Day, Title: body.Title, Description: body.Description, Parts: body.Parts,
+		Format: body.Format, Variant: body.Variant, DurationSeconds: body.DurationSeconds, TimeCapSeconds: body.TimeCapSeconds,
+	})
 	dryRun := isDryRun(body.DryRun)
 	previews, err := h.wods.Update(ctx, actor, req.ChallengeId.String(), req.WodId.String(), draft, body.Reason, dryRun)
 	if err != nil {

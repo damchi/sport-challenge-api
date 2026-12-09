@@ -111,10 +111,10 @@ func TestCreate(t *testing.T) {
 	}
 }
 
-// withoutScoreType is a WOD on day of two parts that only describe its
-// exercises (Q-A).
+// withoutScoreType is a For Time on day of two parts that only describe its
+// exercises (Q-A): a WOD without a format has parts with a score type.
 func withoutScoreType(day string) Draft {
-	return Draft{Day: day, Description: "Squats, then an AMRAP", Parts: []PartDraft{
+	return Draft{Day: day, Description: "Squats, then an AMRAP", Format: ptr(FormatForTime), Parts: []PartDraft{
 		{Description: "100 back squats"},
 		{Description: "AMRAP: pull-ups, DB bench"},
 	}}
@@ -1186,7 +1186,6 @@ func TestAdminUpdateParts(t *testing.T) {
 	}{
 		{"B removed, A and C swapped, D added", []PartDraft{timed(third, "C"), timed(first, "A"), timed("", "D")}, "C1 A1 D0 3"},
 		{"the type of A changed, D removed", []PartDraft{timed(third, "C"), retyped}, "C1 A0 3"},
-		{"C without a score type", []PartDraft{{ID: third, Description: "C"}, retyped}, "C0 A0 3"},
 	} {
 		draft.Parts = tt.parts
 		if _, _, err := svc.AdminUpdate(t.Context(), auth.Actor{ID: users["outsider"], Admin: true}, ids[0], stored.ID, draft); err != nil {

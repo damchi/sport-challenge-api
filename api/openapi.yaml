@@ -4224,6 +4224,16 @@ components:
           description: As in `WODCreate`.
         description:
           $ref: "#/components/schemas/WODText"
+        format:
+          $ref: "#/components/schemas/WODFormat"
+        variant:
+          $ref: "#/components/schemas/WODVariant"
+        duration_seconds:
+          type: integer
+          description: As in `WODCreate`.
+        time_cap_seconds:
+          type: integer
+          description: As in `WODCreate`.
         parts:
           type: array
           minItems: 1
@@ -4254,6 +4264,16 @@ components:
           description: As in `WODCreate`.
         description:
           $ref: "#/components/schemas/WODText"
+        format:
+          $ref: "#/components/schemas/WODFormat"
+        variant:
+          $ref: "#/components/schemas/WODVariant"
+        duration_seconds:
+          type: integer
+          description: As in `WODCreate`.
+        time_cap_seconds:
+          type: integer
+          description: As in `WODCreate`.
         parts:
           type: array
           description: Those kept with their `id`; the scores of those left out are deleted.
@@ -5033,6 +5053,16 @@ components:
           description: Optional, 80 characters at most once trimmed (checked by the service).
         description:
           $ref: "#/components/schemas/WODText"
+        format:
+          $ref: "#/components/schemas/WODFormat"
+        variant:
+          $ref: "#/components/schemas/WODVariant"
+        duration_seconds:
+          type: integer
+          description: The time given of an `amrap` (60 to 14400, to the second) or of an `emom` (whole minutes, 60 to 14400), required for them and refused otherwise (README §2.5, Q-I).
+        time_cap_seconds:
+          type: integer
+          description: Optional time cap of a `for_time`, 1 to 14400, refused otherwise (README §2.5, Q-D, Q-I).
         parts:
           type: array
           minItems: 1
@@ -5055,6 +5085,16 @@ components:
           description: As in `WODCreate`.
         description:
           $ref: "#/components/schemas/WODText"
+        format:
+          $ref: "#/components/schemas/WODFormat"
+        variant:
+          $ref: "#/components/schemas/WODVariant"
+        duration_seconds:
+          type: integer
+          description: As in `WODCreate`.
+        time_cap_seconds:
+          type: integer
+          description: As in `WODCreate`.
         parts:
           type: array
           description: Those kept with their `id`, in their new order, a new part without one (omitted, never `null`); an `id` that is not one of a part of this WOD, or repeated, answers `validation_failed` on `parts.<index>.id`.
@@ -5067,9 +5107,10 @@ components:
       required: [description]
       additionalProperties: false
       description: |
-        A part scored by its `score_type`, or, without one, a part that only
-        describes the exercises of the WOD (README §2.5, Q-A), with its
-        description alone and no score per part. Each field is checked by the
+        A part of a WOD without a `format`, scored by its `score_type`
+        (required there), or a part of a typed WOD, which only describes its
+        exercises (README §2.5, Q-A): its description alone, no score type
+        and no score per part. Each field is checked by the
         service: an invalid one, or one set on a part without a score type,
         answers `validation_failed` on `parts.<index>.<field>`.
       properties:
@@ -5082,6 +5123,18 @@ components:
           description: Optional, 1 to 14400, for a part scored for `time` only.
         load_unit:
           $ref: "#/components/schemas/LoadUnit"
+    WODFormat:
+      type: string
+      enum: [amrap, for_time, emom, tabata]
+      description: The format of the WOD, for all of it (README §2.3, Q-A); its parts then only describe the exercises. Absent, a WOD of the model before typed WODs, each part with a `score_type` (README §5.4), until the format becomes required.
+    WODVariant:
+      type: string
+      enum: [max_reps, death_by, cumulative_time, total, lowest_interval]
+      description: Required for an `emom` (`max_reps`, `death_by` or `cumulative_time`); for a `tabata`, `total` (the default when absent) or `lowest_interval`; refused otherwise (README §2.5, Q-B).
+    WODScoring:
+      type: string
+      enum: [time, rounds_reps, reps]
+      description: The way a WOD counts (README §2.3, Q-C).
     WODText:
       type: string
       description: Something visible, 2000 characters at most, no hidden character but line breaks and tabs (checked by the service).
@@ -5094,7 +5147,7 @@ components:
       description: Required for a part scored for `load`, refused otherwise.
     WOD:
       type: object
-      required: [id, day, title, description, parts, editable]
+      required: [id, day, title, description, format, variant, duration_seconds, time_cap_seconds, scoring, parts, editable]
       additionalProperties: false
       properties:
         id:
@@ -5108,6 +5161,32 @@ components:
           nullable: true
         description:
           type: string
+        format:
+          type: string
+          nullable: true
+          description: Null for a WOD of the model before typed WODs, its parts with a score type.
+          allOf:
+            - $ref: "#/components/schemas/WODFormat"
+        variant:
+          type: string
+          nullable: true
+          description: That of an `emom` or a `tabata`; null for the other formats and without a format.
+          allOf:
+            - $ref: "#/components/schemas/WODVariant"
+        duration_seconds:
+          type: integer
+          nullable: true
+          description: The time given of an `amrap` or an `emom`; null otherwise.
+        time_cap_seconds:
+          type: integer
+          nullable: true
+          description: The time cap of a `for_time`; null without one, and for the other formats.
+        scoring:
+          type: string
+          nullable: true
+          description: What a participant enters and how the WOD ranks, from its format and variant (README §2.3, Q-C); null without a format.
+          allOf:
+            - $ref: "#/components/schemas/WODScoring"
         parts:
           type: array
           items:
