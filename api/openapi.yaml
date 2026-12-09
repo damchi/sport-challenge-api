@@ -5109,14 +5109,15 @@ components:
         editable:
           type: boolean
           description: |
-            Whether its creators may still change it (`updateWod`), at least
-            its title, its descriptions and the order of its parts: true until
-            the week of its day is locked (7 am, local time of the challenge,
-            on the first day of the next week), with or without a score, and
-            false from then on (README §2.5, SC-API-288, Q-G). Before, a score
-            that counts also freezes its day, the list of its parts and its
-            deletion (422 `wod_scored`), which this field does not tell, and
-            what a part's `editable` tells.
+            Whether its creators may still change its title, its descriptions
+            and the order of its parts (`updateWod`), the same for every
+            reader. True until the week of its day is locked (7 am, local time
+            of the challenge, on the first day of the next week), with or
+            without a score; false from then on (README §2.5, SC-API-288, Q-G).
+
+            It does not cover what a score that counts freezes before that
+            lock: its day, the list of its parts and its deletion (422
+            `wod_scored`), and the mode of a part (that part's `editable`).
     WODList:
       type: object
       required: [wods]
