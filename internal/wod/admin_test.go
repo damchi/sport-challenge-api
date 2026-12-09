@@ -56,8 +56,8 @@ func TestAdminCreate(t *testing.T) {
 				t.Errorf("AdminCreate() = %q, stored %+v, want the wod of c1 by the admin", id, created)
 			}
 			want := map[string]any{"day": "2026-03-10", "title": (*string)(nil), "description": "Fran, then a heavy squat", "parts": []map[string]any{
-				{"description": "21-15-9", "score_type": "time", "time_cap_seconds": ptr(600), "load_unit": (*string)(nil), "fixed_duration_seconds": (*int)(nil), "reps_counted": false, "target_reps": (*int)(nil)},
-				{"description": "Back squat\n5 x 3", "score_type": "load", "time_cap_seconds": (*int)(nil), "load_unit": ptr("kg"), "fixed_duration_seconds": (*int)(nil), "reps_counted": false, "target_reps": (*int)(nil)},
+				{"description": "21-15-9", "score_type": "time", "time_cap_seconds": ptr(600), "load_unit": (*string)(nil)},
+				{"description": "Back squat\n5 x 3", "score_type": "load", "time_cap_seconds": (*int)(nil), "load_unit": ptr("kg")},
 			}}
 			if !reflect.DeepEqual(journal, want) {
 				t.Errorf("AdminCreate() journal = %v, want %v", journal, want)
@@ -80,8 +80,8 @@ func TestAdminUpdateChangedFields(t *testing.T) {
 	svc := NewService(fakeChallenges{c: crossFit}, repo, clock.NewFake(week.Now))
 	part := func(unit string) []map[string]any {
 		return []map[string]any{
-			{"description": "21-15-9", "score_type": "time", "time_cap_seconds": ptr(600), "load_unit": (*string)(nil), "fixed_duration_seconds": (*int)(nil), "reps_counted": false, "target_reps": (*int)(nil)},
-			{"description": "Back squat\n5 x 3", "score_type": "load", "time_cap_seconds": (*int)(nil), "load_unit": ptr(unit), "fixed_duration_seconds": (*int)(nil), "reps_counted": false, "target_reps": (*int)(nil)},
+			{"description": "21-15-9", "score_type": "time", "time_cap_seconds": ptr(600), "load_unit": (*string)(nil)},
+			{"description": "Back squat\n5 x 3", "score_type": "load", "time_cap_seconds": (*int)(nil), "load_unit": ptr(unit)},
 		}
 	}
 	for _, tt := range []struct {

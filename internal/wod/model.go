@@ -27,10 +27,6 @@ type Part struct {
 	ScoreType      scoreType
 	TimeCapSeconds *int
 	LoadUnit       *string
-	// The fields of a part without a score type (PartDraft).
-	FixedDurationSeconds *int
-	RepsCounted          bool
-	TargetReps           *int
 	// Counted tells whether a score of the part counts (StoredPart), read
 	// by Repository.List.
 	Counted bool `gorm:"-"`
