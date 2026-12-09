@@ -33,6 +33,14 @@ type Score struct {
 	Load, HeightDistance                *float64
 }
 
+// Result is the result entered for WOD WODID, as wod.ResultEntry: each value
+// nil when not entered, those its format counts checked by module wod.
+type Result struct {
+	WODID                     string
+	Rx                        bool
+	TimeSeconds, Rounds, Reps *int
+}
+
 // Recorded is an activity once recorded, with what it brings now to each
 // challenge where it counts (possibly none).
 type Recorded struct {

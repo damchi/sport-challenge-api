@@ -157,15 +157,21 @@ func TestActivityRepetitionsRefused(t *testing.T) {
 	}
 }
 
-// recordedScores records the scores RecordScores gets, or refuses them with
-// err.
+// recordedScores records the scores RecordScores gets and the results
+// RecordResults gets, or refuses them with err.
 type recordedScores struct {
-	scores []Score
-	err    error
+	scores  []Score
+	results []Result
+	err     error
 }
 
 func (r *recordedScores) RecordScores(_ context.Context, _, _ string, scores []Score, _ func([]*ScoreTarget) error) error {
 	r.scores = scores
+	return r.err
+}
+
+func (r *recordedScores) RecordResults(_ context.Context, _, _ string, results []Result, _ func([]*ScoreTarget) error) error {
+	r.results = results
 	return r.err
 }
 

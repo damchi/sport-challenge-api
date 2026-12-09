@@ -58,6 +58,9 @@ type Draft struct {
 	// Scores are the WOD scores the activity carries, one per part (README
 	// §2.5); module wod checks their values.
 	Scores []Score
+	// Results are the results of typed WODs the activity carries, one per
+	// WOD (README §2.5), under the same rules as Scores.
+	Results []Result
 }
 
 // SportRules is what the catalogue says of a sport for its activities: its

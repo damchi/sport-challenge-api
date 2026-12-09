@@ -177,7 +177,8 @@ func (c activityCatalogue) SportRules(ctx context.Context, code string) (activit
 	return activity.SportRules{DistanceMode: sp.DistanceMode, ElevationAllowed: sp.ElevationAllowed}, found, err
 }
 
-// activityWODs gives module activity the WOD scores, as activity.WODs.
+// activityWODs gives module activity the WOD scores and results, as
+// activity.WODs.
 type activityWODs struct{ wods *wod.Service }
 
 func (a activityWODs) RecordScores(ctx context.Context, activityID, userID string, scores []activity.Score, judge func([]*activity.ScoreTarget) error) error {
@@ -193,6 +194,22 @@ func (a activityWODs) RecordScores(ctx context.Context, activityID, userID strin
 			}
 		}
 		return judge(out)
+	})
+}
+
+func (a activityWODs) RecordResults(ctx context.Context, activityID, userID string, results []activity.Result, judge func([]*activity.ScoreTarget) error) error {
+	entries := make([]wod.ResultEntry, len(results))
+	for index, result := range results {
+		entries[index] = wod.ResultEntry{WODID: result.WODID, Rx: result.Rx, ResultDraft: wod.ResultDraft{TimeSeconds: result.TimeSeconds, Rounds: result.Rounds, Reps: result.Reps}}
+	}
+	return a.wods.RecordResults(ctx, activityID, userID, entries, func(targets []*wod.WOD) error {
+		judged := make([]*activity.ScoreTarget, len(targets))
+		for index, target := range targets {
+			if target != nil {
+				judged[index] = &activity.ScoreTarget{ChallengeID: target.ChallengeID, Day: target.Day}
+			}
+		}
+		return judge(judged)
 	})
 }
 
