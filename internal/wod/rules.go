@@ -141,6 +141,7 @@ func validateDraft(draft Draft, w scoring.Window) (Draft, error) {
 	}
 	if len(fields) > 0 {
 		slices.Sort(fields)
+		fields = slices.Compact(fields) // an unknown score type of a typed WOD's part is named once
 		return Draft{}, apperr.InvalidFields(nil, fields...)
 	}
 	return draft, nil

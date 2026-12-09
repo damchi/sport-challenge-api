@@ -201,6 +201,11 @@ func TestValidateTypedParts(t *testing.T) {
 	if got, want := outcome(err), "parts.0.score_type,parts.1.score_type"; got != want {
 		t.Errorf("Validate() of a For Time with scored parts = %q, want %q", got, want)
 	}
+	draft.Parts[0].ScoreType = "weight"
+	_, err = Validate(draft, window(t, window(t, time.Time{}).WeekLocksAt(1).Add(-time.Second)))
+	if got, want := outcome(err), "parts.0.score_type,parts.1.score_type"; got != want {
+		t.Errorf("Validate() of a For Time with an unknown score type = %q, want %q, each field once", got, want)
+	}
 }
 
 // Each format and variant counts in one of three ways (README §2.3, Q-C).
