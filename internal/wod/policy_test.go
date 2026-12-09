@@ -116,8 +116,10 @@ func TestChangeRefusal(t *testing.T) {
 			d.Day, d.Parts = "2026-03-11", []PartDraft{{Description: "Max reps", ScoreType: scoring.ScoreReps}}
 		}, ""},
 		{"a part scored: the title and the descriptions (Q9)", true, false, func(d *Draft) {
-			d.Title, d.Description, d.Parts[0].Description, d.Parts[1].Description = ptr("Fran"), "Fran", "21-15-9 thrusters", "Squat"
+			d.Title, d.Description, d.Parts[0].Description, d.Parts[1].Description = ptr("Fran"), ptr("Fran"), "21-15-9 thrusters", "Squat"
 		}, ""},
+		{"a part scored: the description removed (Q-K)", true, false, func(d *Draft) { d.Description = nil }, ""},
+		{"its week locked, a part scored: not even a description removed", true, true, func(d *Draft) { d.Description = nil }, apperr.CodeWeekLocked},
 		{"a part scored: not moved to another week", true, false, func(d *Draft) { d.Day = "2026-03-10" }, apperr.CodeWODScored},
 		{"a part scored: no part added", true, false, func(draft *Draft) { draft.Parts = append(draft.Parts, newPart()) }, apperr.CodeWODScored},
 		{"a part scored: no part removed", true, false, func(d *Draft) { d.Parts = d.Parts[:1] }, apperr.CodeWODScored},
@@ -142,7 +144,7 @@ func TestChangeRefusal(t *testing.T) {
 		{"every score of the WOD gone: it changes again (Q10)", false, false, func(d *Draft) { d.Parts[0].ScoreType, d.Parts[0].TimeCapSeconds = scoring.ScoreReps, nil }, ""},
 		{"its week locked, without a score: not even the title", false, true, func(d *Draft) { d.Title = ptr("Fran") }, apperr.CodeWeekLocked},
 		{"its week locked, without a score: not moved to an open week", false, true, func(d *Draft) { d.Day = "2026-03-11" }, apperr.CodeWeekLocked},
-		{"its week locked, a part scored: not even a description", true, true, func(d *Draft) { d.Description = "Fran" }, apperr.CodeWeekLocked},
+		{"its week locked, a part scored: not even a description", true, true, func(d *Draft) { d.Description = ptr("Fran") }, apperr.CodeWeekLocked},
 		{"its week locked, every score gone: frozen (Q10 before the lock only)", false, true, func(d *Draft) { d.Parts[0].ScoreType, d.Parts[0].TimeCapSeconds = scoring.ScoreReps, nil }, apperr.CodeWeekLocked},
 	}
 	lock1 := window(t, time.Time{}).WeekLocksAt(1)

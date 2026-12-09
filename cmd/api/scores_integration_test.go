@@ -385,7 +385,7 @@ func TestDeleteActivityScores(t *testing.T) {
 	if err := harness.pool.QueryRow(t.Context(), "SELECT w.challenge_id, w.id FROM wod_parts p JOIN wods w ON w.id = p.wod_id WHERE p.id = $1", parts[0]).Scan(&challengeID, &wodID); err != nil {
 		t.Fatal(err)
 	}
-	grace, err := wods.Create(t.Context(), harness.user, challengeID, wod.Draft{Day: "2026-06-11", Description: "Grace", Parts: []wod.PartDraft{{Description: "30 reps", ScoreType: "reps"}}})
+	grace, err := wods.Create(t.Context(), harness.user, challengeID, wod.Draft{Day: "2026-06-11", Description: new("Grace"), Parts: []wod.PartDraft{{Description: "30 reps", ScoreType: "reps"}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -424,7 +424,7 @@ func TestDeleteActivityScores(t *testing.T) {
 
 	fran := []activity.Score{{PartID: parts[0], TimeSeconds: &seconds}, {PartID: parts[1], Load: &kg}}
 	thirtyReps := activity.Score{PartID: grace.Parts[0].ID, Reps: &reps}
-	changed := wod.Draft{Day: "2026-06-09", Description: "Fran", Parts: []wod.PartDraft{{ID: parts[0], Description: "21-15-9", ScoreType: "time"}, {ID: parts[1], Description: "Row", ScoreType: "calories"}}}
+	changed := wod.Draft{Day: "2026-06-09", Description: new("Fran"), Parts: []wod.PartDraft{{ID: parts[0], Description: "21-15-9", ScoreType: "time"}, {ID: parts[1], Description: "Row", ScoreType: "calories"}}}
 	first := mustRecord(9, 6, fran...)
 	_, err = record(9, 8, thirtyReps)
 	wantRefused(err, apperr.CodeWODDayAlreadyEntered)

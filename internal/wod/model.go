@@ -9,7 +9,7 @@ type WOD struct {
 	ChallengeID string
 	Day         string `gorm:"type:date"`
 	Title       *string
-	Description string
+	Description *string
 	// Format, Variant, DurationSeconds and TimeCapSeconds are nil for a WOD
 	// of the model before typed WODs, its parts with a score type.
 	Format          *string

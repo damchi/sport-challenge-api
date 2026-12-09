@@ -202,6 +202,7 @@ func TestConstraints(t *testing.T) {
 		{name: "wods the same day in two challenges", sql: otherChallengeFixture + wod + wodRow("DEFAULT", otherChallengeID, "2026-12-01", "NULL", "'Again'", userID)},
 		{name: "empty wod title", sql: wodRow("DEFAULT", challengeID, "2026-12-01", "''", "'For time'", userID), constraint: "wods_title_check"},
 		{name: "wod title of 81 characters", sql: wodRow("DEFAULT", challengeID, "2026-12-01", "repeat('a', 81)", "'For time'", userID), constraint: "wods_title_check"},
+		{name: "wod without description (000039)", sql: wodRow("DEFAULT", challengeID, "2026-12-01", "NULL", "NULL", userID)},
 		{name: "empty wod description", sql: wodRow("DEFAULT", challengeID, "2026-12-01", "NULL", "''", userID), constraint: "wods_description_check"},
 		{name: "wod description of 2001 characters", sql: wodRow("DEFAULT", challengeID, "2026-12-01", "NULL", "repeat('a', 2001)", userID), constraint: "wods_description_check"},
 		{name: "wod of an unknown challenge", sql: wodRow("DEFAULT", deadID, "2026-12-01", "NULL", "'For time'", userID), constraint: "wods_challenge_id_fkey"},
@@ -740,6 +741,26 @@ func TestAddWODFormatsDownKeepsData(t *testing.T) {
 				t.Fatalf("%d typed WODs or results kept after the refusal, want 1", rows)
 			}
 		})
+	}
+}
+
+// TestWODDescriptionOptionalDown rolls 000039 back once a WOD has no
+// description: refused, the WOD kept without one.
+func TestWODDescriptionOptionalDown(t *testing.T) {
+	pool := testdb.New(t)
+	if _, err := pool.Exec(t.Context(), fixture+wodRow("DEFAULT", challengeID, "2026-12-01", "NULL", "NULL", userID)); err != nil {
+		t.Fatal(err)
+	}
+	sql, err := os.ReadFile("000039_make_wod_description_optional.down.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(t.Context(), string(sql)); err == nil || !strings.Contains(err.Error(), `"description"`) {
+		t.Fatalf("rollback error %v, want one on description", err)
+	}
+	var rows int
+	if err := pool.QueryRow(t.Context(), `SELECT count(*) FROM wods WHERE description IS NULL`).Scan(&rows); err != nil || rows != 1 {
+		t.Fatalf("%d WODs without description kept after the refusal (%v), want 1", rows, err)
 	}
 }
 

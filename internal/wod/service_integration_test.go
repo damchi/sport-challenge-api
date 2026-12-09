@@ -114,7 +114,7 @@ func TestCreate(t *testing.T) {
 // withoutScoreType is a For Time on day of two parts that only describe its
 // exercises (Q-A): a WOD without a format has parts with a score type.
 func withoutScoreType(day string) Draft {
-	return Draft{Day: day, Description: "Squats, then an AMRAP", Format: ptr(FormatForTime), Parts: []PartDraft{
+	return Draft{Day: day, Description: ptr("Squats, then an AMRAP"), Format: ptr(FormatForTime), Parts: []PartDraft{
 		{Description: "100 back squats"},
 		{Description: "AMRAP: pull-ups, DB bench"},
 	}}
@@ -458,8 +458,8 @@ func TestUpdate(t *testing.T) {
 		{"a missing wod", "creator", "00000000-0000-0000-0000-000000000000", draft(WOD{}, "2026-03-04", same), apperr.CodeWODNotFound},
 		{"a participant, a missing wod", "participant", "00000000-0000-0000-0000-000000000000", draft(WOD{}, "2026-03-04", same), apperr.CodeForbidden},
 		{"an outsider, a missing wod", "outsider", "00000000-0000-0000-0000-000000000000", draft(WOD{}, "2026-03-04", same), apperr.CodeChallengeNotFound},
-		{"a missing wod, its draft invalid", "creator", "00000000-0000-0000-0000-000000000000", draft(WOD{}, "2026-03-04", func(changed *Draft) { changed.Description = "" }), apperr.CodeWODNotFound},
-		{"an invalid draft", "creator", free.ID, draft(free, "2026-03-04", func(changed *Draft) { changed.Description = "" }), apperr.CodeValidationFailed},
+		{"a missing wod, its draft invalid", "creator", "00000000-0000-0000-0000-000000000000", draft(WOD{}, "2026-03-04", func(changed *Draft) { changed.Description = ptr("") }), apperr.CodeWODNotFound},
+		{"an invalid draft", "creator", free.ID, draft(free, "2026-03-04", func(changed *Draft) { changed.Description = ptr("") }), apperr.CodeValidationFailed},
 		{"a day taken", "creator", free.ID, draft(free, "2026-03-05", same), apperr.CodeWODDayTaken},
 		{"moved to yesterday", "creator", free.ID, draft(free, "2026-03-02", same), apperr.CodeValidationFailed},
 		{"a part of a wod of another challenge", "creator", free.ID, draft(free, "2026-03-04", func(changed *Draft) { changed.Parts[1].ID = other.Parts[1].ID }), apperr.CodeValidationFailed},
@@ -516,6 +516,33 @@ func TestUpdate(t *testing.T) {
 	}
 }
 
+// A WOD without description (Q-K) is stored with NULL, gets one, then
+// loses it again, and List reads each back.
+func TestOptionalDescription(t *testing.T) {
+	svc, pool, users, ids := setup(t, "crossfit", "crossfit")
+	draft := withoutScoreType("2026-03-04")
+	draft.Description = nil
+	stored, err := svc.Create(t.Context(), users["creator"], ids[0], draft)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, description := range []*string{nil, ptr("Squats, then an AMRAP"), nil} {
+		changed := keeping(draft, stored)
+		changed.Description = description
+		if _, err := svc.Update(t.Context(), users["creator"], ids[0], stored.ID, changed); err != nil {
+			t.Fatalf("Update(description %v) = %v", description, err)
+		}
+		var kept *string
+		if err := pool.QueryRow(t.Context(), `SELECT description FROM wods WHERE id = $1`, stored.ID).Scan(&kept); err != nil || !reflect.DeepEqual(kept, description) {
+			t.Fatalf("stored description %v, %v, want %v", kept, err, description)
+		}
+		listed, err := svc.List(t.Context(), auth.Actor{ID: users["creator"]}, ids[0])
+		if err != nil || len(listed) != 1 || !reflect.DeepEqual(listed[0].Description, description) {
+			t.Fatalf("List() = %+v, %v, want the description %v", listed, err, description)
+		}
+	}
+}
+
 // A creator's change finds the parts by their ids (README §2.5): Fran then
 // Helen, both scored, sent as Helen then Fran, each keeps its scores.
 func TestUpdateReorderedParts(t *testing.T) {
@@ -523,7 +550,7 @@ func TestUpdateReorderedParts(t *testing.T) {
 	fake := svc.clock.(*clock.FakeClock)
 	now := fake.Now()
 	fake.Set(time.Date(2026, 3, 1, 12, 0, 0, 0, time.UTC))
-	draft := Draft{Day: "2026-03-04", Description: "Two girls", Parts: []PartDraft{{Description: "Fran", ScoreType: "time"}, {Description: "Helen", ScoreType: "time"}}}
+	draft := Draft{Day: "2026-03-04", Description: ptr("Two girls"), Parts: []PartDraft{{Description: "Fran", ScoreType: "time"}, {Description: "Helen", ScoreType: "time"}}}
 	stored, err := svc.Create(t.Context(), users["creator"], ids[0], draft)
 	fake.Set(now)
 	if err != nil {
