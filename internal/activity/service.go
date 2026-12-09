@@ -364,16 +364,18 @@ func (s *Service) MySummary(ctx context.Context, actorID, tz string) (Summary, e
 	return out, nil
 }
 
-// SessionLock returns until when a CrossFit session of actorID starting at
-// start, recorded or not, may be recorded or changed, its scores and results
-// included: the first instant Record and Update refuse it with 422
-// week_locked (FirstLock), false when they never do.
+// SessionLock returns until when a CrossFit session of actorID starting at start may be
+// recorded or changed, its scores and results included: the first instant Record and
+// Update refuse it with 422 week_locked (FirstLock), false when they never do.
 func (s *Service) SessionLock(ctx context.Context, actorID string, start time.Time) (Lock, bool, error) {
 	challenges, err := s.participations.Participations(ctx, actorID)
 	if err != nil {
 		return Lock{}, false, fmt.Errorf("read participations: %w", err)
 	}
 	lock, found := FirstLock(Activity{SportCode: scoring.CrossFitSport, StartedAt: start}, challenges)
+	if found && lock.Location == nil {
+		return Lock{}, false, errors.New("lock of a challenge without a time zone")
+	}
 	return lock, found, nil
 }
 

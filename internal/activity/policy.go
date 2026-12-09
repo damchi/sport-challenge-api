@@ -101,16 +101,14 @@ func IsLocked(now time.Time, a Activity, challenges []Participation) bool {
 	return false
 }
 
-// Lock is the instant At an activity gets locked, in UTC, and the time zone
-// of the challenge locking it then.
+// Lock is the instant At an activity gets locked and the time zone of the challenge locking it.
 type Lock struct {
 	At       time.Time
 	Location *time.Location
 }
 
-// FirstLock returns the first instant activity a is locked at (IsLocked),
-// with the time zone of a challenge locking it then, and false when no
-// challenge ever locks it. It may be past.
+// FirstLock returns the first instant activity a is locked at (IsLocked), with the zone of
+// a challenge locking it then (none: no zone), false when none ever does. It may be past.
 func FirstLock(a Activity, challenges []Participation) (Lock, bool) {
 	var first Lock
 	found := false

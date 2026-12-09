@@ -6993,7 +6993,6 @@ components:
         timezone:
           type: string
           description: IANA time zone of the challenge giving `locks_at`.
-          example: America/Toronto
     ActivitySummary:
       type: object
       required: [current_week, sports, total, total_duration_seconds, challenge_count]

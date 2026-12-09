@@ -981,6 +981,7 @@ func TestGetMyActivityLock(t *testing.T) {
 		{name: "a challenge left after the lock still locks", query: startQuery, challenges: []Participation{crossFitThursday, leftAt(runVancouver, toronto(t, 2026, 6, 9, 10))}, status: http.StatusOK, want: map[string]any{"locks_at": "2026-06-08T14:00:00Z", "timezone": "America/Vancouver"}},
 		{name: "outside every window", query: "?start=2026-01-05T15:00:00Z", challenges: []Participation{crossFitThursday, runVancouver}, status: http.StatusNoContent},
 		{name: "no challenge", query: startQuery, status: http.StatusNoContent},
+		{name: "a challenge without a time zone", query: startQuery, challenges: []Participation{func() Participation { noZone := crossFitThursday; noZone.Location = nil; return noZone }()}, status: http.StatusInternalServerError, code: "internal_error"},
 		{name: "no start", status: http.StatusBadRequest, code: "validation_failed"},
 		{name: "malformed start", query: "?start=yesterday", status: http.StatusBadRequest, code: "validation_failed"},
 		{name: "no token", query: startQuery, headers: map[string]string{"Authorization": ""}, status: http.StatusUnauthorized, code: "unauthenticated"},
