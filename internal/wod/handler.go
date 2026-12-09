@@ -99,7 +99,7 @@ func DraftOf(body api.WODCreate) Draft {
 	for _, part := range body.Parts {
 		draft.Parts = append(draft.Parts, PartDraft{
 			Description: part.Description, ScoreType: string(valueOf(part.ScoreType)), TimeCapSeconds: part.TimeCapSeconds, LoadUnit: (*string)(part.LoadUnit),
-			FixedDurationSeconds: part.FixedDurationSeconds, RepsCounted: valueOf(part.RepsCounted), TargetReps: part.TargetReps,
+			FixedDurationSeconds: part.FixedDurationSeconds, RepsCounted: repsCounted(part.RepsCounted, part.FixedDurationSeconds), TargetReps: part.TargetReps,
 		})
 	}
 	return draft
@@ -112,7 +112,7 @@ func ChangeDraftOf(body api.WODUpdate) Draft {
 	for _, part := range body.Parts {
 		changed := PartDraft{
 			Description: part.Description, ScoreType: string(valueOf(part.ScoreType)), TimeCapSeconds: part.TimeCapSeconds, LoadUnit: (*string)(part.LoadUnit),
-			FixedDurationSeconds: part.FixedDurationSeconds, RepsCounted: valueOf(part.RepsCounted), TargetReps: part.TargetReps,
+			FixedDurationSeconds: part.FixedDurationSeconds, RepsCounted: repsCounted(part.RepsCounted, part.FixedDurationSeconds), TargetReps: part.TargetReps,
 		}
 		if part.Id != nil {
 			changed.ID = part.Id.String()
@@ -149,6 +149,15 @@ func toAPI(w WOD) (api.WOD, error) {
 		})
 	}
 	return out, nil
+}
+
+// repsCounted is whether a part counts its reps: as sent, else true for a
+// part of a fixed duration, the box checked by default (README §2.5, Q-B).
+func repsCounted(sent *bool, fixedDuration *int) bool {
+	if sent == nil {
+		return fixedDuration != nil
+	}
+	return *sent
 }
 
 // valueOf is the value pointer points to, its zero value for nil.

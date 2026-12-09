@@ -5097,7 +5097,7 @@ components:
           description: Optional, 1 to 14400, for a part without a score type; absent, a part for time.
         reps_counted:
           type: boolean
-          description: Whether the reps of a part of a fixed duration are entered; `false` when absent, refused without a fixed duration.
+          description: Whether the reps of a part of a fixed duration are entered; `true` when absent with a fixed duration (README §2.5, Q-B), `false` without one; `true` refused without a fixed duration.
         target_reps:
           type: integer
           description: The reps to do before the cap of a part for time without a score type, 1 to 10000; required with that cap, refused otherwise.
