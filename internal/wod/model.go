@@ -1,5 +1,7 @@
 package wod
 
+import "database/sql/driver"
+
 // WOD is a row of the wods table, with its parts in order. Day is the local
 // day of the challenge, YYYY-MM-DD.
 type WOD struct {
@@ -19,9 +21,13 @@ type Part struct {
 	WODID          string `gorm:"column:wod_id"`
 	Position       int
 	Description    string
-	ScoreType      string
+	ScoreType      scoreType
 	TimeCapSeconds *int
 	LoadUnit       *string
+	// The fields of a part without a score type (PartDraft).
+	FixedDurationSeconds *int
+	RepsCounted          bool
+	TargetReps           *int
 	// Counted tells whether a score of the part counts (StoredPart), read
 	// by Repository.List.
 	Counted bool `gorm:"-"`
@@ -52,6 +58,18 @@ type StoredScore struct {
 	WODPartID  string `gorm:"column:wod_part_id"`
 	ScoreType  string
 	Score      `gorm:"embedded"`
+}
+
+// scoreType is the score type of a part, "" for a part without one (PartDraft),
+// stored as NULL.
+type scoreType string
+
+// Value writes t, NULL when "".
+func (t scoreType) Value() (driver.Value, error) {
+	if t == "" {
+		return nil, nil
+	}
+	return string(t), nil
 }
 
 // TableName maps WOD to its table: GORM would name it w_o_ds.

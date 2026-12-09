@@ -94,7 +94,10 @@ func (s *Service) Create(ctx context.Context, actorID, challengeID string, draft
 func newWOD(challengeID, userID string, draft Draft) WOD {
 	built := WOD{ChallengeID: challengeID, Day: draft.Day, Title: draft.Title, Description: draft.Description, CreatedBy: userID}
 	for index, part := range draft.Parts {
-		built.Parts = append(built.Parts, Part{ID: part.ID, Position: index + 1, Description: part.Description, ScoreType: part.ScoreType, TimeCapSeconds: part.TimeCapSeconds, LoadUnit: part.LoadUnit})
+		built.Parts = append(built.Parts, Part{
+			ID: part.ID, Position: index + 1, Description: part.Description, ScoreType: scoreType(part.ScoreType), TimeCapSeconds: part.TimeCapSeconds, LoadUnit: part.LoadUnit,
+			FixedDurationSeconds: part.FixedDurationSeconds, RepsCounted: part.RepsCounted, TargetReps: part.TargetReps,
+		})
 	}
 	return built
 }
@@ -317,7 +320,7 @@ func (s *Service) RecordScores(ctx context.Context, activityID, userID string, s
 		if err != nil {
 			return scoreFields(err, i)
 		}
-		rows[i] = StoredScore{ActivityID: activityID, UserID: userID, WODPartID: e.PartID, ScoreType: targets[i].ScoreType, Score: score}
+		rows[i] = StoredScore{ActivityID: activityID, UserID: userID, WODPartID: e.PartID, ScoreType: string(targets[i].ScoreType), Score: score}
 		wodIDs[i] = targets[i].WODID
 	}
 	elsewhere, err := s.repo.EnteredElsewhere(ctx, userID, activityID, wodIDs, ids)
