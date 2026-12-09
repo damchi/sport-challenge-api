@@ -63,8 +63,10 @@ type PartRankings struct {
 // reps. Equal results share the rank and the points (1, 1, 3), at the edge
 // of the top too. A participant without a result is neither ranked nor
 // scores; without a division, they are in the scratch only (Q16). Until the
-// scores by part go (SC-API-494), it also ranks a part by its score type,
-// counting: calories, load or height/distance, the highest value first.
+// points come from the WOD results (SC-API-492), Breakdown and Part still
+// call it once per part, counting being the score type of the part; until
+// the scores by part go (SC-API-494), calories, load or height/distance rank
+// the highest value first.
 func RankWOD(counting string, results []PartScore) PartRankings {
 	divisions := make(map[string][]PartScore)
 	for _, result := range results {
