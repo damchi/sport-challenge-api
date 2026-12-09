@@ -167,6 +167,15 @@ func invalidPart(prefix string, p PartDraft) []string {
 	return fields
 }
 
+// repsCounted is whether a part counts its reps: as sent, else true for a
+// part of a fixed duration, the box checked by default (README §2.5, Q-B).
+func repsCounted(sent *bool, fixedDuration *int) bool {
+	if sent == nil {
+		return fixedDuration != nil
+	}
+	return *sent
+}
+
 // validDescription checks the description of a WOD or of a part: something
 // visible (textx.VisibleLen), 2000 characters at most, no hidden character
 // except line breaks and tabs.

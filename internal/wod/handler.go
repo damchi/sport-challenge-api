@@ -151,15 +151,6 @@ func toAPI(w WOD) (api.WOD, error) {
 	return out, nil
 }
 
-// repsCounted is whether a part counts its reps: as sent, else true for a
-// part of a fixed duration, the box checked by default (README §2.5, Q-B).
-func repsCounted(sent *bool, fixedDuration *int) bool {
-	if sent == nil {
-		return fixedDuration != nil
-	}
-	return *sent
-}
-
 // valueOf is the value pointer points to, its zero value for nil.
 func valueOf[T any](pointer *T) (zero T) {
 	if pointer == nil {
