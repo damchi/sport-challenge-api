@@ -55,6 +55,23 @@ type Recorded struct {
 	// Scores are the WOD scores it carries, as the lists read them; nil
 	// elsewhere.
 	Scores []WODScore
+	// Results are the results of typed WODs it carries, as the lists read
+	// them; nil elsewhere.
+	Results []WODResult
+}
+
+// WODResult is the result of a typed WOD an activity carries, as the lists
+// read it: its WOD (challenge, title, local day, format, variant and the
+// way it counts), each value nil when not set.
+type WODResult struct {
+	ActivityID, ChallengeID, WODID string
+	WODTitle                       *string
+	Day                            time.Time
+	Format                         string
+	Variant                        *string
+	Scoring                        string
+	Rx                             bool
+	TimeSeconds, Rounds, Reps      *int
 }
 
 // WODScore is a WOD score an activity carries, as the lists read it: its

@@ -217,6 +217,10 @@ func (a activityWODs) DeleteScores(ctx context.Context, activityID string) error
 	return a.wods.DeleteScores(ctx, activityID)
 }
 
+func (activityWODs) Scoring(format, variant string) string {
+	return wod.Scoring(format, variant)
+}
+
 // activityProfiles gives module activity the profiles, as
 // activity.Profiles.
 type activityProfiles struct{ users profiles }

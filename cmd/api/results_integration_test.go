@@ -5,10 +5,13 @@ package main
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"testing"
+	"time"
 
 	"github.com/damchi/sport-challenge-api/internal/activity"
 	"github.com/damchi/sport-challenge-api/internal/platform/apperr"
+	"github.com/damchi/sport-challenge-api/internal/platform/auth"
 )
 
 // typedWOD is a WOD of a type and its single part.
@@ -139,5 +142,46 @@ func TestRecordResultsUnavailable(t *testing.T) {
 				t.Errorf("%s, WOD %s: %v, %d activities, want wod_part_unavailable and %d", tt.name, result.WODID, err, r.count(), before)
 			}
 		}
+	}
+}
+
+// The lists read the results of an activity as its scores (README §2.5):
+// all of them in my activities, those of a deleted challenge left out; those
+// of the WODs of the challenge only in the activities of a participant, with
+// the title, day, format and way of counting of their WOD.
+func TestReadResults(t *testing.T) {
+	r := newRecording(t)
+	first := r.forTime(r.crossFit([3]int{2026, 6, 1}, 3, "active", "2026-06-09")[0], "2026-06-10")
+	second := r.forTime(r.crossFit([3]int{2026, 6, 8}, 2, "active", "2026-06-09")[0], "2026-06-10")
+	deleted := r.forTime(r.crossFit([3]int{2026, 6, 1}, 3, "active", "2026-06-09")[0], "2026-06-10")
+	seconds := 300
+	results := []activity.Result{{WODID: second.wodID, TimeSeconds: &seconds}, {WODID: first.wodID, Rx: true, TimeSeconds: &seconds}, {WODID: deleted.wodID, TimeSeconds: &seconds}}
+	if _, err := r.activities.Record(t.Context(), r.user, nil, activity.Draft{SportCode: "crossfit", StartedAt: toronto(t, 2026, 6, 10, 6), DurationSeconds: 3600, Results: results}); err != nil {
+		t.Fatal(err)
+	}
+	var firstChallenge string
+	if err := r.pool.QueryRow(t.Context(), `WITH removed AS (UPDATE challenges SET deleted_at = now() WHERE id = (SELECT challenge_id FROM wods WHERE id = $2))
+		UPDATE wods SET title = 'Fran' WHERE id = $1 RETURNING challenge_id`, first.wodID, deleted.wodID).Scan(&firstChallenge); err != nil {
+		t.Fatal(err)
+	}
+	wodIDs := func(results []activity.WODResult) []string {
+		out := make([]string, len(results))
+		for index, result := range results {
+			out[index] = result.WODID
+		}
+		slices.Sort(out)
+		return out
+	}
+	mine, err := r.activities.Mine(t.Context(), r.user, activity.Filter{}, 20, nil)
+	if want := []string{first.wodID, second.wodID}; err != nil || len(mine.Items) != 1 || !slices.Equal(wodIDs(mine.Items[0].Results), slices.Sorted(slices.Values(want))) {
+		t.Fatalf("Mine() = %+v, %v, want the results of both challenges, not that of the deleted one", mine, err)
+	}
+	ofFirst, err := r.activities.OfParticipant(t.Context(), auth.Actor{ID: r.user}, firstChallenge, r.user, 20, nil)
+	if err != nil || len(ofFirst.Items) != 1 || len(ofFirst.Items[0].Results) != 1 {
+		t.Fatalf("OfParticipant(first) = %+v, %v, want its result only", ofFirst, err)
+	}
+	if got := ofFirst.Items[0].Results[0]; got.WODID != first.wodID || got.WODTitle == nil || *got.WODTitle != "Fran" || got.Day.Format(time.DateOnly) != "2026-06-10" ||
+		got.Format != "for_time" || got.Scoring != "time" || !got.Rx || got.TimeSeconds == nil || *got.TimeSeconds != seconds {
+		t.Errorf("result %+v, want Fran of 2026-06-10, for time, Rx in %d s", got, seconds)
 	}
 }

@@ -180,6 +180,15 @@ func (r *recordedScores) DeleteScores(context.Context, string) error {
 	return r.err
 }
 
+// Scoring counts an emom death_by in rounds and reps, the only WOD the
+// tests list.
+func (r *recordedScores) Scoring(format, variant string) string {
+	if format == "emom" && variant == "death_by" {
+		return "rounds_reps"
+	}
+	return ""
+}
+
 const partID = "3c9e5a7b-2d4f-4a6c-8e1b-5f7a9c0d2e4b"
 
 // crossFitBody is a CrossFit activity carrying scores, a JSON array.
@@ -861,6 +870,43 @@ func TestListsShowScores(t *testing.T) {
 		if !reflect.DeepEqual(scored["scores"], want) || !reflect.DeepEqual(empty["scores"], []any{}) {
 			t.Errorf("%s: scores %v and %v, want %v and []", target, scored["scores"], empty["scores"], want)
 		}
+	}
+}
+
+// The activities of their author and of a participant show their results
+// of typed WODs, an empty list without any, with the way each WOD counts.
+func TestListsShowResults(t *testing.T) {
+	c1 := challengeOf(t, "8a0c2f4e-1b3d-4e5f-9a7b-6c8d0e2f4a6b")
+	const wodID = "2b8d4f6a-1c3e-4d5f-8a7b-9c0d1e2f3a4b"
+	rounds, reps, variant := 7, 3, "death_by"
+	run := storedRun(t)
+	run.UserID = participant
+	bare := run
+	bare.ID = "5f1e7c1a-0000-4000-8000-000000000003"
+	repo := &fakeRepository{listing: []Activity{run, bare}, results: []WODResult{{
+		ActivityID: activityID, ChallengeID: c1.ChallengeID, WODID: wodID, Day: time.Date(2026, 6, 9, 0, 0, 0, 0, time.UTC),
+		Format: "emom", Variant: &variant, Rx: true, Rounds: &rounds, Reps: &reps,
+	}}}
+	scope := fakeChallenges{scope: c1, members: map[string]Participation{participant: c1}}
+	svc := NewService(repo, fakeProfiles{}, catalogue, fakeParticipations{}, scope, &recordedScores{}, clock.NewFake(recordNow))
+	want := []any{map[string]any{
+		"challenge_id": c1.ChallengeID, "wod_id": wodID, "wod_title": nil, "day": "2026-06-09", "format": "emom", "variant": "death_by",
+		"scoring": "rounds_reps", "rx": true, "time_seconds": nil, "rounds": 7.0, "reps": 3.0,
+	}}
+	for _, target := range []string{"/api/v1/me/activities", participantActivities} {
+		rec, body := serve(t, svc, http.MethodGet, target, "", nil)
+		items, _ := body["items"].([]any)
+		if rec.Code != http.StatusOK || len(items) != 2 {
+			t.Fatalf("%s: status %d (%s), want 200 and two activities", target, rec.Code, rec.Body)
+		}
+		entered, _ := items[0].(map[string]any)
+		empty, _ := items[1].(map[string]any)
+		if !reflect.DeepEqual(entered["wod_results"], want) || !reflect.DeepEqual(empty["wod_results"], []any{}) {
+			t.Errorf("%s: results %v and %v, want %v and []", target, entered["wod_results"], empty["wod_results"], want)
+		}
+	}
+	if repo.resultsOf == nil || *repo.resultsOf != c1.ChallengeID {
+		t.Errorf("results of challenge %v, want those of %s only for a participant", repo.resultsOf, c1.ChallengeID)
 	}
 }
 

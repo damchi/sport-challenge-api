@@ -300,6 +300,24 @@ func (r *Repository) Scores(ctx context.Context, ids []string, challengeID *stri
 	return rows, nil
 }
 
+// Results returns, in the transaction of ctx if any, the results of typed
+// WODs of the activities of ids, in one query, as Scores filters them, by
+// day of their WOD, then challenge; Scoring is left for the service.
+func (r *Repository) Results(ctx context.Context, ids []string, challengeID *string) ([]WODResult, error) {
+	var rows []WODResult
+	err := db.Conn(ctx, r.db).Raw(`SELECT result.activity_id, w.challenge_id, w.id AS wod_id, w.title AS wod_title, w.day, w.format, w.variant,
+			result.rx, result.time_seconds, result.rounds, result.reps
+		FROM wod_results result
+		JOIN wods w ON w.id = result.wod_id
+		JOIN challenges c ON c.id = w.challenge_id AND c.deleted_at IS NULL
+		WHERE result.activity_id = ANY(CAST(? AS uuid[])) AND (CAST(? AS uuid) IS NULL OR w.challenge_id = CAST(? AS uuid))
+		ORDER BY w.day, w.challenge_id`, db.UUIDs(ids), challengeID, challengeID).Scan(&rows).Error
+	if err != nil {
+		return nil, fmt.Errorf("read wod results: %w", err)
+	}
+	return rows, nil
+}
+
 // JournalScores returns, in the transaction of ctx, every WOD score of
 // activity id, those of a deleted challenge, which can be restored, included.
 func (r *Repository) JournalScores(ctx context.Context, id string) ([]JournalScore, error) {

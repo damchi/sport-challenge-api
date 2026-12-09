@@ -20,6 +20,7 @@ type repository interface {
 	Delete(ctx context.Context, actorID, id string, at time.Time, decide func(ctx context.Context, current Activity) error) error
 	List(ctx context.Context, q ListQuery) ([]Activity, error)
 	Scores(ctx context.Context, ids []string, challengeID *string) ([]WODScore, error)
+	Results(ctx context.Context, ids []string, challengeID *string) ([]WODResult, error)
 	JournalScores(ctx context.Context, id string) ([]JournalScore, error)
 	CarriedWODs(ctx context.Context, candidate Activity) ([]CarriedWOD, error)
 	DayTotals(ctx context.Context, userID string, bounds []time.Time) ([]Totals, error)
@@ -72,11 +73,12 @@ type Challenges interface {
 // none, those of a deleted challenge kept, judge getting their parts, nil
 // when not found, its last call under their locks; RecordResults replaces its
 // results alike, judge getting their WODs; DeleteScores deletes them all,
-// with the activity.
+// with the activity. Scoring is the way a WOD of format and variant counts.
 type WODs interface {
 	RecordScores(ctx context.Context, activityID, userID string, scores []Score, judge func(targets []*ScoreTarget) error) error
 	RecordResults(ctx context.Context, activityID, userID string, results []Result, judge func(targets []*ScoreTarget) error) error
 	DeleteScores(ctx context.Context, activityID string) error
+	Scoring(format, variant string) string
 }
 
 // Service holds the use cases of the activities.
@@ -473,8 +475,9 @@ func (s *Service) OfChallenge(ctx context.Context, actor auth.Actor, challengeID
 // page reads the activities of q, limit asked plus one to tell whether a
 // next page exists, with where each counts and whether it is locked, among
 // the challenges that scope gives for its author (scope read once, and only
-// for a page with activities), and its WOD scores, all of them or those of
-// the WODs of challenge scoresOf when set, read once for the page.
+// for a page with activities), and its WOD scores and results, all of them
+// or those of the WODs of challenge scoresOf when set, each read once for
+// the page.
 func (s *Service) page(ctx context.Context, q ListQuery, limit int, scoresOf *string, scope func(ctx context.Context) (func(userID string) []Participation, error)) (Page, error) {
 	rows, err := s.repo.List(ctx, q)
 	if err != nil {
@@ -498,6 +501,10 @@ func (s *Service) page(ctx context.Context, q ListQuery, limit int, scoresOf *st
 	if err != nil {
 		return Page{}, err
 	}
+	results, err := s.pageResults(ctx, rows, scoresOf)
+	if err != nil {
+		return Page{}, err
+	}
 	now := s.clock.Now()
 	for _, a := range rows {
 		ps := of(a.UserID)
@@ -506,6 +513,7 @@ func (s *Service) page(ctx context.Context, q ListQuery, limit int, scoresOf *st
 			Contributions: Contributions(a, ps),
 			Locked:        IsLocked(now, a, ps),
 			Scores:        scores[a.ID],
+			Results:       results[a.ID],
 		})
 	}
 	return page, nil
@@ -525,6 +533,29 @@ func (s *Service) pageScores(ctx context.Context, rows []Activity, scoresOf *str
 	}
 	for _, score := range scores {
 		byActivity[score.ActivityID] = append(byActivity[score.ActivityID], score)
+	}
+	return byActivity, nil
+}
+
+// pageResults returns the results of each activity of rows as pageScores
+// returns its scores, with the way each WOD counts (WODs.Scoring).
+func (s *Service) pageResults(ctx context.Context, rows []Activity, resultsOf *string) (map[string][]WODResult, error) {
+	ids := make([]string, len(rows))
+	byActivity := make(map[string][]WODResult, len(rows))
+	for index, row := range rows {
+		ids[index], byActivity[row.ID] = row.ID, []WODResult{}
+	}
+	results, err := s.repo.Results(ctx, ids, resultsOf)
+	if err != nil {
+		return nil, fmt.Errorf("read results: %w", err)
+	}
+	for _, result := range results {
+		variant := ""
+		if result.Variant != nil {
+			variant = *result.Variant
+		}
+		result.Scoring = s.wods.Scoring(result.Format, variant)
+		byActivity[result.ActivityID] = append(byActivity[result.ActivityID], result)
 	}
 	return byActivity, nil
 }
