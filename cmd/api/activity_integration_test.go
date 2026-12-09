@@ -157,8 +157,8 @@ func challengeIDs(contributions []activity.Contribution) []string {
 }
 
 // TestActivityContributions: a ride counting in several challenges brings
-// each its distance weighted by the factor of that challenge, and its
-// duration; a challenge without a distance category gets the duration only;
+// each its real distance, whatever the factors still frozen in them (README
+// §2.4), and its duration; a challenge without a distance category gets the duration only;
 // a deleted challenge never appears. The challenge listing shows that
 // challenge alone.
 func TestActivityContributions(t *testing.T) {
@@ -180,8 +180,7 @@ func TestActivityContributions(t *testing.T) {
 	}
 	m := func(v int) *int { return &v }
 	want := []activity.Contribution{
-		// 20001 × 0.3 = 6000.3: to the meter, as the ranking.
-		{ChallengeID: first, ChallengeTitle: "Défi 100 km", DistanceMeters: m(6000), DurationSeconds: 3600},
+		{ChallengeID: first, ChallengeTitle: "Défi 100 km", DistanceMeters: m(20001), DurationSeconds: 3600},
 		{ChallengeID: bare, ChallengeTitle: "Spring", DurationSeconds: 3600},
 		{ChallengeID: second, ChallengeTitle: "Vélo d'été", DistanceMeters: m(20001), DurationSeconds: 3600},
 	}
@@ -683,7 +682,7 @@ func TestElevationGain(t *testing.T) {
 }
 
 // TestHyroxContributions (README §2.5, SC-API-446): a hyrox session with a
-// distance counts it at its factor; one without counts its duration only, and
+// distance counts its real distance; one without counts its duration only, and
 // the distance can be removed afterwards.
 func TestHyroxContributions(t *testing.T) {
 	r := newRecording(t)
@@ -709,7 +708,7 @@ func TestHyroxContributions(t *testing.T) {
 // takes one or none (SC-API-446), crossfit refuses one, and none of them
 // takes an elevation gain.
 // The challenge froze its factors before they joined the catalogue: they
-// bring it their duration, not their distance (README §2.4).
+// bring it their duration and their distance all the same (README §2.4).
 func TestRecordTheSportsOfSCAPI174(t *testing.T) {
 	r := newRecording(t)
 	c := r.challenge([3]int{2026, 6, 1}, 3, "active", false)
@@ -737,9 +736,9 @@ func TestRecordTheSportsOfSCAPI174(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			got, err := r.activities.Record(t.Context(), r.user, nil, tt.draft)
 			if tt.want == "" {
-				want := []activity.Contribution{{ChallengeID: c, ChallengeTitle: "Spring", DurationSeconds: 3600}}
+				want := []activity.Contribution{{ChallengeID: c, ChallengeTitle: "Spring", DistanceMeters: tt.draft.DistanceMeters, DurationSeconds: 3600}}
 				if err != nil || got.SportCode != tt.draft.SportCode || !reflect.DeepEqual(got.Contributions, want) {
-					t.Fatalf("Record() = %+v, %v, want it stored, counting its duration only", got, err)
+					t.Fatalf("Record() = %+v, %v, want it stored, counting its duration and distance", got, err)
 				}
 				return
 			}

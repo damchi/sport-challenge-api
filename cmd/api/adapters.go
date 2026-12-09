@@ -131,7 +131,9 @@ func toParticipation(m challenge.UserChallenge) (activity.Participation, error) 
 		StartsAt:    m.StartsAt,
 		EndsAt:      m.EndsAt,
 		Location:    loc,
-		Factors:     m.Factors,
+		// A challenge with the cumulative distance froze factors in it; read
+		// from the category itself by SC-API-528.
+		CumulativeDistance: m.Factors != nil,
 	}, m.Membership), nil
 }
 

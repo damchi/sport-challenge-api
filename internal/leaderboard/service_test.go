@@ -152,6 +152,7 @@ func twoWeeks(t *testing.T) Challenge {
 		ID: "c1", Timezone: "America/Toronto", StartsAt: start.UTC(), EndsAt: start.AddDate(0, 0, 14).UTC(),
 		Categories: []Category{
 			{Type: CategoryCumulativeTime},
+			// Factors still frozen are ignored: every km counts one km.
 			{Type: CategoryCumulativeDistance, Factors: map[string]float64{"run": 1, "ride": 0.3}},
 			{Type: CategoryElimination, Sport: "run", StepMeters: 2000},
 		},
@@ -196,7 +197,7 @@ func TestGetRanksEveryCategory(t *testing.T) {
 			{Entry: scoring.Entry{UserID: "c", Abandoned: true}},
 		}},
 		{Type: CategoryCumulativeDistance, RankedCount: 2, Entries: []Ranked{
-			{Entry: scoring.Entry{UserID: "a", Rank: 1, Value: 28000}, Name: annName},
+			{Entry: scoring.Entry{UserID: "a", Rank: 1, Value: 42000}, Name: annName}, // 10 + 12 km run, 20 km ride
 			{Entry: scoring.Entry{UserID: "b", Rank: 2, Value: 5000}, Name: bobName},
 			{Entry: scoring.Entry{UserID: "c", Abandoned: true}},
 		}},
