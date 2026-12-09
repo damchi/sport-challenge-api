@@ -1364,8 +1364,10 @@ paths:
         the rights (404 `challenge_not_found`, 403 `forbidden`, 422
         `not_crossfit_challenge`), the WOD (404 `wod_not_found`, as for its
         deletion), the body (400 `validation_failed`, 422 `week_locked` for a
-        day of a locked week), then the locks (400 `validation_failed` for an
-        unknown or repeated part id, 422 `week_locked`, then, once a score
+        day of a locked week), a typed WOD sent without `format` (400
+        `validation_failed` on `format`), then the locks (400
+        `validation_failed` for an unknown or repeated part id, 422
+        `week_locked`, then, once a score
         counts, `wod_scored` and `wod_part_scored`, then 400
         `validation_failed` for a new past day) and the day (409
         `wod_day_taken`).
@@ -2625,7 +2627,9 @@ paths:
         whose answer shows who would lose points. A day in another week also
         deletes the scores that do not count in its former week. The
         activities stay. An unknown or repeated `id` answers 400
-        `validation_failed` on `parts.<i>.id`. Judged again, journal and
+        `validation_failed` on `parts.<i>.id`; a typed WOD sent without
+        `format`, 400 `validation_failed` on `format` (a typed WOD stays
+        typed, README §5.4). Judged again, journal and
         `dry_run` as for `POST …/participants`.
       tags: [admin]
       parameters:
@@ -5134,7 +5138,7 @@ components:
     WODFormat:
       type: string
       enum: [amrap, for_time, emom, tabata]
-      description: The format of the WOD, for all of it (README §2.3, Q-A); its parts then only describe the exercises. Absent, a WOD of the model before typed WODs, each part with a `score_type` (README §5.4), until the format becomes required.
+      description: The format of the WOD, for all of it (README §2.3, Q-A); its parts then only describe the exercises. Absent, a WOD of the model before typed WODs, each part with a `score_type` (README §5.4), until the format becomes required; a typed WOD stays typed (a change without it answers 400 `validation_failed` on `format`).
     WODVariant:
       type: string
       enum: [max_reps, death_by, cumulative_time, total, lowest_interval]
