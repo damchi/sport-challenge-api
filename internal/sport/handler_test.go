@@ -65,12 +65,10 @@ func getSports(t *testing.T, repo repository) *httptest.ResponseRecorder {
 	return rec
 }
 
-func factor(v float64) *float64 { return &v }
-
 func TestGetSports(t *testing.T) {
 	rec := getSports(t, fakeRepository{sports: []Sport{
-		{Code: "other", DistanceMode: "optional", SuggestedFactor: factor(1), ElevationAllowed: true},
-		{Code: "ride", DistanceMode: "required", SuggestedFactor: factor(0.3), ElevationAllowed: true},
+		{Code: "other", DistanceMode: "optional", ElevationAllowed: true},
+		{Code: "ride", DistanceMode: "required", ElevationAllowed: true},
 		{Code: "yoga", DistanceMode: "none"},
 	}})
 
@@ -95,8 +93,9 @@ func TestGetSports(t *testing.T) {
 		t.Fatalf("sports = %v, want %v", body.Sports, want)
 	}
 	for i, w := range want {
-		if _, ok := body.Sports[i]["suggested_factor"]; ok {
-			t.Fatalf("sports[%d] = %v, want no suggested factor (README §2.4)", i, body.Sports[i])
+		// No other field: the catalogue has nothing else to tell (README §2.4).
+		if len(body.Sports[i]) != len(w) {
+			t.Fatalf("sports[%d] = %v, want %v", i, body.Sports[i], w)
 		}
 		for k, v := range w {
 			if got, ok := body.Sports[i][k]; !ok || got != v {
