@@ -1112,6 +1112,7 @@ func TestAdminUpdateParts(t *testing.T) {
 	}{
 		{"B removed, A and C swapped, D added", []PartDraft{timed(third, "C"), timed(first, "A"), timed("", "D")}, "C1 A1 D0 3"},
 		{"the type of A changed, D removed", []PartDraft{timed(third, "C"), retyped}, "C1 A0 3"},
+		{"C of a fixed duration, without a score type", []PartDraft{{ID: third, Description: "C", FixedDurationSeconds: ptr(600)}, retyped}, "C0 A0 3"},
 	} {
 		draft.Parts = tt.parts
 		if _, _, err := svc.AdminUpdate(t.Context(), auth.Actor{ID: users["outsider"], Admin: true}, ids[0], stored.ID, draft); err != nil {
