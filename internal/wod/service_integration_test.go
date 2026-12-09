@@ -165,7 +165,7 @@ func TestPublishWithFormat(t *testing.T) {
 	former, updated, err := svc.AdminUpdate(t.Context(), admin, ids[0], created.ID, change)
 	_, variantJournaled := updated["variant"]
 	if err != nil || journaled(former, "format") != FormatAMRAP || journaled(updated, "format") != FormatForTime ||
-		journaled(former, "duration_seconds") != 1200 || journaled(updated, "duration_seconds") != 0 || journaled(updated, "time_cap_seconds") != 900 || variantJournaled {
+		journaled(former, "duration_seconds") != 1200 || updated["duration_seconds"] != any((*int)(nil)) || journaled(updated, "time_cap_seconds") != 900 || variantJournaled {
 		t.Errorf("AdminUpdate() journal %+v, %+v, %v, want the format, the duration and the time cap changed", former, updated, err)
 	}
 	if got := read(); valueOf(got.Format) != FormatForTime || got.DurationSeconds != nil || valueOf(got.TimeCapSeconds) != 900 {
