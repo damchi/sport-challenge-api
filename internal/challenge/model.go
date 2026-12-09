@@ -277,9 +277,9 @@ type UserChallenge struct {
 	Timezone string
 	StartsAt time.Time
 	EndsAt   time.Time
-	// Factors are those of the cumulative distance category: what an
-	// activity brings to it.
-	Factors map[string]float64
+	// CumulativeDistance is true when the challenge has the cumulative
+	// distance category: an activity brings its real distance to it.
+	CumulativeDistance bool
 	Membership
 }
 

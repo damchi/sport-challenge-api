@@ -1754,15 +1754,15 @@ func TestServiceMemberships(t *testing.T) {
 	}
 }
 
-// TestServiceActivitiesScopeWithoutDistanceCategory: no factors, never an
-// error, so an activity there brings its duration only.
+// TestServiceActivitiesScopeWithoutDistanceCategory: no cumulative distance,
+// never an error, so an activity there brings its duration only.
 func TestServiceActivitiesScopeWithoutDistanceCategory(t *testing.T) {
 	c := stored(VisibilityPublic)
 	c.Categories = []Category{{Type: CategoryCumulativeTime, Position: 1}}
 	repo := &fakeRepository{challenge: c, membership: active}
 	got, err := NewService(repo, fakeProfiles{}, fakeCatalogue{}, fakeStandings{}, clock.NewFake(now)).ActivitiesScope(t.Context(), auth.Actor{ID: actor}, "c", actor)
-	if err != nil || got.ID != c.ID || got.Factors != nil {
-		t.Fatalf("ActivitiesScope() = %+v, %v, want the challenge with no factors", got, err)
+	if err != nil || got.ID != c.ID || got.CumulativeDistance {
+		t.Fatalf("ActivitiesScope() = %+v, %v, want the challenge without the cumulative distance", got, err)
 	}
 }
 
@@ -1789,11 +1789,10 @@ func TestServiceActivitiesScope(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			factors := map[string]float64{"run": 1, "ride": 0.3}
 			c := stored(tt.visibility)
 			c.Categories = []Category{
 				{Type: CategoryCumulativeTime, Position: 1},
-				{Type: CategoryCumulativeDistance, Position: 2, Params: Params{Factors: factors}},
+				{Type: CategoryCumulativeDistance, Position: 2},
 				{Type: CategoryElimination, Position: 3, Params: Params{Sport: "run", StepMeters: 1000}},
 			}
 			repo := &fakeRepository{challenge: c, membership: tt.actor, others: tt.others}
@@ -1804,7 +1803,7 @@ func TestServiceActivitiesScope(t *testing.T) {
 				}
 				return
 			}
-			want := UserChallenge{ID: c.ID, Title: c.Title, Timezone: c.Timezone, StartsAt: c.StartsAt, EndsAt: c.EndsAt, Factors: factors, Membership: tt.wantMember}
+			want := UserChallenge{ID: c.ID, Title: c.Title, Timezone: c.Timezone, StartsAt: c.StartsAt, EndsAt: c.EndsAt, CumulativeDistance: true, Membership: tt.wantMember}
 			if err != nil || !reflect.DeepEqual(got, want) {
 				t.Fatalf("ActivitiesScope() = %+v, %v, want %+v", got, err, want)
 			}
@@ -1843,11 +1842,10 @@ func TestServiceAllActivitiesScope(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			factors := map[string]float64{"run": 1, "ride": 0.3}
 			c := stored(tt.visibility)
 			c.Categories = []Category{
 				{Type: CategoryCumulativeTime, Position: 1},
-				{Type: CategoryCumulativeDistance, Position: 2, Params: Params{Factors: factors}},
+				{Type: CategoryCumulativeDistance, Position: 2},
 			}
 			repo := &fakeRepository{challenge: c, membership: tt.actor, members: members}
 			got, gotMembers, err := NewService(repo, fakeProfiles{}, fakeCatalogue{}, fakeStandings{}, clock.NewFake(now)).AllActivitiesScope(t.Context(), auth.Actor{ID: actor, Admin: tt.admin}, "c")
@@ -1857,7 +1855,7 @@ func TestServiceAllActivitiesScope(t *testing.T) {
 				}
 				return
 			}
-			want := UserChallenge{ID: c.ID, Title: c.Title, Timezone: c.Timezone, StartsAt: c.StartsAt, EndsAt: c.EndsAt, Factors: factors}
+			want := UserChallenge{ID: c.ID, Title: c.Title, Timezone: c.Timezone, StartsAt: c.StartsAt, EndsAt: c.EndsAt, CumulativeDistance: true}
 			if err != nil || !reflect.DeepEqual(got, want) || !reflect.DeepEqual(gotMembers, members) {
 				t.Fatalf("AllActivitiesScope() = %+v, %+v, %v, want %+v, %+v", got, gotMembers, err, want, members)
 			}
