@@ -30,6 +30,7 @@ type repository interface {
 	InsertScores(ctx context.Context, scores []StoredScore) error
 	WODTargets(ctx context.Context, ids []string) ([]WOD, error)
 	PeekWODTargets(ctx context.Context, ids []string) ([]WOD, error)
+	CarriedElsewhere(ctx context.Context, userID, activityID string, wodIDs []string) (bool, error)
 	DeleteReplacedResults(ctx context.Context, activityID string, wodIDs []string) error
 	InsertResults(ctx context.Context, results []StoredResult) error
 }
@@ -364,7 +365,10 @@ func (s *Service) RecordScores(ctx context.Context, activityID, userID string, s
 // results.<i>.wod_id, the second; judge gets the WODs, one per result in its
 // order, nil for one not found, read unlocked then FOR SHARE (WODTargets);
 // each result is checked against its WOD (ValidateResult: validation_failed
-// on results.<i>.<field>, on results.<i>.wod_id for a WOD without a format).
+// on results.<i>.<field>, on results.<i>.wod_id for a WOD without a format);
+// a WOD userID carries on another activity, by a result or by scores of its
+// parts, gives 422 wod_already_entered (Q3), checked under the lock of the
+// WOD and that of the activities of userID, which activity.Repository holds.
 // It checks no actor: only activity.Service calls it, as it calls
 // RecordScores.
 func (s *Service) RecordResults(ctx context.Context, activityID, userID string, results []ResultEntry, judge func(targets []*WOD) error) error {
@@ -403,10 +407,21 @@ func (s *Service) RecordResults(ctx context.Context, activityID, userID string, 
 		}
 		rows[index] = StoredResult{ActivityID: activityID, UserID: userID, WODID: entry.WODID, Rx: entry.Rx, ResultDraft: entry.ResultDraft}
 	}
+	elsewhere, err := s.repo.CarriedElsewhere(ctx, userID, activityID, ids)
+	if err != nil {
+		return fmt.Errorf("record results: %w", err)
+	}
+	if elsewhere {
+		return apperr.New(apperr.CodeWODAlreadyEntered, nil)
+	}
 	if err := s.repo.DeleteReplacedResults(ctx, activityID, ids); err != nil {
 		return fmt.Errorf("record results: %w", err)
 	}
-	if err := s.repo.InsertResults(ctx, rows); err != nil {
+	err = s.repo.InsertResults(ctx, rows)
+	if errors.Is(err, errResultEntered) {
+		return apperr.New(apperr.CodeWODAlreadyEntered, err)
+	}
+	if err != nil {
 		return fmt.Errorf("record results: %w", err)
 	}
 	return nil

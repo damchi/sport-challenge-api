@@ -94,8 +94,8 @@ const (
 	// CodeScoreAlreadyEntered refuses a score for a part of a WOD its
 	// participant already scored.
 	CodeScoreAlreadyEntered Code = "score_already_entered"
-	// CodeWODAlreadyEntered refuses a score for a part of a WOD its
-	// participant already entered on another activity (Q3).
+	// CodeWODAlreadyEntered refuses a score for a part of a WOD, or a result
+	// of a WOD, its participant already entered on another activity (Q3).
 	CodeWODAlreadyEntered Code = "wod_already_entered"
 	// CodeWODDayAlreadyEntered refuses a second WOD of a challenge in a day (Q3).
 	CodeWODDayAlreadyEntered Code = "wod_day_already_entered"

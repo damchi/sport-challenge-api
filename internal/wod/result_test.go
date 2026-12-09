@@ -1,6 +1,13 @@
 package wod
 
-import "testing"
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/damchi/sport-challenge-api/internal/platform/apperr"
+	"github.com/damchi/sport-challenge-api/internal/platform/clock"
+)
 
 func TestValidateResult(t *testing.T) {
 	amrap := WOD{Format: ptr(FormatAMRAP), DurationSeconds: ptr(1200)}
@@ -101,5 +108,41 @@ func TestValidateResult(t *testing.T) {
 				t.Errorf("ValidateResult() = %v; want %q", err, tt.want)
 			}
 		})
+	}
+}
+
+// racingResults is the storage of a WOD userID entered on another activity
+// while their result was being recorded: not seen before, refused at the
+// insertion.
+type racingResults struct {
+	repository
+	wod WOD
+}
+
+func (r racingResults) PeekWODTargets(context.Context, []string) ([]WOD, error) {
+	return []WOD{r.wod}, nil
+}
+
+func (r racingResults) WODTargets(context.Context, []string) ([]WOD, error) {
+	return []WOD{r.wod}, nil
+}
+
+func (racingResults) CarriedElsewhere(context.Context, string, string, []string) (bool, error) {
+	return false, nil
+}
+
+func (racingResults) DeleteReplacedResults(context.Context, string, []string) error { return nil }
+
+func (racingResults) InsertResults(context.Context, []StoredResult) error { return errResultEntered }
+
+// A WOD entered at the same time on another activity answers
+// wod_already_entered too (Q3).
+func TestRecordResultsRace(t *testing.T) {
+	stored := WOD{ID: "wod", Format: ptr(FormatForTime)}
+	svc := NewService(nil, racingResults{wod: stored}, clock.NewFake(time.Time{}))
+	entry := []ResultEntry{{WODID: stored.ID, ResultDraft: ResultDraft{TimeSeconds: ptr(300)}}}
+	err := svc.RecordResults(t.Context(), "activity", "user", entry, func([]*WOD) error { return nil })
+	if code(err) != apperr.CodeWODAlreadyEntered {
+		t.Errorf("RecordResults() = %v, want wod_already_entered", err)
 	}
 }

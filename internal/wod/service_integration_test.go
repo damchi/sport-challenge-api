@@ -1696,6 +1696,55 @@ func TestReplaceResults(t *testing.T) {
 	record("250", nil, nil)
 }
 
+// A WOD is entered once per user (Q3): carried by a result on another
+// activity, or by scores of its parts there, it is refused; replaced on the
+// same activity, it is not.
+func TestResultCarriedElsewhere(t *testing.T) {
+	svc, pool, users, ids := setup(t, "crossfit", "crossfit")
+	gdb, err := db.NewGorm(pool, slog.New(slog.NewJSONHandler(io.Discard, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	typed := createDraft(t, svc, users["creator"], ids[0], withoutScoreType("2026-03-04"))
+	scored := create(t, svc, users["creator"], ids[0], "2026-03-05")
+	score(t, pool, users["participant"], scored.Parts[0].ID)
+	first, second := newActivity(t.Context(), t, gdb, users["participant"]), newActivity(t.Context(), t, gdb, users["participant"])
+	record := func(activityID string, timeSeconds int) error {
+		return db.InTx(t.Context(), gdb, func(ctx context.Context) error {
+			entry := []ResultEntry{{WODID: typed.ID, ResultDraft: ResultDraft{TimeSeconds: ptr(timeSeconds)}}}
+			return svc.RecordResults(ctx, activityID, users["participant"], entry, func([]*WOD) error { return nil })
+		})
+	}
+	if err := record(first, 300); err != nil {
+		t.Fatal(err)
+	}
+	if err := record(first, 250); err != nil {
+		t.Errorf("RecordResults() replacing on the same activity = %v, want it accepted", err)
+	}
+	if err := record(second, 200); code(err) != apperr.CodeWODAlreadyEntered {
+		t.Errorf("RecordResults() on another activity = %v, want wod_already_entered", err)
+	}
+	if found, err := NewRepository(gdb).CarriedElsewhere(t.Context(), users["participant"], first, []string{scored.ID}); err != nil || !found {
+		t.Errorf("CarriedElsewhere() of a WOD scored by its parts on another activity = %v, %v, want true", found, err)
+	}
+	// The other way: scores of the parts of a WOD whose result another
+	// activity carries, once that WOD has no type left (until SC-API-533).
+	if _, err := pool.Exec(t.Context(), "WITH untyped AS (UPDATE wods SET format = NULL WHERE id = $1) UPDATE wod_parts SET score_type = 'time' WHERE wod_id = $1", typed.ID); err != nil {
+		t.Fatal(err)
+	}
+	err = db.InTx(t.Context(), gdb, func(ctx context.Context) error {
+		entry := []ScoreEntry{{PartID: typed.Parts[0].ID, ScoreDraft: ScoreDraft{TimeSeconds: ptr(200)}}}
+		return svc.RecordScores(ctx, second, users["participant"], entry, func([]*Target) error { return nil })
+	})
+	if code(err) != apperr.CodeWODAlreadyEntered {
+		t.Errorf("RecordScores() of a WOD whose result another activity carries = %v, want wod_already_entered", err)
+	}
+	var stored string
+	if err := pool.QueryRow(t.Context(), "SELECT string_agg(time_seconds::text, ', ') FROM wod_results").Scan(&stored); err != nil || stored != "250" {
+		t.Errorf("wod_results = %q, %v, want the replaced result only", stored, err)
+	}
+}
+
 // The author is judged before any WOD is locked: a refused entry leaves its
 // WOD free to change while its transaction goes on, an accepted one holds it
 // (Targets); a part changed between the two judgments is judged as it is
