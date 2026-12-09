@@ -475,11 +475,11 @@ func scorerOf(cat Category) (scoring.Scorer, error) {
 	case categoryCumulativeTime:
 		return scoring.Duration{}, nil
 	case categoryCumulativeDistance:
-		return scoring.Distance{Factors: cat.Factors}, nil
+		return scoring.Distance{}, nil
 	case categoryElimination:
 		return scoring.Elimination{Sport: cat.Sport, StepMeters: cat.StepMeters, FirstWeekMinMeters: cat.FirstWeekMinMeters, ChallengeCreatedAt: cat.ChallengeCreatedAt}, nil
 	case categoryPoints:
-		return scoring.Points{Criteria: cat.Criteria, Podium: cat.Podium, Factors: cat.Factors}, nil
+		return scoring.Points{Criteria: cat.Criteria, Podium: cat.Podium}, nil
 	case categoryElevation:
 		return scoring.Elevation{}, nil
 	default:
