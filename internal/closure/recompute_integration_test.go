@@ -175,6 +175,19 @@ func TestRecomputeGivesTheResultOfTheWorker(t *testing.T) {
 			if q := want.Eliminations[0]; q.User != f.quitter || q.Week != 2 {
 				t.Fatalf("eliminations %+v, want the quitter eliminated in week 2 first", want.Eliminations)
 			}
+			// b ran 20 km and rode 30 km: 50 km, the factors still stored
+			// ignored (README §2.4).
+			if tt.last == 4 {
+				frozenOfB := -1
+				for _, entry := range want.Payloads["cumulative_distance"].Entries {
+					if entry.UserID == f.b {
+						frozenOfB = entry.Value
+					}
+				}
+				if frozenOfB != 50000 {
+					t.Fatalf("frozen distance of b = %d m, want 50000", frozenOfB)
+				}
+			}
 			f.tamper()
 			if err := f.recompute(f.locked(tt.last).Add(time.Hour), nil); err != nil {
 				t.Fatal(err)

@@ -195,8 +195,7 @@ const elevationColumn = `,
 // points category only reads the longest session, the count of a
 // participant's sessions, the sum of their elevation gains and the fastest
 // run per week and sport, so these groups rank exactly as raw activities do
-// (the equivalent distance of a session is its distance times the factor of its
-// sport, so the longest of a sport is its longest distance); the
+// (the longest session of a week is the longest of its sports); the
 // rankings are still computed from them, never stored. A scorer that would
 // read anything else of one activity needs the raw activities instead. The
 // weeks are cut in Go (Window.WeekBounds) and given to the database as their

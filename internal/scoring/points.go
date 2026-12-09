@@ -23,10 +23,11 @@ const RunSport = "run"
 // participants, and the top of each of these weekly rankings scores the
 // points of the scale.
 //
-// Criteria, Podium and Factors are the frozen settings of the category: at
-// least one criterion, no duplicate; a podium of 5 or 10; the factors of the
-// equivalent distance, as Distance. The minimum duration of a session is
-// applied by the repository, which counts the Sessions of each group.
+// Criteria and Podium are the frozen settings of the category: at least one
+// criterion, no duplicate; a podium of 5 or 10. The longest distance is the
+// real one, whatever the sport, as Distance. The minimum duration of a
+// session is applied by the repository, which counts the Sessions of each
+// group.
 //
 // The scorer reads groups of sessions (Activity.LongestSeconds,
 // LongestMeters, Sessions, ElevationMeters, the sum of their elevation
@@ -35,7 +36,6 @@ const RunSport = "run"
 type Points struct {
 	Criteria []string
 	Podium   int
-	Factors  map[string]float64
 }
 
 var _ Scorer = Points{}
@@ -92,7 +92,7 @@ type WeekPoints struct {
 
 // CriterionPoints is the line of a participant in the ranking of a
 // criterion for a week: their rank in it (0 without a value, which does
-// not score), their value (seconds, equivalent meters, sessions, meters of
+// not score), their value (seconds, meters, sessions, meters of
 // elevation gain or seconds per km, by criterion) and the points of the
 // scale it gives.
 type CriterionPoints struct {
@@ -201,7 +201,6 @@ func (p Points) weeklyBests(w Window, started int, participants []Participant, a
 	for i, pt := range participants {
 		index[pt.UserID] = i
 	}
-	distance := Distance{Factors: p.Factors}
 	bests := make([]best, started*len(participants))
 	// The groups of a participant come one after the other: look their
 	// position up once.
@@ -217,8 +216,8 @@ func (p Points) weeklyBests(w Window, started int, participants []Participant, a
 		}
 		b := &bests[(n-1)*len(participants)+i]
 		b.longestSeconds = max(b.longestSeconds, a.LongestSeconds)
-		if m := distance.Weighted(a.SportCode, a.LongestMeters); m != nil {
-			b.longestMeters = max(b.longestMeters, *m)
+		if a.LongestMeters != nil {
+			b.longestMeters = max(b.longestMeters, *a.LongestMeters)
 		}
 		b.sessions += a.Sessions
 		if a.ElevationMeters != nil {

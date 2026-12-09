@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -60,11 +59,9 @@ type Profiles interface {
 	Names(ctx context.Context, userIDs []string) (map[string]Name, error)
 }
 
-// Catalogue gives the suggested factor of every sport with a distance, and
-// the distance mode of a sport, false when there is no such sport (module
-// sport).
+// Catalogue gives the distance mode of a sport, false when there is no such
+// sport (module sport).
 type Catalogue interface {
-	SuggestedFactors(ctx context.Context) (map[string]float64, error)
 	DistanceMode(ctx context.Context, code string) (string, bool, error)
 }
 
@@ -113,12 +110,8 @@ func (s *Service) WithWODs(wods WODs) *Service {
 
 // Create creates the challenge described by draft, with actorID as its
 // creator and first participant. The actor needs a complete profile (422
-// profile_incomplete). The distance factors are the catalogue's suggestions
-// brought back to the reference sport (referenceFactors), replaced by those
-// of the draft, then frozen in the categories that use them (the cumulative
-// distance, the points with the longest distance); the elimination is run in
-// the reference sport. The minimum session of the points is stored in
-// seconds.
+// profile_incomplete). The elimination is run in the reference sport; the
+// minimum session of the points is stored in seconds.
 func (s *Service) Create(ctx context.Context, actorID string, draft Draft) (Challenge, error) {
 	complete, err := s.profiles.ProfileComplete(ctx, actorID)
 	if err != nil {
@@ -126,15 +119,6 @@ func (s *Service) Create(ctx context.Context, actorID string, draft Draft) (Chal
 	}
 	if !complete {
 		return Challenge{}, apperr.New(apperr.CodeProfileIncomplete, nil)
-	}
-
-	suggested, err := s.catalogue.SuggestedFactors(ctx)
-	if err != nil {
-		return Challenge{}, fmt.Errorf("read catalogue: %w", err)
-	}
-	distanceSports := make(map[string]bool, len(suggested))
-	for code := range suggested {
-		distanceSports[code] = true
 	}
 
 	reference := draft.reference()
@@ -146,15 +130,9 @@ func (s *Service) Create(ctx context.Context, actorID string, draft Draft) (Chal
 
 	now := s.clock.Now()
 	draft.FirstWeekMinMeters = eliminationFirstWeekMinMeters
-	window, err := Validate(draft, now, distanceSports, referenceMode)
+	window, err := Validate(draft, now, referenceMode)
 	if err != nil {
 		return Challenge{}, err
-	}
-
-	var factors map[string]float64
-	if draft.usesFactors() {
-		factors = referenceFactors(suggested, reference)
-		maps.Copy(factors, draft.DistanceFactors)
 	}
 
 	c, err := s.repo.Create(ctx, Challenge{
@@ -167,7 +145,7 @@ func (s *Service) Create(ctx context.Context, actorID string, draft Draft) (Chal
 		StartsAt:                      window.StartsAt,
 		EndsAt:                        window.EndsAt,
 		CreatedBy:                     actorID,
-		Categories:                    categoriesOf(draft, factors),
+		Categories:                    categoriesOf(draft),
 		EliminationFirstWeekMinMeters: draft.FirstWeekMinMeters,
 	}, now)
 	if errors.Is(err, errAccountDeleted) {
@@ -180,12 +158,11 @@ func (s *Service) Create(ctx context.Context, actorID string, draft Draft) (Chal
 }
 
 // categoriesOf builds the categories of draft, in position order: the
-// cumulative time always, then those chosen. factors go to the categories
-// that use them (the cumulative distance, the points with the longest
-// distance); the elimination is run in the reference sport; the minimum
-// session of the points is stored in seconds. A CrossFit challenge has the
-// attendance and the WOD only, without settings (README §2.1).
-func categoriesOf(draft Draft, factors map[string]float64) []Category {
+// cumulative time always, then those chosen. The elimination is run in the
+// reference sport; the minimum session of the points is stored in seconds.
+// A CrossFit challenge has the attendance and the WOD only, without settings
+// (README §2.1).
+func categoriesOf(draft Draft) []Category {
 	if draft.reference() == crossFitSport {
 		return []Category{
 			{Type: CategoryAttendance, Position: positionAttendance, Params: Params{}},
@@ -194,16 +171,13 @@ func categoriesOf(draft Draft, factors map[string]float64) []Category {
 	}
 	categories := []Category{{Type: CategoryCumulativeTime, Position: positionTime, Params: Params{}}}
 	if draft.Distance {
-		categories = append(categories, Category{Type: CategoryCumulativeDistance, Position: positionDistance, Params: Params{Factors: factors}})
+		categories = append(categories, Category{Type: CategoryCumulativeDistance, Position: positionDistance, Params: Params{}})
 	}
 	if e := draft.Elimination; e != nil {
 		categories = append(categories, Category{Type: CategoryElimination, Position: positionElimination, Params: Params{Sport: draft.reference(), StepMeters: e.StepMeters}})
 	}
 	if p := draft.Points; p != nil {
 		params := Params{Criteria: p.Criteria, Podium: p.Podium, MinSessionSeconds: p.minSessionMinutes() * 60}
-		if p.longestDistance() {
-			params.Factors = factors
-		}
 		categories = append(categories, Category{Type: CategoryPoints, Position: positionPoints, Params: params})
 	}
 	if draft.Elevation {
@@ -627,10 +601,10 @@ func (s *Service) LockWithMembership(ctx context.Context, actorID, id string) (C
 	return found, membership, nil
 }
 
-// ActivitiesScope returns challenge id with the membership of userID in it
-// and its distance factors, for actor to list the activities of userID
-// there, once the rule (ActivitiesRefusal) allows it. A missing or deleted
-// challenge answers 404 challenge_not_found.
+// ActivitiesScope returns challenge id with the membership of userID in it,
+// for actor to list the activities of userID there, once the rule
+// (ActivitiesRefusal) allows it. A missing or deleted challenge answers 404
+// challenge_not_found.
 func (s *Service) ActivitiesScope(ctx context.Context, actor auth.Actor, id, userID string) (UserChallenge, error) {
 	now := s.clock.Now()
 	c, m, err := s.repo.Get(ctx, id, actor.ID, now)
@@ -652,12 +626,11 @@ func (s *Service) ActivitiesScope(ctx context.Context, actor auth.Actor, id, use
 	return out, nil
 }
 
-// AllActivitiesScope returns challenge id with its distance factors, no
-// membership set, and the membership of each of its participants, abandoned
-// ones included and deleted accounts left out, by user id, for actor to
-// list the activities of all the participants there, once the rule
-// (AllActivitiesRefusal) allows it. A missing or deleted challenge answers
-// 404 challenge_not_found.
+// AllActivitiesScope returns challenge id, no membership set, and the
+// membership of each of its participants, abandoned ones included and
+// deleted accounts left out, by user id, for actor to list the activities of
+// all the participants there, once the rule (AllActivitiesRefusal) allows
+// it. A missing or deleted challenge answers 404 challenge_not_found.
 func (s *Service) AllActivitiesScope(ctx context.Context, actor auth.Actor, id string) (UserChallenge, map[string]Membership, error) {
 	c, m, err := s.repo.Get(ctx, id, actor.ID, s.clock.Now())
 	if err != nil {
@@ -677,8 +650,8 @@ func (s *Service) AllActivitiesScope(ctx context.Context, actor auth.Actor, id s
 	return out, members, nil
 }
 
-// userChallenge returns c as a UserChallenge with the factors of its
-// cumulative distance category, if any, and no membership set.
+// userChallenge returns c as a UserChallenge, with whether it has the
+// cumulative distance category, and no membership set.
 func (s *Service) userChallenge(ctx context.Context, c Challenge) (UserChallenge, error) {
 	cats, err := s.repo.Categories(ctx, c.ID)
 	if err != nil {
@@ -687,7 +660,7 @@ func (s *Service) userChallenge(ctx context.Context, c Challenge) (UserChallenge
 	out := UserChallenge{ID: c.ID, Title: c.Title, Timezone: c.Timezone, ReferenceSport: c.ReferenceSport, StartsAt: c.StartsAt, EndsAt: c.EndsAt}
 	for _, cat := range cats {
 		if cat.Type == CategoryCumulativeDistance {
-			out.Factors = cat.Params.Factors
+			out.CumulativeDistance = true
 			break
 		}
 	}

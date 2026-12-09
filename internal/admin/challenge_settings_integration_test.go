@@ -243,6 +243,15 @@ func TestChallengeCorrectionsUpdateSettingsFromTheDatabase(t *testing.T) {
 		if !reflect.DeepEqual(got.Expiries, before.Expiries) {
 			t.Fatalf("expiries %v, want them as they were: week 1 did not move", got.Expiries)
 		}
+		// The factors frozen before SC-API-529 are gone from the params
+		// written again.
+		var withFactors int
+		if err := pool.QueryRow(t.Context(), `SELECT count(*) FROM categories WHERE challenge_id = $1 AND params ? 'factors'`, id).Scan(&withFactors); err != nil {
+			t.Fatal(err)
+		}
+		if withFactors != 0 {
+			t.Fatalf("%d categories with factors, want none", withFactors)
+		}
 		actions, err := r.ListActions(t.Context(), ActionQuery{Limit: 10})
 		if err != nil {
 			t.Fatal(err)

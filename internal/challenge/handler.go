@@ -49,9 +49,6 @@ func (h *Handler) CreateChallenge(ctx context.Context, req api.CreateChallengeRe
 	if b.MembersCanInvite != nil {
 		draft.MembersCanInvite = *b.MembersCanInvite
 	}
-	if b.DistanceFactors != nil {
-		draft.DistanceFactors = *b.DistanceFactors
-	}
 
 	c, err := h.service.Create(ctx, actorID, draft)
 	if err != nil {
@@ -102,10 +99,6 @@ func toAPI(c Challenge) (api.Challenge, error) {
 	}
 	for _, cat := range c.Categories {
 		var params api.CategoryParams
-		if cat.Params.Factors != nil {
-			factors := cat.Params.Factors
-			params.Factors = &factors
-		}
 		if cat.Params.Sport != "" {
 			sport := cat.Params.Sport
 			params.Sport = &sport
@@ -309,8 +302,7 @@ func (h *Handler) UpdateChallenge(ctx context.Context, req api.UpdateChallengeRe
 	// The fields frozen at creation, by their contract name.
 	var frozen []string
 	for name, value := range map[string]any{
-		"categories": b.Categories, "distance_factors": b.DistanceFactors,
-		"elimination_step_meters": b.EliminationStepMeters, "ends_at": b.EndsAt,
+		"categories": b.Categories, "elimination_step_meters": b.EliminationStepMeters, "ends_at": b.EndsAt,
 		"members_can_invite": b.MembersCanInvite, "reference_sport": b.ReferenceSport, "start_date": b.StartDate,
 		"starts_at": b.StartsAt, "timezone": b.Timezone,
 		"visibility": b.Visibility, "weeks": b.Weeks,

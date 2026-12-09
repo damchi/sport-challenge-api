@@ -15,7 +15,7 @@ import (
 )
 
 // TestListReturnsTheReferenceData reads the catalogue seeded by the
-// migrations (README §2.4, decision D9).
+// migrations (README §5.4).
 func TestListReturnsTheReferenceData(t *testing.T) {
 	gdb, err := db.NewGorm(testdb.New(t), slog.New(slog.NewJSONHandler(io.Discard, nil)))
 	if err != nil {
@@ -29,33 +29,28 @@ func TestListReturnsTheReferenceData(t *testing.T) {
 
 	type row struct {
 		mode      string
-		factor    float64 // 0 when null
-		elevation bool    // SC-API-149
+		elevation bool // SC-API-149
 	}
 	want := map[string]row{
-		"climbing": {"none", 0, false}, "hike": {"required", 1, true}, "other": {"optional", 1, true},
-		"ride": {"required", 0.3, true}, "roller": {"required", 0.5, true}, "rowing": {"required", 0.5, false},
-		"run": {"required", 1, true}, "strength": {"none", 0, false}, "swim": {"required", 1, false},
-		"walk": {"required", 1, true}, "xc_ski": {"required", 0.5, true}, "yoga": {"none", 0, false},
+		"climbing": {"none", false}, "hike": {"required", true}, "other": {"optional", true},
+		"ride": {"required", true}, "roller": {"required", true}, "rowing": {"required", false},
+		"run": {"required", true}, "strength": {"none", false}, "swim": {"required", false},
+		"walk": {"required", true}, "xc_ski": {"required", true}, "yoga": {"none", false},
 		// SC-API-174; the distance of hyrox is optional since SC-API-446.
-		"crossfit": {"none", 0, false}, "hyrox": {"optional", 1, false}, "paragliding": {"required", 0.3, false},
+		"crossfit": {"none", false}, "hyrox": {"optional", false}, "paragliding": {"required", false},
 	}
 	if len(sports) != len(want) {
 		t.Fatalf("%d sports, want %d", len(sports), len(want))
 	}
 	codes := make([]string, 0, len(sports))
-	for _, s := range sports {
-		codes = append(codes, s.Code)
-		w, ok := want[s.Code]
+	for _, sport := range sports {
+		codes = append(codes, sport.Code)
+		expected, ok := want[sport.Code]
 		if !ok {
-			t.Fatalf("unexpected sport %q", s.Code)
+			t.Fatalf("unexpected sport %q", sport.Code)
 		}
-		var got float64
-		if s.SuggestedFactor != nil {
-			got = *s.SuggestedFactor
-		}
-		if s.DistanceMode != w.mode || got != w.factor || (w.mode == "none") != (s.SuggestedFactor == nil) || s.ElevationAllowed != w.elevation {
-			t.Errorf("%s = %s %v %v, want %s %v %v", s.Code, s.DistanceMode, s.SuggestedFactor, s.ElevationAllowed, w.mode, w.factor, w.elevation)
+		if sport.DistanceMode != expected.mode || sport.ElevationAllowed != expected.elevation {
+			t.Errorf("%s = %s %v, want %s %v", sport.Code, sport.DistanceMode, sport.ElevationAllowed, expected.mode, expected.elevation)
 		}
 	}
 	if !slices.IsSorted(codes) {
@@ -81,9 +76,9 @@ func TestGetSportsServesTheCatalogue(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := map[string]map[string]any{
-		"crossfit":    {"distance_mode": "none", "suggested_factor": nil, "elevation_allowed": false},
-		"hyrox":       {"distance_mode": "optional", "suggested_factor": 1.0, "elevation_allowed": false},
-		"paragliding": {"distance_mode": "required", "suggested_factor": 0.3, "elevation_allowed": false},
+		"crossfit":    {"distance_mode": "none", "elevation_allowed": false},
+		"hyrox":       {"distance_mode": "optional", "elevation_allowed": false},
+		"paragliding": {"distance_mode": "required", "elevation_allowed": false},
 	}
 	for _, s := range body.Sports {
 		code, _ := s["code"].(string)
