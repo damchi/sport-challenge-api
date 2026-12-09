@@ -1743,8 +1743,10 @@ paths:
             results alike (`wod_day_already_entered`). A result of
             `wod_results` follows the same rules, on its WOD: unknown or of
             a challenge where the activity does not count
-            (`wod_part_unavailable`), and a WOD carried by another activity,
-            by a result or by scores of its parts (`wod_already_entered`).
+            (`wod_part_unavailable`), a WOD whose day is not in the week of
+            its challenge `started_at` is in (`wod_other_week`), and a WOD
+            carried by another activity, by a result or by scores of its
+            parts (`wod_already_entered`).
           content:
             application/json:
               schema:
@@ -6543,7 +6545,9 @@ components:
         `time`, `time_seconds`, at most the `time_cap_seconds` of a
         `for_time` (equal to it, the WOD is finished) or the
         `duration_seconds` of an `emom` `cumulative_time`, or `reps` instead,
-        the reps done at the time cap of a `for_time` not finished;
+        the reps done at the time cap of a `for_time` not finished, only when
+        it has a `time_cap_seconds` (otherwise `validation_failed` on
+        `wod_results.<index>.reps`);
         `rounds_reps`, `rounds` and `reps`, the `rounds` of an `emom`
         `death_by` (its minutes done) at most its minutes; `reps`, `reps`.
       properties:
