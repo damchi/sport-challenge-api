@@ -403,6 +403,7 @@ func TestUpdateWod(t *testing.T) {
 		{name: "moved into a locked week", challenges: creator, repo: free, body: strings.Replace(valid, "2026-06-17", "2026-06-10", 1), wantStatus: http.StatusUnprocessableEntity, wantErrorCode: apperr.CodeWeekLocked},
 		{name: "moved to a past day of the week in progress", challenges: creator, repo: free, body: strings.Replace(valid, "2026-06-17", "2026-06-16", 1), wantStatus: http.StatusBadRequest, wantErrorCode: apperr.CodeValidationFailed},
 		{name: "a scored wod moved", challenges: creator, repo: scored, body: strings.Replace(valid, "2026-06-17", "2026-06-18", 1), wantStatus: http.StatusUnprocessableEntity, wantErrorCode: apperr.CodeWODScored},
+		{name: "a scored part made one of a fixed duration", challenges: creator, repo: scored, body: strings.Replace(valid, `"score_type": "reps"`, `"fixed_duration_seconds": 600`, 1), wantStatus: http.StatusUnprocessableEntity, wantErrorCode: apperr.CodeWODPartScored},
 		{name: "a scored part of another type", challenges: creator, repo: scored, body: strings.Replace(valid, `"reps"`, `"calories"`, 1), wantStatus: http.StatusUnprocessableEntity, wantErrorCode: apperr.CodeWODPartScored},
 		{name: "storage error", challenges: creator, repo: fakeRepository{err: errors.New("connection reset")}, body: valid, wantStatus: http.StatusInternalServerError, wantErrorCode: apperr.CodeInternal},
 		{name: "not authenticated", body: valid, wantStatus: http.StatusUnauthorized, wantErrorCode: apperr.CodeUnauthenticated},
