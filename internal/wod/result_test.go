@@ -1,0 +1,102 @@
+package wod
+
+import "testing"
+
+func TestValidateResult(t *testing.T) {
+	amrap := WOD{Format: ptr(FormatAMRAP), DurationSeconds: ptr(1200)}
+	forTime := WOD{Format: ptr(FormatForTime)}
+	capped := WOD{Format: ptr(FormatForTime), TimeCapSeconds: ptr(600)}
+	deathBy := WOD{Format: ptr(FormatEMOM), Variant: ptr(VariantDeathBy), DurationSeconds: ptr(1200)}
+	cumulative := WOD{Format: ptr(FormatEMOM), Variant: ptr(VariantCumulativeTime), DurationSeconds: ptr(600)}
+	maxReps := WOD{Format: ptr(FormatEMOM), Variant: ptr(VariantMaxReps), DurationSeconds: ptr(600)}
+	tabata := WOD{Format: ptr(FormatTabata), Variant: ptr(VariantTotal)}
+	lowest := WOD{Format: ptr(FormatTabata), Variant: ptr(VariantLowestInterval)}
+	tests := []struct {
+		name   string
+		wod    WOD
+		result ResultDraft
+		want   string // "" valid, else the fields of validation_failed
+	}{
+		{"an AMRAP, 5 + 25", amrap, ResultDraft{Rounds: ptr(5), Reps: ptr(25)}, ""},
+		{"an AMRAP, 10 000 + 10 000", amrap, ResultDraft{Rounds: ptr(10000), Reps: ptr(10000)}, ""},
+		{"an AMRAP, 0 + 0", amrap, ResultDraft{Rounds: ptr(0), Reps: ptr(0)}, ""},
+		{"an AMRAP without reps", amrap, ResultDraft{Rounds: ptr(5)}, "reps"},
+		{"an AMRAP without rounds", amrap, ResultDraft{Reps: ptr(25)}, "rounds"},
+		{"an AMRAP with a time", amrap, ResultDraft{Rounds: ptr(5), Reps: ptr(25), TimeSeconds: ptr(600)}, "time_seconds"},
+		{"an AMRAP, too many rounds", amrap, ResultDraft{Rounds: ptr(10001), Reps: ptr(0)}, "rounds"},
+		{"an AMRAP, negative reps", amrap, ResultDraft{Rounds: ptr(5), Reps: ptr(-1)}, "reps"},
+		{"an AMRAP, negative rounds", amrap, ResultDraft{Rounds: ptr(-1), Reps: ptr(0)}, "rounds"},
+		{"an AMRAP, too many reps", amrap, ResultDraft{Rounds: ptr(0), Reps: ptr(10001)}, "reps"},
+		{"an AMRAP, rounds and reps both too many", amrap, ResultDraft{Rounds: ptr(10001), Reps: ptr(10001)}, "reps,rounds"},
+		{"an AMRAP without a result", amrap, ResultDraft{}, "reps,rounds"},
+		{"a For Time of 4 h", forTime, ResultDraft{TimeSeconds: ptr(14400)}, ""},
+		{"a For Time over 4 h", forTime, ResultDraft{TimeSeconds: ptr(14401)}, "time_seconds"},
+		{"a For Time of 1 s", forTime, ResultDraft{TimeSeconds: ptr(1)}, ""},
+		{"a For Time of 0 s", forTime, ResultDraft{TimeSeconds: ptr(0)}, "time_seconds"},
+		{"a For Time without a time", forTime, ResultDraft{}, "time_seconds"},
+		{"reps of a For Time without a cap", forTime, ResultDraft{Reps: ptr(50)}, "reps,time_seconds"},
+		{"a For Time without a cap, negative time", forTime, ResultDraft{TimeSeconds: ptr(-1)}, "time_seconds"},
+		{"rounds of a For Time without a cap", forTime, ResultDraft{TimeSeconds: ptr(500), Rounds: ptr(3)}, "rounds"},
+		{"a For Time at its cap, finished (Q-D)", capped, ResultDraft{TimeSeconds: ptr(600)}, ""},
+		{"a For Time over its cap", capped, ResultDraft{TimeSeconds: ptr(601)}, "time_seconds"},
+		{"reps at the cap, not finished (Q-D)", capped, ResultDraft{Reps: ptr(87)}, ""},
+		{"0 rep at the cap", capped, ResultDraft{Reps: ptr(0)}, ""},
+		{"too many reps at the cap", capped, ResultDraft{Reps: ptr(10001)}, "reps"},
+		{"a time and reps at the cap", capped, ResultDraft{TimeSeconds: ptr(500), Reps: ptr(87)}, "reps,time_seconds"},
+		{"rounds of a For Time", capped, ResultDraft{TimeSeconds: ptr(500), Rounds: ptr(3)}, "rounds"},
+		{"a For Time of 1 s at its cap", capped, ResultDraft{TimeSeconds: ptr(1)}, ""},
+		{"a For Time of 0 s at its cap", capped, ResultDraft{TimeSeconds: ptr(0)}, "time_seconds"},
+		{"a For Time with a cap, without a result", capped, ResultDraft{}, "time_seconds"},
+		{"a For Time with a cap, just under it", capped, ResultDraft{TimeSeconds: ptr(599)}, ""},
+		{"10 000 reps at the cap", capped, ResultDraft{Reps: ptr(10000)}, ""},
+		{"negative reps at the cap", capped, ResultDraft{Reps: ptr(-1)}, "reps"},
+		{"a time over the cap and reps at the cap", capped, ResultDraft{TimeSeconds: ptr(601), Reps: ptr(87)}, "reps,time_seconds"},
+		{"reps and rounds at the cap", capped, ResultDraft{Reps: ptr(87), Rounds: ptr(3)}, "rounds"},
+		{"an EMOM Death by, its 20 minutes", deathBy, ResultDraft{Rounds: ptr(20), Reps: ptr(3)}, ""},
+		{"an EMOM Death by beyond its minutes", deathBy, ResultDraft{Rounds: ptr(21), Reps: ptr(0)}, "rounds"},
+		{"an EMOM Death by, 0 round", deathBy, ResultDraft{Rounds: ptr(0), Reps: ptr(0)}, ""},
+		{"an EMOM Death by, negative rounds", deathBy, ResultDraft{Rounds: ptr(-1), Reps: ptr(0)}, "rounds"},
+		{"an EMOM Death by, 10 000 reps", deathBy, ResultDraft{Rounds: ptr(20), Reps: ptr(10000)}, ""},
+		{"an EMOM Death by, too many reps", deathBy, ResultDraft{Rounds: ptr(20), Reps: ptr(10001)}, "reps"},
+		{"an EMOM Death by, just under its minutes", deathBy, ResultDraft{Rounds: ptr(19), Reps: ptr(0)}, ""},
+		{"an EMOM Death by without reps", deathBy, ResultDraft{Rounds: ptr(5)}, "reps"},
+		{"an EMOM Death by without rounds", deathBy, ResultDraft{Reps: ptr(5)}, "rounds"},
+		{"an EMOM Death by with a time", deathBy, ResultDraft{Rounds: ptr(5), Reps: ptr(5), TimeSeconds: ptr(300)}, "time_seconds"},
+		{"an EMOM Temps cumulé of its duration", cumulative, ResultDraft{TimeSeconds: ptr(600)}, ""},
+		{"an EMOM Temps cumulé beyond its duration", cumulative, ResultDraft{TimeSeconds: ptr(601)}, "time_seconds"},
+		{"reps of an EMOM Temps cumulé", cumulative, ResultDraft{TimeSeconds: ptr(300), Reps: ptr(10)}, "reps"},
+		{"an EMOM Temps cumulé of 1 s", cumulative, ResultDraft{TimeSeconds: ptr(1)}, ""},
+		{"an EMOM Temps cumulé of 0 s", cumulative, ResultDraft{TimeSeconds: ptr(0)}, "time_seconds"},
+		{"an EMOM Temps cumulé just under its duration", cumulative, ResultDraft{TimeSeconds: ptr(599)}, ""},
+		{"an EMOM Temps cumulé without a time", cumulative, ResultDraft{}, "time_seconds"},
+		{"rounds of an EMOM Temps cumulé", cumulative, ResultDraft{TimeSeconds: ptr(300), Rounds: ptr(2)}, "rounds"},
+		{"an EMOM Max reps", maxReps, ResultDraft{Reps: ptr(10000)}, ""},
+		{"an EMOM Max reps, too many", maxReps, ResultDraft{Reps: ptr(10001)}, "reps"},
+		{"an EMOM Max reps, 0 rep", maxReps, ResultDraft{Reps: ptr(0)}, ""},
+		{"an EMOM Max reps, negative reps", maxReps, ResultDraft{Reps: ptr(-1)}, "reps"},
+		{"an EMOM Max reps without reps", maxReps, ResultDraft{}, "reps"},
+		{"an EMOM Max reps with rounds", maxReps, ResultDraft{Reps: ptr(50), Rounds: ptr(2)}, "rounds"},
+		{"an EMOM Max reps with a time", maxReps, ResultDraft{Reps: ptr(50), TimeSeconds: ptr(300)}, "time_seconds"},
+		{"a Tabata Total in reps", tabata, ResultDraft{Reps: ptr(150)}, ""},
+		{"a Tabata without reps", tabata, ResultDraft{}, "reps"},
+		{"a Tabata with rounds and a time", tabata, ResultDraft{Reps: ptr(150), Rounds: ptr(8), TimeSeconds: ptr(240)}, "rounds,time_seconds"},
+		{"a Tabata Total, 10 000 reps", tabata, ResultDraft{Reps: ptr(10000)}, ""},
+		{"a Tabata Total, too many reps", tabata, ResultDraft{Reps: ptr(10001)}, "reps"},
+		{"a Tabata Total, negative reps", tabata, ResultDraft{Reps: ptr(-1)}, "reps"},
+		{"a Tabata Total with a time", tabata, ResultDraft{Reps: ptr(150), TimeSeconds: ptr(240)}, "time_seconds"},
+		{"a Tabata Pire intervalle, 0 rep", lowest, ResultDraft{Reps: ptr(0)}, ""},
+		{"a Tabata Pire intervalle, too many reps", lowest, ResultDraft{Reps: ptr(10001)}, "reps"},
+		{"a Tabata Pire intervalle without reps", lowest, ResultDraft{}, "reps"},
+		{"a Tabata Pire intervalle with rounds", lowest, ResultDraft{Reps: ptr(10), Rounds: ptr(8)}, "rounds"},
+		{"a WOD without a format, scored by its parts", WOD{}, ResultDraft{Reps: ptr(10)}, "wod_id"},
+		{"a WOD without a format and without a result", WOD{}, ResultDraft{}, "wod_id"},
+		{"an EMOM without a variant, an internal error", WOD{Format: ptr(FormatEMOM), DurationSeconds: ptr(600)}, ResultDraft{Reps: ptr(10)}, `wod: no way of counting for format "emom", variant ""`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if err := ValidateResult(tt.wod, tt.result); outcome(err) != tt.want {
+				t.Errorf("ValidateResult() = %v; want %q", err, tt.want)
+			}
+		})
+	}
+}
