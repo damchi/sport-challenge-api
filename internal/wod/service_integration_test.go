@@ -120,6 +120,70 @@ func withoutScoreType(day string) Draft {
 	}}
 }
 
+// A WOD is published with its format, read back by List, changed by its
+// creator, and kept with it in the journal of an admin change (README §2.5).
+func TestPublishWithFormat(t *testing.T) {
+	svc, _, users, ids := setup(t, "crossfit", "crossfit")
+	draft := withoutScoreType("2026-03-10")
+	draft.Format = ptr(FormatTabata) // without a variant: total
+	created, err := svc.Create(t.Context(), users["creator"], ids[0], draft)
+	if err != nil {
+		t.Fatal(err)
+	}
+	read := func() WOD {
+		t.Helper()
+		listed, err := svc.List(t.Context(), auth.Actor{ID: users["creator"]}, ids[0])
+		if err != nil || len(listed) != 1 {
+			t.Fatalf("List() = %+v, %v, want the WOD", listed, err)
+		}
+		return listed[0]
+	}
+	if got := read(); valueOf(got.Format) != FormatTabata || valueOf(got.Variant) != VariantTotal || got.DurationSeconds != nil || got.TimeCapSeconds != nil {
+		t.Errorf("List() = %+v, want a Tabata total", got)
+	}
+	change := keeping(withoutScoreType("2026-03-10"), created)
+	change.Format, change.DurationSeconds = ptr(FormatAMRAP), ptr(1200)
+	if _, err := svc.Update(t.Context(), users["creator"], ids[0], created.ID, change); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(); valueOf(got.Format) != FormatAMRAP || got.Variant != nil || valueOf(got.DurationSeconds) != 1200 {
+		t.Errorf("List() after Update() = %+v, want an AMRAP of 20 min", got)
+	}
+	// The journal keeps the fields changed only: the variant, nil before and
+	// after, is not there.
+	journaled := func(fields map[string]any, key string) any {
+		switch value := fields[key].(type) {
+		case *string:
+			return valueOf(value)
+		case *int:
+			return valueOf(value)
+		}
+		return fields[key]
+	}
+	admin := auth.Actor{ID: users["outsider"], Admin: true}
+	change.Format, change.DurationSeconds, change.TimeCapSeconds = ptr(FormatForTime), nil, ptr(900)
+	former, updated, err := svc.AdminUpdate(t.Context(), admin, ids[0], created.ID, change)
+	_, variantJournaled := updated["variant"]
+	if err != nil || journaled(former, "format") != FormatAMRAP || journaled(updated, "format") != FormatForTime ||
+		journaled(former, "duration_seconds") != 1200 || journaled(updated, "duration_seconds") != 0 || journaled(updated, "time_cap_seconds") != 900 || variantJournaled {
+		t.Errorf("AdminUpdate() journal %+v, %+v, %v, want the format, the duration and the time cap changed", former, updated, err)
+	}
+	if got := read(); valueOf(got.Format) != FormatForTime || got.DurationSeconds != nil || valueOf(got.TimeCapSeconds) != 900 {
+		t.Errorf("List() after AdminUpdate() = %+v, want a For Time capped at 15 min", got)
+	}
+	// An admin adds a typed WOD, kept in the journal of its creation.
+	added := withoutScoreType("2026-03-11")
+	added.Format, added.Variant, added.DurationSeconds = ptr(FormatEMOM), ptr(VariantDeathBy), ptr(720)
+	_, creation, err := svc.AdminCreate(t.Context(), admin, ids[0], added)
+	if err != nil || journaled(creation, "format") != FormatEMOM || journaled(creation, "variant") != VariantDeathBy || journaled(creation, "duration_seconds") != 720 {
+		t.Errorf("AdminCreate() journal %+v, %v, want an EMOM death by of 12 min", creation, err)
+	}
+	listed, err := svc.List(t.Context(), auth.Actor{ID: users["creator"]}, ids[0])
+	if err != nil || len(listed) != 2 || valueOf(listed[1].Variant) != VariantDeathBy || valueOf(listed[1].DurationSeconds) != 720 {
+		t.Errorf("List() after AdminCreate() = %+v, %v, want the EMOM death by", listed, err)
+	}
+}
+
 // Parts without a score type are written as such, read back by List, changed
 // by their creator and kept in the journal of an admin change.
 func TestPartsWithoutScoreType(t *testing.T) {
