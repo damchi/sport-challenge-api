@@ -381,18 +381,21 @@ func (r *Repository) targets(ctx context.Context, ids []string, locked bool) ([]
 }
 
 // EnteredElsewhere reports, in the transaction of ctx, whether userID scored
-// on another activity than activityID a part of one of the WODs of wodIDs
-// (Q3); an activity marked deleted carries none, they are deleted with it. False
-// when one of partIDs is among those parts: InsertScores refuses it then,
-// 409 taking precedence. The caller locked those WODs (Targets) and
-// serializes the writes of the scores of userID, so that two of them never
-// both see none.
+// on another activity than activityID a part of one of the WODs of wodIDs,
+// or entered a result of one of them there (Q3); an activity marked deleted
+// carries none, they are deleted with it. Scores are not counted when one of
+// partIDs is among their parts: InsertScores refuses it then, 409 taking
+// precedence. The caller locked those WODs (Targets) and serializes the
+// writes of the scores and results of userID, so that two of them never both
+// see none.
 func (r *Repository) EnteredElsewhere(ctx context.Context, userID, activityID string, wodIDs, partIDs []string) (bool, error) {
 	var found []bool
-	err := db.Conn(ctx, r.db).Raw(`SELECT COALESCE(NOT bool_or(p.id = ANY(CAST(@parts AS uuid[]))), false)
-		FROM wod_parts p
-		JOIN wod_scores s ON s.wod_part_id = p.id AND s.user_id = @user
-		WHERE p.wod_id = ANY(CAST(@wods AS uuid[])) AND s.activity_id <> @activity`,
+	err := db.Conn(ctx, r.db).Raw(`SELECT COALESCE((SELECT NOT bool_or(p.id = ANY(CAST(@parts AS uuid[])))
+			FROM wod_parts p
+			JOIN wod_scores s ON s.wod_part_id = p.id AND s.user_id = @user
+			WHERE p.wod_id = ANY(CAST(@wods AS uuid[])) AND s.activity_id <> @activity), false)
+		OR EXISTS (SELECT 1 FROM wod_results
+			WHERE wod_id = ANY(CAST(@wods AS uuid[])) AND user_id = @user AND activity_id <> @activity)`,
 		map[string]any{"user": userID, "activity": activityID, "wods": db.UUIDs(wodIDs), "parts": db.UUIDs(partIDs)}).Scan(&found).Error
 	if err != nil {
 		return false, fmt.Errorf("read wods entered: %w", err)

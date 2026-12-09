@@ -1727,6 +1727,18 @@ func TestResultCarriedElsewhere(t *testing.T) {
 	if found, err := NewRepository(gdb).CarriedElsewhere(t.Context(), users["participant"], first, []string{scored.ID}); err != nil || !found {
 		t.Errorf("CarriedElsewhere() of a WOD scored by its parts on another activity = %v, %v, want true", found, err)
 	}
+	// The other way: scores of the parts of a WOD whose result another
+	// activity carries, once that WOD has no type left (until SC-API-533).
+	if _, err := pool.Exec(t.Context(), "WITH untyped AS (UPDATE wods SET format = NULL WHERE id = $1) UPDATE wod_parts SET score_type = 'time' WHERE wod_id = $1", typed.ID); err != nil {
+		t.Fatal(err)
+	}
+	err = db.InTx(t.Context(), gdb, func(ctx context.Context) error {
+		entry := []ScoreEntry{{PartID: typed.Parts[0].ID, ScoreDraft: ScoreDraft{TimeSeconds: ptr(200)}}}
+		return svc.RecordScores(ctx, second, users["participant"], entry, func([]*Target) error { return nil })
+	})
+	if code(err) != apperr.CodeWODAlreadyEntered {
+		t.Errorf("RecordScores() of a WOD whose result another activity carries = %v, want wod_already_entered", err)
+	}
 	var stored string
 	if err := pool.QueryRow(t.Context(), "SELECT string_agg(time_seconds::text, ', ') FROM wod_results").Scan(&stored); err != nil || stored != "250" {
 		t.Errorf("wod_results = %q, %v, want the replaced result only", stored, err)
