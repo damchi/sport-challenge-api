@@ -127,8 +127,10 @@ func validateDraft(draft Draft, w scoring.Window) (Draft, error) {
 			prefix := fmt.Sprintf("parts.%d.", i)
 			fields = append(fields, invalidPart(prefix, p)...)
 			// The parts of a typed WOD only describe its exercises (README
-			// §2.5): no score type, so no cap and no unit either.
-			if draft.Format != nil && p.ScoreType != "" {
+			// §2.5): no score type, so no cap and no unit either. A WOD without
+			// a format is of the model before typed WODs, each of its parts
+			// with a score type (§5.4).
+			if (draft.Format != nil) != (p.ScoreType == "") {
 				fields = append(fields, prefix+"score_type")
 			}
 		}
@@ -139,6 +141,7 @@ func validateDraft(draft Draft, w scoring.Window) (Draft, error) {
 	}
 	if len(fields) > 0 {
 		slices.Sort(fields)
+		fields = slices.Compact(fields) // an unknown score type of a typed WOD's part is named once
 		return Draft{}, apperr.InvalidFields(nil, fields...)
 	}
 	return draft, nil

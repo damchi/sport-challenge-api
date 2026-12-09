@@ -94,16 +94,16 @@ func TestValidate(t *testing.T) {
 		{"a load without unit", during, func(d *Draft) { d.Parts[1].LoadUnit = nil }, "parts.1.load_unit"},
 		{"a load in grams", during, func(d *Draft) { d.Parts[1].LoadUnit = ptr("g") }, "parts.1.load_unit"},
 		{"a unit on a part for time", during, func(d *Draft) { d.Parts[0].LoadUnit = ptr("kg") }, "parts.0.load_unit"},
-		{"a part without a score type", during, func(d *Draft) { d.Parts[0] = described }, ""},
-		{"a cap on a part without a score type", during, func(d *Draft) { d.Parts[0] = described; d.Parts[0].TimeCapSeconds = ptr(480) }, "parts.0.time_cap_seconds"},
-		{"a unit on a part without a score type", during, func(d *Draft) { d.Parts[0] = described; d.Parts[0].LoadUnit = ptr("kg") }, "parts.0.load_unit"},
+		{"a part without a score type, in a WOD without a format", during, func(d *Draft) { d.Parts[0] = described }, "parts.0.score_type"},
+		{"a cap on a part without a score type", during, func(d *Draft) { d.Parts[0] = described; d.Parts[0].TimeCapSeconds = ptr(480) }, "parts.0.score_type,parts.0.time_cap_seconds"},
+		{"a unit on a part without a score type", during, func(d *Draft) { d.Parts[0] = described; d.Parts[0].LoadUnit = ptr("kg") }, "parts.0.load_unit,parts.0.score_type"},
 		{"a cap of 1 s on a part for time", during, func(d *Draft) { d.Parts[0].TimeCapSeconds = ptr(1) }, ""},
 		{"a negative cap on a part for time", during, func(d *Draft) { d.Parts[0].TimeCapSeconds = ptr(-1) }, "parts.0.time_cap_seconds"},
 		{"a cap on a part for load", during, func(d *Draft) { d.Parts[1].TimeCapSeconds = ptr(60) }, "parts.1.time_cap_seconds"},
 		{"a cap and a unit on a part without a score type", during, func(d *Draft) {
 			d.Parts[0] = described
 			d.Parts[0].TimeCapSeconds, d.Parts[0].LoadUnit = ptr(480), ptr("kg")
-		}, "parts.0.load_unit,parts.0.time_cap_seconds"},
+		}, "parts.0.load_unit,parts.0.score_type,parts.0.time_cap_seconds"},
 		{"every invalid field, sorted", lock1, func(d *Draft) { d.Day, d.Description, d.Parts[1].ScoreType = "2026-03-08", ptr(""), "weight" }, "description,parts.1.score_type"},
 	}
 	for _, tt := range tests {
@@ -177,7 +177,9 @@ func TestValidateFormat(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			draft := valid()
-			draft.Parts = []PartDraft{{Description: "Thrusters, pull-ups"}} // a typed WOD only describes its exercises
+			if tt.format != nil {
+				draft.Parts = []PartDraft{{Description: "Thrusters, pull-ups"}} // a typed WOD only describes its exercises
+			}
 			draft.Format, draft.Variant, draft.DurationSeconds, draft.TimeCapSeconds = tt.format, tt.variant, tt.duration, tt.timeCap
 			got, err := Validate(draft, window(t, during))
 			if outcome(err) != tt.want {
@@ -198,6 +200,11 @@ func TestValidateTypedParts(t *testing.T) {
 	_, err := Validate(draft, window(t, window(t, time.Time{}).WeekLocksAt(1).Add(-time.Second)))
 	if got, want := outcome(err), "parts.0.score_type,parts.1.score_type"; got != want {
 		t.Errorf("Validate() of a For Time with scored parts = %q, want %q", got, want)
+	}
+	draft.Parts[0].ScoreType = "weight"
+	_, err = Validate(draft, window(t, window(t, time.Time{}).WeekLocksAt(1).Add(-time.Second)))
+	if got, want := outcome(err), "parts.0.score_type,parts.1.score_type"; got != want {
+		t.Errorf("Validate() of a For Time with an unknown score type = %q, want %q, each field once", got, want)
 	}
 }
 

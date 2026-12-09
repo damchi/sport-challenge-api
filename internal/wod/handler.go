@@ -95,7 +95,10 @@ func (h *Handler) ListWods(ctx context.Context, req api.ListWodsRequestObject) (
 
 // DraftOf converts a request body to a Draft, not validated yet.
 func DraftOf(body api.WODCreate) Draft {
-	draft := Draft{Day: body.Day.String(), Title: body.Title, Description: body.Description}
+	draft := Draft{
+		Day: body.Day.String(), Title: body.Title, Description: body.Description,
+		Format: (*string)(body.Format), Variant: (*string)(body.Variant), DurationSeconds: body.DurationSeconds, TimeCapSeconds: body.TimeCapSeconds,
+	}
 	for _, part := range body.Parts {
 		draft.Parts = append(draft.Parts, PartDraft{
 			Description: part.Description, ScoreType: string(valueOf(part.ScoreType)), TimeCapSeconds: part.TimeCapSeconds, LoadUnit: (*string)(part.LoadUnit),
@@ -107,7 +110,10 @@ func DraftOf(body api.WODCreate) Draft {
 // ChangeDraftOf converts the body of a change to a Draft, not validated yet,
 // each part with the id of the stored part it is, empty for a new one.
 func ChangeDraftOf(body api.WODUpdate) Draft {
-	draft := DraftOf(api.WODCreate{Day: body.Day, Title: body.Title, Description: body.Description})
+	draft := DraftOf(api.WODCreate{
+		Day: body.Day, Title: body.Title, Description: body.Description,
+		Format: body.Format, Variant: body.Variant, DurationSeconds: body.DurationSeconds, TimeCapSeconds: body.TimeCapSeconds,
+	})
 	for _, part := range body.Parts {
 		changed := PartDraft{
 			Description: part.Description, ScoreType: string(valueOf(part.ScoreType)), TimeCapSeconds: part.TimeCapSeconds, LoadUnit: (*string)(part.LoadUnit),
@@ -130,7 +136,13 @@ func toAPI(w WOD) (api.WOD, error) {
 	if err != nil {
 		return api.WOD{}, fmt.Errorf("wod day %q: %w", w.Day, err)
 	}
-	out := api.WOD{Id: id, Day: openapi_types.Date{Time: day}, Title: w.Title, Description: w.Description, Parts: []api.WODPart{}, Editable: w.Editable}
+	out := api.WOD{
+		Id: id, Day: openapi_types.Date{Time: day}, Title: w.Title, Description: w.Description, Parts: []api.WODPart{}, Editable: w.Editable,
+		Format: (*api.WODFormat)(w.Format), Variant: (*api.WODVariant)(w.Variant), DurationSeconds: w.DurationSeconds, TimeCapSeconds: w.TimeCapSeconds,
+	}
+	if scoringKind := api.WODScoring(Scoring(valueOf(w.Format), valueOf(w.Variant))); scoringKind != "" {
+		out.Scoring = &scoringKind
+	}
 	for _, p := range w.Parts {
 		partID, err := uuid.Parse(p.ID)
 		if err != nil {
