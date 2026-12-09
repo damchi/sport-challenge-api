@@ -21,7 +21,7 @@ type repository interface {
 	List(ctx context.Context, challengeID, before string) ([]WOD, error)
 	Sessions(ctx context.Context, challengeID string) ([]challenge.WODSession, error)
 	Delete(ctx context.Context, challengeID, id string, authorize func(ctx context.Context) error, decide func(day string, parts []StoredPart) error) error
-	Update(ctx context.Context, challengeID, id string, countingFrom *time.Time, authorize func(ctx context.Context) error, decide func(day string, format *string, parts []StoredPart) (changed WOD, movedWeek bool, err error)) (WOD, error)
+	Update(ctx context.Context, challengeID, id string, countingFrom *time.Time, authorize func(ctx context.Context) error, decide func(stored StoredWOD, parts []StoredPart) (changed WOD, movedWeek bool, err error)) (WOD, error)
 	Targets(ctx context.Context, ids []string) ([]Target, error)
 	PeekTargets(ctx context.Context, ids []string) ([]Target, error)
 	EnteredElsewhere(ctx context.Context, userID, activityID string, wodIDs, partIDs []string) (bool, error)
@@ -141,7 +141,7 @@ func (s *Service) Delete(ctx context.Context, actorID, challengeID, wodID string
 // (Validate: 400 validation_failed, 422 week_locked for a day of a locked
 // week), FormatRemovalRefusal (400 validation_failed on format), ChangeRefusal
 // (400 validation_failed for an unknown or repeated part id, 422 week_locked,
-// then wod_scored and wod_part_scored once a score counts, then 400
+// then wod_scored and wod_part_scored once a result or a score counts, then 400
 // validation_failed for a new past day) under the same locks as Delete, and
 // one WOD per day (409 wod_day_taken). Moved to another week,
 // the WOD loses the scores that no longer count (README §2.5). The
@@ -157,19 +157,19 @@ func (s *Service) Update(ctx context.Context, actorID, challengeID, wodID string
 	wod, err := s.repo.Update(ctx, found.ID, wodID, nil, func(ctx context.Context) (err error) {
 		_, window, err = s.writable(ctx, s.challenges.LockWithMembership, actorID, challengeID)
 		return err
-	}, func(day string, format *string, parts []StoredPart) (WOD, bool, error) {
+	}, func(stored StoredWOD, parts []StoredPart) (WOD, bool, error) {
 		checked, err := Validate(draft, window)
 		if err != nil {
 			return WOD{}, false, err
 		}
-		if err := FormatRemovalRefusal(format, checked); err != nil {
+		if err := FormatRemovalRefusal(stored.Format, checked); err != nil {
 			return WOD{}, false, err
 		}
-		if err := ChangeRefusal(window, day, parts, checked); err != nil {
+		if err := ChangeRefusal(window, stored, parts, checked); err != nil {
 			return WOD{}, false, err
 		}
 		// its creator is not written
-		return newWOD(found.ID, "", checked), weekOf(window, checked.Day) != weekOf(window, day), nil
+		return newWOD(found.ID, "", checked), weekOf(window, checked.Day) != weekOf(window, stored.Day), nil
 	})
 	switch {
 	case errors.Is(err, errWODNotFound):
