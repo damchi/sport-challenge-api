@@ -74,6 +74,7 @@ func (s *Service) Create(ctx context.Context, actorID, challengeID string, draft
 			return WOD{}, err
 		}
 		built := newWOD(current.ID, actorID, checked)
+		built.Editable = true
 		for index := range built.Parts {
 			// A new part has no score, in a week Validate found not locked.
 			built.Parts[index].Editable = true
@@ -137,8 +138,8 @@ func (s *Service) Delete(ctx context.Context, actorID, challengeID, wodID string
 // as Delete, and one WOD per day (409 wod_day_taken). Moved to another week,
 // the WOD loses the scores that no longer count (README §2.5). The
 // rights are checked again once the week lock is held, and the draft judged
-// then, for the reason Create gives. Its week not locked, a part is Editable
-// unless a score of it counts.
+// then, for the reason Create gives. Its week not locked, the WOD is Editable,
+// and a part unless a score of it counts.
 func (s *Service) Update(ctx context.Context, actorID, challengeID, wodID string, draft Draft) (WOD, error) {
 	found, window, err := s.writable(ctx, s.challenges.WithMembership, actorID, challengeID)
 	if err != nil {
@@ -167,6 +168,7 @@ func (s *Service) Update(ctx context.Context, actorID, challengeID, wodID string
 	case err != nil:
 		return WOD{}, fmt.Errorf("update wod: %w", err)
 	}
+	wod.Editable = true
 	for i := range wod.Parts {
 		wod.Parts[i].Editable = !wod.Parts[i].Counted
 	}
@@ -174,9 +176,10 @@ func (s *Service) Update(ctx context.Context, actorID, challengeID, wodID string
 }
 
 // List returns the WODs of challenge challengeID that actor sees
-// (ReadRefusal: 404), by day, each part telling whether it is Editable at
-// the clock's now: those of the next weeks to its creators and the admins
-// only (visibleBefore); none for a challenge that is not a CrossFit one.
+// (ReadRefusal: 404), by day, each WOD and each of its parts telling whether
+// it is Editable at the clock's now: those of the next weeks to its creators
+// and the admins only (visibleBefore); none for a challenge that is not a
+// CrossFit one.
 func (s *Service) List(ctx context.Context, actor auth.Actor, challengeID string) ([]WOD, error) {
 	c, m, err := s.challenges.WithMembership(ctx, actor.ID, challengeID)
 	if err != nil {
@@ -205,6 +208,7 @@ func (s *Service) List(ctx context.Context, actor auth.Actor, challengeID string
 	}
 	for i := range wods {
 		locked := weekLocked(w, wods[i].Day)
+		wods[i].Editable = !locked
 		for j := range wods[i].Parts {
 			wods[i].Parts[j].Editable = !locked && !wods[i].Parts[j].Counted
 		}

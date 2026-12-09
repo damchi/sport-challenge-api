@@ -13,6 +13,9 @@ type WOD struct {
 	CreatedBy   string
 	// Parts are rows of the wod_parts table, written with the WOD.
 	Parts []Part `gorm:"-"`
+	// Editable tells whether its creators may still change it (ChangeRefusal:
+	// its week not locked), set by the service.
+	Editable bool `gorm:"-"`
 }
 
 // Part is a row of the wod_parts table; Position starts at 1.

@@ -126,7 +126,7 @@ func toAPI(w WOD) (api.WOD, error) {
 	if err != nil {
 		return api.WOD{}, fmt.Errorf("wod day %q: %w", w.Day, err)
 	}
-	out := api.WOD{Id: id, Day: openapi_types.Date{Time: day}, Title: w.Title, Description: w.Description, Parts: []api.WODPart{}}
+	out := api.WOD{Id: id, Day: openapi_types.Date{Time: day}, Title: w.Title, Description: w.Description, Parts: []api.WODPart{}, Editable: w.Editable}
 	for _, p := range w.Parts {
 		partID, err := uuid.Parse(p.ID)
 		if err != nil {
