@@ -28,6 +28,10 @@ type repository interface {
 	DeleteReplacedScores(ctx context.Context, activityID string, partIDs []string) error
 	DeleteScores(ctx context.Context, activityID string) error
 	InsertScores(ctx context.Context, scores []StoredScore) error
+	WODTargets(ctx context.Context, ids []string) ([]WOD, error)
+	PeekWODTargets(ctx context.Context, ids []string) ([]WOD, error)
+	DeleteReplacedResults(ctx context.Context, activityID string, wodIDs []string) error
+	InsertResults(ctx context.Context, results []StoredResult) error
 }
 
 // Challenges reads a challenge and the membership of a user in it (module
@@ -309,14 +313,14 @@ func (s *Service) RecordScores(ctx context.Context, activityID, userID string, s
 	if err != nil {
 		return fmt.Errorf("record scores: %w", err)
 	}
-	if err := judge(targetsOf(peeked, ids)); err != nil {
+	if err := judge(targetsOf(peeked, ids, partID)); err != nil {
 		return err
 	}
 	found, err := s.repo.Targets(ctx, ids)
 	if err != nil {
 		return fmt.Errorf("record scores: %w", err)
 	}
-	targets := targetsOf(found, ids)
+	targets := targetsOf(found, ids, partID)
 	if err := judge(targets); err != nil {
 		return err
 	}
@@ -328,7 +332,7 @@ func (s *Service) RecordScores(ctx context.Context, activityID, userID string, s
 		}
 		score, err := ValidateScore(targets[i].Part, e.ScoreDraft)
 		if err != nil {
-			return scoreFields(err, i)
+			return entryFields(err, fmt.Sprintf("scores.%d.", i))
 		}
 		rows[i] = StoredScore{ActivityID: activityID, UserID: userID, WODPartID: e.PartID, ScoreType: string(targets[i].ScoreType), Score: score}
 		wodIDs[i] = targets[i].WODID
@@ -353,17 +357,76 @@ func (s *Service) RecordScores(ctx context.Context, activityID, userID string, s
 	return nil
 }
 
-// targetsOf gives the part of found each of ids targets, in their order, nil
-// for one not found.
-func targetsOf(found []Target, ids []string) []*Target {
-	targets := make([]*Target, len(ids))
+// RecordResults replaces the results of activity activityID of userID with
+// results, possibly none, in the transaction of ctx, as RecordScores does
+// for scores (README §2.5): those left out are removed, except those of a
+// deleted challenge; a WOD targeted twice gives 400 validation_failed on
+// results.<i>.wod_id, the second; judge gets the WODs, one per result in its
+// order, nil for one not found, read unlocked then FOR SHARE (WODTargets);
+// each result is checked against its WOD (ValidateResult: validation_failed
+// on results.<i>.<field>, on results.<i>.wod_id for a WOD without a format).
+// It checks no actor: only activity.Service calls it, as it calls
+// RecordScores.
+func (s *Service) RecordResults(ctx context.Context, activityID, userID string, results []ResultEntry, judge func(targets []*WOD) error) error {
+	if len(results) == 0 {
+		return s.repo.DeleteReplacedResults(ctx, activityID, nil)
+	}
+	ids := make([]string, len(results))
+	for index, entry := range results {
+		if slices.Contains(ids[:index], entry.WODID) {
+			return apperr.InvalidFields(nil, fmt.Sprintf("results.%d.wod_id", index))
+		}
+		ids[index] = entry.WODID
+	}
+	peeked, err := s.repo.PeekWODTargets(ctx, ids)
+	if err != nil {
+		return fmt.Errorf("record results: %w", err)
+	}
+	if err := judge(targetsOf(peeked, ids, wodID)); err != nil {
+		return err
+	}
+	found, err := s.repo.WODTargets(ctx, ids)
+	if err != nil {
+		return fmt.Errorf("record results: %w", err)
+	}
+	targets := targetsOf(found, ids, wodID)
+	if err := judge(targets); err != nil {
+		return err
+	}
+	rows := make([]StoredResult, len(results))
+	for index, entry := range results {
+		if targets[index] == nil {
+			return fmt.Errorf("record results: wod of result %d not found, yet not refused", index)
+		}
+		if err := ValidateResult(*targets[index], entry.ResultDraft); err != nil {
+			return entryFields(err, fmt.Sprintf("results.%d.", index))
+		}
+		rows[index] = StoredResult{ActivityID: activityID, UserID: userID, WODID: entry.WODID, Rx: entry.Rx, ResultDraft: entry.ResultDraft}
+	}
+	if err := s.repo.DeleteReplacedResults(ctx, activityID, ids); err != nil {
+		return fmt.Errorf("record results: %w", err)
+	}
+	if err := s.repo.InsertResults(ctx, rows); err != nil {
+		return fmt.Errorf("record results: %w", err)
+	}
+	return nil
+}
+
+// targetsOf gives the target of found, a part or a WOD of id idOf, each of
+// ids targets, in their order, nil for one not found.
+func targetsOf[T any](found []T, ids []string, idOf func(T) string) []*T {
+	targets := make([]*T, len(ids))
 	for index, id := range ids {
-		if at := slices.IndexFunc(found, func(target Target) bool { return target.ID == id }); at >= 0 {
+		if at := slices.IndexFunc(found, func(target T) bool { return idOf(target) == id }); at >= 0 {
 			targets[index] = &found[at]
 		}
 	}
 	return targets
 }
+
+// partID and wodID are the ids of a target, for targetsOf.
+func partID(target Target) string { return target.ID }
+func wodID(target WOD) string     { return target.ID }
 
 // DeleteScores deletes every score and every result of activity activityID,
 // which is being deleted, in the transaction of ctx: those of a deleted
@@ -377,16 +440,17 @@ func (s *Service) DeleteScores(ctx context.Context, activityID string) error {
 	return nil
 }
 
-// scoreFields names the fields of validation_failed err, as ValidateScore
-// names them, scores.<i>.<field>; any other error is returned as is.
-func scoreFields(err error, i int) error {
+// entryFields names the fields of validation_failed err, as ValidateScore or
+// ValidateResult names them, after prefix: scores.<i>. or results.<i>.; any
+// other error is returned as is.
+func entryFields(err error, prefix string) error {
 	var e *apperr.Error
 	if !errors.As(err, &e) || e.Code != apperr.CodeValidationFailed {
 		return err
 	}
 	fields := strings.Split(e.Params[apperr.FieldsParam], ",")
-	for j, f := range fields {
-		fields[j] = fmt.Sprintf("scores.%d.%s", i, f)
+	for index, field := range fields {
+		fields[index] = prefix + field
 	}
 	return apperr.InvalidFields(err, fields...)
 }

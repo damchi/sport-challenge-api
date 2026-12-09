@@ -65,6 +65,14 @@ type StoredScore struct {
 	Score      `gorm:"embedded"`
 }
 
+// ResultEntry is a result a participant enters for WOD WODID; Rx unchecked
+// is Scaled (Q5, Q-E).
+type ResultEntry struct {
+	WODID string
+	Rx    bool
+	ResultDraft
+}
+
 // StoredResult is a row of the wod_results table: a valid result of a WOD,
 // carried by an activity of its user.
 type StoredResult struct {

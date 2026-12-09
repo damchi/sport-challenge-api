@@ -1597,6 +1597,105 @@ func TestRecordScores(t *testing.T) {
 	}
 }
 
+// The results of an activity: written once judged and valid, a WOD with a
+// type only; nothing written otherwise.
+func TestRecordResults(t *testing.T) {
+	svc, pool, users, ids := setup(t, "crossfit", "crossfit")
+	gdb, err := db.NewGorm(pool, slog.New(slog.NewJSONHandler(io.Discard, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	typed, untyped := createDraft(t, svc, users["creator"], ids[0], withoutScoreType("2026-03-04")), create(t, svc, users["creator"], ids[0], "2026-03-05")
+	timed := ResultEntry{WODID: typed.ID, Rx: true, ResultDraft: ResultDraft{TimeSeconds: ptr(300)}}
+	for _, tt := range []struct {
+		name    string
+		results []ResultEntry
+		refuse  bool
+		want    string // the WODs judged last then the error
+	}{
+		{"valid", []ResultEntry{timed}, false, ids[0] + " 2026-03-04 for_time: <nil>"},
+		{"WOD twice", []ResultEntry{timed, timed}, false, "validation_failed results.1.wod_id"},
+		{"invalid value", []ResultEntry{{WODID: typed.ID, ResultDraft: ResultDraft{Reps: ptr(5)}}}, false, ids[0] + " 2026-03-04 for_time: validation_failed results.0.reps,results.0.time_seconds"},
+		{"a WOD without a type (Q-A)", []ResultEntry{{WODID: untyped.ID, ResultDraft: ResultDraft{Reps: ptr(5)}}}, false, ids[0] + " 2026-03-05 : validation_failed results.0.wod_id"},
+		{"refused", []ResultEntry{timed}, true, ids[0] + " 2026-03-04 for_time: wod_part_unavailable"},
+		{"wod not found", []ResultEntry{{WODID: "00000000-0000-0000-0000-000000000000"}}, true, "none: wod_part_unavailable"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			judged := ""
+			err := db.InTx(t.Context(), gdb, func(ctx context.Context) error {
+				return svc.RecordResults(ctx, newActivity(ctx, t, gdb, users["participant"]), users["participant"], tt.results, func(targets []*WOD) error {
+					judged = "none: "
+					if targets[0] != nil {
+						judged = fmt.Sprintf("%s %s %s: ", targets[0].ChallengeID, targets[0].Day, valueOf(targets[0].Format))
+					}
+					if tt.refuse {
+						return apperr.New(apperr.CodeWODPartUnavailable, nil)
+					}
+					return nil
+				})
+			})
+			got := fmt.Sprint(err)
+			if appErr := (*apperr.Error)(nil); errors.As(err, &appErr) {
+				got = strings.TrimSpace(string(appErr.Code) + " " + appErr.Params[apperr.FieldsParam])
+			}
+			if got = judged + got; got != tt.want {
+				t.Errorf("RecordResults() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+	var rows string
+	if err := pool.QueryRow(t.Context(), "SELECT string_agg(concat_ws(' ', time_seconds, rx), ', ') FROM wod_results").Scan(&rows); err != nil || rows != "300 t" {
+		t.Errorf("wod_results = %q, %v, want the valid one only", rows, err)
+	}
+}
+
+// A change of the results of an activity: its WOD held until its transaction
+// ends once accepted, not when refused; judged again once read locked, its
+// challenge deleted in between; an empty list keeps the result of a deleted
+// challenge.
+func TestReplaceResults(t *testing.T) {
+	svc, pool, users, ids := setup(t, "crossfit", "crossfit")
+	gdb, err := db.NewGorm(pool, slog.New(slog.NewJSONHandler(io.Discard, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	typed := createDraft(t, svc, users["creator"], ids[0], withoutScoreType("2026-03-04"))
+	activityID := newActivity(t.Context(), t, gdb, users["participant"])
+	entry := []ResultEntry{{WODID: typed.ID, ResultDraft: ResultDraft{TimeSeconds: ptr(250)}}}
+	refused := apperr.New(apperr.CodeWODPartUnavailable, nil)
+	record := func(want string, judge func([]*WOD) error, results []ResultEntry) {
+		t.Helper()
+		err := db.InTx(t.Context(), gdb, func(ctx context.Context) error {
+			err := svc.RecordResults(ctx, activityID, users["participant"], results, judge)
+			_, lockErr := pool.Exec(t.Context(), "SELECT 1 FROM wods WHERE id = $1 FOR UPDATE NOWAIT", typed.ID)
+			if (err == nil) == (lockErr == nil) && len(results) > 0 {
+				t.Errorf("RecordResults() = %v, the WOD locked by a change: %v", err, lockErr)
+			}
+			return err
+		})
+		var stored string
+		if scanErr := pool.QueryRow(t.Context(), "SELECT COALESCE(string_agg(time_seconds::text, ', '), '') FROM wod_results").Scan(&stored); scanErr != nil || stored != want {
+			t.Errorf("RecordResults() = %v, stored %q, %v, want %q", err, stored, scanErr, want)
+		}
+	}
+	record("", func([]*WOD) error { return refused }, entry)
+	record("250", func([]*WOD) error { return nil }, entry)
+	var found []bool
+	record("250", func(targets []*WOD) error {
+		if found = append(found, targets[0] != nil); len(found) == 1 {
+			_, err := pool.Exec(t.Context(), "UPDATE challenges SET deleted_at = now() WHERE id = $1", ids[0])
+			return err
+		} else if targets[0] == nil {
+			return refused
+		}
+		return nil
+	}, []ResultEntry{{WODID: typed.ID, ResultDraft: ResultDraft{TimeSeconds: ptr(300)}}})
+	if !slices.Equal(found, []bool{true, false}) {
+		t.Errorf("the WOD found at each judgment: %v, want found then gone", found)
+	}
+	record("250", nil, nil)
+}
+
 // The author is judged before any WOD is locked: a refused entry leaves its
 // WOD free to change while its transaction goes on, an accepted one holds it
 // (Targets); a part changed between the two judgments is judged as it is
