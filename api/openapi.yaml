@@ -4263,7 +4263,7 @@ components:
             $ref: "#/components/schemas/AdminWODPart"
     AdminWODPart:
       type: object
-      required: [description, score_type]
+      required: [description]
       additionalProperties: false
       description: A part as in `WODPartCreate`, and the part of the WOD it is.
       properties:
@@ -4280,6 +4280,15 @@ components:
           description: As in `WODPartCreate`.
         load_unit:
           $ref: "#/components/schemas/LoadUnit"
+        fixed_duration_seconds:
+          type: integer
+          description: As in `WODPartCreate`.
+        reps_counted:
+          type: boolean
+          description: As in `WODPartCreate`.
+        target_reps:
+          type: integer
+          description: As in `WODPartCreate`.
     AdminReason:
       type: string
       minLength: 1
@@ -5064,8 +5073,15 @@ components:
             $ref: "#/components/schemas/AdminWODPart"
     WODPartCreate:
       type: object
-      required: [description, score_type]
+      required: [description]
       additionalProperties: false
+      description: |
+        A part scored by its `score_type`, or, without one, a part for time
+        (its duration enters the time of the WOD) or of a fixed duration, the
+        same for everyone (README §2.5, Q-B, Q-E). A part without a score type
+        takes no score per part. Each field is checked by the service: an
+        invalid one, or one of a part without a score type set with one,
+        answers `validation_failed` on `parts.<index>.<field>`.
       properties:
         description:
           $ref: "#/components/schemas/WODText"
@@ -5073,9 +5089,18 @@ components:
           $ref: "#/components/schemas/ScoreType"
         time_cap_seconds:
           type: integer
-          description: Optional, 1 to 14400, for a part scored for `time` only.
+          description: Optional, 1 to 14400, for a part scored for `time`, or for a part for time without a score type, then with `target_reps`.
         load_unit:
           $ref: "#/components/schemas/LoadUnit"
+        fixed_duration_seconds:
+          type: integer
+          description: Optional, 1 to 14400, for a part without a score type; absent, a part for time.
+        reps_counted:
+          type: boolean
+          description: Whether the reps of a part of a fixed duration are entered; `false` when absent, refused without a fixed duration.
+        target_reps:
+          type: integer
+          description: The reps to do before the cap of a part for time without a score type, 1 to 10000; required with that cap, refused otherwise.
     WODText:
       type: string
       description: Something visible, 2000 characters at most, no hidden character but line breaks and tabs (checked by the service).
@@ -5117,7 +5142,7 @@ components:
             $ref: "#/components/schemas/WOD"
     WODPart:
       type: object
-      required: [id, position, description, score_type, time_cap_seconds, load_unit, editable]
+      required: [id, position, description, score_type, time_cap_seconds, load_unit, fixed_duration_seconds, reps_counted, target_reps, editable]
       additionalProperties: false
       properties:
         id:
@@ -5129,7 +5154,11 @@ components:
         description:
           type: string
         score_type:
-          $ref: "#/components/schemas/ScoreType"
+          type: string
+          nullable: true
+          description: Null for a part for time or of a fixed duration, without a score per part.
+          allOf:
+            - $ref: "#/components/schemas/ScoreType"
         time_cap_seconds:
           type: integer
           nullable: true
@@ -5138,6 +5167,17 @@ components:
           nullable: true
           allOf:
             - $ref: "#/components/schemas/LoadUnit"
+        fixed_duration_seconds:
+          type: integer
+          nullable: true
+          description: The duration of a part of a fixed duration; null for a part for time or with a score type.
+        reps_counted:
+          type: boolean
+          description: Whether the reps of a part of a fixed duration are entered; false otherwise.
+        target_reps:
+          type: integer
+          nullable: true
+          description: The reps to do before the cap of a part for time without a score type; null otherwise.
         editable:
           type: boolean
           description: |
