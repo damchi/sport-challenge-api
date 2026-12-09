@@ -214,8 +214,8 @@ func (r *Repository) Delete(ctx context.Context, challengeID, id string, authori
 
 // Update replaces WOD id of challenge challengeID, its day, title,
 // description and parts, with the WOD w decide gives from those stored, locked
-// as Delete is: decide sees a score written at the same time and the stored
-// format (nil for none), and refuses the change with an error. A part with the
+// as Delete is: decide sees a score or a result written at the same time and
+// the stored WOD, and refuses the change with an error. A part with the
 // id of a stored one is that part, which keeps its scores unless its type
 // changes, but those its new time cap makes invalid; one without is new; those
 // left out are deleted with their scores.
@@ -226,7 +226,7 @@ func (r *Repository) Delete(ctx context.Context, challengeID, id string, authori
 // It returns w with the ids of its parts and whether each is Counted. A WOD of
 // another challenge gives errWODNotFound, a day the challenge already has a
 // WOD on errDayTaken.
-func (r *Repository) Update(ctx context.Context, challengeID, id string, countingFrom *time.Time, authorize func(ctx context.Context) error, decide func(day string, format *string, parts []StoredPart) (changed WOD, movedWeek bool, err error)) (WOD, error) {
+func (r *Repository) Update(ctx context.Context, challengeID, id string, countingFrom *time.Time, authorize func(ctx context.Context) error, decide func(stored StoredWOD, parts []StoredPart) (changed WOD, movedWeek bool, err error)) (WOD, error) {
 	var w WOD
 	err := db.InTx(ctx, r.db, func(ctx context.Context) error {
 		tx := db.Conn(ctx, r.db)
@@ -236,16 +236,21 @@ func (r *Repository) Update(ctx context.Context, challengeID, id string, countin
 		if err := authorize(ctx); err != nil {
 			return err
 		}
-		var locked []struct {
-			Day    string
-			Format *string
-		}
-		err := tx.Raw("SELECT to_char(day, 'YYYY-MM-DD') AS day, format FROM wods WHERE id = ? AND challenge_id = ? FOR UPDATE", id, challengeID).Scan(&locked).Error
+		var locked []StoredWOD
+		err := tx.Raw("SELECT to_char(day, 'YYYY-MM-DD') AS day, format, variant, duration_seconds, time_cap_seconds FROM wods WHERE id = ? AND challenge_id = ? FOR UPDATE", id, challengeID).Scan(&locked).Error
 		if err != nil {
 			return fmt.Errorf("lock wod: %w", err)
 		}
 		if len(locked) == 0 {
 			return errWODNotFound
+		}
+		// Read once the WOD is locked, to see a result written meanwhile
+		// (RecordResults locks it FOR SHARE first, WODTargets): counted as a score is.
+		err = tx.Raw(`SELECT EXISTS (SELECT 1 FROM wod_results r
+			JOIN participants pa ON pa.challenge_id = ? AND pa.user_id = r.user_id AND pa.status = 'active'
+			WHERE r.wod_id = ?)`, challengeID, id).Scan(&locked[0].ResultCounted).Error
+		if err != nil {
+			return fmt.Errorf("read wod results: %w", err)
 		}
 		var stored []StoredPart
 		err = tx.Raw(`SELECT p.id, p.description, p.score_type, p.time_cap_seconds, p.load_unit,
@@ -262,7 +267,7 @@ func (r *Repository) Update(ctx context.Context, challengeID, id string, countin
 			return fmt.Errorf("read wod parts: %w", err)
 		}
 		var movedWeek bool
-		if w, movedWeek, err = decide(locked[0].Day, locked[0].Format, stored); err != nil {
+		if w, movedWeek, err = decide(locked[0], stored); err != nil {
 			return err
 		}
 		w.ID, w.ChallengeID = id, challengeID

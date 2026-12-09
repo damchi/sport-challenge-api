@@ -682,6 +682,47 @@ func TestScoresThatNoLongerCount(t *testing.T) {
 	}
 }
 
+// Once a result counts, its creator no longer changes the format, variant,
+// duration or time cap of the WOD, nor its list of parts; its texts still
+// change, and a result that no longer counts locks nothing (Q-H, README §2.5).
+func TestResultLocksFormat(t *testing.T) {
+	svc, pool, users, ids := setup(t, "crossfit", "crossfit")
+	draft := withoutScoreType("2026-03-04")
+	draft.TimeCapSeconds = ptr(600)
+	wod := createDraft(t, svc, users["creator"], ids[0], draft)
+	if _, err := pool.Exec(t.Context(), `WITH a AS (INSERT INTO activities (user_id, sport_code, started_at, duration_seconds)
+			VALUES ($1, 'crossfit', '2026-03-04 12:00Z', 1800) RETURNING id, user_id)
+		INSERT INTO wod_results (activity_id, user_id, wod_id, time_seconds, rx) SELECT a.id, a.user_id, $2, 300, true FROM a`, users["participant"], wod.ID); err != nil {
+		t.Fatal(err)
+	}
+	change := func(edit func(*Draft)) error {
+		changed := keeping(draft, wod)
+		edit(&changed)
+		_, err := svc.Update(t.Context(), users["creator"], ids[0], wod.ID, changed)
+		return err
+	}
+	for name, edit := range map[string]func(*Draft){
+		"another format": func(changed *Draft) {
+			changed.Format, changed.TimeCapSeconds, changed.DurationSeconds = ptr(FormatAMRAP), nil, ptr(600)
+		},
+		"no time cap":    func(changed *Draft) { changed.TimeCapSeconds = nil },
+		"a part removed": func(changed *Draft) { changed.Parts = changed.Parts[:1] },
+	} {
+		if got := code(change(edit)); got != apperr.CodeWODScored {
+			t.Errorf("a result counting, %s: Update() = %q, want wod_scored", name, got)
+		}
+	}
+	if err := change(func(changed *Draft) { changed.Title, changed.Description = ptr("Fran"), nil }); err != nil {
+		t.Errorf("a result counting, the texts: Update() = %v, want accepted", err)
+	}
+	if _, err := pool.Exec(t.Context(), "UPDATE participants SET status = 'abandoned', abandoned_at = '2026-03-03 13:00Z' WHERE user_id = $1", users["participant"]); err != nil {
+		t.Fatal(err)
+	}
+	if err := change(func(changed *Draft) { changed.TimeCapSeconds = ptr(900) }); err != nil {
+		t.Errorf("a result that no longer counts, another time cap: Update() = %v, want accepted", err)
+	}
+}
+
 // countFixture is the WOD of valid() on Wednesday 2026-03-04, in week 1 of
 // the challenge of setup, changed by its creator.
 type countFixture struct {
@@ -1334,7 +1375,7 @@ func TestWritesHoldWeekLock(t *testing.T) {
 			})
 		},
 		"update": func(ctx context.Context, repo *Repository, stored WOD, check func()) error {
-			_, err := repo.Update(ctx, stored.ChallengeID, stored.ID, nil, func(context.Context) error { return nil }, func(string, *string, []StoredPart) (WOD, bool, error) {
+			_, err := repo.Update(ctx, stored.ChallengeID, stored.ID, nil, func(context.Context) error { return nil }, func(StoredWOD, []StoredPart) (WOD, bool, error) {
 				check()
 				return stored, false, nil
 			})

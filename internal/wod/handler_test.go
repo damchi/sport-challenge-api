@@ -70,7 +70,7 @@ func (f fakeRepository) Delete(ctx context.Context, _, _ string, authorize func(
 
 // Update is as Delete, the first part for reps, and stores the WOD decide
 // gives.
-func (f fakeRepository) Update(ctx context.Context, challengeID, id string, _ *time.Time, authorize func(context.Context) error, decide func(string, *string, []StoredPart) (WOD, bool, error)) (WOD, error) {
+func (f fakeRepository) Update(ctx context.Context, challengeID, id string, _ *time.Time, authorize func(context.Context) error, decide func(StoredWOD, []StoredPart) (WOD, bool, error)) (WOD, error) {
 	if f.err != nil {
 		return WOD{}, f.err
 	}
@@ -79,7 +79,7 @@ func (f fakeRepository) Update(ctx context.Context, challengeID, id string, _ *t
 	}
 	const first = "c81e728d-9d4c-4f63-ae5b-0c0b6b9b6c00" // the part f.scored scores
 	stored := []StoredPart{{PartDraft: PartDraft{ID: first, ScoreType: "reps"}, Scored: f.scored, Counted: f.scored}, {PartDraft: PartDraft{ID: "c81e728d-9d4c-4f63-ae5b-0c0b6b9b6c01"}}}
-	changed, _, err := decide(f.day, nil, stored)
+	changed, _, err := decide(StoredWOD{Day: f.day}, stored)
 	if err != nil {
 		return WOD{}, err
 	}
