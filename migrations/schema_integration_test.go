@@ -135,7 +135,7 @@ func TestConstraints(t *testing.T) {
 		{name: "participation divisions", sql: `INSERT INTO participants VALUES ('` + challengeID + `', '` + userID + `', 'active', '2026-12-02Z', NULL, 'men'); UPDATE participants SET division = 'women'; UPDATE participants SET division = NULL`},
 		{name: "other participation division", sql: `INSERT INTO participants VALUES ('` + challengeID + `', '` + userID + `', 'active', '2026-12-02Z', NULL, 'mixed')`, constraint: "participants_division_check"},
 
-		// sports (000003, without the suggested factor since 000041)
+		// sports (000003, without the suggested factor since 000034)
 		{name: "unknown distance mode", sql: `INSERT INTO sports (code, distance_mode) VALUES ('canoe', 'sometimes')`, constraint: "sports_distance_mode_check"},
 		{name: "uppercase code", sql: `INSERT INTO sports (code, distance_mode) VALUES ('Canoe', 'required')`, constraint: "sports_code_check"},
 		{name: "elevation gain for a sport without distance", sql: `INSERT INTO sports (code, distance_mode, elevation_allowed) VALUES ('dance', 'none', true)`, constraint: "sports_elevation_allowed_by_mode"},
@@ -616,8 +616,8 @@ func run(t *testing.T, pool *pgxpool.Pool, files []string, reverse bool) {
 func TestAddSportsDownKeepsTheSportsInUse(t *testing.T) {
 	pool := testdb.New(t) // every up applied
 	// 000020 runs on the catalogue it was written for: with its suggested
-	// factors, which 000041 dropped.
-	run(t, pool, []string{"000041_drop_distance_factors.down.sql"}, false)
+	// factors, which 000034 dropped.
+	run(t, pool, []string{"000034_drop_distance_factors.down.sql"}, false)
 	if _, err := pool.Exec(t.Context(), fixture+otherChallengeFixture+`
 		UPDATE challenges SET reference_sport = 'paragliding' WHERE id = '`+otherChallengeID+`';
 		INSERT INTO categories (id, challenge_id, type, position, params) VALUES ('`+categoryID+`', '`+challengeID+`', 'cumulative_distance', 2, '{"factors": {"run": 1, "hyrox": 1}}');
@@ -786,15 +786,15 @@ func TestEliminationFirstWeekMinimum(t *testing.T) {
 	}
 }
 
-// TestDropDistanceFactors rolls 000041 back and applies it again: the down
+// TestDropDistanceFactors rolls 000034 back and applies it again: the down
 // gives every sport its suggested factor of the catalogue back (1 for a sport
 // added since, with a distance; none without) and its constraints; the up
 // drops the factors frozen in the categories, their other settings kept, and
 // the column.
 func TestDropDistanceFactors(t *testing.T) {
 	const (
-		up   = "000041_drop_distance_factors.up.sql"
-		down = "000041_drop_distance_factors.down.sql"
+		up   = "000034_drop_distance_factors.up.sql"
+		down = "000034_drop_distance_factors.down.sql"
 	)
 	pool := testdb.New(t) // every up applied
 	if _, err := pool.Exec(t.Context(), `INSERT INTO sports (code, distance_mode) VALUES ('canoe', 'required'), ('dance', 'none')`); err != nil {
