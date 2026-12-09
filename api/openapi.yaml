@@ -1350,15 +1350,15 @@ paths:
         removed, and reordering keeps each score on its part. Creators only,
         even after abandoning. Once a score of a part counts (its author
         ranked in the week of the WOD: an active participant, or one who left
-        at or after that week locked), the day stays, no part is added or
-        removed, and such a part changes its description only (Q9, Q10);
-        scores that no longer count go with a new score type, a time cap they
-        do not fit or a day in another week, and stay with a new unit. Once
-        its week is locked, nothing changes, with or without a score. It moves
-        to today or a later day only, but may keep a past day: a new past day
-        of a week not locked answers `validation_failed` (`params.fields` =
-        `day`), or `wod_scored` once a score counts; one of a locked week, 422
-        `week_locked`.
+        at or after that week locked), it moves within its week only, keeping
+        its scores (a day in another week answers `wod_scored`, Q-H), no part
+        is added or removed, and such a part changes its description only
+        (Q9, Q10); scores that no longer count go with a new score type, a
+        time cap they do not fit or a day in another week, and stay with a new
+        unit. Once its week is locked, nothing changes, with or without a
+        score. It moves to today or a later day only, but may keep a past day:
+        a new past day of a week not locked answers `validation_failed`
+        (`params.fields` = `day`); one of a locked week, 422 `week_locked`.
 
         Refusals, in this order: a body that does not match the schema (400),
         the rights (404 `challenge_not_found`, 403 `forbidden`, 422
@@ -1366,7 +1366,7 @@ paths:
         deletion), the body (400 `validation_failed`, 422 `week_locked` for a
         day of a locked week), then the locks (400 `validation_failed` for an
         unknown or repeated part id, 422 `week_locked`, then, once a score
-        counts, `wod_scored` and `wod_part_scored`, else 400
+        counts, `wod_scored` and `wod_part_scored`, then 400
         `validation_failed` for a new past day) and the day (409
         `wod_day_taken`).
       tags: [wods]
@@ -1415,7 +1415,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
         "422":
-          description: Not a CrossFit challenge (`not_crossfit_challenge`), the week of the WOD or of its new day is locked (`week_locked`), or a score of a part counts and the day changes or a part is added or removed (`wod_scored`), or the score type, time cap or unit of such a part does (`wod_part_scored`).
+          description: Not a CrossFit challenge (`not_crossfit_challenge`), the week of the WOD or of its new day is locked (`week_locked`), or a score of a part counts and the day leaves its week or a part is added or removed (`wod_scored`), or the score type, time cap or unit of such a part does (`wod_part_scored`).
           content:
             application/json:
               schema:
@@ -5122,7 +5122,7 @@ components:
             without a score; false from then on (README §2.5, SC-API-288, Q-H).
 
             It does not cover what a score that counts freezes before that
-            lock: its day, the list of its parts and its deletion (422
+            lock: its week, the list of its parts and its deletion (422
             `wod_scored`), and the score type, time cap and unit of a part
             (that part's `editable`).
     WODList:

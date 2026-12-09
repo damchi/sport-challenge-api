@@ -399,7 +399,7 @@ func TestUpdate(t *testing.T) {
 		{"a day taken", "creator", free.ID, draft(free, "2026-03-05", same), apperr.CodeWODDayTaken},
 		{"moved to yesterday", "creator", free.ID, draft(free, "2026-03-02", same), apperr.CodeValidationFailed},
 		{"a part of a wod of another challenge", "creator", free.ID, draft(free, "2026-03-04", func(changed *Draft) { changed.Parts[1].ID = other.Parts[1].ID }), apperr.CodeValidationFailed},
-		{"a scored wod moved", "creator", scored.ID, draft(scored, "2026-03-06", same), apperr.CodeWODScored},
+		{"a scored wod moved to a past day of its week", "creator", scored.ID, draft(scored, "2026-03-02", same), apperr.CodeValidationFailed},
 		{"a scored wod moved to another week", "creator", scored.ID, draft(scored, "2026-03-11", same), apperr.CodeWODScored},
 		{"a part added to a scored wod", "creator", scored.ID, draft(scored, "2026-03-05", func(changed *Draft) { changed.Parts = append(changed.Parts, valid().Parts[1]) }), apperr.CodeWODScored},
 		{"a part removed from a scored wod", "creator", scored.ID, draft(scored, "2026-03-05", func(changed *Draft) { changed.Parts = changed.Parts[:1] }), apperr.CodeWODScored},
@@ -430,6 +430,16 @@ func TestUpdate(t *testing.T) {
 	}
 	if l, err := svc.List(t.Context(), auth.Actor{ID: users["creator"]}, ids[0]); err != nil || len(l) != 2 || l[1].Day != "2026-03-06" || len(l[1].Parts) != 1 || l[0].Parts[1].ScoreType != "reps" {
 		t.Errorf("List() = %+v, %v, want the changes stored", l, err)
+	}
+	// A scored WOD moves within its week, to a free day, keeping its scores (Q-H).
+	if _, err := svc.Update(t.Context(), users["creator"], ids[0], scored.ID, draft(scored, "2026-03-06", same)); code(err) != apperr.CodeWODDayTaken {
+		t.Errorf("Update(scored, to a day taken) = %v, want wod_day_taken", err)
+	}
+	if got, err := svc.Update(t.Context(), users["creator"], ids[0], scored.ID, draft(scored, "2026-03-07", same)); err != nil || got.Day != "2026-03-07" {
+		t.Errorf("Update(scored, within its week) = %+v, %v, want it moved", got, err)
+	}
+	if err := pool.QueryRow(t.Context(), "SELECT count(*) FROM wod_scores WHERE wod_part_id = $1", scored.Parts[0].ID).Scan(&scores); err != nil || scores != 1 {
+		t.Errorf("%d scores of the WOD moved within its week, %v, want 1", scores, err)
 	}
 	// Its week locked, a WOD no longer changes, even to a week not locked.
 	svc.clock.(*clock.FakeClock).Set(time.Date(2026, 3, 9, 12, 0, 0, 0, time.UTC))
@@ -623,7 +633,7 @@ func TestPartsOfScoresThatNoLongerCount(t *testing.T) {
 			name string
 			edit func(*Draft)
 		}{
-			{"moved", func(draft *Draft) { reps(draft); draft.Day = "2026-03-05" }},
+			{"moved to another week", func(draft *Draft) { reps(draft); draft.Day = "2026-03-11" }},
 			{"a part removed", func(draft *Draft) { draft.Parts = draft.Parts[:1] }},
 			{"a part added", func(draft *Draft) { reps(draft); draft.Parts = append(draft.Parts, valid().Parts[1]) }},
 		} {
@@ -643,8 +653,8 @@ func TestPartsOfScoresThatNoLongerCount(t *testing.T) {
 			t.Errorf("editable %v once left, want the part editable", editable)
 		}
 		f.exec("UPDATE participants SET status = 'active', abandoned_at = NULL WHERE challenge_id = $1 AND user_id = $2", f.challenge, f.users["participant"])
-		if _, err := f.change(func(draft *Draft) { draft.Day = "2026-03-05" }); code(err) != apperr.CodeWODScored {
-			t.Errorf("Update(moved) = %v, want %s", err, apperr.CodeWODScored)
+		if _, err := f.change(func(draft *Draft) { draft.Day = "2026-03-11" }); code(err) != apperr.CodeWODScored {
+			t.Errorf("Update(moved to another week) = %v, want %s", err, apperr.CodeWODScored)
 		}
 		if editable := f.editable(); editable[0] {
 			t.Errorf("editable %v, want the scored part not editable", editable)
