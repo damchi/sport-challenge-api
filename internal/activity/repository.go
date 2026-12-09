@@ -313,17 +313,23 @@ func (r *Repository) JournalScores(ctx context.Context, id string) ([]JournalSco
 }
 
 // CarriedWODs returns, in the transaction of ctx, the WODs the other activities
-// of the author of candidate carry, deleted ones left out, started within two
-// days of it: more than any local day, which WODDayRefusal narrows.
+// of the author of candidate carry, by part scores or by a result, deleted
+// ones left out, started within two days of it: more than any local day,
+// which WODDayRefusal narrows.
 func (r *Repository) CarriedWODs(ctx context.Context, candidate Activity) ([]CarriedWOD, error) {
 	var rows []CarriedWOD
-	err := db.Conn(ctx, r.db).Raw(`SELECT DISTINCT w.challenge_id, to_char(w.day, 'YYYY-MM-DD') AS day, o.started_at
-		FROM activities o
-		JOIN wod_scores s ON s.activity_id = o.id
-		JOIN wod_parts p ON p.id = s.wod_part_id
-		JOIN wods w ON w.id = p.wod_id
-		WHERE o.user_id = ? AND o.id <> ? AND o.deleted_at IS NULL AND o.started_at >= ? AND o.started_at < ?`,
-		candidate.UserID, candidate.ID, candidate.StartedAt.AddDate(0, 0, -2), candidate.StartedAt.AddDate(0, 0, 2)).Scan(&rows).Error
+	// Each branch joins the few activities kept, by the index of its table.
+	err := db.Conn(ctx, r.db).Raw(`WITH others AS (SELECT id, started_at FROM activities
+			WHERE user_id = @user AND id <> @id AND deleted_at IS NULL AND started_at >= @from AND started_at < @to)
+		SELECT w.challenge_id, to_char(w.day, 'YYYY-MM-DD') AS day, o.started_at
+		FROM others o JOIN wod_scores s ON s.activity_id = o.id JOIN wod_parts p ON p.id = s.wod_part_id JOIN wods w ON w.id = p.wod_id
+		UNION
+		SELECT w.challenge_id, to_char(w.day, 'YYYY-MM-DD'), o.started_at
+		FROM others o JOIN wod_results result ON result.activity_id = o.id JOIN wods w ON w.id = result.wod_id`,
+		map[string]any{
+			"user": candidate.UserID, "id": candidate.ID,
+			"from": candidate.StartedAt.AddDate(0, 0, -2), "to": candidate.StartedAt.AddDate(0, 0, 2),
+		}).Scan(&rows).Error
 	if err != nil {
 		return nil, fmt.Errorf("read carried wods: %w", err)
 	}
