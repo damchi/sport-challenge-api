@@ -111,12 +111,12 @@ func TestCreate(t *testing.T) {
 	}
 }
 
-// withoutScoreType is a WOD on day of a part for time capped, its reps to do
-// given, and of a part of a fixed duration, its reps counted (Q-B, Q-E).
+// withoutScoreType is a WOD on day of two parts that only describe its
+// exercises (Q-A).
 func withoutScoreType(day string) Draft {
 	return Draft{Day: day, Description: "Squats, then an AMRAP", Parts: []PartDraft{
-		{Description: "100 back squats", TimeCapSeconds: ptr(480), TargetReps: ptr(100)},
-		{Description: "AMRAP", FixedDurationSeconds: ptr(900), RepsCounted: true},
+		{Description: "100 back squats"},
+		{Description: "AMRAP: pull-ups, DB bench"},
 	}}
 }
 
@@ -131,14 +131,14 @@ func TestPartsWithoutScoreType(t *testing.T) {
 	stored := func() string {
 		t.Helper()
 		var parts string
-		err := pool.QueryRow(t.Context(), `SELECT string_agg(concat_ws(':', position, coalesce(score_type, 'none'), time_cap_seconds,
-			target_reps, fixed_duration_seconds, reps_counted), ',' ORDER BY position) FROM wod_parts WHERE wod_id = $1`, created.ID).Scan(&parts)
+		err := pool.QueryRow(t.Context(), `SELECT string_agg(concat_ws(':', position, coalesce(score_type, 'none'), description), ','
+			ORDER BY position) FROM wod_parts WHERE wod_id = $1`, created.ID).Scan(&parts)
 		if err != nil {
 			t.Fatal(err)
 		}
 		return parts
 	}
-	if got, want := stored(), "1:none:480:100:f,2:none:900:t"; got != want {
+	if got, want := stored(), "1:none:100 back squats,2:none:AMRAP: pull-ups, DB bench"; got != want {
 		t.Errorf("stored %q, want %q", got, want)
 	}
 	listed, err := svc.List(t.Context(), auth.Actor{ID: users["creator"]}, ids[0])
@@ -146,17 +146,17 @@ func TestPartsWithoutScoreType(t *testing.T) {
 		t.Fatalf("List() = %+v, %v, want the parts %+v", listed, err, created.Parts)
 	}
 	change := keeping(withoutScoreType("2026-03-10"), created)
-	change.Parts[1].FixedDurationSeconds, change.Parts[1].RepsCounted = ptr(600), false
+	change.Parts[1].Description = "AMRAP 15 min"
 	if _, err := svc.Update(t.Context(), users["creator"], ids[0], created.ID, change); err != nil {
 		t.Fatal(err)
 	}
-	if got, want := stored(), "1:none:480:100:f,2:none:600:f"; got != want {
+	if got, want := stored(), "1:none:100 back squats,2:none:AMRAP 15 min"; got != want {
 		t.Errorf("stored after Update() %q, want %q", got, want)
 	}
-	change.Parts[0].TargetReps = ptr(80)
+	change.Parts[0].Description = "80 back squats"
 	_, updated, err := svc.AdminUpdate(t.Context(), auth.Actor{ID: users["outsider"], Admin: true}, ids[0], created.ID, change)
 	parts, _ := updated["parts"].([]map[string]any)
-	if err != nil || len(parts) != 2 || parts[0]["score_type"] != nil || *parts[0]["target_reps"].(*int) != 80 || *parts[1]["fixed_duration_seconds"].(*int) != 600 {
+	if err != nil || len(parts) != 2 || parts[0]["score_type"] != nil || parts[0]["description"] != "80 back squats" {
 		t.Errorf("AdminUpdate() journal %+v, %v", updated, err)
 	}
 }
@@ -1112,7 +1112,7 @@ func TestAdminUpdateParts(t *testing.T) {
 	}{
 		{"B removed, A and C swapped, D added", []PartDraft{timed(third, "C"), timed(first, "A"), timed("", "D")}, "C1 A1 D0 3"},
 		{"the type of A changed, D removed", []PartDraft{timed(third, "C"), retyped}, "C1 A0 3"},
-		{"C of a fixed duration, without a score type", []PartDraft{{ID: third, Description: "C", FixedDurationSeconds: ptr(600)}, retyped}, "C0 A0 3"},
+		{"C without a score type", []PartDraft{{ID: third, Description: "C"}, retyped}, "C0 A0 3"},
 	} {
 		draft.Parts = tt.parts
 		if _, _, err := svc.AdminUpdate(t.Context(), auth.Actor{ID: users["outsider"], Admin: true}, ids[0], stored.ID, draft); err != nil {

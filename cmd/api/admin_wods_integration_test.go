@@ -73,8 +73,8 @@ func TestAdminDeletesAScoredWOD(t *testing.T) {
 		if err := r.pool.QueryRow(t.Context(), `SELECT concat_ws(' ', (SELECT count(*) FROM wods WHERE challenge_id = $1), (SELECT count(*) FROM wod_scores),
 			(SELECT count(*) FROM activities), (SELECT count(*) FROM admin_actions WHERE action = 'wod.delete' AND target_type = 'wod' AND target_id = $2
 				AND challenge_ids = ARRAY[$1::uuid] AND new_value IS NULL AND old_value = $3))`, id, wodID, `{"day": "2026-06-02", "title": null, "description": "Fran", "parts": [
-			{"description": "21-15-9", "score_type": "time", "time_cap_seconds": 600, "load_unit": null, "fixed_duration_seconds": null, "reps_counted": false, "target_reps": null},
-			{"description": "Squat", "score_type": "load", "time_cap_seconds": null, "load_unit": "kg", "fixed_duration_seconds": null, "reps_counted": false, "target_reps": null}]}`).Scan(&stored); err != nil || stored != tt.stored {
+			{"description": "21-15-9", "score_type": "time", "time_cap_seconds": 600, "load_unit": null},
+			{"description": "Squat", "score_type": "load", "time_cap_seconds": null, "load_unit": "kg"}]}`).Scan(&stored); err != nil || stored != tt.stored {
 			t.Errorf("%s: stored %s, %v, want %s", tt.name, stored, err, tt.stored)
 		}
 		// Alone, without a division: they lose the 25 points of the scratch.
@@ -135,7 +135,7 @@ func TestAdminAddsAWOD(t *testing.T) {
 		if err := fixture.pool.QueryRow(t.Context(), `SELECT concat_ws(' ', (SELECT count(*) FROM wods WHERE challenge_id = $1),
 			(SELECT count(*) FROM admin_actions a JOIN wods w ON w.id = a.target_id WHERE a.action = 'wod.create' AND a.target_type = 'wod'
 				AND a.challenge_ids = ARRAY[$1::uuid] AND a.old_value IS NULL AND a.new_value = $2))`, id, `{"day": "2026-06-04", "title": null, "description": "Cindy",
-			"parts": [{"description": "AMRAP", "score_type": "reps", "time_cap_seconds": null, "load_unit": null, "fixed_duration_seconds": null, "reps_counted": false, "target_reps": null}]}`).Scan(&stored); err != nil || stored != tt.stored {
+			"parts": [{"description": "AMRAP", "score_type": "reps", "time_cap_seconds": null, "load_unit": null}]}`).Scan(&stored); err != nil || stored != tt.stored {
 			t.Errorf("%s: stored %s, %v, want %s", tt.name, stored, err, tt.stored)
 		}
 	}
@@ -209,10 +209,10 @@ func TestAdminChangesAScoredWOD(t *testing.T) {
 			(SELECT count(*) FROM admin_actions WHERE action = 'wod.update' AND target_type = 'wod' AND target_id = $3
 				AND challenge_ids = ARRAY[$4::uuid] AND old_value = $5 AND new_value = $6),
 			(SELECT count(*) FROM admin_actions WHERE action = 'wod.update' AND old_value = '{}' AND new_value = '{}'))`, parts[0], parts[1], wodID, id, `{"parts": [
-			{"description": "21-15-9", "score_type": "time", "time_cap_seconds": 600, "load_unit": null, "fixed_duration_seconds": null, "reps_counted": false, "target_reps": null},
-			{"description": "Squat", "score_type": "load", "time_cap_seconds": null, "load_unit": "kg", "fixed_duration_seconds": null, "reps_counted": false, "target_reps": null}]}`, `{"parts": [
-			{"description": "21-15-9", "score_type": "time", "time_cap_seconds": 900, "load_unit": null, "fixed_duration_seconds": null, "reps_counted": false, "target_reps": null},
-			{"description": "Squat", "score_type": "load", "time_cap_seconds": null, "load_unit": "lbs", "fixed_duration_seconds": null, "reps_counted": false, "target_reps": null}]}`).Scan(&stored); err != nil || stored != tt.stored {
+			{"description": "21-15-9", "score_type": "time", "time_cap_seconds": 600, "load_unit": null},
+			{"description": "Squat", "score_type": "load", "time_cap_seconds": null, "load_unit": "kg"}]}`, `{"parts": [
+			{"description": "21-15-9", "score_type": "time", "time_cap_seconds": 900, "load_unit": null},
+			{"description": "Squat", "score_type": "load", "time_cap_seconds": null, "load_unit": "lbs"}]}`).Scan(&stored); err != nil || stored != tt.stored {
 			t.Errorf("%s: stored %s, %v, want %s", tt.name, stored, err, tt.stored)
 		}
 		if _, after := load(); after.After(frozenAt) != (tt.want == "" && !tt.dryRun) {

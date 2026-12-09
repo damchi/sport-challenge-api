@@ -105,13 +105,12 @@ func (r *Repository) List(ctx context.Context, challengeID, before string) ([]WO
 		Position                           int
 		TimeCapSeconds                     *int
 		LoadUnit                           *string
-		FixedDurationSeconds, TargetReps   *int
-		RepsCounted, Counted               bool
+		Counted                            bool
 	}
 	q := db.Conn(ctx, r.db).Table("wods w").
 		Select(`w.id, to_char(w.day, 'YYYY-MM-DD') AS day, w.title, w.description,
 			p.id AS part_id, p.position, p.description AS part_description, p.score_type, p.time_cap_seconds, p.load_unit,
-			p.fixed_duration_seconds, p.reps_counted, p.target_reps, `+countedPart).
+			`+countedPart).
 		Joins("JOIN wod_parts p ON p.wod_id = w.id").
 		Where("w.challenge_id = ?", challengeID)
 	if before != "" {
@@ -129,7 +128,6 @@ func (r *Repository) List(ctx context.Context, challengeID, before string) ([]WO
 		w.Parts = append(w.Parts, Part{
 			ID: row.PartID, WODID: row.ID, Position: row.Position, Description: row.PartDescription,
 			ScoreType: scoreType(row.ScoreType), TimeCapSeconds: row.TimeCapSeconds, LoadUnit: row.LoadUnit, Counted: row.Counted,
-			FixedDurationSeconds: row.FixedDurationSeconds, RepsCounted: row.RepsCounted, TargetReps: row.TargetReps,
 		})
 	}
 	return wods, nil
@@ -298,8 +296,7 @@ func (r *Repository) Update(ctx context.Context, challengeID, id string, countin
 			p := &w.Parts[i]
 			p.WODID = w.ID
 			if p.ID != "" {
-				err = tx.Model(p).Where("wod_id = ?", w.ID).Select("position", "description", "score_type", "time_cap_seconds", "load_unit",
-					"fixed_duration_seconds", "reps_counted", "target_reps").Updates(p).Error
+				err = tx.Model(p).Where("wod_id = ?", w.ID).Select("position", "description", "score_type", "time_cap_seconds", "load_unit").Updates(p).Error
 			} else {
 				err = tx.Clauses(clause.Returning{Columns: []clause.Column{{Name: "id"}}}).Create(p).Error
 			}

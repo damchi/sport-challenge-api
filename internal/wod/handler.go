@@ -99,7 +99,6 @@ func DraftOf(body api.WODCreate) Draft {
 	for _, part := range body.Parts {
 		draft.Parts = append(draft.Parts, PartDraft{
 			Description: part.Description, ScoreType: string(valueOf(part.ScoreType)), TimeCapSeconds: part.TimeCapSeconds, LoadUnit: (*string)(part.LoadUnit),
-			FixedDurationSeconds: part.FixedDurationSeconds, RepsCounted: repsCounted(part.RepsCounted, part.FixedDurationSeconds), TargetReps: part.TargetReps,
 		})
 	}
 	return draft
@@ -112,7 +111,6 @@ func ChangeDraftOf(body api.WODUpdate) Draft {
 	for _, part := range body.Parts {
 		changed := PartDraft{
 			Description: part.Description, ScoreType: string(valueOf(part.ScoreType)), TimeCapSeconds: part.TimeCapSeconds, LoadUnit: (*string)(part.LoadUnit),
-			FixedDurationSeconds: part.FixedDurationSeconds, RepsCounted: repsCounted(part.RepsCounted, part.FixedDurationSeconds), TargetReps: part.TargetReps,
 		}
 		if part.Id != nil {
 			changed.ID = part.Id.String()
@@ -145,7 +143,7 @@ func toAPI(w WOD) (api.WOD, error) {
 		}
 		out.Parts = append(out.Parts, api.WODPart{
 			Id: partID, Position: p.Position, Description: p.Description, ScoreType: typed, TimeCapSeconds: p.TimeCapSeconds, LoadUnit: (*api.LoadUnit)(p.LoadUnit),
-			FixedDurationSeconds: p.FixedDurationSeconds, RepsCounted: p.RepsCounted, TargetReps: p.TargetReps, Editable: p.Editable,
+			Editable: p.Editable,
 		})
 	}
 	return out, nil
