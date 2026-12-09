@@ -113,7 +113,7 @@ func TestGetFromTheDatabase(t *testing.T) {
 		ID: challengeID, Timezone: "America/Toronto", StartsAt: start.UTC(), EndsAt: end.UTC(),
 		Categories: []Category{
 			{Type: CategoryCumulativeTime},
-			{Type: CategoryCumulativeDistance, Factors: map[string]float64{"run": 1, "walk": 1, "ride": 0.3}},
+			{Type: CategoryCumulativeDistance},
 			{Type: CategoryElimination, Sport: "run", StepMeters: 2000},
 		},
 	}
@@ -131,7 +131,7 @@ func TestGetFromTheDatabase(t *testing.T) {
 			{UserID: walker, Rank: 1, Value: 11400}, {UserID: runner, Rank: 2, Value: 9000}, {UserID: quitter, Abandoned: true},
 		}},
 		{Type: CategoryCumulativeDistance, Entries: []scoring.Entry{
-			{UserID: runner, Rank: 1, Value: 28000}, {UserID: walker, Rank: 2, Value: 5000}, {UserID: quitter, Abandoned: true},
+			{UserID: runner, Rank: 1, Value: 42000}, {UserID: walker, Rank: 2, Value: 5000}, {UserID: quitter, Abandoned: true},
 		}},
 		{Type: CategoryElimination, Entries: []scoring.Entry{
 			{UserID: runner, Rank: 1, Value: 22000}, {UserID: walker, Rank: 2}, {UserID: quitter, Abandoned: true},
@@ -339,10 +339,9 @@ func TestActivitiesGiveTheRankingsOfTheRawActivities(t *testing.T) {
 		t.Fatalf("%d groups for %d raw activities and %d totals, want between", len(groups), len(raw), len(totals))
 	}
 	elimination := scoring.Elimination{Sport: "run", StepMeters: 1500}
-	factors := map[string]float64{"run": 1, "ride": 0.3, "other": 1}
 	points := scoring.Points{
 		Criteria: []string{scoring.CriterionLongestDuration, scoring.CriterionLongestDistance, scoring.CriterionSessionCount},
-		Podium:   5, Factors: factors,
+		Podium:   5,
 	}
 	weeklyElevation := scoring.Points{Criteria: []string{scoring.CriterionWeeklyElevation}, Podium: 5}
 	fastestRun := scoring.Points{Criteria: []string{scoring.CriterionFastestRun}, Podium: 5}
@@ -352,12 +351,12 @@ func TestActivitiesGiveTheRankingsOfTheRawActivities(t *testing.T) {
 		totals []scoring.Activity
 	}{
 		{"time", scoring.Duration{}, totals},
-		{"distance", scoring.Distance{Factors: map[string]float64{"run": 1, "ride": 0.3, "other": 1}}, totals},
+		{"distance", scoring.Distance{}, totals},
 		{"elimination", elimination, totals},
 		{"time, no elimination category", scoring.Duration{}, noWeekly},
-		{"distance, no elimination category", scoring.Distance{Factors: map[string]float64{"run": 1, "ride": 0.3, "other": 1}}, noWeekly},
+		{"distance, no elimination category", scoring.Distance{}, noWeekly},
 		{"time, points category", scoring.Duration{}, groups},
-		{"distance, points category", scoring.Distance{Factors: factors}, groups},
+		{"distance, points category", scoring.Distance{}, groups},
 		{"elimination, points category", elimination, groups},
 		{"points", points, groups},
 		{"points, weekly elevation", weeklyElevation, groups},

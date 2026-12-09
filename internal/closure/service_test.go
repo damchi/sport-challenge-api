@@ -408,7 +408,7 @@ func TestFinalizeChallenges(t *testing.T) {
 		ID: "c1", Timezone: "America/Toronto", StartsAt: start.UTC(), EndsAt: end,
 		Categories: []Category{
 			{ID: "cat1", Type: categoryCumulativeTime},
-			{ID: "cat2", Type: categoryCumulativeDistance, Factors: map[string]float64{"run": 1}},
+			{ID: "cat2", Type: categoryCumulativeDistance},
 			{ID: "cat3", Type: categoryElimination, Sport: "run", StepMeters: 2000},
 		},
 	}
@@ -509,7 +509,7 @@ func TestFinalizeChallenges(t *testing.T) {
 		withPoints := c
 		withPoints.Categories = append(slices.Clone(c.Categories), Category{
 			ID: "cat4", Type: categoryPoints, Criteria: []string{scoring.CriterionLongestDistance}, Podium: 5,
-			Factors: map[string]float64{"run": 1}, MinSessionSeconds: 1200,
+			MinSessionSeconds: 1200,
 		})
 		repo.ended = []EndedChallenge{withPoints}
 		groups := make([]scoring.Activity, len(activities))

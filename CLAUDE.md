@@ -67,7 +67,7 @@ Les règles produit sont **uniquement** dans le README : lis la section concern�
 | Challenges : fenêtre, durée, visibilité, sport de référence, paramètres figés à la création | §2.1 |
 | Participation : inscription, abandon, exclusion, suppression de compte | §2.2 |
 | Catégories et podiums : temps, distance, élimination, Points, D+ cumulé | §2.3 |
-| Coefficients de distance | §2.4 |
+| Distance : 1 km = 1 km, sans ratio par sport | §2.4 |
 | Activités : saisie, fenêtres, verrouillage des semaines | §2.5 |
 | Classement, égalités | §2.6 |
 | Badges (V1.1 : ne rien développer en V1) | §2.7 |

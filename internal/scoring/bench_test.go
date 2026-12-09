@@ -52,7 +52,6 @@ func BenchmarkScore5000(b *testing.B) {
 		{"cumulative time", Duration{}},
 		{"points", Points{
 			Criteria: []string{CriterionLongestDuration, CriterionLongestDistance, CriterionSessionCount}, Podium: 10,
-			Factors: map[string]float64{"run": 1, "ride": 0.3, "swim": 1},
 		}},
 		{"elimination", Elimination{Sport: "run", StepMeters: 100}},
 	}

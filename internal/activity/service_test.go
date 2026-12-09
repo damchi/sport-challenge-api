@@ -232,8 +232,7 @@ var recordNow = time.Date(2026, 6, 11, 16, 0, 0, 0, time.UTC)
 func challengeOf(t *testing.T, id string) Participation {
 	t.Helper()
 	p := participation(t, [3]int{2026, 6, 1}, 3)
-	p.ChallengeID, p.Title = id, "Spring run"
-	p.Factors = map[string]float64{"run": 1, "ride": 0.3}
+	p.ChallengeID, p.Title, p.CumulativeDistance = id, "Spring run", true
 	return p
 }
 

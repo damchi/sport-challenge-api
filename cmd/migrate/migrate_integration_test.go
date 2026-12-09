@@ -7,9 +7,11 @@ import (
 	"strconv"
 	"testing"
 
+	"github.com/golang-migrate/migrate/v4/source/iofs"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/damchi/sport-challenge-api/internal/platform/db/testdb"
+	"github.com/damchi/sport-challenge-api/migrations"
 )
 
 // env returns the getenv of a run against the database at url.
@@ -62,12 +64,23 @@ func TestDownRollsBackTheGivenNumberOfMigrations(t *testing.T) {
 		t.Fatalf("up: %v", err)
 	}
 	head, _ := version(t, pool)
+	// The numbers have gaps (a branch numbers its migrations after those of
+	// another), so the previous version is read from the files, not head-1.
+	source, err := iofs.New(migrations.Files, ".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = source.Close() })
+	previous, err := source.Prev(uint(head))
+	if err != nil {
+		t.Fatalf("migration before %d: %v", head, err)
+	}
 
 	if err := run([]string{"down", "1"}, env(url)); err != nil {
 		t.Fatalf("down 1: %v", err)
 	}
-	if got, dirty := version(t, pool); got != head-1 || dirty {
-		t.Fatalf("after down 1: version %d dirty %v, want %d clean", got, dirty, head-1)
+	if got, dirty := version(t, pool); got != int(previous) || dirty {
+		t.Fatalf("after down 1: version %d dirty %v, want %d clean", got, dirty, previous)
 	}
 }
 
