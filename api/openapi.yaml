@@ -6585,7 +6585,10 @@ components:
         was not finished; `rounds_reps`, `rounds` and `reps`, one of them at
         least 1; `reps`, `calories` and `load`, the field of that name;
         `height_distance`, `height_distance_meters`. Every other value is
-        strictly positive.
+        strictly positive. A part without a `score_type`, as are those of a
+        typed WOD, takes no score (`validation_failed` on
+        `scores.<index>.part_id`): a typed WOD takes a result
+        (`wod_results`).
       properties:
         part_id:
           type: string
