@@ -118,6 +118,18 @@ func (w Window) RegistrationDeadline() time.Time {
 	return end
 }
 
+// TeamDeadline is the instant teams close, in UTC (README §2.13): the end
+// of week 1, or the end of day 1 when the window lasts one week. It follows
+// the dates of the challenge, so it moves when an admin changes them.
+func (w Window) TeamDeadline() time.Time {
+	if w.Weeks() == 1 {
+		year, month, day := w.Start.In(w.Location).Date()
+		return StartOfDay(year, month, day+1, w.Location)
+	}
+	_, end := w.WeekBounds(1)
+	return end
+}
+
 // StartOfDay returns the first instant of the local day year-month-day in
 // loc, in UTC. The date is normalized like time.Date (February 31 is March
 // 3). It is local midnight, except where a time change skips midnight (Chile,

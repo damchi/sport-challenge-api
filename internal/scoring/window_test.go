@@ -233,6 +233,71 @@ func TestRegistrationDeadline(t *testing.T) {
 	}
 }
 
+func TestTeamDeadline(t *testing.T) {
+	tests := []struct {
+		name  string
+		zone  string
+		start [3]int
+		weeks int
+		want  [3]int // the local day the deadline starts
+	}{
+		{name: "one week: end of day 1", zone: "America/Toronto", start: [3]int{2026, 3, 2}, weeks: 1, want: [3]int{2026, 3, 3}},
+		{name: "one week, spring forward on day 1 (23 h)", zone: "America/Toronto", start: [3]int{2026, 3, 8}, weeks: 1, want: [3]int{2026, 3, 9}},
+		{name: "two weeks, spring forward in week 1", zone: "America/Toronto", start: [3]int{2026, 3, 2}, weeks: 2, want: [3]int{2026, 3, 9}},
+		{name: "two weeks, fall back in week 1", zone: "America/Toronto", start: [3]int{2026, 10, 26}, weeks: 2, want: [3]int{2026, 11, 2}},
+		{name: "52 weeks: end of week 1", zone: "America/Toronto", start: [3]int{2026, 3, 2}, weeks: 52, want: [3]int{2026, 3, 9}},
+		{name: "one week from December 31: end of day 1 next year", zone: "America/Toronto", start: [3]int{2026, 12, 31}, weeks: 1, want: [3]int{2027, 1, 1}},
+		// Santiago skips midnight on 2027-09-05 (TestStartOfDaySkippedMidnight).
+		{name: "one week, day 2 starts at 01:00", zone: "America/Santiago", start: [3]int{2027, 9, 4}, weeks: 1, want: [3]int{2027, 9, 5}},
+		{name: "one week, day 1 starts at 01:00", zone: "America/Santiago", start: [3]int{2027, 9, 5}, weeks: 1, want: [3]int{2027, 9, 6}},
+		{name: "two weeks, week 2 starts at 01:00", zone: "America/Santiago", start: [3]int{2027, 8, 29}, weeks: 2, want: [3]int{2027, 9, 5}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := window(t, tt.zone, tt.start, tt.weeks)
+			got := w.TeamDeadline()
+			if got.Location() != time.UTC {
+				t.Fatalf("deadline %s, want UTC", got)
+			}
+			checkStartOfDay(t, got, tt.want[0], time.Month(tt.want[1]), tt.want[2], w.Location)
+		})
+	}
+}
+
+func TestTeamDeadlineExactInstants(t *testing.T) {
+	tests := []struct {
+		name  string
+		zone  string
+		start [3]int
+		weeks int
+		want  time.Time
+	}{
+		{name: "one week EST: end of day 1 is 05:00 UTC", zone: "America/Toronto", start: [3]int{2026, 1, 5}, weeks: 1, want: time.Date(2026, 1, 6, 5, 0, 0, 0, time.UTC)},
+		{name: "two weeks across spring forward: week 1 ends at 04:00 UTC", zone: "America/Toronto", start: [3]int{2026, 3, 2}, weeks: 2, want: time.Date(2026, 3, 9, 4, 0, 0, 0, time.UTC)},
+		{name: "same dates in Paris: week 1 ends at 23:00 UTC the day before", zone: "Europe/Paris", start: [3]int{2026, 3, 2}, weeks: 2, want: time.Date(2026, 3, 8, 23, 0, 0, 0, time.UTC)},
+		{name: "two weeks across fall back: week 1 ends at 05:00 UTC", zone: "America/Toronto", start: [3]int{2026, 10, 26}, weeks: 2, want: time.Date(2026, 11, 2, 5, 0, 0, 0, time.UTC)},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := window(t, tt.zone, tt.start, tt.weeks).TeamDeadline(); !got.Equal(tt.want) {
+				t.Fatalf("deadline %s, want %s", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestTeamDeadlineFollowsTheDates(t *testing.T) {
+	oneWeek := window(t, "America/Toronto", [3]int{2026, 3, 2}, 1).TeamDeadline()
+	twoWeeks := window(t, "America/Toronto", [3]int{2026, 3, 2}, 2).TeamDeadline()
+	if !twoWeeks.After(oneWeek) {
+		t.Fatalf("two-week deadline %s should be after one-week deadline %s", twoWeeks, oneWeek)
+	}
+	moved := window(t, "America/Toronto", [3]int{2026, 3, 3}, 2).TeamDeadline()
+	if !moved.After(twoWeeks) {
+		t.Fatalf("moved start deadline %s should be after %s", moved, twoWeeks)
+	}
+}
+
 func TestCurrentWeek(t *testing.T) {
 	// 3 weeks in Toronto from 2026-03-02: clocks go forward in week 1.
 	w := window(t, "America/Toronto", [3]int{2026, 3, 2}, 3)
