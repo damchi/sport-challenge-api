@@ -484,6 +484,26 @@ func (r *Repository) wodTargets(ctx context.Context, ids []string, locked bool) 
 	return out, nil
 }
 
+// CarriedElsewhere reports, in the transaction of ctx, whether userID carries
+// one of the WODs of wodIDs on another activity than activityID, by a result
+// or by scores of its parts (Q3); an activity marked deleted carries none,
+// its results and scores deleted with it (DeleteScores).
+// The caller locked those WODs (WODTargets) and serializes the writes of the
+// results and scores of userID, so that two of them never both see none.
+func (r *Repository) CarriedElsewhere(ctx context.Context, userID, activityID string, wodIDs []string) (bool, error) {
+	var found bool
+	err := db.Conn(ctx, r.db).Raw(`SELECT EXISTS (SELECT 1 FROM wod_results
+			WHERE wod_id = ANY(CAST(@wods AS uuid[])) AND user_id = @user AND activity_id <> @activity)
+		OR EXISTS (SELECT 1 FROM wod_parts p
+			JOIN wod_scores s ON s.wod_part_id = p.id AND s.user_id = @user
+			WHERE p.wod_id = ANY(CAST(@wods AS uuid[])) AND s.activity_id <> @activity)`,
+		map[string]any{"user": userID, "activity": activityID, "wods": db.UUIDs(wodIDs)}).Scan(&found).Error
+	if err != nil {
+		return false, fmt.Errorf("read wods carried: %w", err)
+	}
+	return found, nil
+}
+
 // DeleteReplacedResults deletes, in the transaction of ctx, the results of
 // activity activityID that a change of it replaces, as DeleteReplacedScores
 // does for scores: those of a deleted challenge stay (README §2.5), except
