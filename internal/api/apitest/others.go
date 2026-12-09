@@ -108,6 +108,10 @@ func (unimplemented) ListMyActivities(context.Context, api.ListMyActivitiesReque
 	return nil, errNotImplemented
 }
 
+func (unimplemented) GetMyActivityLock(context.Context, api.GetMyActivityLockRequestObject) (api.GetMyActivityLockResponseObject, error) {
+	return nil, errNotImplemented
+}
+
 func (unimplemented) GetMyActivitySummary(context.Context, api.GetMyActivitySummaryRequestObject) (api.GetMyActivitySummaryResponseObject, error) {
 	return nil, errNotImplemented
 }

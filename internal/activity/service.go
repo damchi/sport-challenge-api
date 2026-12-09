@@ -11,6 +11,7 @@ import (
 	"github.com/damchi/sport-challenge-api/internal/platform/apperr"
 	"github.com/damchi/sport-challenge-api/internal/platform/auth"
 	"github.com/damchi/sport-challenge-api/internal/platform/clock"
+	"github.com/damchi/sport-challenge-api/internal/scoring"
 )
 
 // repository is what the service needs from the storage.
@@ -361,6 +362,19 @@ func (s *Service) MySummary(ctx context.Context, actorID, tz string) (Summary, e
 		out.Total += c.Count
 	}
 	return out, nil
+}
+
+// SessionLock returns until when a CrossFit session of actorID starting at
+// start, recorded or not, may be recorded or changed, its scores and results
+// included: the first instant Record and Update refuse it with 422
+// week_locked (FirstLock), false when they never do.
+func (s *Service) SessionLock(ctx context.Context, actorID string, start time.Time) (Lock, bool, error) {
+	challenges, err := s.participations.Participations(ctx, actorID)
+	if err != nil {
+		return Lock{}, false, fmt.Errorf("read participations: %w", err)
+	}
+	lock, found := FirstLock(Activity{SportCode: scoring.CrossFitSport, StartedAt: start}, challenges)
+	return lock, found, nil
 }
 
 // MyWeeks returns a page of the weeks of the activities of actorID in the
