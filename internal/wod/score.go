@@ -44,7 +44,8 @@ type Score struct {
 // ValidateScore checks score s against part p (README §2.5) and returns it as
 // stored. Each type takes its fields only; for time with a cap, a time or the
 // reps done at the cap (Q2). Invalid, missing or extra fields answer
-// validation_failed, naming them; a part the database cannot hold, an error.
+// validation_failed, naming them, and so does a part without a score type,
+// which takes none, on part_id; a part the database cannot hold, an error.
 func ValidateScore(p Part, s ScoreDraft) (Score, error) {
 	var fields []string
 	// within returns v if it is set and in [lo, hi]; nil, naming it, if not.
@@ -69,6 +70,8 @@ func ValidateScore(p Part, s ScoreDraft) (Score, error) {
 	out := Score{Rx: s.Rx}
 	var accepted []string
 	switch p.ScoreType {
+	case "":
+		return Score{}, apperr.InvalidFields(nil, "part_id")
 	case scoring.ScoreTime:
 		capped, limit := p.TimeCapSeconds != nil, maxTimeCap
 		accepted = []string{fieldTime}

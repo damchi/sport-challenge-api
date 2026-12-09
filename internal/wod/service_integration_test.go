@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -107,6 +108,56 @@ func TestCreate(t *testing.T) {
 	}
 	if wods, parts := counts(t, pool); wods != 1 || parts != 2 {
 		t.Errorf("stored %d wods, %d parts, want 1 and 2", wods, parts)
+	}
+}
+
+// withoutScoreType is a WOD on day of a part for time capped, its reps to do
+// given, and of a part of a fixed duration, its reps counted (Q-B, Q-E).
+func withoutScoreType(day string) Draft {
+	return Draft{Day: day, Description: "Squats, then an AMRAP", Parts: []PartDraft{
+		{Description: "100 back squats", TimeCapSeconds: ptr(480), TargetReps: ptr(100)},
+		{Description: "AMRAP", FixedDurationSeconds: ptr(900), RepsCounted: true},
+	}}
+}
+
+// Parts without a score type are written as such, read back by List, changed
+// by their creator and kept in the journal of an admin change.
+func TestPartsWithoutScoreType(t *testing.T) {
+	svc, pool, users, ids := setup(t, "crossfit", "crossfit")
+	created, err := svc.Create(t.Context(), users["creator"], ids[0], withoutScoreType("2026-03-10"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	stored := func() string {
+		t.Helper()
+		var parts string
+		err := pool.QueryRow(t.Context(), `SELECT string_agg(concat_ws(':', position, coalesce(score_type, 'none'), time_cap_seconds,
+			target_reps, fixed_duration_seconds, reps_counted), ',' ORDER BY position) FROM wod_parts WHERE wod_id = $1`, created.ID).Scan(&parts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return parts
+	}
+	if got, want := stored(), "1:none:480:100:f,2:none:900:t"; got != want {
+		t.Errorf("stored %q, want %q", got, want)
+	}
+	listed, err := svc.List(t.Context(), auth.Actor{ID: users["creator"]}, ids[0])
+	if err != nil || len(listed) != 1 || !reflect.DeepEqual(listed[0].Parts, created.Parts) {
+		t.Fatalf("List() = %+v, %v, want the parts %+v", listed, err, created.Parts)
+	}
+	change := keeping(withoutScoreType("2026-03-10"), created)
+	change.Parts[1].FixedDurationSeconds, change.Parts[1].RepsCounted = ptr(600), false
+	if _, err := svc.Update(t.Context(), users["creator"], ids[0], created.ID, change); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := stored(), "1:none:480:100:f,2:none:600:f"; got != want {
+		t.Errorf("stored after Update() %q, want %q", got, want)
+	}
+	change.Parts[0].TargetReps = ptr(80)
+	_, updated, err := svc.AdminUpdate(t.Context(), auth.Actor{ID: users["outsider"], Admin: true}, ids[0], created.ID, change)
+	parts, _ := updated["parts"].([]map[string]any)
+	if err != nil || len(parts) != 2 || parts[0]["score_type"] != nil || *parts[0]["target_reps"].(*int) != 80 || *parts[1]["fixed_duration_seconds"].(*int) != 600 {
+		t.Errorf("AdminUpdate() journal %+v, %v", updated, err)
 	}
 }
 
@@ -1061,6 +1112,7 @@ func TestAdminUpdateParts(t *testing.T) {
 	}{
 		{"B removed, A and C swapped, D added", []PartDraft{timed(third, "C"), timed(first, "A"), timed("", "D")}, "C1 A1 D0 3"},
 		{"the type of A changed, D removed", []PartDraft{timed(third, "C"), retyped}, "C1 A0 3"},
+		{"C of a fixed duration, without a score type", []PartDraft{{ID: third, Description: "C", FixedDurationSeconds: ptr(600)}, retyped}, "C0 A0 3"},
 	} {
 		draft.Parts = tt.parts
 		if _, _, err := svc.AdminUpdate(t.Context(), auth.Actor{ID: users["outsider"], Admin: true}, ids[0], stored.ID, draft); err != nil {
@@ -1232,6 +1284,10 @@ func TestRecordScores(t *testing.T) {
 	scored := create(t, svc, users["creator"], ids[0], "2026-03-06")
 	score(t, pool, users["participant"], scored.Parts[0].ID)
 	score(t, pool, users["creator"], w.Parts[0].ID) // scored by someone else: no conflict
+	untyped, err := svc.Create(t.Context(), users["creator"], ids[0], withoutScoreType("2026-03-07"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	timed := ScoreEntry{PartID: w.Parts[0].ID, ScoreDraft: ScoreDraft{Rx: true, TimeSeconds: ptr(300)}}
 	load := ScoreEntry{PartID: w.Parts[1].ID, ScoreDraft: ScoreDraft{Load: ptr(102.5)}}
 	refused := apperr.New(apperr.CodeWODPartUnavailable, nil)
@@ -1246,6 +1302,10 @@ func TestRecordScores(t *testing.T) {
 		{
 			name: "invalid value", scores: []ScoreEntry{timed, {PartID: w.Parts[1].ID, ScoreDraft: ScoreDraft{Reps: ptr(5)}}},
 			want: ids[0] + " 2026-03-04 1, " + ids[0] + " 2026-03-04 2: validation_failed scores.1.load,scores.1.reps",
+		},
+		{
+			name: "a part without a score type", scores: []ScoreEntry{{PartID: untyped.Parts[1].ID, ScoreDraft: ScoreDraft{Reps: ptr(120)}}},
+			want: ids[0] + " 2026-03-07 2: validation_failed scores.0.part_id",
 		},
 		{name: "refused", scores: []ScoreEntry{timed}, refuse: true, want: ids[0] + " 2026-03-04 1: wod_part_unavailable"},
 		{name: "wod deleted", scores: []ScoreEntry{{PartID: gone.Parts[0].ID}}, refuse: true, want: "none: wod_part_unavailable"},

@@ -56,6 +56,7 @@ func TestValidateScore(t *testing.T) {
 		{"fields of other types", Part{ScoreType: scoring.ScoreReps}, ScoreDraft{
 			Reps: ptr(10), TimeSeconds: ptr(1), Rounds: ptr(1), Calories: ptr(1), Load: ptr(1.0), HeightDistance: ptr(1.0),
 		}, "calories,height_distance_meters,load,rounds,time_seconds", Score{}},
+		{"a part without a score type (Q-B, Q-E)", Part{FixedDurationSeconds: ptr(900), RepsCounted: true}, ScoreDraft{Reps: ptr(10)}, "part_id", Score{}},
 		{"an unknown score type, an internal error", Part{ScoreType: "weight"}, ScoreDraft{}, `wod: unknown score type "weight"`, Score{}},
 		{"a load without unit", Part{ScoreType: scoring.ScoreLoad}, ScoreDraft{Load: ptr(1.0)}, "wod: part for load without a known unit", Score{}},
 		{"a load in grams", Part{ScoreType: scoring.ScoreLoad, LoadUnit: ptr("g")}, ScoreDraft{Load: ptr(1.0)}, "wod: part for load without a known unit", Score{}},

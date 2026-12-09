@@ -167,7 +167,14 @@ func (s *Service) adminChallenge(ctx context.Context, actor auth.Actor, challeng
 func journalFields(w WOD) map[string]any {
 	parts := make([]map[string]any, len(w.Parts))
 	for i, p := range w.Parts {
-		parts[i] = map[string]any{"description": p.Description, "score_type": p.ScoreType, "time_cap_seconds": p.TimeCapSeconds, "load_unit": p.LoadUnit}
+		var typed any // nil without a score type
+		if p.ScoreType != "" {
+			typed = string(p.ScoreType)
+		}
+		parts[i] = map[string]any{
+			"description": p.Description, "score_type": typed, "time_cap_seconds": p.TimeCapSeconds, "load_unit": p.LoadUnit,
+			"fixed_duration_seconds": p.FixedDurationSeconds, "reps_counted": p.RepsCounted, "target_reps": p.TargetReps,
+		}
 	}
 	return map[string]any{"day": w.Day, "title": w.Title, "description": w.Description, "parts": parts}
 }

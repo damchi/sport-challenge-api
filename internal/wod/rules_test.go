@@ -48,6 +48,13 @@ func valid() Draft {
 func TestValidate(t *testing.T) {
 	lock1 := window(t, time.Time{}).WeekLocksAt(1)
 	during := lock1.Add(-time.Second)
+	// A part without a score type (Q-B, Q-E): for time, or of a fixed duration.
+	forTime := func(timeCap, targetReps *int) PartDraft {
+		return PartDraft{Description: "100 back squats", TimeCapSeconds: timeCap, TargetReps: targetReps}
+	}
+	fixed := func(duration *int, repsCounted bool) PartDraft {
+		return PartDraft{Description: "AMRAP", FixedDurationSeconds: duration, RepsCounted: repsCounted}
+	}
 	tests := []struct {
 		name   string
 		now    time.Time
@@ -90,7 +97,32 @@ func TestValidate(t *testing.T) {
 		{"a load without unit", during, func(d *Draft) { d.Parts[1].LoadUnit = nil }, "parts.1.load_unit"},
 		{"a load in grams", during, func(d *Draft) { d.Parts[1].LoadUnit = ptr("g") }, "parts.1.load_unit"},
 		{"a unit on a part for time", during, func(d *Draft) { d.Parts[0].LoadUnit = ptr("kg") }, "parts.0.load_unit"},
-		{"every invalid field, sorted", lock1, func(d *Draft) { d.Day, d.Description, d.Parts[1].ScoreType = "2026-03-08", "", "" }, "description,parts.1.score_type"},
+		{"a part for time", during, func(d *Draft) { d.Parts[0] = forTime(nil, nil) }, ""},
+		{"a part for time capped at 1 s, 1 rep to do", during, func(d *Draft) { d.Parts[0] = forTime(ptr(1), ptr(1)) }, ""},
+		{"a part for time capped at 4 h, 10 000 reps to do", during, func(d *Draft) { d.Parts[0] = forTime(ptr(14400), ptr(10000)) }, ""},
+		{"a part for time capped over 4 h", during, func(d *Draft) { d.Parts[0] = forTime(ptr(14401), ptr(100)) }, "parts.0.time_cap_seconds"},
+		{"a part for time capped at 0", during, func(d *Draft) { d.Parts[0] = forTime(ptr(0), ptr(100)) }, "parts.0.time_cap_seconds"},
+		{"no rep to do", during, func(d *Draft) { d.Parts[0] = forTime(ptr(480), ptr(0)) }, "parts.0.target_reps"},
+		{"10 001 reps to do", during, func(d *Draft) { d.Parts[0] = forTime(ptr(480), ptr(10001)) }, "parts.0.target_reps"},
+		{"a cap without reps to do", during, func(d *Draft) { d.Parts[0] = forTime(ptr(480), nil) }, "parts.0.target_reps"},
+		{"reps to do without a cap", during, func(d *Draft) { d.Parts[0] = forTime(nil, ptr(100)) }, "parts.0.target_reps"},
+		{"a fixed duration of 1 s, its reps counted", during, func(d *Draft) { d.Parts[0] = fixed(ptr(1), true) }, ""},
+		{"a fixed duration of 4 h, its reps not counted", during, func(d *Draft) { d.Parts[0] = fixed(ptr(14400), false) }, ""},
+		{"a fixed duration over 4 h", during, func(d *Draft) { d.Parts[0] = fixed(ptr(14401), true) }, "parts.0.fixed_duration_seconds"},
+		{"a fixed duration of 0", during, func(d *Draft) { d.Parts[0] = fixed(ptr(0), false) }, "parts.0.fixed_duration_seconds"},
+		{"reps counted without a fixed duration", during, func(d *Draft) { d.Parts[0] = fixed(nil, true) }, "parts.0.reps_counted"},
+		{"a cap on a part of a fixed duration", during, func(d *Draft) { d.Parts[0] = fixed(ptr(900), true); d.Parts[0].TimeCapSeconds = ptr(480) }, "parts.0.time_cap_seconds"},
+		{"a unit on a part without a score type", during, func(d *Draft) { d.Parts[0] = forTime(nil, nil); d.Parts[0].LoadUnit = ptr("kg") }, "parts.0.load_unit"},
+		{"a fixed duration with a score type", during, func(d *Draft) { d.Parts[1].FixedDurationSeconds = ptr(900) }, "parts.1.fixed_duration_seconds"},
+		{"reps counted with a score type", during, func(d *Draft) { d.Parts[1].RepsCounted = true }, "parts.1.reps_counted"},
+		{"reps to do on a part scored for time", during, func(d *Draft) { d.Parts[0].TargetReps = ptr(100) }, "parts.0.target_reps"},
+		{"reps to do on a part of a fixed duration", during, func(d *Draft) { d.Parts[0] = fixed(ptr(900), true); d.Parts[0].TargetReps = ptr(100) }, "parts.0.target_reps"},
+		{"a cap and reps to do on a part of a fixed duration", during, func(d *Draft) {
+			d.Parts[0] = fixed(ptr(900), true)
+			d.Parts[0].TimeCapSeconds, d.Parts[0].TargetReps = ptr(480), ptr(100)
+		}, "parts.0.target_reps,parts.0.time_cap_seconds"},
+		{"an unknown score type hides the fields of the new mode", during, func(d *Draft) { d.Parts[0] = fixed(ptr(0), true); d.Parts[0].ScoreType = "weight" }, "parts.0.score_type"},
+		{"every invalid field, sorted", lock1, func(d *Draft) { d.Day, d.Description, d.Parts[1].ScoreType = "2026-03-08", "", "weight" }, "description,parts.1.score_type"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

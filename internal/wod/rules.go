@@ -39,6 +39,11 @@ type PartDraft struct {
 	ScoreType      string
 	TimeCapSeconds *int
 	LoadUnit       *string
+	// Without a score type (""), a part is for time, its cap with the reps
+	// to do (Q-E), or of a fixed duration, its reps counted or not (Q-B).
+	FixedDurationSeconds *int
+	RepsCounted          bool
+	TargetReps           *int
 }
 
 // Validate checks draft as validateDraft does; then a valid WOD on a day
@@ -134,17 +139,30 @@ func invalidPart(prefix string, p PartDraft) []string {
 		fields = append(fields, prefix+"description")
 	}
 	switch p.ScoreType {
-	case scoring.ScoreTime, scoring.ScoreRoundsReps, scoring.ScoreReps,
+	case "", scoring.ScoreTime, scoring.ScoreRoundsReps, scoring.ScoreReps,
 		scoring.ScoreCalories, scoring.ScoreLoad, scoring.ScoreHeightDistance:
 	default:
-		// The time cap and the unit depend on the type: not judged without one.
+		// The other fields depend on the type: not judged without a known one.
 		return append(fields, prefix+"score_type")
 	}
-	if c := p.TimeCapSeconds; c != nil && (p.ScoreType != scoring.ScoreTime || *c < 1 || *c > maxTimeCap) {
+	typed, fixed, capped := p.ScoreType != "", p.FixedDurationSeconds != nil, p.TimeCapSeconds != nil
+	// The cap of a part for time, with the type time or without a type (Q-E).
+	if c := p.TimeCapSeconds; capped && (fixed || (typed && p.ScoreType != scoring.ScoreTime) || *c < 1 || *c > maxTimeCap) {
 		fields = append(fields, prefix+"time_cap_seconds")
 	}
 	if u := p.LoadUnit; (p.ScoreType == scoring.ScoreLoad) != (u != nil) || (u != nil && *u != "kg" && *u != "lbs") {
 		fields = append(fields, prefix+"load_unit")
+	}
+	// The fields of a part without a type: a fixed duration, its reps counted
+	// or not (Q-B), or the reps to do with the cap of a part for time (Q-E).
+	if d := p.FixedDurationSeconds; fixed && (typed || *d < 1 || *d > maxTimeCap) {
+		fields = append(fields, prefix+"fixed_duration_seconds")
+	}
+	if p.RepsCounted && !fixed {
+		fields = append(fields, prefix+"reps_counted")
+	}
+	if r := p.TargetReps; (r != nil) != (!typed && !fixed && capped) || (r != nil && (*r < 1 || *r > maxCount)) {
+		fields = append(fields, prefix+"target_reps")
 	}
 	return fields
 }
