@@ -19,16 +19,39 @@ const (
 	maxDescription = 2000
 	maxParts       = 10
 	maxTimeCap     = 4 * 60 * 60 // seconds
+	// The duration of an AMRAP or an EMOM, in seconds (Q-I).
+	minDuration      = 60
+	maxDuration      = 4 * 60 * 60
+	secondsPerMinute = 60
+)
+
+// The formats of a WOD (README §2.3, Q-A) and their variants (Q-B).
+const (
+	FormatAMRAP   = "amrap"
+	FormatForTime = "for_time"
+	FormatEMOM    = "emom"
+	FormatTabata  = "tabata"
+
+	VariantMaxReps        = "max_reps"
+	VariantDeathBy        = "death_by"
+	VariantCumulativeTime = "cumulative_time"
+	VariantTotal          = "total"
+	VariantLowestInterval = "lowest_interval"
 )
 
 // Draft is a WOD as a creator describes it: a local day of the challenge
-// (YYYY-MM-DD), an optional title and description (nil without one), and its
-// parts.
+// (YYYY-MM-DD), an optional title and description (nil without one), its
+// format with its variant, duration or time cap (nil without one: a WOD of
+// the model before typed WODs has no format), and its parts.
 type Draft struct {
-	Day         string
-	Title       *string
-	Description *string
-	Parts       []PartDraft
+	Day             string
+	Title           *string
+	Description     *string
+	Format          *string
+	Variant         *string
+	DurationSeconds *int
+	TimeCapSeconds  *int
+	Parts           []PartDraft
 }
 
 // PartDraft is a part of a WOD. TimeCapSeconds is optional, for a part for
@@ -92,11 +115,22 @@ func validateDraft(draft Draft, w scoring.Window) (Draft, error) {
 	if d := draft.Description; d != nil && !validDescription(*d) {
 		fields = append(fields, "description")
 	}
+	if draft.Format != nil && *draft.Format == FormatTabata && draft.Variant == nil {
+		total := VariantTotal // the default of a Tabata (Q-B)
+		draft.Variant = &total
+	}
+	fields = append(fields, invalidFormat(draft)...)
 	if len(draft.Parts) == 0 || len(draft.Parts) > maxParts {
 		fields = append(fields, "parts") // its parts not listed: a bounded answer
 	} else {
 		for i, p := range draft.Parts {
-			fields = append(fields, invalidPart(fmt.Sprintf("parts.%d.", i), p)...)
+			prefix := fmt.Sprintf("parts.%d.", i)
+			fields = append(fields, invalidPart(prefix, p)...)
+			// The parts of a typed WOD only describe its exercises (README
+			// §2.5): no score type, so no cap and no unit either.
+			if draft.Format != nil && p.ScoreType != "" {
+				fields = append(fields, prefix+"score_type")
+			}
 		}
 	}
 	week := weekOf(w, draft.Day)
@@ -126,6 +160,89 @@ func weekOf(w scoring.Window, day string) int {
 func weekLocked(w scoring.Window, day string) bool {
 	n := weekOf(w, day)
 	return n == 0 || !w.Now.Before(w.WeekLocksAt(n))
+}
+
+// invalidFormat returns the invalid fields among the format of draft, its
+// variant, its duration and its time cap (README §2.5, Q-A, Q-B, Q-I): an
+// EMOM and a Tabata have a variant of their own, an AMRAP and an EMOM a
+// duration (an EMOM in whole minutes), a For Time an optional time cap; a WOD
+// without a format none of them.
+func invalidFormat(draft Draft) []string {
+	if draft.Format == nil {
+		var fields []string
+		if draft.Variant != nil {
+			fields = append(fields, "variant")
+		}
+		if draft.DurationSeconds != nil {
+			fields = append(fields, "duration_seconds")
+		}
+		if draft.TimeCapSeconds != nil {
+			fields = append(fields, "time_cap_seconds")
+		}
+		return fields
+	}
+	format := *draft.Format
+	var variants []string
+	switch format {
+	case FormatAMRAP, FormatForTime:
+	case FormatEMOM:
+		variants = []string{VariantMaxReps, VariantDeathBy, VariantCumulativeTime}
+	case FormatTabata:
+		variants = []string{VariantTotal, VariantLowestInterval}
+	default:
+		// The other fields depend on the format: not judged without a known one.
+		return []string{"format"}
+	}
+	var fields []string
+	if !validVariant(variants, draft.Variant) {
+		fields = append(fields, "variant")
+	}
+	if !validDuration(format, draft.DurationSeconds) {
+		fields = append(fields, "duration_seconds")
+	}
+	if timeCap := draft.TimeCapSeconds; timeCap != nil && (format != FormatForTime || *timeCap < 1 || *timeCap > maxTimeCap) {
+		fields = append(fields, "time_cap_seconds")
+	}
+	return fields
+}
+
+// validVariant reports whether variant is one of variants, or absent when
+// the format has none.
+func validVariant(variants []string, variant *string) bool {
+	if variant == nil {
+		return len(variants) == 0
+	}
+	return slices.Contains(variants, *variant)
+}
+
+// validDuration reports whether duration fits format: required for an AMRAP,
+// to the second, and an EMOM, in whole minutes, both within the bounds of
+// Q-I; absent for the others.
+func validDuration(format string, duration *int) bool {
+	timed := format == FormatAMRAP || format == FormatEMOM
+	if duration == nil || !timed {
+		return duration == nil && !timed
+	}
+	if *duration < minDuration || *duration > maxDuration {
+		return false
+	}
+	return format != FormatEMOM || *duration%secondsPerMinute == 0
+}
+
+// Scoring is the way a WOD of format and variant counts: a time, rounds and
+// reps, or reps (README §2.3, Q-C); "" without a format, or for a
+// combination Validate refuses.
+func Scoring(format, variant string) string {
+	switch {
+	case format == FormatForTime && variant == "", format == FormatEMOM && variant == VariantCumulativeTime:
+		return scoring.ScoreTime
+	case format == FormatAMRAP && variant == "", format == FormatEMOM && variant == VariantDeathBy:
+		return scoring.ScoreRoundsReps
+	case format == FormatEMOM && variant == VariantMaxReps,
+		format == FormatTabata && (variant == VariantTotal || variant == VariantLowestInterval):
+		return scoring.ScoreReps
+	}
+	return ""
 }
 
 // invalidPart returns the invalid fields of part p, each after prefix.

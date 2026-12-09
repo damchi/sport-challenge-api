@@ -147,10 +147,11 @@ func countsFrom(w scoring.Window, day string) *time.Time {
 // validation_failed), reordering them allowed (README §2.5). Once its week is
 // locked, nothing changes any more, with or without a score, and no WOD moves
 // into a locked week (422 week_locked). Before, once a score of a part counts,
-// the day stays and no part is added or removed (422 wod_scored), and such a
-// part changes its description only (422 wod_part_scored); others change
-// freely, the title and the descriptions always (Q9, Q10). It moves to today
-// or a later day only (400 validation_failed on day), but may keep a past one.
+// the WOD stays in its week, keeping its scores (Q-H), and no part is added or
+// removed (422 wod_scored), and such a part changes its description only (422
+// wod_part_scored); others change freely, the title and the descriptions
+// always (Q9, Q10). It moves to today or a later day only (400
+// validation_failed on day), but may keep a past one.
 func ChangeRefusal(w scoring.Window, day string, parts []StoredPart, draft Draft) error {
 	matched, err := matchParts(parts, draft.Parts)
 	if err != nil {
@@ -159,15 +160,25 @@ func ChangeRefusal(w scoring.Window, day string, parts []StoredPart, draft Draft
 	if weekLocked(w, day) || weekLocked(w, draft.Day) {
 		return apperr.New(apperr.CodeWeekLocked, nil)
 	}
-	if !counted(parts) {
-		if draft.Day != day && pastDay(w, draft.Day) {
-			return apperr.InvalidFields(nil, "day")
+	if counted(parts) {
+		if err := scoredChangeRefusal(w, day, matched, parts, draft); err != nil {
+			return err
 		}
-		return nil
 	}
+	if draft.Day != day && pastDay(w, draft.Day) {
+		return apperr.InvalidFields(nil, "day")
+	}
+	return nil
+}
+
+// scoredChangeRefusal is the part of ChangeRefusal for a WOD a score of which
+// counts, its parts matched (matchParts): it stays in the week of day (Q-H),
+// keeps its parts (422 wod_scored) and those counted their type, time cap and
+// unit (422 wod_part_scored).
+func scoredChangeRefusal(w scoring.Window, day string, matched, parts []StoredPart, draft Draft) error {
 	// The ids are distinct and stored (matchParts): with as many parts, none
 	// is added or removed.
-	if draft.Day != day || len(draft.Parts) != len(parts) || slices.ContainsFunc(draft.Parts, isNew) {
+	if weekOf(w, draft.Day) != weekOf(w, day) || len(draft.Parts) != len(parts) || slices.ContainsFunc(draft.Parts, isNew) {
 		return apperr.New(apperr.CodeWODScored, nil)
 	}
 	for index, part := range matched {

@@ -120,7 +120,7 @@ func TestChangeRefusal(t *testing.T) {
 		}, ""},
 		{"a part scored: the description removed (Q-K)", true, false, func(d *Draft) { d.Description = nil }, ""},
 		{"its week locked, a part scored: not even a description removed", true, true, func(d *Draft) { d.Description = nil }, apperr.CodeWeekLocked},
-		{"a part scored: the day stays", true, false, func(d *Draft) { d.Day = "2026-03-05" }, apperr.CodeWODScored},
+		{"a part scored: not moved to another week", true, false, func(d *Draft) { d.Day = "2026-03-10" }, apperr.CodeWODScored},
 		{"a part scored: no part added", true, false, func(draft *Draft) { draft.Parts = append(draft.Parts, newPart()) }, apperr.CodeWODScored},
 		{"a part scored: no part removed", true, false, func(d *Draft) { d.Parts = d.Parts[:1] }, apperr.CodeWODScored},
 		{"a part scored: not removed", true, false, func(draft *Draft) { draft.Parts = draft.Parts[1:] }, apperr.CodeWODScored},
@@ -260,7 +260,8 @@ func TestChangeRefusalPartIDs(t *testing.T) {
 }
 
 // A WOD moves to today or a later day only (README §2.5); one of a past day
-// that keeps it changes as before, and the other refusals come first.
+// that keeps it changes as before, and the other refusals come first. Once a
+// score counts, it moves within its week only (Q-H), keeping its scores.
 func TestChangeRefusalPastDay(t *testing.T) {
 	now := time.Date(2026, 3, 5, 17, 0, 0, 0, time.UTC)
 	for _, tt := range []struct {
@@ -273,7 +274,11 @@ func TestChangeRefusalPastDay(t *testing.T) {
 		{"moved to tomorrow", "2026-03-06", false, ""},
 		{"its past day kept", storedDay, false, ""},
 		{"its past day kept, a part scored", storedDay, true, ""},
-		{"a part scored, moved to a past day", "2026-03-03", true, apperr.CodeWODScored},
+		{"a part scored, moved to a past day of its week", "2026-03-03", true, apperr.CodeValidationFailed},
+		{"a part scored, moved to today", "2026-03-05", true, ""},
+		{"a part scored, moved to the last day of its week", "2026-03-08", true, ""},
+		{"a part scored, moved to the next week", "2026-03-09", true, apperr.CodeWODScored},
+		{"without a score, moved to the next week", "2026-03-10", false, ""},
 	} {
 		draft := kept()
 		draft.Day, draft.Title = tt.day, ptr("Fran")
@@ -282,7 +287,14 @@ func TestChangeRefusalPastDay(t *testing.T) {
 			t.Errorf("%s: ChangeRefusal() = %v, want %q", tt.name, err, tt.want)
 		}
 	}
-	draft := kept() // the week lock comes before the past day
+	// Scored on Monday 9 March before week 1 locks: another week comes first.
+	draft := kept()
+	draft.Day = "2026-03-08"
+	monday := window(t, time.Time{}).WeekLocksAt(1).Add(-time.Second)
+	if got := code(ChangeRefusal(window(t, monday), "2026-03-09", stored(true), draft)); got != apperr.CodeWODScored {
+		t.Errorf("a part scored, moved to a past day of another week: ChangeRefusal() = %q, want wod_scored", got)
+	}
+	draft = kept() // the week lock comes before the past day
 	draft.Day = "2026-03-03"
 	if got := code(ChangeRefusal(window(t, now.AddDate(0, 0, 5)), storedDay, stored(false), draft)); got != apperr.CodeWeekLocked {
 		t.Errorf("moved to a past day of a locked week: ChangeRefusal() = %q, want week_locked", got)
