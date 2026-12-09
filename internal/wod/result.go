@@ -24,8 +24,9 @@ type ResultDraft struct {
 //   - reps: reps of 0 to 10 000.
 //
 // Missing, extra or out-of-bounds values answer validation_failed, naming
-// them; a WOD without a format, scored by its parts, on wod_id; a stored
-// format and variant without a way of counting, an error.
+// them; a WOD without a format, scored by its parts, on wod_id. A stored
+// format and variant without a way of counting, or an EMOM Temps cumulé or
+// Death by without a duration, are an error.
 func ValidateResult(wod WOD, result ResultDraft) error {
 	var fields []string
 	// within names value unless it is set and in [lower, upper].
@@ -34,16 +35,20 @@ func ValidateResult(wod WOD, result ResultDraft) error {
 			fields = append(fields, name)
 		}
 	}
+	variant := valueOf(wod.Variant)
+	if wod.DurationSeconds == nil && (variant == VariantCumulativeTime || variant == VariantDeathBy) {
+		return fmt.Errorf("wod: emom %s without a duration", variant)
+	}
 	var accepted []string
-	switch Scoring(valueOf(wod.Format), valueOf(wod.Variant)) {
+	switch Scoring(valueOf(wod.Format), variant) {
 	case scoring.ScoreTime:
 		capped, limit := wod.TimeCapSeconds != nil, maxTimeCap
 		accepted = []string{fieldTime}
 		switch {
 		case capped:
 			accepted, limit = append(accepted, fieldReps), *wod.TimeCapSeconds
-		case valueOf(wod.Variant) == VariantCumulativeTime:
-			limit = valueOf(wod.DurationSeconds)
+		case variant == VariantCumulativeTime:
+			limit = *wod.DurationSeconds
 		}
 		switch {
 		case capped && result.Reps != nil && result.TimeSeconds != nil:
@@ -56,8 +61,8 @@ func ValidateResult(wod WOD, result ResultDraft) error {
 	case scoring.ScoreRoundsReps:
 		accepted = []string{fieldRounds, fieldReps}
 		limit := maxCount
-		if valueOf(wod.Variant) == VariantDeathBy {
-			limit = valueOf(wod.DurationSeconds) / secondsPerMinute
+		if variant == VariantDeathBy {
+			limit = *wod.DurationSeconds / secondsPerMinute
 		}
 		within(fieldRounds, result.Rounds, 0, limit)
 		within(fieldReps, result.Reps, 0, maxCount)
@@ -68,7 +73,7 @@ func ValidateResult(wod WOD, result ResultDraft) error {
 		if wod.Format == nil {
 			return apperr.InvalidFields(nil, "wod_id")
 		}
-		return fmt.Errorf("wod: no way of counting for format %q, variant %q", *wod.Format, valueOf(wod.Variant))
+		return fmt.Errorf("wod: no way of counting for format %q, variant %q", *wod.Format, variant)
 	}
 	entered := map[string]bool{fieldTime: result.TimeSeconds != nil, fieldRounds: result.Rounds != nil, fieldReps: result.Reps != nil}
 	for name, set := range entered {

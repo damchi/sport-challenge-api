@@ -90,6 +90,9 @@ func TestValidateResult(t *testing.T) {
 		{"a Tabata Pire intervalle with rounds", lowest, ResultDraft{Reps: ptr(10), Rounds: ptr(8)}, "rounds"},
 		{"a WOD without a format, scored by its parts", WOD{}, ResultDraft{Reps: ptr(10)}, "wod_id"},
 		{"a WOD without a format and without a result", WOD{}, ResultDraft{}, "wod_id"},
+		{"a Tabata without a variant, an internal error", WOD{Format: ptr(FormatTabata)}, ResultDraft{Reps: ptr(10)}, `wod: no way of counting for format "tabata", variant ""`},
+		{"an EMOM Death by without a duration, an internal error", WOD{Format: ptr(FormatEMOM), Variant: ptr(VariantDeathBy)}, ResultDraft{Rounds: ptr(1), Reps: ptr(0)}, "wod: emom death_by without a duration"},
+		{"an EMOM Temps cumulé without a duration, an internal error", WOD{Format: ptr(FormatEMOM), Variant: ptr(VariantCumulativeTime)}, ResultDraft{TimeSeconds: ptr(60)}, "wod: emom cumulative_time without a duration"},
 		{"an EMOM without a variant, an internal error", WOD{Format: ptr(FormatEMOM), DurationSeconds: ptr(600)}, ResultDraft{Reps: ptr(10)}, `wod: no way of counting for format "emom", variant ""`},
 	}
 	for _, tt := range tests {
