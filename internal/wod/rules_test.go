@@ -116,6 +116,114 @@ func TestValidate(t *testing.T) {
 	}
 }
 
+// The format of a WOD, its variant, its duration and its time cap (README
+// §2.5, Q-A, Q-B, Q-I): each valid combination, each refusal.
+func TestValidateFormat(t *testing.T) {
+	during := window(t, time.Time{}).WeekLocksAt(1).Add(-time.Second)
+	tests := []struct {
+		name              string
+		format, variant   *string
+		duration, timeCap *int
+		want              string // "" valid, or the fields of validation_failed
+		wantVariant       *string
+	}{
+		{name: "no format (the model before typed WODs)"},
+		{name: "amrap of 1 min", format: ptr(FormatAMRAP), duration: ptr(60)},
+		{name: "amrap of 3 h 59 min 59 s, to the second", format: ptr(FormatAMRAP), duration: ptr(14399)},
+		{name: "amrap of 4 h", format: ptr(FormatAMRAP), duration: ptr(14400)},
+		{name: "amrap of 0 s", format: ptr(FormatAMRAP), duration: ptr(0), want: "duration_seconds"},
+		{name: "emom of 30 s, under the minimum", format: ptr(FormatEMOM), variant: ptr(VariantMaxReps), duration: ptr(30), want: "duration_seconds"},
+		{name: "for time capped at -1", format: ptr(FormatForTime), timeCap: ptr(-1), want: "time_cap_seconds"},
+		{name: "tabata with the total variant given", format: ptr(FormatTabata), variant: ptr(VariantTotal), wantVariant: ptr(VariantTotal)},
+		{name: "amrap of 59 s", format: ptr(FormatAMRAP), duration: ptr(59), want: "duration_seconds"},
+		{name: "amrap over 4 h", format: ptr(FormatAMRAP), duration: ptr(14401), want: "duration_seconds"},
+		{name: "amrap without a duration", format: ptr(FormatAMRAP), want: "duration_seconds"},
+		{name: "amrap with a variant", format: ptr(FormatAMRAP), variant: ptr(VariantTotal), duration: ptr(600), want: "variant"},
+		{name: "amrap with a time cap", format: ptr(FormatAMRAP), duration: ptr(600), timeCap: ptr(600), want: "time_cap_seconds"},
+		{name: "for time without a time cap", format: ptr(FormatForTime)},
+		{name: "for time capped at 1 s", format: ptr(FormatForTime), timeCap: ptr(1)},
+		{name: "for time capped at 4 h", format: ptr(FormatForTime), timeCap: ptr(14400)},
+		{name: "for time capped at 0", format: ptr(FormatForTime), timeCap: ptr(0), want: "time_cap_seconds"},
+		{name: "for time capped over 4 h", format: ptr(FormatForTime), timeCap: ptr(14401), want: "time_cap_seconds"},
+		{name: "for time with a duration", format: ptr(FormatForTime), duration: ptr(600), want: "duration_seconds"},
+		{name: "for time with a variant", format: ptr(FormatForTime), variant: ptr(VariantMaxReps), want: "variant"},
+		{name: "emom max reps of 1 min", format: ptr(FormatEMOM), variant: ptr(VariantMaxReps), duration: ptr(60)},
+		{name: "emom death by of 240 min", format: ptr(FormatEMOM), variant: ptr(VariantDeathBy), duration: ptr(14400)},
+		{name: "emom cumulative time", format: ptr(FormatEMOM), variant: ptr(VariantCumulativeTime), duration: ptr(720)},
+		{name: "emom of 12 min 30 s", format: ptr(FormatEMOM), variant: ptr(VariantMaxReps), duration: ptr(750), want: "duration_seconds"},
+		{name: "emom of 241 min", format: ptr(FormatEMOM), variant: ptr(VariantMaxReps), duration: ptr(14460), want: "duration_seconds"},
+		{name: "emom without a duration", format: ptr(FormatEMOM), variant: ptr(VariantMaxReps), want: "duration_seconds"},
+		{name: "emom without a variant", format: ptr(FormatEMOM), duration: ptr(720), want: "variant"},
+		{name: "emom with a tabata variant", format: ptr(FormatEMOM), variant: ptr(VariantTotal), duration: ptr(720), want: "variant"},
+		{name: "emom with a time cap", format: ptr(FormatEMOM), variant: ptr(VariantMaxReps), duration: ptr(720), timeCap: ptr(600), want: "time_cap_seconds"},
+		{name: "tabata without a variant: total", format: ptr(FormatTabata), wantVariant: ptr(VariantTotal)},
+		{name: "tabata lowest interval", format: ptr(FormatTabata), variant: ptr(VariantLowestInterval), wantVariant: ptr(VariantLowestInterval)},
+		{name: "tabata with an emom variant", format: ptr(FormatTabata), variant: ptr(VariantDeathBy), want: "variant"},
+		{name: "tabata with a duration", format: ptr(FormatTabata), duration: ptr(240), want: "duration_seconds"},
+		{name: "tabata with a time cap", format: ptr(FormatTabata), timeCap: ptr(600), want: "time_cap_seconds"},
+		{name: "empty format", format: ptr(""), want: "format"},
+		{name: "empty variant", format: ptr(FormatEMOM), variant: ptr(""), duration: ptr(720), want: "variant"},
+		{name: "emom of 0 s", format: ptr(FormatEMOM), variant: ptr(VariantMaxReps), duration: ptr(0), want: "duration_seconds"},
+		{name: "tabata of an unknown variant", format: ptr(FormatTabata), variant: ptr("ladder"), want: "variant"},
+		{name: "unknown format", format: ptr("chipper"), variant: ptr(VariantTotal), duration: ptr(600), want: "format"},
+		{name: "unknown variant", format: ptr(FormatEMOM), variant: ptr("ladder"), duration: ptr(720), want: "variant"},
+		{name: "a variant without a format", variant: ptr(VariantTotal), want: "variant"},
+		{name: "a duration without a format", duration: ptr(600), want: "duration_seconds"},
+		{name: "a time cap without a format", timeCap: ptr(600), want: "time_cap_seconds"},
+		{name: "every invalid field, sorted", format: ptr(FormatAMRAP), variant: ptr(VariantTotal), timeCap: ptr(600), want: "duration_seconds,time_cap_seconds,variant"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			draft := valid()
+			draft.Parts = []PartDraft{{Description: "Thrusters, pull-ups"}} // a typed WOD only describes its exercises
+			draft.Format, draft.Variant, draft.DurationSeconds, draft.TimeCapSeconds = tt.format, tt.variant, tt.duration, tt.timeCap
+			got, err := Validate(draft, window(t, during))
+			if outcome(err) != tt.want {
+				t.Fatalf("Validate() = %v, want %q", err, tt.want)
+			}
+			if err == nil && tt.wantVariant != nil && valueOf(got.Variant) != *tt.wantVariant {
+				t.Errorf("Validate() variant = %v, want %s", got.Variant, *tt.wantVariant)
+			}
+		})
+	}
+}
+
+// The parts of a typed WOD only describe its exercises (README §2.5): one
+// with a score type is refused, its cap and its unit with it.
+func TestValidateTypedParts(t *testing.T) {
+	draft := valid()
+	draft.Format = ptr(FormatForTime)
+	_, err := Validate(draft, window(t, window(t, time.Time{}).WeekLocksAt(1).Add(-time.Second)))
+	if got, want := outcome(err), "parts.0.score_type,parts.1.score_type"; got != want {
+		t.Errorf("Validate() of a For Time with scored parts = %q, want %q", got, want)
+	}
+}
+
+// Each format and variant counts in one of three ways (README §2.3, Q-C).
+func TestScoring(t *testing.T) {
+	tests := []struct {
+		format, variant, want string
+	}{
+		{FormatAMRAP, "", scoring.ScoreRoundsReps},
+		{FormatForTime, "", scoring.ScoreTime},
+		{FormatEMOM, VariantMaxReps, scoring.ScoreReps},
+		{FormatEMOM, VariantDeathBy, scoring.ScoreRoundsReps},
+		{FormatEMOM, VariantCumulativeTime, scoring.ScoreTime},
+		{FormatTabata, VariantTotal, scoring.ScoreReps},
+		{FormatTabata, VariantLowestInterval, scoring.ScoreReps},
+		{"", "", ""},
+		{FormatEMOM, "", ""},
+		{FormatEMOM, "ladder", ""},
+		{FormatTabata, VariantMaxReps, ""},
+		{FormatAMRAP, VariantTotal, ""},
+	}
+	for _, tt := range tests {
+		if got := Scoring(tt.format, tt.variant); got != tt.want {
+			t.Errorf("Scoring(%q, %q) = %q, want %q", tt.format, tt.variant, got, tt.want)
+		}
+	}
+}
+
 // A creator adds a WOD for today or a later day only, the local day of the
 // challenge (README §2.5); a locked week still answers week_locked.
 func TestValidateNew(t *testing.T) {
