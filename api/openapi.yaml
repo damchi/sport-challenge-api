@@ -1391,7 +1391,10 @@ paths:
         `wod_part_scored`, Q9, Q10). Its title, its descriptions and the
         order of its parts change until its week is locked. Scores that no
         longer count go with a new score type, a time cap they do not fit or a
-        day in another week, and stay with a new unit. Once its week is
+        day in another week, and stay with a new unit. Results that no longer
+        count go with a day in another week, or with a format, variant,
+        duration or time cap they are no longer valid for, and stay
+        otherwise; a reinstatement does not bring them back. Once its week is
         locked, nothing changes, with or without a score. It moves to today
         or a later day only, but may keep a past day: a new past day of a
         week not locked answers `validation_failed`
@@ -2671,7 +2674,9 @@ paths:
         of a part removed or of another type are deleted, so a body without
         any `id` deletes every score of the WOD: preview it with `dry_run`,
         whose answer shows who would lose points. A day in another week also
-        deletes the scores that do not count in its former week. The
+        deletes the scores and results that do not count in its former week,
+        and a format, variant, duration or time cap the results that do not
+        count are no longer valid for deletes them. The
         activities stay. An unknown or repeated `id` answers 400
         `validation_failed` on `parts.<i>.id`; a typed WOD sent without
         `format`, 400 `validation_failed` on `format` (a typed WOD stays
