@@ -390,12 +390,13 @@ type ActivityChange struct {
 }
 
 // UserActivity is an activity of an account with what it brings now to
-// each challenge where it counts and whether its week is locked, as its
-// author sees them (activity.Service.AdminPlaces).
+// each challenge where it counts, whether its week is locked and its WOD
+// results, as its author sees them (activity.Service.AdminPlaces).
 type UserActivity struct {
 	ActivityRow
 	Contributions []activity.Contribution
 	Locked        bool
+	Results       []activity.WODResult
 }
 
 // ActivityPage is a page of the activities of an account; Next is nil on
