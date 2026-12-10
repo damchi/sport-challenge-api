@@ -127,7 +127,8 @@ type StoredWOD struct {
 // moves into a locked week (422 week_locked). Before, once a result counts,
 // the WOD stays in its week, keeping them (Q-H), keeps its format, variant,
 // duration and time cap, and no part is added or removed (422 wod_scored);
-// the title, the descriptions and the order of the parts change always (Q9).
+// the title, the descriptions, the order of the parts and their names, kinds
+// and coach notes still change (Q-H).
 // It moves to today or a later day only (400 validation_failed on day), but
 // may keep a past one.
 func ChangeRefusal(w scoring.Window, stored StoredWOD, parts []PartDraft, draft Draft) error {
@@ -150,7 +151,8 @@ func ChangeRefusal(w scoring.Window, stored StoredWOD, parts []PartDraft, draft 
 
 // scoredChangeRefusal is the part of ChangeRefusal for a WOD a result of
 // which counts, its parts matched (matchParts): it stays in its week (Q-H),
-// keeps its format, variant, duration, time cap and parts (422 wod_scored).
+// keeps its format, variant, duration, time cap and list of parts (422
+// wod_scored).
 func scoredChangeRefusal(w scoring.Window, stored StoredWOD, parts []PartDraft, draft Draft) error {
 	// The ids are distinct and stored (matchParts): with as many parts, none
 	// is added or removed.
