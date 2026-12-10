@@ -515,11 +515,11 @@ func BenchmarkActivities5000(b *testing.B) {
 
 // BenchmarkActivities5000CrossFit measures the WOD ranking of one leaderboard
 // read of a CrossFit challenge of 5 000 participants, half of them in each
-// division, over 12 weeks: 5 CrossFit activities a week each, a WOD of two
-// parts (for time, for load) on each of those days, every part scored
-// (300 000 activities, 600 000 scores): a maximum, nobody having left. It
-// reads the WODs and their scores, then ranks the men, the women and the
-// scratch, every week locked; the attendance is not measured. Run on demand:
+// division, over 12 weeks: 5 CrossFit activities a week each, a For Time WOD
+// on each of those days, every WOD entered (300 000 activities, 300 000
+// results): a maximum, nobody having left. It reads the WODs and their
+// results, then ranks the men, the women and the scratch, every week locked;
+// the attendance is not measured. Run on demand:
 //
 //	go test -tags integration -run '^$' -bench Activities5000CrossFit -benchtime 10x ./internal/leaderboard/
 func BenchmarkActivities5000CrossFit(b *testing.B) {
@@ -547,20 +547,15 @@ func BenchmarkActivities5000CrossFit(b *testing.B) {
 	}{
 		{`INSERT INTO participants (challenge_id, user_id, joined_at, division)
 			SELECT $1::uuid, id, $2::timestamptz, CASE WHEN row_number() OVER (ORDER BY id) % 2 = 0 THEN 'men' ELSE 'women' END FROM users`, []any{challengeID, start}},
-		{`INSERT INTO wods (challenge_id, day, description, created_by)
-			SELECT id, '2026-03-02'::date + week * 7 + day, 'Bench', created_by FROM challenges, generate_series(0, 11) week, generate_series(0, 4) day`, nil},
-		{`INSERT INTO wod_parts (wod_id, position, description, score_type, load_unit)
-			SELECT id, position, 'Part', score_type, load_unit FROM wods, (VALUES (1, 'time', NULL), (2, 'load', 'kg')) AS part (position, score_type, load_unit)`, nil},
+		{`INSERT INTO wods (challenge_id, day, description, created_by, format)
+			SELECT id, '2026-03-02'::date + week * 7 + day, 'Bench', created_by, 'for_time' FROM challenges, generate_series(0, 11) week, generate_series(0, 4) day`, nil},
 		{`INSERT INTO activities (user_id, sport_code, started_at, duration_seconds)
 			SELECT u.id, 'crossfit', (w.day + time '07:00') AT TIME ZONE 'America/Toronto', 3600 FROM users u, wods w`, nil},
 		// The values differ between users and WODs, some of them equal.
-		{`INSERT INTO wod_scores (activity_id, user_id, wod_part_id, score_type, rx, time_seconds, load_grams)
-			SELECT a.id, a.user_id, p.id, p.score_type, abs(hashtext(a.id::text)) % 3 > 0,
-				CASE p.score_type WHEN 'time' THEN 300 + abs(hashtext(a.id::text)) % 1200 END,
-				CASE p.score_type WHEN 'load' THEN 40000 + abs(hashtext(a.id::text)) % 200 * 500 END
+		{`INSERT INTO wod_results (activity_id, user_id, wod_id, rx, time_seconds)
+			SELECT a.id, a.user_id, w.id, abs(hashtext(a.id::text)) % 3 > 0, 300 + abs(hashtext(a.id::text)) % 1200
 			FROM activities a
-			JOIN wods w ON w.day = (a.started_at AT TIME ZONE 'America/Toronto')::date
-			JOIN wod_parts p ON p.wod_id = w.id`, nil},
+			JOIN wods w ON w.day = (a.started_at AT TIME ZONE 'America/Toronto')::date`, nil},
 		{`ANALYZE`, nil},
 	} {
 		if _, err := pool.Exec(b.Context(), statement.sql, statement.args...); err != nil {
@@ -577,7 +572,7 @@ func BenchmarkActivities5000CrossFit(b *testing.B) {
 	if err != nil {
 		b.Fatal(err)
 	}
-	b.Run("wods and scores", func(b *testing.B) {
+	b.Run("wods and results", func(b *testing.B) {
 		b.ReportAllocs()
 		for b.Loop() {
 			byChallenge, err := repo.WODsOf(b.Context(), []Scope{{ChallengeID: challengeID, Window: window}})
@@ -586,9 +581,7 @@ func BenchmarkActivities5000CrossFit(b *testing.B) {
 			}
 			rows := 0
 			for _, workout := range byChallenge[challengeID] {
-				for _, part := range workout.Parts {
-					rows += len(part.Scores)
-				}
+				rows += len(workout.Results)
 			}
 			b.ReportMetric(float64(rows), "rows")
 		}
@@ -979,7 +972,7 @@ func TestAttendanceFromTheDatabase(t *testing.T) {
 	}
 }
 
-func TestWODsOfReadsTheResultsAndScoresThatCount(t *testing.T) {
+func TestWODsOfReadsTheResultsThatCount(t *testing.T) {
 	pool := testdb.New(t)
 	gdb, err := db.NewGorm(pool, slog.New(slog.NewJSONHandler(io.Discard, nil)))
 	if err != nil {
@@ -1006,29 +999,13 @@ func TestWODsOfReadsTheResultsAndScoresThatCount(t *testing.T) {
 		crossfit, quitter, start, at(5, 0))
 	s.exec("INSERT INTO participants (challenge_id, user_id, joined_at, division) VALUES ($1, $2, $3, 'men'), ($1, $4, $3, NULL)", other, man, start, stranger)
 	// An AMRAP and an EMOM have a duration, an EMOM and a Tabata a variant.
-	part := func(challengeID string, day int, format, variant string, scoreTypes ...string) (wod string, ids []string) {
+	addWOD := func(challengeID string, day int, format, variant string) (wod string) {
 		if err := pool.QueryRow(t.Context(), `INSERT INTO wods (challenge_id, day, description, created_by, format, variant, duration_seconds)
 			VALUES ($1, $2, 'WOD', $3, $4::text, NULLIF($5, ''), CASE WHEN $4::text IN ('amrap', 'emom') THEN 600 END) RETURNING id`,
 			challengeID, time.Date(2026, 6, day, 0, 0, 0, 0, time.UTC), man, format, variant).Scan(&wod); err != nil {
 			t.Fatal(err)
 		}
-		ids = make([]string, len(scoreTypes))
-		for i, st := range scoreTypes {
-			if err := pool.QueryRow(t.Context(), `INSERT INTO wod_parts (wod_id, position, description, score_type, load_unit)
-				VALUES ($1, $2, 'P', $3::text, CASE WHEN $3::text = 'load' THEN 'lbs' END) RETURNING id`, wod, i+1, st).Scan(&ids[i]); err != nil {
-				t.Fatal(err)
-			}
-		}
-		return wod, ids
-	}
-	score := func(user, part, scoreType string, started time.Time, seconds, reps, grams *int, rx bool) {
-		var activity string
-		if err := pool.QueryRow(t.Context(), `INSERT INTO activities (user_id, sport_code, started_at, duration_seconds)
-			VALUES ($1, $2, $3, 3600) RETURNING id`, user, scoring.CrossFitSport, started).Scan(&activity); err != nil {
-			t.Fatal(err)
-		}
-		s.exec(`INSERT INTO wod_scores (activity_id, user_id, wod_part_id, score_type, time_seconds, reps, load_grams, rx)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`, activity, user, part, scoreType, seconds, reps, grams, rx)
+		return wod
 	}
 	result := func(user, wod string, started time.Time, seconds, rounds, reps *int, rx bool) {
 		var activity string
@@ -1040,10 +1017,10 @@ func TestWODsOfReadsTheResultsAndScoresThatCount(t *testing.T) {
 			VALUES ($1, $2, $3, $4, $5, $6, $7)`, activity, user, wod, seconds, rounds, reps, rx)
 	}
 	n := func(v int) *int { return &v }
-	wod1, week1 := part(crossfit, 2, "for_time", "", scoring.ScoreTime, scoring.ScoreLoad)
-	wod3, week3 := part(crossfit, 3, "amrap", "", scoring.ScoreRoundsReps)
-	wod2, week2 := part(crossfit, 9, "for_time", "", scoring.ScoreRoundsReps) // no score nor result yet: still read
-	wodElsewhere, elsewhere := part(other, 2, "emom", "max_reps", scoring.ScoreReps)
+	wod1 := addWOD(crossfit, 2, "for_time", "")
+	wod3 := addWOD(crossfit, 3, "amrap", "")
+	wod2 := addWOD(crossfit, 9, "for_time", "") // no result yet: still read
+	wodElsewhere := addWOD(other, 2, "emom", "max_reps")
 	result(man, wod1, at(2, 7), n(300), nil, nil, true)
 	result(woman, wod1, at(2, 7), nil, nil, n(50), false)                // not finished within the cap
 	result(quitter, wod1, at(2, 9), n(200), nil, nil, true)              // abandoned since: read
@@ -1054,17 +1031,6 @@ func TestWODsOfReadsTheResultsAndScoresThatCount(t *testing.T) {
 	result(stranger, wod1, at(2, 9), n(100), nil, nil, true)             // not a participant here
 	result(plain, wod3, at(3, 7), nil, n(5), n(7), true)
 	result(man, wodElsewhere, at(2, 7), nil, nil, n(80), false) // another challenge: there only
-	score(man, week1[0], scoring.ScoreTime, at(2, 7), n(300), nil, nil, true)
-	score(woman, week1[0], scoring.ScoreTime, at(3, 7), nil, n(50), nil, false) // stopped at the cap
-	score(plain, week1[0], scoring.ScoreTime, at(2, 8), n(400), nil, nil, true)
-	score(quitter, week1[0], scoring.ScoreTime, at(2, 9), n(200), nil, nil, true)            // abandoned since: read
-	score(gone, week1[0], scoring.ScoreTime, at(2, 9), n(100), nil, nil, true)               // deleted account
-	score(eraser, week1[0], scoring.ScoreTime, at(2, 9), n(100), nil, nil, true)             // deleted activity
-	score(stranger, week1[0], scoring.ScoreTime, at(2, 9), n(100), nil, nil, true)           // not a participant here
-	score(early, week1[1], scoring.ScoreLoad, start.Add(-time.Second), nil, nil, n(1), true) // before the window
-	score(woman, week1[1], scoring.ScoreLoad, at(3, 7), nil, nil, n(60000), true)
-	score(plain, week1[1], scoring.ScoreLoad, end, nil, nil, n(1), true)         // at the end: out
-	score(man, elsewhere[0], scoring.ScoreReps, at(2, 7), nil, n(30), nil, true) // another challenge: there only
 	s.exec("UPDATE users SET anonymized_at = now(), pseudo = NULL WHERE id = $1", gone)
 	s.exec("UPDATE activities SET deleted_at = started_at WHERE user_id = $1", eraser)
 
@@ -1084,24 +1050,11 @@ func TestWODsOfReadsTheResultsAndScoresThatCount(t *testing.T) {
 				scoring.PartScore{UserID: man, Rx: true, TimeSeconds: 300},
 				scoring.PartScore{UserID: woman, Reps: 50},
 				scoring.PartScore{UserID: quitter, Rx: true, TimeSeconds: 200},
-			), Parts: []scoring.WODPart{
-				{ID: week1[0], ScoreType: scoring.ScoreTime, Scores: byUser(
-					scoring.PartScore{UserID: man, Rx: true, TimeSeconds: 300},
-					scoring.PartScore{UserID: woman, Reps: 50},
-					scoring.PartScore{UserID: plain, Rx: true, TimeSeconds: 400},
-					scoring.PartScore{UserID: quitter, Rx: true, TimeSeconds: 200},
-				)},
-				{ID: week1[1], ScoreType: scoring.ScoreLoad, Scores: []scoring.PartScore{{UserID: woman, Rx: true, Value: 60000}}},
-			}},
-			{
-				ID: wod3, Day: at(3, 0).UTC(), Counting: scoring.ScoreRoundsReps, Results: []scoring.PartScore{{UserID: plain, Rx: true, Rounds: 5, Reps: 7}},
-				Parts: []scoring.WODPart{{ID: week3[0], ScoreType: scoring.ScoreRoundsReps}},
-			},
-			{ID: wod2, Day: at(9, 0).UTC(), Counting: scoring.ScoreTime, Parts: []scoring.WODPart{{ID: week2[0], ScoreType: scoring.ScoreRoundsReps}}},
+			)},
+			{ID: wod3, Day: at(3, 0).UTC(), Counting: scoring.ScoreRoundsReps, Results: []scoring.PartScore{{UserID: plain, Rx: true, Rounds: 5, Reps: 7}}},
+			{ID: wod2, Day: at(9, 0).UTC(), Counting: scoring.ScoreTime},
 		},
-		other: {{ID: wodElsewhere, Day: at(2, 0).UTC(), Counting: scoring.ScoreReps, Results: []scoring.PartScore{{UserID: man, Reps: 80}}, Parts: []scoring.WODPart{
-			{ID: elsewhere[0], ScoreType: scoring.ScoreReps, Scores: []scoring.PartScore{{UserID: man, Rx: true, Reps: 30}}},
-		}}},
+		other: {{ID: wodElsewhere, Day: at(2, 0).UTC(), Counting: scoring.ScoreReps, Results: []scoring.PartScore{{UserID: man, Reps: 80}}}},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("WODsOf =\n%+v\nwant\n%+v", got, want)
