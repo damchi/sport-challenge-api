@@ -383,7 +383,49 @@ func TestAdminChangeRefusal(t *testing.T) {
 			draft := kept()
 			draft.Day = storedDay
 			tt.change(&draft)
-			if got := code(AdminChangeRefusal(stored(), draft)); got != tt.want {
+			if got := code(AdminChangeRefusal(StoredWOD{}, stored(), draft)); got != tt.want {
+				t.Errorf("AdminChangeRefusal() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+// Once a result counts, an admin keeps its type and variant, even with the
+// same way of counting, and its results valid (README §2.12, 2026-12-09).
+func TestAdminChangeRefusalOfACountedResult(t *testing.T) {
+	forTime := StoredWOD{Format: ptr(FormatForTime), TimeCapSeconds: ptr(600)}
+	tabata := StoredWOD{Format: ptr(FormatTabata), Variant: ptr(VariantTotal)}
+	cumulative := StoredWOD{Format: ptr(FormatEMOM), Variant: ptr(VariantCumulativeTime), DurationSeconds: ptr(600)}
+	deathBy := StoredWOD{Format: ptr(FormatEMOM), Variant: ptr(VariantDeathBy), DurationSeconds: ptr(600)}
+	for _, tt := range []struct {
+		name    string
+		stored  StoredWOD
+		results []ResultDraft
+		change  func(*Draft)
+		want    apperr.Code
+	}{
+		{"another type", forTime, []ResultDraft{{TimeSeconds: ptr(300)}}, func(changed *Draft) { changed.Format, changed.TimeCapSeconds = ptr(FormatAMRAP), nil }, apperr.CodeWODScored},
+		{"another type, no result counted", forTime, nil, func(changed *Draft) { changed.Format, changed.TimeCapSeconds = ptr(FormatAMRAP), nil }, ""},
+		{"another variant, the same way of counting", tabata, []ResultDraft{{Reps: ptr(80)}}, func(changed *Draft) { changed.Variant = ptr(VariantLowestInterval) }, apperr.CodeWODScored},
+		{"another variant, no result counted", tabata, nil, func(changed *Draft) { changed.Variant = ptr(VariantLowestInterval) }, ""},
+		{"a time cap at the time", forTime, []ResultDraft{{TimeSeconds: ptr(300)}}, func(changed *Draft) { changed.TimeCapSeconds = ptr(300) }, ""},
+		{"a time cap under a time", forTime, []ResultDraft{{TimeSeconds: ptr(300)}}, func(changed *Draft) { changed.TimeCapSeconds = ptr(299) }, apperr.CodeWODScored},
+		{"the time cap removed, reps at the cap", forTime, []ResultDraft{{Reps: ptr(40)}}, func(changed *Draft) { changed.TimeCapSeconds = nil }, apperr.CodeWODScored},
+		{"the time cap removed, a time", forTime, []ResultDraft{{TimeSeconds: ptr(300)}}, func(changed *Draft) { changed.TimeCapSeconds = nil }, ""},
+		{"a duration under a cumulative time", cumulative, []ResultDraft{{TimeSeconds: ptr(500)}}, func(changed *Draft) { changed.DurationSeconds = ptr(480) }, apperr.CodeWODScored},
+		{"a duration under the minutes done", deathBy, []ResultDraft{{Rounds: ptr(10), Reps: ptr(3)}}, func(changed *Draft) { changed.DurationSeconds = ptr(540) }, apperr.CodeWODScored},
+		{"a duration at a cumulative time", cumulative, []ResultDraft{{TimeSeconds: ptr(500)}}, func(changed *Draft) { changed.DurationSeconds = ptr(500) }, ""},
+		{"the time cap kept, reps at the cap", forTime, []ResultDraft{{Reps: ptr(40)}}, func(*Draft) {}, ""},
+		{"a variant set where none was", forTime, []ResultDraft{{TimeSeconds: ptr(300)}}, func(changed *Draft) { changed.Variant = ptr(VariantTotal) }, apperr.CodeWODScored},
+		{"several results, only one under the time cap", forTime, []ResultDraft{{TimeSeconds: ptr(200)}, {TimeSeconds: ptr(300)}}, func(changed *Draft) { changed.TimeCapSeconds = ptr(250) }, apperr.CodeWODScored},
+		{"a duration at the minutes done", deathBy, []ResultDraft{{Rounds: ptr(10), Reps: ptr(3)}}, func(changed *Draft) { changed.DurationSeconds = ptr(600) }, ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			tt.stored.CountedResults = tt.results
+			draft := kept()
+			draft.Format, draft.Variant, draft.DurationSeconds, draft.TimeCapSeconds = tt.stored.Format, tt.stored.Variant, tt.stored.DurationSeconds, tt.stored.TimeCapSeconds
+			tt.change(&draft)
+			if got := code(AdminChangeRefusal(tt.stored, stored(), draft)); got != tt.want {
 				t.Errorf("AdminChangeRefusal() = %q, want %q", got, tt.want)
 			}
 		})
