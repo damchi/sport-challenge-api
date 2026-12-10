@@ -39,6 +39,7 @@ func TestRankWOD(t *testing.T) {
 		{"Rx tie: the next rank is 3, the first Scaled", ScoreReps, []PartScore{rx(PartScore{UserID: "a", Reps: 10}), rx(PartScore{UserID: "b", Reps: 10}), {UserID: "c", Reps: 99}}, "a:1:25 b:1:25 c:3:15"},
 		{"rounds and reps: zero rounds ranked by reps", ScoreRoundsReps, []PartScore{{UserID: "a", Reps: 5}, {UserID: "b", Reps: 9}}, "b:1:25 a:2:18"},
 		{"without a result, nobody is ranked", ScoreReps, nil, ""},
+		{"an unknown counting: Rx only, never the reps", "calories", []PartScore{{UserID: "a", Reps: 90}, rx(PartScore{UserID: "b", Reps: 10}), rx(PartScore{UserID: "c", Reps: 40})}, "b:1:25 c:1:25 a:3:15"},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {

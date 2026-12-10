@@ -54,7 +54,8 @@ type PartRankings struct {
 // rounds and reps the most rounds, then the most reps; for reps the most
 // reps. Equal results share the rank and the points (1, 1, 3), at the edge
 // of the top too. A participant without a result is neither ranked nor
-// scores; without a division, they are in the scratch only (Q16).
+// scores; without a division, they are in the scratch only (Q16). Any other
+// counting compares Rx only.
 func RankWOD(counting string, results []PartScore) PartRankings {
 	divisions := make(map[string][]PartScore)
 	for _, result := range results {
@@ -83,8 +84,12 @@ func keyOf(scoreType string, s PartScore) partKey {
 		return partKey{rx, 0, s.Reps}
 	case ScoreRoundsReps:
 		return partKey{rx, s.Rounds, s.Reps}
+	case ScoreReps:
+		return partKey{rx, s.Reps}
 	}
-	return partKey{rx, s.Reps} // ScoreReps
+	// No other counting is a case of the product (its callers refuse one):
+	// nothing but Rx is compared, rather than another way's values.
+	return partKey{rx}
 }
 
 func rankPart(scoreType string, scores []PartScore) []PartLine {
