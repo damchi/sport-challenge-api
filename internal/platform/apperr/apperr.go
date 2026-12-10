@@ -254,6 +254,10 @@ const FieldsParam = "fields"
 // comma-separated ids.
 const ChallengesParam = "challenges"
 
+// WODsParam is the parameter of wod_part_unavailable and wod_other_week
+// listing the WODs refused, comma-separated ids as the client sent them.
+const WODsParam = "wods"
+
 // InvalidFields returns validation_failed with fields in params.fields (no
 // parameter when fields is empty). Fields are names of the contract, never
 // values of the request.
