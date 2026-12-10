@@ -75,6 +75,17 @@ type Score struct {
 	Load, HeightDistance                *float64
 }
 
+// TypedWOD is a WOD of a challenge as its ranking needs it: its day, as its
+// first instant in the time zone of the challenge, its format and variant
+// (each empty when it has none), and its results that count, at most one per
+// user, by user.
+type TypedWOD struct {
+	Day     time.Time
+	Format  string
+	Variant string
+	Results []scoring.PartScore
+}
+
 // PartSettings is what the scores of a part of a WOD are given back with:
 // its score type, and for a load its unit, kg or lbs (empty otherwise).
 type PartSettings struct {
