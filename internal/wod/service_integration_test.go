@@ -560,6 +560,31 @@ func TestOptionalDescription(t *testing.T) {
 	}
 }
 
+// A part is listed with its name, kind and coach note, nil without one.
+func TestListPartLabels(t *testing.T) {
+	svc, pool, users, ids := setup(t, "crossfit", "crossfit")
+	stored, err := svc.Create(t.Context(), users["creator"], ids[0], withoutScoreType("2026-03-04"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = pool.Exec(t.Context(), `UPDATE wod_parts SET name = 'Part A', kind = 'strength_skill', coach_note = E'Heavy\nthen light'
+		WHERE wod_id = $1 AND position = 1`, stored.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	listed, err := svc.List(t.Context(), auth.Actor{ID: users["creator"]}, ids[0])
+	if err != nil || len(listed) != 1 || len(listed[0].Parts) != 2 {
+		t.Fatalf("List() = %+v, %v, want the wod with its parts", listed, err)
+	}
+	labeled, plain := listed[0].Parts[0], listed[0].Parts[1]
+	if !reflect.DeepEqual([]*string{labeled.Name, labeled.Kind, labeled.CoachNote}, []*string{ptr("Part A"), ptr("strength_skill"), ptr("Heavy\nthen light")}) {
+		t.Errorf("part 1 = %+v, want its name, kind and coach note", labeled)
+	}
+	if plain.Name != nil || plain.Kind != nil || plain.CoachNote != nil {
+		t.Errorf("part 2 = %+v, want none", plain)
+	}
+}
+
 // A creator's change finds the parts by their ids (README §2.5): Fran then
 // Helen, sent as Helen then Fran, each keeps its id.
 func TestUpdateReorderedParts(t *testing.T) {

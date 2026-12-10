@@ -31,6 +31,10 @@ type Part struct {
 	WODID       string `gorm:"column:wod_id"`
 	Position    int
 	Description string
+	// Name, Kind and CoachNote are displayed only, nil without one.
+	Name      *string
+	Kind      *string
+	CoachNote *string
 	// Editable tells whether its creators may still change it (ChangeRefusal:
 	// its week not locked), set by the service.
 	Editable bool `gorm:"-"`

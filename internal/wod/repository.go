@@ -99,11 +99,12 @@ func (r *Repository) List(ctx context.Context, challengeID, before string) ([]WO
 		DurationSeconds, TimeCapSeconds     *int
 		PartID, PartDescription             string
 		Position                            int
+		Name, Kind, CoachNote               *string
 	}
 	q := db.Conn(ctx, r.db).Table("wods w").
 		Select(`w.id, to_char(w.day, 'YYYY-MM-DD') AS day, w.title, w.description,
 			w.format, w.variant, w.duration_seconds, w.time_cap_seconds,
-			p.id AS part_id, p.position, p.description AS part_description`).
+			p.id AS part_id, p.position, p.description AS part_description, p.name, p.kind, p.coach_note`).
 		Joins("JOIN wod_parts p ON p.wod_id = w.id").
 		Where("w.challenge_id = ?", challengeID)
 	if before != "" {
@@ -121,7 +122,10 @@ func (r *Repository) List(ctx context.Context, challengeID, before string) ([]WO
 			})
 		}
 		w := &wods[len(wods)-1]
-		w.Parts = append(w.Parts, Part{ID: row.PartID, WODID: row.ID, Position: row.Position, Description: row.PartDescription})
+		w.Parts = append(w.Parts, Part{
+			ID: row.PartID, WODID: row.ID, Position: row.Position, Description: row.PartDescription,
+			Name: row.Name, Kind: row.Kind, CoachNote: row.CoachNote,
+		})
 	}
 	return wods, nil
 }
