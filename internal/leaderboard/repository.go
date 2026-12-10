@@ -398,59 +398,31 @@ func (r *Repository) WODsOf(ctx context.Context, scopes []Scope) (map[string][]s
 	return out, nil
 }
 
-// TypedWOD returns WOD wodID of challenge challengeID, and false when the
-// challenge has no such WOD. Its results are those that count, filtered as
-// the results of WODsOf in window w: carried by an activity not deleted,
-// started in w, of a participant, abandoned ones included, never of a
-// deleted account. A result has only the values of the way its WOD counts,
-// the others read as 0, as the time of a For Time not finished.
+// TypedWOD returns WOD wodID of challenge challengeID with its day in the
+// time zone of window w, or false when the challenge has no such WOD.
 func (r *Repository) TypedWOD(ctx context.Context, challengeID, wodID string, w scoring.Window) (TypedWOD, bool, error) {
 	var rows []struct {
-		Day                       time.Time
-		Format, Variant           string
-		UserID                    *string
-		Rx                        bool
-		TimeSeconds, Rounds, Reps int
+		Day             time.Time
+		Format, Variant string
 	}
-	// One line per result that counts, one for a WOD without any.
 	err := db.Conn(ctx, r.db).Raw(
-		`SELECT d.day, COALESCE(d.format, '') AS format, COALESCE(d.variant, '') AS variant,
-			res.user_id, COALESCE(res.rx, false) AS rx, COALESCE(res.time_seconds, 0) AS time_seconds,
-			COALESCE(res.rounds, 0) AS rounds, COALESCE(res.reps, 0) AS reps
-		FROM wods d
-		LEFT JOIN LATERAL (
-			SELECT res.* FROM wod_results res
-			JOIN activities a ON a.id = res.activity_id
-			JOIN participants p ON p.challenge_id = d.challenge_id AND p.user_id = res.user_id
-			JOIN users u ON u.id = res.user_id
-			WHERE res.wod_id = d.id AND a.deleted_at IS NULL AND u.anonymized_at IS NULL
-				AND a.started_at >= @from AND a.started_at < @to
-		) res ON true
-		WHERE d.id = @wod AND d.challenge_id = @challenge
-		ORDER BY res.user_id`,
-		map[string]any{"wod": wodID, "challenge": challengeID, "from": w.Start, "to": w.End},
+		`SELECT day, COALESCE(format, '') AS format, COALESCE(variant, '') AS variant
+		FROM wods WHERE id = @wod AND challenge_id = @challenge`,
+		map[string]any{"wod": wodID, "challenge": challengeID},
 	).Scan(&rows).Error
 	if err != nil {
-		return TypedWOD{}, false, fmt.Errorf("read wod results: %w", err)
+		return TypedWOD{}, false, fmt.Errorf("read wod: %w", err)
 	}
 	if len(rows) == 0 {
 		return TypedWOD{}, false, nil
 	}
 	// A date reads as its midnight in UTC: only its date counts.
 	day := rows[0].Day.UTC()
-	out := TypedWOD{
+	return TypedWOD{
 		Day:     scoring.StartOfDay(day.Year(), day.Month(), day.Day(), w.Location),
 		Format:  rows[0].Format,
 		Variant: rows[0].Variant,
-	}
-	for _, row := range rows {
-		if row.UserID != nil {
-			out.Results = append(out.Results, scoring.PartScore{
-				UserID: *row.UserID, Rx: row.Rx, TimeSeconds: row.TimeSeconds, Rounds: row.Rounds, Reps: row.Reps,
-			})
-		}
-	}
-	return out, true, nil
+	}, true, nil
 }
 
 // DeletedAccounts returns which of ids are deleted (anonymized) accounts.
