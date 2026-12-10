@@ -328,7 +328,8 @@ func (r *Repository) Update(ctx context.Context, challengeID, id string, countin
 // change separates from their sessions, moved to another week, or makes
 // invalid for its format, variant, duration and time cap (ValidateResult):
 // a reinstatement does not bring them back (README §2.5). Those that count
-// are refused by the caller beforehand.
+// stay: the rules of the creators refuse such a change beforehand
+// (ChangeRefusal), those of the admin are to come with SC-API-493.
 func deleteStaleResults(tx *gorm.DB, challengeID string, changed WOD, movedWeek bool, countingFrom *time.Time) error {
 	var results []struct {
 		UserID      string

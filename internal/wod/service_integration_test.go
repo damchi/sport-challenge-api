@@ -937,6 +937,16 @@ func TestPartsOfScoresThatNoLongerCount(t *testing.T) {
 			t.Errorf("Update(moved within week 1) = %+v, %v, %d scores, want moved, its score kept", got, err, f.scores(0))
 		}
 	})
+	t.Run("a score that counts stays when only the title changes or the time cap rises", func(t *testing.T) {
+		f := newCountFixture(t)
+		score(t, f.pool, f.users["creator"], f.wod.Parts[0].ID) // 300 s, an active author
+		if _, err := f.change(func(draft *Draft) { draft.Title = ptr("Fran") }); err != nil || f.scores(0) != 1 {
+			t.Errorf("Update(the title) = %v, %d scores, want its score kept", err, f.scores(0))
+		}
+		if _, err := f.change(func(draft *Draft) { draft.Parts[0].TimeCapSeconds = ptr(900) }); err != nil || f.scores(0) != 1 {
+			t.Errorf("Update(a higher cap) = %v, %d scores, want its score kept", err, f.scores(0))
+		}
+	})
 	t.Run("a new time cap keeps the scores at its bounds", func(t *testing.T) {
 		f := newCountFixture(t)
 		f.exec("INSERT INTO participants (challenge_id, user_id, status, joined_at, abandoned_at) VALUES ($1, $2, 'abandoned', '2026-03-01Z', '2026-03-03 11:00Z')",
