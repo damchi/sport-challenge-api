@@ -107,7 +107,7 @@ func TestRankByTier(t *testing.T) {
 		{UserID: "c", Rank: 2, Value: 10},
 		{UserID: "d", Rank: 4, Value: 20},
 	}
-	if got := rankByTier(participants, values, tiers); !reflect.DeepEqual(got, want) {
+	if got := rankByTier(participants, values, nil, tiers); !reflect.DeepEqual(got, want) {
 		t.Fatalf("rankByTier() = %+v, want %+v", got, want)
 	}
 }
