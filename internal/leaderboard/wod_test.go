@@ -168,7 +168,7 @@ func TestWODPageKept(t *testing.T) {
 
 func TestWODPageRefusals(t *testing.T) {
 	challenge, repo, now := typedCrossFit(t)
-	repo.typed["bare"] = TypedWOD{Day: repo.typed["w2"].Day}
+	repo.typed["bare"] = TypedWOD{Day: repo.typed["w2"].Day, Format: "emom"}
 	svc := NewService(&fakeChallenges{c: challenge}, pseudos, repo, clock.NewFake(now), 24*time.Hour)
 	// June 7: week 2, that of w2, is not started.
 	early := NewService(&fakeChallenges{c: challenge}, pseudos, repo, clock.NewFake(time.Date(2026, 6, 7, 12, 0, 0, 0, toronto(t))), 24*time.Hour)
@@ -204,9 +204,10 @@ func TestWODPageRefusals(t *testing.T) {
 	if _, err := svc.Page(t.Context(), auth.Actor{ID: "a"}, "c1", PageRequest{Category: CategoryWOD, Division: scoring.DivisionMen, Limit: 1, After: cursor("w2")}); !isCode(err, apperr.CodeValidationFailed, "cursor") {
 		t.Errorf("a WOD cursor in Page: err = %v, want validation_failed cursor", err)
 	}
-	// A WOD without a format cannot be ranked: an internal error, no case of the product.
+	// An EMOM without a variant has no way to count, no case of the product:
+	// an internal error.
 	if _, err := svc.WODPage(t.Context(), auth.Actor{ID: "a"}, "c1", "bare", PageRequest{}); err == nil || isCode(err, apperr.CodeNotFound, "") {
-		t.Errorf("a WOD without a format: err = %v, want an internal error", err)
+		t.Errorf("an EMOM without a variant: err = %v, want an internal error", err)
 	}
 }
 

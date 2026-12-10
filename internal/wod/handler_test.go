@@ -77,7 +77,7 @@ func (f fakeRepository) Update(ctx context.Context, challengeID, id string, _ *t
 		return WOD{}, err
 	}
 	stored := []PartDraft{{ID: "c81e728d-9d4c-4f63-ae5b-0c0b6b9b6c00"}, {ID: "c81e728d-9d4c-4f63-ae5b-0c0b6b9b6c01"}}
-	forTime := StoredWOD{Day: f.day, Format: ptr(FormatForTime), TimeCapSeconds: ptr(600), ResultCounted: f.resultCounted}
+	forTime := StoredWOD{Day: f.day, Format: FormatForTime, TimeCapSeconds: ptr(600), ResultCounted: f.resultCounted}
 	changed, _, err := decide(forTime, stored)
 	if err != nil {
 		return WOD{}, err
@@ -257,7 +257,7 @@ func TestListWods(t *testing.T) {
 	running.ReferenceSport = "run"
 	program := func() []WOD {
 		wod := func(id, day string, parts int) WOD {
-			w := WOD{ID: "c4ca4238-a0b9-4382-8dcc-509a6f75849" + id, Day: day, Description: ptr("21-15-9")}
+			w := WOD{ID: "c4ca4238-a0b9-4382-8dcc-509a6f75849" + id, Day: day, Description: ptr("21-15-9"), Format: FormatForTime}
 			for index := range parts {
 				w.Parts = append(w.Parts, Part{ID: fmt.Sprintf("c81e728d-9d4c-4f63-ae5b-0c0b6b9b6c%s%d", id, index), Position: index + 1, Description: "Thrusters"})
 			}
@@ -336,7 +336,7 @@ func TestListWodPartLabels(t *testing.T) {
 	start := time.Date(2026, 6, 8, 0, 0, 0, 0, time.UTC)
 	crossFit := challenge.Challenge{ID: challengeID, Visibility: challenge.VisibilityPrivate, ReferenceSport: "crossfit", Timezone: "UTC", StartsAt: start, EndsAt: start.AddDate(0, 0, 7)}
 	repo := fakeRepository{wods: func() []WOD {
-		return []WOD{{ID: "c4ca4238-a0b9-4382-8dcc-509a6f75849b", Day: "2026-06-09", Parts: []Part{
+		return []WOD{{ID: "c4ca4238-a0b9-4382-8dcc-509a6f75849b", Day: "2026-06-09", Format: FormatForTime, Parts: []Part{
 			{ID: "c81e728d-9d4c-4f63-ae5b-0c0b6b9b6c00", Position: 1, Description: "Back squat", Name: ptr("Part A"), Kind: ptr("strength_skill"), CoachNote: ptr("Heavy\nthen light")},
 			{ID: "c81e728d-9d4c-4f63-ae5b-0c0b6b9b6c01", Position: 2, Description: "Thrusters"},
 		}}}
@@ -468,5 +468,14 @@ func TestUpdateWod(t *testing.T) {
 				t.Errorf("body %s, want validation_failed on %s", body, tt.wantFields)
 			}
 		})
+	}
+}
+
+// A stored WOD without a way of counting is no case of the product: an
+// internal error rather than a WOD without its scoring.
+func TestToAPIWithoutScoring(t *testing.T) {
+	stored := WOD{ID: "c4ca4238-a0b9-4382-8dcc-509a6f75849b", Day: "2026-06-09", Format: FormatEMOM}
+	if got, err := toAPI(stored); err == nil {
+		t.Errorf("toAPI(an EMOM without a variant) = %+v, want an error", got)
 	}
 }

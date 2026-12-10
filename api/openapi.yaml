@@ -1388,9 +1388,7 @@ paths:
         results, and keeps its format, variant, duration, time cap and list
         of parts (422 `wod_scored`, Q-H). Its title, its descriptions, the
         order of its parts and their names, kinds and coach notes change
-        until its week is locked. Scores entered by part on
-        a WOD of the model before typed WODs go once it gets its format.
-        Results that no longer
+        until its week is locked. Results that no longer
         count go with a day in another week, or with a format, variant,
         duration or time cap they are no longer valid for, and stay
         otherwise; a reinstatement does not bring them back. Once its week is
@@ -2644,10 +2642,8 @@ paths:
         Admin only (404 `not_found` otherwise). Replaces every field of a WOD
         at any time, scored or in a locked week included (README §2.12): an
         omitted title or description is removed. A part with the `id` of a part of the WOD is
-        that part; one without is new; those left out are removed. Scores
-        entered by part on a WOD of the model before typed WODs go once it
-        gets its format: preview it with `dry_run`,
-        whose answer shows who would lose points. A day in another week
+        that part; one without is new; those left out are removed. Preview
+        it with `dry_run`, whose answer shows who would lose points. A day in another week
         deletes the results that do not count in its former week,
         and a format, variant, duration or time cap the results that do not
         count are no longer valid for deletes them. Once a result counts
@@ -5168,15 +5164,11 @@ components:
           nullable: true
           description: "`null` for a WOD without one."
         format:
-          type: string
-          nullable: true
-          description: Null for a WOD of the model before typed WODs, stored before the format was required.
-          allOf:
-            - $ref: "#/components/schemas/WODFormat"
+          $ref: "#/components/schemas/WODFormat"
         variant:
           type: string
           nullable: true
-          description: That of an `emom` or a `tabata`; null for the other formats and without a format.
+          description: That of an `emom` or a `tabata`; null for the other formats.
           allOf:
             - $ref: "#/components/schemas/WODVariant"
         duration_seconds:
@@ -5188,9 +5180,7 @@ components:
           nullable: true
           description: The time cap of a `for_time`; null without one, and for the other formats.
         scoring:
-          type: string
-          nullable: true
-          description: What a participant enters and how the WOD ranks, from its format and variant (README §2.3, Q-C); null without a format.
+          description: What a participant enters and how the WOD ranks, from its format and variant (README §2.3, Q-C).
           allOf:
             - $ref: "#/components/schemas/WODScoring"
         parts:
@@ -5958,13 +5948,12 @@ components:
             other rankings.
     PartScore:
       type: object
-      required: [rx, time_seconds, rounds, reps, calories, load, height_distance_meters]
+      required: [rx, time_seconds, rounds, reps]
       additionalProperties: false
       description: |
-        The score of a participant on a WOD or a part of one, each value null
-        when not entered: `time_seconds`, or `reps` when stopped at the time
-        cap, for time; `rounds` and `reps` for rounds and reps; the value of
-        its score type otherwise.
+        The result of a participant on a WOD, each value null when not
+        entered: `time_seconds`, or `reps` when stopped at the time cap, for
+        time; `rounds` and `reps` for rounds and reps; `reps` for reps.
       properties:
         rx:
           type: boolean
@@ -5977,18 +5966,6 @@ components:
           nullable: true
         reps:
           type: integer
-          nullable: true
-        calories:
-          type: integer
-          nullable: true
-        load:
-          type: number
-          format: double
-          nullable: true
-          description: In the unit of the part, kg or lbs, of the model before typed WODs; in lbs, the load kept in grams rounded to 0.01 lbs.
-        height_distance_meters:
-          type: number
-          format: double
           nullable: true
     LeaderboardUser:
       type: object
@@ -6490,11 +6467,10 @@ components:
           type: array
           maxItems: 100
           description: |
-            Results of typed WODs (with a `format`) the activity carries, one
-            per WOD (a WOD sent twice is refused, `validation_failed`);
-            `crossfit` only. A WOD without a format takes no result
-            (`validation_failed` on `wod_results.<index>.wod_id`). On a change, leaving it out removes
-            them (see `updateActivity`). 100 is a technical bound.
+            Results of WODs the activity carries, one per WOD (a WOD sent
+            twice is refused, `validation_failed`); `crossfit` only. On a
+            change, leaving it out removes them (see `updateActivity`). 100
+            is a technical bound.
           items:
             $ref: "#/components/schemas/WODResultCreate"
     WODResultCreate:

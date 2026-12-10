@@ -322,9 +322,8 @@ func (r *Repository) Workouts(ctx context.Context, challengeID string, w scoring
 // the window of the challenge, of one of its participants, abandoned ones
 // included (the WOD category keeps them in the weeks locked before they
 // left), never of a deleted account. The day of a WOD is its first instant
-// in the time zone of the window (scoring.StartOfDay). A WOD without a
-// format, of the model before typed WODs, has no way to count: it is an
-// error, as in WODPage.
+// in the time zone of the window (scoring.StartOfDay). A WOD without a way
+// to count is an error, as in WODPage.
 func (r *Repository) WODsOf(ctx context.Context, scopes []Scope) (map[string][]scoring.Workout, error) {
 	out := make(map[string][]scoring.Workout, len(scopes))
 	if len(scopes) == 0 {
@@ -351,7 +350,7 @@ func (r *Repository) WODsOf(ctx context.Context, scopes []Scope) (map[string][]s
 	// result has only the values of the way its WOD counts, the others read
 	// as 0, as the time of a For Time not finished.
 	err = db.Conn(ctx, r.db).Raw(
-		`SELECT w.challenge_id, d.id AS wod_id, d.day, COALESCE(d.format, '') AS format, COALESCE(d.variant, '') AS variant,
+		`SELECT w.challenge_id, d.id AS wod_id, d.day, d.format, COALESCE(d.variant, '') AS variant,
 			res.user_id, COALESCE(res.rx, false) AS rx, COALESCE(res.time_seconds, 0) AS time_seconds,
 			COALESCE(res.rounds, 0) AS rounds, COALESCE(res.reps, 0) AS reps
 		FROM jsonb_to_recordset(CAST(@windows AS jsonb)) AS w(challenge_id uuid, from_at timestamptz, to_at timestamptz)
@@ -375,8 +374,8 @@ func (r *Repository) WODsOf(ctx context.Context, scopes []Scope) (map[string][]s
 		workouts := out[row.ChallengeID]
 		if row.WodID != lastWOD {
 			counting := wod.Scoring(row.Format, row.Variant)
-			// Every WOD has a format since SC-API-551: one without is no case
-			// of the product, it cannot be ranked (as in WODPage).
+			// A format and variant without a way to count are no case of the
+			// product: such a WOD cannot be ranked (as in WODPage).
 			if counting == "" {
 				return nil, fmt.Errorf("wod %s: no way to count format %q, variant %q", row.WodID, row.Format, row.Variant)
 			}
@@ -406,7 +405,7 @@ func (r *Repository) TypedWOD(ctx context.Context, challengeID, wodID string, w 
 		Format, Variant string
 	}
 	err := db.Conn(ctx, r.db).Raw(
-		`SELECT day, COALESCE(format, '') AS format, COALESCE(variant, '') AS variant
+		`SELECT day, format, COALESCE(variant, '') AS variant
 		FROM wods WHERE id = @wod AND challenge_id = @challenge`,
 		map[string]any{"wod": wodID, "challenge": challengeID},
 	).Scan(&rows).Error

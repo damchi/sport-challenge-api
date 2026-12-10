@@ -10,14 +10,14 @@ import (
 )
 
 func TestValidateResult(t *testing.T) {
-	amrap := WOD{Format: ptr(FormatAMRAP), DurationSeconds: ptr(1200)}
-	forTime := WOD{Format: ptr(FormatForTime)}
-	capped := WOD{Format: ptr(FormatForTime), TimeCapSeconds: ptr(600)}
-	deathBy := WOD{Format: ptr(FormatEMOM), Variant: ptr(VariantDeathBy), DurationSeconds: ptr(1200)}
-	cumulative := WOD{Format: ptr(FormatEMOM), Variant: ptr(VariantCumulativeTime), DurationSeconds: ptr(600)}
-	maxReps := WOD{Format: ptr(FormatEMOM), Variant: ptr(VariantMaxReps), DurationSeconds: ptr(600)}
-	tabata := WOD{Format: ptr(FormatTabata), Variant: ptr(VariantTotal)}
-	lowest := WOD{Format: ptr(FormatTabata), Variant: ptr(VariantLowestInterval)}
+	amrap := WOD{Format: FormatAMRAP, DurationSeconds: ptr(1200)}
+	forTime := WOD{Format: FormatForTime}
+	capped := WOD{Format: FormatForTime, TimeCapSeconds: ptr(600)}
+	deathBy := WOD{Format: FormatEMOM, Variant: ptr(VariantDeathBy), DurationSeconds: ptr(1200)}
+	cumulative := WOD{Format: FormatEMOM, Variant: ptr(VariantCumulativeTime), DurationSeconds: ptr(600)}
+	maxReps := WOD{Format: FormatEMOM, Variant: ptr(VariantMaxReps), DurationSeconds: ptr(600)}
+	tabata := WOD{Format: FormatTabata, Variant: ptr(VariantTotal)}
+	lowest := WOD{Format: FormatTabata, Variant: ptr(VariantLowestInterval)}
 	tests := []struct {
 		name   string
 		wod    WOD
@@ -95,12 +95,11 @@ func TestValidateResult(t *testing.T) {
 		{"a Tabata Pire intervalle, too many reps", lowest, ResultDraft{Reps: ptr(10001)}, "reps"},
 		{"a Tabata Pire intervalle without reps", lowest, ResultDraft{}, "reps"},
 		{"a Tabata Pire intervalle with rounds", lowest, ResultDraft{Reps: ptr(10), Rounds: ptr(8)}, "rounds"},
-		{"a WOD without a format, scored by its parts", WOD{}, ResultDraft{Reps: ptr(10)}, "wod_id"},
-		{"a WOD without a format and without a result", WOD{}, ResultDraft{}, "wod_id"},
-		{"a Tabata without a variant, an internal error", WOD{Format: ptr(FormatTabata)}, ResultDraft{Reps: ptr(10)}, `wod: no way of counting for format "tabata", variant ""`},
-		{"an EMOM Death by without a duration, an internal error", WOD{Format: ptr(FormatEMOM), Variant: ptr(VariantDeathBy)}, ResultDraft{Rounds: ptr(1), Reps: ptr(0)}, "wod: emom death_by without a duration"},
-		{"an EMOM Temps cumulé without a duration, an internal error", WOD{Format: ptr(FormatEMOM), Variant: ptr(VariantCumulativeTime)}, ResultDraft{TimeSeconds: ptr(60)}, "wod: emom cumulative_time without a duration"},
-		{"an EMOM without a variant, an internal error", WOD{Format: ptr(FormatEMOM), DurationSeconds: ptr(600)}, ResultDraft{Reps: ptr(10)}, `wod: no way of counting for format "emom", variant ""`},
+		{"a Tabata without a variant, an internal error", WOD{Format: FormatTabata}, ResultDraft{Reps: ptr(10)}, `wod: no way of counting for format "tabata", variant ""`},
+		{"an EMOM Death by without a duration, an internal error", WOD{Format: FormatEMOM, Variant: ptr(VariantDeathBy)}, ResultDraft{Rounds: ptr(1), Reps: ptr(0)}, "wod: emom death_by without a duration"},
+		{"an EMOM Temps cumulé without a duration, an internal error", WOD{Format: FormatEMOM, Variant: ptr(VariantCumulativeTime)}, ResultDraft{TimeSeconds: ptr(60)}, "wod: emom cumulative_time without a duration"},
+		{"a WOD without a format, an internal error (§5.4: always typed)", WOD{}, ResultDraft{Reps: ptr(10)}, `wod: no way of counting for format "", variant ""`},
+		{"an EMOM without a variant, an internal error", WOD{Format: FormatEMOM, DurationSeconds: ptr(600)}, ResultDraft{Reps: ptr(10)}, `wod: no way of counting for format "emom", variant ""`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -138,7 +137,7 @@ func (racingResults) InsertResults(context.Context, []StoredResult) error { retu
 // A WOD entered at the same time on another activity answers
 // wod_already_entered too (Q3).
 func TestRecordResultsRace(t *testing.T) {
-	stored := WOD{ID: "wod", Format: ptr(FormatForTime)}
+	stored := WOD{ID: "wod", Format: FormatForTime}
 	svc := NewService(nil, racingResults{wod: stored}, clock.NewFake(time.Time{}))
 	entry := []ResultEntry{{WODID: stored.ID, ResultDraft: ResultDraft{TimeSeconds: ptr(300)}}}
 	err := svc.RecordResults(t.Context(), "activity", "user", entry, func([]*WOD) error { return nil })

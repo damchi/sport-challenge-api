@@ -36,7 +36,7 @@ func TestAdminCreate(t *testing.T) {
 		{"an unknown challenge", admin, fakeChallenges{err: apperr.New(apperr.CodeChallengeNotFound, nil)}, nil, func(*Draft) {}, apperr.CodeChallengeNotFound},
 		{"a day taken", admin, fakeChallenges{c: crossFit}, errDayTaken, func(*Draft) {}, apperr.CodeWODDayTaken},
 		{"an invalid wod", admin, fakeChallenges{c: crossFit}, nil, func(draft *Draft) { draft.Parts = nil }, apperr.CodeValidationFailed},
-		{"a wod without a format", admin, fakeChallenges{c: crossFit}, nil, func(draft *Draft) { draft.Format, draft.TimeCapSeconds = nil, nil }, apperr.CodeValidationFailed},
+		{"a wod without a format", admin, fakeChallenges{c: crossFit}, nil, func(draft *Draft) { draft.Format, draft.TimeCapSeconds = "", nil }, apperr.CodeValidationFailed},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			var created WOD
@@ -58,7 +58,7 @@ func TestAdminCreate(t *testing.T) {
 			}
 			want := map[string]any{
 				"day": "2026-03-10", "title": (*string)(nil), "description": ptr("Fran, then a heavy squat"),
-				"format": ptr(FormatForTime), "variant": (*string)(nil), "duration_seconds": (*int)(nil), "time_cap_seconds": ptr(600), "parts": []map[string]any{
+				"format": FormatForTime, "variant": (*string)(nil), "duration_seconds": (*int)(nil), "time_cap_seconds": ptr(600), "parts": []map[string]any{
 					partFields("21-15-9", nil, nil, nil), partFields("Back squat\n5 x 3", nil, nil, nil),
 				},
 			}
@@ -97,7 +97,7 @@ func TestAdminUpdateChangedFields(t *testing.T) {
 		{"the name, kind and coach note of a part, its week locked", "w1", func(draft *Draft) {
 			draft.Parts[1].Name, draft.Parts[1].Kind, draft.Parts[1].CoachNote = ptr(" Partie B "), ptr("strength_skill"), ptr("Heavy")
 		}, map[string]any{"parts": parts("Back squat\n5 x 3", nil, nil, nil)}, map[string]any{"parts": parts("Back squat\n5 x 3", ptr("Partie B"), ptr("strength_skill"), ptr("Heavy"))}, ""},
-		{"without a format: a typed WOD stays typed", "w1", func(d *Draft) { d.Format, d.TimeCapSeconds = nil, nil }, nil, nil, apperr.CodeValidationFailed},
+		{"without a format: a typed WOD stays typed", "w1", func(d *Draft) { d.Format, d.TimeCapSeconds = "", nil }, nil, nil, apperr.CodeValidationFailed},
 		{"an unknown wod", "w2", func(*Draft) {}, nil, nil, apperr.CodeWODNotFound},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

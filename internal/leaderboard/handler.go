@@ -361,7 +361,6 @@ func toEntry(r Ranked) (api.LeaderboardEntry, error) {
 	if r.Score != nil {
 		entry.Score = &api.PartScore{
 			Rx: r.Score.Rx, TimeSeconds: r.Score.TimeSeconds, Rounds: r.Score.Rounds, Reps: r.Score.Reps,
-			Calories: r.Score.Calories, Load: r.Score.Load, HeightDistanceMeters: r.Score.HeightDistance,
 		}
 	}
 	return entry, nil

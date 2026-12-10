@@ -50,8 +50,8 @@ func TestDivisionOnlyInTheWODRankings(t *testing.T) {
 		{setDivisions, points},
 		{`WITH sessions AS (INSERT INTO activities (user_id, sport_code, started_at, duration_seconds)
 			SELECT user_id, 'crossfit', '2026-06-02 22:00Z', 3600 FROM participants WHERE challenge_id = $1 RETURNING id, user_id)
-			INSERT INTO wod_scores (activity_id, user_id, wod_part_id, score_type, time_seconds, rx)
-			SELECT s.id, s.user_id, p.id, 'time', 300, true FROM sessions s, wod_parts p JOIN wods w ON w.id = p.wod_id WHERE p.position = 1 AND w.challenge_id = $1`, crossFit},
+			INSERT INTO wod_results (activity_id, user_id, wod_id, time_seconds, rx)
+			SELECT s.id, s.user_id, w.id, 300, true FROM sessions s, wods w WHERE w.challenge_id = $1`, crossFit},
 	} {
 		if _, err := fixture.pool.Exec(t.Context(), statement.sql, statement.challengeID); err != nil {
 			t.Fatal(err)

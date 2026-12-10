@@ -94,12 +94,12 @@ func (r *Repository) Create(ctx context.Context, build func(ctx context.Context)
 // unless it is "".
 func (r *Repository) List(ctx context.Context, challengeID, before string) ([]WOD, error) {
 	var rows []struct {
-		ID, Day                             string
-		Title, Description, Format, Variant *string
-		DurationSeconds, TimeCapSeconds     *int
-		PartID, PartDescription             string
-		Position                            int
-		Name, Kind, CoachNote               *string
+		ID, Day, Format                 string
+		Title, Description, Variant     *string
+		DurationSeconds, TimeCapSeconds *int
+		PartID, PartDescription         string
+		Position                        int
+		Name, Kind, CoachNote           *string
 	}
 	q := db.Conn(ctx, r.db).Table("wods w").
 		Select(`w.id, to_char(w.day, 'YYYY-MM-DD') AS day, w.title, w.description,
@@ -214,9 +214,7 @@ func resultCounted(tx *gorm.DB, challengeID, id string) (bool, error) {
 // as Delete is: decide sees a result written at the same time, the stored WOD
 // and its parts in order, and refuses the change with an error. A part with
 // the id of a stored one is that part, one without is new, those left out are
-// deleted. Every part loses its score type, time cap and unit, and with them
-// the scores entered by part before SC-API-494, which only a WOD of the model
-// before typed WODs has.
+// deleted.
 // A result counts when its author is active or left at or after
 // countingFrom; with nil, only an active author counts: decide sees those
 // (StoredWOD.CountedResults). Those that do not count go: when the WOD
@@ -265,13 +263,6 @@ func (r *Repository) Update(ctx context.Context, challengeID, id string, countin
 		if err != nil {
 			return fmt.Errorf("update wod: %w", err)
 		}
-		// Its parts lose their score types below, which key the scores by part
-		// of the model before typed WODs: those go, as README §2.12 has it; a
-		// typed WOD has none.
-		err = tx.Exec("DELETE FROM wod_scores s USING wod_parts p WHERE p.id = s.wod_part_id AND p.wod_id = ?", id).Error
-		if err != nil {
-			return fmt.Errorf("delete wod scores: %w", err)
-		}
 		if err := deleteStaleResults(tx, challengeID, w, movedWeek, countingFrom); err != nil {
 			return err
 		}
@@ -292,7 +283,6 @@ func (r *Repository) Update(ctx context.Context, challengeID, id string, countin
 			if p.ID != "" {
 				err = tx.Model(p).Where("wod_id = ?", w.ID).Updates(map[string]any{
 					"position": p.Position, "description": p.Description, "name": p.Name, "kind": p.Kind, "coach_note": p.CoachNote,
-					"score_type": nil, "time_cap_seconds": nil, "load_unit": nil,
 				}).Error
 			} else {
 				err = tx.Clauses(clause.Returning{Columns: []clause.Column{{Name: "id"}}}).Create(p).Error
@@ -384,13 +374,8 @@ func invalidResult(wod WOD, result ResultDraft) (bool, error) {
 }
 
 // DeleteResults deletes the results of activity activityID, if any, those
-// of a deleted challenge included, in the transaction of ctx, with the
-// scores by part entered before SC-API-494, which the rankings still read
-// until SC-API-552 drops their table.
+// of a deleted challenge included, in the transaction of ctx.
 func (r *Repository) DeleteResults(ctx context.Context, activityID string) error {
-	if err := db.Conn(ctx, r.db).Exec("DELETE FROM wod_scores WHERE activity_id = ?", activityID).Error; err != nil {
-		return fmt.Errorf("delete wod scores: %w", err)
-	}
 	if err := db.Conn(ctx, r.db).Exec("DELETE FROM wod_results WHERE activity_id = ?", activityID).Error; err != nil {
 		return fmt.Errorf("delete wod results: %w", err)
 	}

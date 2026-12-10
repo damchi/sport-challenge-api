@@ -93,12 +93,11 @@ func TestCreate(t *testing.T) {
 		t.Fatalf("Create() = %+v, %v", w, err)
 	}
 	var stored string
-	if err := pool.QueryRow(t.Context(), `SELECT w.day || ' ' || w.title || ' ' || w.format || ' ' || string_agg(concat_ws(':', p.position,
-		coalesce(p.score_type, 'none'), p.time_cap_seconds, p.load_unit), ',' ORDER BY p.position)
+	if err := pool.QueryRow(t.Context(), `SELECT w.day || ' ' || w.title || ' ' || w.format || ' ' || string_agg(p.position::text, ',' ORDER BY p.position)
 		FROM wods w JOIN wod_parts p ON p.wod_id = w.id WHERE w.id = $1 AND w.created_by = $2 GROUP BY w.id`, w.ID, users["creator"]).Scan(&stored); err != nil {
 		t.Fatal(err)
 	}
-	if want := "2026-03-10 Fran for_time 1:none,2:none"; stored != want {
+	if want := "2026-03-10 Fran for_time 1,2"; stored != want {
 		t.Errorf("stored %q, want %q", stored, want)
 	}
 	// The same day again, even with other parts: refused, nothing written.
@@ -114,7 +113,7 @@ func TestCreate(t *testing.T) {
 // withoutScoreType is a For Time on day, without a time cap, of two parts
 // that only describe its exercises (Q-A).
 func withoutScoreType(day string) Draft {
-	return Draft{Day: day, Description: ptr("Squats, then an AMRAP"), Format: ptr(FormatForTime), Parts: []PartDraft{
+	return Draft{Day: day, Description: ptr("Squats, then an AMRAP"), Format: FormatForTime, Parts: []PartDraft{
 		{Description: "100 back squats"},
 		{Description: "AMRAP: pull-ups, DB bench"},
 	}}
@@ -125,7 +124,7 @@ func withoutScoreType(day string) Draft {
 func TestPublishWithFormat(t *testing.T) {
 	svc, _, users, ids := setup(t, "crossfit", "crossfit")
 	draft := withoutScoreType("2026-03-10")
-	draft.Format = ptr(FormatTabata) // without a variant: total
+	draft.Format = FormatTabata // without a variant: total
 	created, err := svc.Create(t.Context(), users["creator"], ids[0], draft)
 	if err != nil {
 		t.Fatal(err)
@@ -138,15 +137,15 @@ func TestPublishWithFormat(t *testing.T) {
 		}
 		return listed[0]
 	}
-	if got := read(); valueOf(got.Format) != FormatTabata || valueOf(got.Variant) != VariantTotal || got.DurationSeconds != nil || got.TimeCapSeconds != nil {
+	if got := read(); got.Format != FormatTabata || valueOf(got.Variant) != VariantTotal || got.DurationSeconds != nil || got.TimeCapSeconds != nil {
 		t.Errorf("List() = %+v, want a Tabata total", got)
 	}
 	change := keeping(withoutScoreType("2026-03-10"), created)
-	change.Format, change.DurationSeconds = ptr(FormatAMRAP), ptr(1200)
+	change.Format, change.DurationSeconds = FormatAMRAP, ptr(1200)
 	if _, err := svc.Update(t.Context(), users["creator"], ids[0], created.ID, change); err != nil {
 		t.Fatal(err)
 	}
-	if got := read(); valueOf(got.Format) != FormatAMRAP || got.Variant != nil || valueOf(got.DurationSeconds) != 1200 {
+	if got := read(); got.Format != FormatAMRAP || got.Variant != nil || valueOf(got.DurationSeconds) != 1200 {
 		t.Errorf("List() after Update() = %+v, want an AMRAP of 20 min", got)
 	}
 	// The journal keeps the fields changed only: the variant, nil before and
@@ -161,19 +160,19 @@ func TestPublishWithFormat(t *testing.T) {
 		return fields[key]
 	}
 	admin := auth.Actor{ID: users["outsider"], Admin: true}
-	change.Format, change.DurationSeconds, change.TimeCapSeconds = ptr(FormatForTime), nil, ptr(900)
+	change.Format, change.DurationSeconds, change.TimeCapSeconds = FormatForTime, nil, ptr(900)
 	former, updated, err := svc.AdminUpdate(t.Context(), admin, ids[0], created.ID, change)
 	_, variantJournaled := updated["variant"]
 	if err != nil || journaled(former, "format") != FormatAMRAP || journaled(updated, "format") != FormatForTime ||
 		journaled(former, "duration_seconds") != 1200 || updated["duration_seconds"] != any((*int)(nil)) || journaled(updated, "time_cap_seconds") != 900 || variantJournaled {
 		t.Errorf("AdminUpdate() journal %+v, %+v, %v, want the format, the duration and the time cap changed", former, updated, err)
 	}
-	if got := read(); valueOf(got.Format) != FormatForTime || got.DurationSeconds != nil || valueOf(got.TimeCapSeconds) != 900 {
+	if got := read(); got.Format != FormatForTime || got.DurationSeconds != nil || valueOf(got.TimeCapSeconds) != 900 {
 		t.Errorf("List() after AdminUpdate() = %+v, want a For Time capped at 15 min", got)
 	}
 	// An admin adds a typed WOD, kept in the journal of its creation.
 	added := withoutScoreType("2026-03-11")
-	added.Format, added.Variant, added.DurationSeconds = ptr(FormatEMOM), ptr(VariantDeathBy), ptr(720)
+	added.Format, added.Variant, added.DurationSeconds = FormatEMOM, ptr(VariantDeathBy), ptr(720)
 	_, creation, err := svc.AdminCreate(t.Context(), admin, ids[0], added)
 	if err != nil || journaled(creation, "format") != FormatEMOM || journaled(creation, "variant") != VariantDeathBy || journaled(creation, "duration_seconds") != 720 {
 		t.Errorf("AdminCreate() journal %+v, %v, want an EMOM death by of 12 min", creation, err)
@@ -185,13 +184,12 @@ func TestPublishWithFormat(t *testing.T) {
 }
 
 // A typed WOD stays typed, for its creator and the admin (README §5.4): its
-// format is required. One of the model before typed WODs, stored before it
-// was, gets one, its parts losing their score types and their scores.
+// format is required.
 func TestTypedWODStaysTyped(t *testing.T) {
-	svc, pool, users, ids := setup(t, "crossfit", "crossfit")
+	svc, _, users, ids := setup(t, "crossfit", "crossfit")
 	typed := create(t, svc, users["creator"], ids[0], "2026-03-10")
 	untyped := keeping(valid(), typed)
-	untyped.Format, untyped.TimeCapSeconds = nil, nil
+	untyped.Format, untyped.TimeCapSeconds = "", nil
 	if _, err := svc.Update(t.Context(), users["creator"], ids[0], typed.ID, untyped); outcome(err) != "format" {
 		t.Errorf("Update() without a format = %v, want validation_failed on format", err)
 	}
@@ -204,19 +202,8 @@ func TestTypedWODStaysTyped(t *testing.T) {
 	if _, err := svc.Update(t.Context(), users["creator"], ids[0], typed.ID, untyped); outcome(err) != "format" {
 		t.Errorf("Update() without a format and with an unknown part = %v, want validation_failed on format", err)
 	}
-	former := create(t, svc, users["creator"], ids[0], "2026-03-11")
-	untype(t, pool, former.ID)
-	score(t, pool, users["participant"], former.Parts[0].ID)
-	if _, err := svc.Update(t.Context(), users["creator"], ids[0], former.ID, keeping(withoutScoreType("2026-03-11"), former)); err != nil {
-		t.Errorf("Update() of a WOD of the former model with a format = %v, want nil", err)
-	}
-	var scoreTypes, scores int
-	err := pool.QueryRow(t.Context(), "SELECT count(score_type), (SELECT count(*) FROM wod_scores) FROM wod_parts WHERE wod_id = $1", former.ID).Scan(&scoreTypes, &scores)
-	if err != nil || scoreTypes != 0 || scores != 0 {
-		t.Errorf("%d score types, %d scores, %v, want none left", scoreTypes, scores, err)
-	}
 	listed, err := svc.List(t.Context(), auth.Actor{ID: users["creator"]}, ids[0])
-	if err != nil || len(listed) != 2 || slices.ContainsFunc(listed, func(listedWOD WOD) bool { return valueOf(listedWOD.Format) != FormatForTime }) {
+	if err != nil || len(listed) != 1 || slices.ContainsFunc(listed, func(listedWOD WOD) bool { return listedWOD.Format != FormatForTime }) {
 		t.Errorf("List() = %+v, %v, want every WOD typed", listed, err)
 	}
 }
@@ -325,33 +312,6 @@ func TestList(t *testing.T) {
 // execer runs a statement: the pool, or a transaction.
 type execer interface {
 	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
-}
-
-// scoreSQL gives part $2, scored for time, a score of user $1, carried by an
-// activity of its own: a score by part of the model before typed WODs.
-const scoreSQL = `WITH a AS (INSERT INTO activities (user_id, sport_code, started_at, duration_seconds)
-		VALUES ($1, 'crossfit', '2026-03-03 12:00Z', 1800) RETURNING id, user_id)
-	INSERT INTO wod_scores (activity_id, user_id, wod_part_id, score_type, time_seconds, rx)
-	SELECT a.id, a.user_id, $2, 'time', 300, true FROM a`
-
-// score runs scoreSQL on q, the part first scored for time as such a part was.
-func score(t *testing.T, q execer, user, partID string) {
-	t.Helper()
-	if _, err := q.Exec(t.Context(), "UPDATE wod_parts SET score_type = 'time' WHERE id = $1", partID); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := q.Exec(t.Context(), scoreSQL, user, partID); err != nil {
-		t.Fatal(err)
-	}
-}
-
-// untype makes WOD wodID one of the model before typed WODs, as stored
-// before its format was required.
-func untype(t *testing.T, q execer, wodID string) {
-	t.Helper()
-	if _, err := q.Exec(t.Context(), "UPDATE wods SET format = NULL, time_cap_seconds = NULL WHERE id = $1", wodID); err != nil {
-		t.Fatal(err)
-	}
 }
 
 // result gives WOD wodID a result of user, a time of 300 s, carried by an
@@ -639,7 +599,7 @@ func TestResultLocksFormat(t *testing.T) {
 	}
 	for name, edit := range map[string]func(*Draft){
 		"another format": func(changed *Draft) {
-			changed.Format, changed.TimeCapSeconds, changed.DurationSeconds = ptr(FormatAMRAP), nil, ptr(600)
+			changed.Format, changed.TimeCapSeconds, changed.DurationSeconds = FormatAMRAP, nil, ptr(600)
 		},
 		"no time cap":    func(changed *Draft) { changed.TimeCapSeconds = nil },
 		"a part removed": func(changed *Draft) { changed.Parts = changed.Parts[:1] },
@@ -714,7 +674,7 @@ func TestResultsThatNoLongerCount(t *testing.T) {
 		{"moved within its week", func(changed *Draft) { changed.Day = "2026-03-05" }, true, false, false},
 		{"moved to another week", func(changed *Draft) { changed.Day = "2026-03-10" }, false, false, false},
 		{"another type", func(changed *Draft) {
-			changed.Format, changed.TimeCapSeconds, changed.DurationSeconds = ptr(FormatAMRAP), nil, ptr(600)
+			changed.Format, changed.TimeCapSeconds, changed.DurationSeconds = FormatAMRAP, nil, ptr(600)
 		}, false, false, false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -722,7 +682,7 @@ func TestResultsThatNoLongerCount(t *testing.T) {
 			draft := withoutScoreType("2026-03-04")
 			draft.TimeCapSeconds = ptr(600)
 			if test.emom {
-				draft.Format, draft.Variant, draft.DurationSeconds, draft.TimeCapSeconds = ptr(FormatEMOM), ptr(VariantDeathBy), ptr(600), nil
+				draft.Format, draft.Variant, draft.DurationSeconds, draft.TimeCapSeconds = FormatEMOM, ptr(VariantDeathBy), ptr(600), nil
 			}
 			wod := createDraft(t, svc, users["creator"], ids[0], draft)
 			exec := func(sql string, args ...any) {
@@ -1220,8 +1180,6 @@ func TestWODTargets(t *testing.T) {
 		t.Fatal(err)
 	}
 	typed := createDraft(t, svc, users["creator"], ids[0], withoutScoreType("2026-03-04"))
-	untyped := create(t, svc, users["creator"], ids[0], "2026-03-05")
-	untype(t, pool, untyped.ID)
 	other, gone := createDraft(t, svc, users["creator"], ids[1], withoutScoreType("2026-03-04")), create(t, svc, users["creator"], ids[2], "2026-03-04")
 	// ids[1] not a CrossFit one (a safeguard: a challenge never leaves CrossFit, §2.1), ids[2] deleted since.
 	if _, err := pool.Exec(t.Context(), `UPDATE challenges SET reference_sport = CASE id WHEN $1 THEN 'run' ELSE reference_sport END,
@@ -1230,14 +1188,13 @@ func TestWODTargets(t *testing.T) {
 	}
 	repo := NewRepository(gdb)
 	for index, read := range []func(context.Context, []string) ([]WOD, error){repo.PeekWODTargets, repo.WODTargets} {
-		got, err := read(t.Context(), []string{untyped.ID, typed.ID, other.ID, gone.ID, "00000000-0000-0000-0000-000000000000"})
+		got, err := read(t.Context(), []string{typed.ID, other.ID, gone.ID, "00000000-0000-0000-0000-000000000000"})
 		var keys []string
 		for _, target := range got {
-			keys = append(keys, fmt.Sprintf("%s %s %s %s", target.ID, target.ChallengeID, target.Day, valueOf(target.Format)))
+			keys = append(keys, fmt.Sprintf("%s %s %s %s", target.ID, target.ChallengeID, target.Day, target.Format))
 		}
 		slices.Sort(keys)
-		want := []string{typed.ID + " " + ids[0] + " 2026-03-04 for_time", untyped.ID + " " + ids[0] + " 2026-03-05 "}
-		slices.Sort(want)
+		want := []string{typed.ID + " " + ids[0] + " 2026-03-04 for_time"}
 		if err != nil || !slices.Equal(keys, want) {
 			t.Errorf("read %d (unlocked, then locked): targets = %q, %v, want %q", index, keys, err, want)
 		}
@@ -1292,16 +1249,15 @@ func TestStoreResults(t *testing.T) {
 	}
 }
 
-// The results of an activity: written once judged and valid, a WOD with a
-// type only; nothing written otherwise.
+// The results of an activity: written once judged and valid; nothing written
+// otherwise.
 func TestRecordResults(t *testing.T) {
 	svc, pool, users, ids := setup(t, "crossfit", "crossfit")
 	gdb, err := db.NewGorm(pool, slog.New(slog.NewJSONHandler(io.Discard, nil)))
 	if err != nil {
 		t.Fatal(err)
 	}
-	typed, untyped := createDraft(t, svc, users["creator"], ids[0], withoutScoreType("2026-03-04")), create(t, svc, users["creator"], ids[0], "2026-03-05")
-	untype(t, pool, untyped.ID)
+	typed := createDraft(t, svc, users["creator"], ids[0], withoutScoreType("2026-03-04"))
 	timed := ResultEntry{WODID: typed.ID, Rx: true, ResultDraft: ResultDraft{TimeSeconds: ptr(300)}}
 	for _, tt := range []struct {
 		name    string
@@ -1312,7 +1268,6 @@ func TestRecordResults(t *testing.T) {
 		{"valid", []ResultEntry{timed}, false, ids[0] + " 2026-03-04 for_time: <nil>"},
 		{"WOD twice", []ResultEntry{timed, timed}, false, "validation_failed wod_results.1.wod_id"},
 		{"invalid value", []ResultEntry{{WODID: typed.ID, ResultDraft: ResultDraft{Reps: ptr(5)}}}, false, ids[0] + " 2026-03-04 for_time: validation_failed wod_results.0.reps,wod_results.0.time_seconds"},
-		{"a WOD without a type (Q-A)", []ResultEntry{{WODID: untyped.ID, ResultDraft: ResultDraft{Reps: ptr(5)}}}, false, ids[0] + " 2026-03-05 : validation_failed wod_results.0.wod_id"},
 		{"refused", []ResultEntry{timed}, true, ids[0] + " 2026-03-04 for_time: wod_part_unavailable"},
 		{"wod not found", []ResultEntry{{WODID: "00000000-0000-0000-0000-000000000000"}}, true, "none: wod_part_unavailable"},
 	} {
@@ -1322,7 +1277,7 @@ func TestRecordResults(t *testing.T) {
 				return svc.RecordResults(ctx, newActivity(ctx, t, gdb, users["participant"]), users["participant"], tt.results, func(targets []*WOD) error {
 					judged = "none: "
 					if targets[0] != nil {
-						judged = fmt.Sprintf("%s %s %s: ", targets[0].ChallengeID, targets[0].Day, valueOf(targets[0].Format))
+						judged = fmt.Sprintf("%s %s %s: ", targets[0].ChallengeID, targets[0].Day, targets[0].Format)
 					}
 					if tt.refuse {
 						return apperr.New(apperr.CodeWODPartUnavailable, nil)

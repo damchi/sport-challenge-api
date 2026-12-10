@@ -43,10 +43,10 @@ func (s *Service) AdminCreate(ctx context.Context, actor auth.Actor, challengeID
 }
 
 // AdminDelete deletes WOD wodID of challenge challengeID as actor, an admin
-// (AdminRefusal), at any time: scored or in a locked week too, its scores
+// (AdminRefusal), at any time: scored or in a locked week too, its results
 // going with it, never their activities (README §2.12, Q11). It runs in the
 // transaction of admin.Corrections, which holds the week lock alone (the WOD
-// read is the one deleted), and gives its fields, no score, for the journal.
+// read is the one deleted), and gives its fields, no result, for the journal.
 // A WOD gone since its read answers 404 wod_not_found.
 func (s *Service) AdminDelete(ctx context.Context, actor auth.Actor, challengeID, wodID string) (map[string]any, error) {
 	c, err := s.adminChallenge(ctx, actor, challengeID)
@@ -70,12 +70,11 @@ func (s *Service) AdminDelete(ctx context.Context, actor auth.Actor, challengeID
 
 // AdminUpdate replaces WOD wodID of challenge challengeID with draft as actor,
 // an admin, at any time (README §2.12, Q11), with the checks of AdminCreate
-// and AdminChangeRefusal. It loses its scores by part (Repository.Update);
-// moved to another week, the results that do not count in its former one,
-// and changed, the results that do not count and that it makes invalid
-// (README §2.12). It runs in the transaction of admin.Corrections, as AdminDelete does, and gives
-// the fields changed, former and new, for the journal: none for a change
-// without effect.
+// and AdminChangeRefusal. Moved to another week, it loses the results that
+// do not count in its former one, and changed, the results that do not count
+// and that it makes invalid (README §2.12). It runs in the transaction of
+// admin.Corrections, as AdminDelete does, and gives the fields changed,
+// former and new, for the journal: none for a change without effect.
 func (s *Service) AdminUpdate(ctx context.Context, actor auth.Actor, challengeID, wodID string, draft Draft) (former, updated map[string]any, err error) {
 	crossFit, err := s.adminChallenge(ctx, actor, challengeID)
 	if err != nil {

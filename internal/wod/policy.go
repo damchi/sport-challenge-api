@@ -106,14 +106,14 @@ func countsFrom(w scoring.Window, day string) *time.Time {
 
 // StoredWOD is a WOD as stored, read for a change or a deletion of it
 // (Repository.Update, Repository.Delete, which reads its day and ResultCounted only):
-// its day, its format, variant, duration and time cap, nil for none, and
+// its day, its format, its variant, duration and time cap, nil for none, and
 // whether one of its results counts: its author is ranked in the week of the
 // WOD (README §2.5); the rules of its creators judge it before that week
 // locks only, when nobody has left since, so only an active author counts.
 // CountedResults are those results, read for a change only.
 type StoredWOD struct {
 	Day             string
-	Format          *string
+	Format          string
 	Variant         *string
 	DurationSeconds *int
 	TimeCapSeconds  *int
@@ -168,7 +168,7 @@ func scoredChangeRefusal(w scoring.Window, stored StoredWOD, parts []PartDraft, 
 	if weekOf(w, draft.Day) != weekOf(w, stored.Day) || len(draft.Parts) != len(parts) || slices.ContainsFunc(draft.Parts, isNew) {
 		return apperr.New(apperr.CodeWODScored, nil)
 	}
-	if !samePtr(draft.Format, stored.Format) || !samePtr(draft.Variant, stored.Variant) ||
+	if draft.Format != stored.Format || !samePtr(draft.Variant, stored.Variant) ||
 		!samePtr(draft.DurationSeconds, stored.DurationSeconds) || !samePtr(draft.TimeCapSeconds, stored.TimeCapSeconds) {
 		return apperr.New(apperr.CodeWODScored, nil)
 	}
@@ -218,7 +218,7 @@ func AdminChangeRefusal(w scoring.Window, stored StoredWOD, parts []PartDraft, d
 	}) {
 		return apperr.New(apperr.CodeWODSessionSeparated, nil)
 	}
-	if !samePtr(draft.Format, stored.Format) || !samePtr(draft.Variant, stored.Variant) {
+	if draft.Format != stored.Format || !samePtr(draft.Variant, stored.Variant) {
 		return apperr.New(apperr.CodeWODScored, nil)
 	}
 	changed := WOD{Format: draft.Format, Variant: draft.Variant, DurationSeconds: draft.DurationSeconds, TimeCapSeconds: draft.TimeCapSeconds}

@@ -126,7 +126,7 @@ func TestAdminAddsAWOD(t *testing.T) {
 		{"a preview without a reason", id, "2026-06-04", "", true, "", "1 0"},
 		{"the addition, in a locked week", id, "2026-06-04", "WOD oublié", false, "", "2 1"},
 	} {
-		draft := wod.Draft{Day: tt.day, Description: new("Cindy"), Format: new(wod.FormatAMRAP), DurationSeconds: new(1200), Parts: []wod.PartDraft{{Description: "AMRAP"}}}
+		draft := wod.Draft{Day: tt.day, Description: new("Cindy"), Format: wod.FormatAMRAP, DurationSeconds: new(1200), Parts: []wod.PartDraft{{Description: "AMRAP"}}}
 		previews, err := svc.wodCorrections.Create(t.Context(), adminActor, tt.challenge, draft, tt.reason, tt.dryRun)
 		refusal, _ := errors.AsType[*apperr.Error](err)
 		if tt.want == "" && (err != nil || len(previews) != 1 || previews[0].Results != admin.ResultsRefrozen || len(previews[0].Points) != 0) || tt.want != "" && (refusal == nil || refusal.Code != tt.want) {
@@ -137,68 +137,6 @@ func TestAdminAddsAWOD(t *testing.T) {
 			(SELECT count(*) FROM admin_actions a JOIN wods w ON w.id = a.target_id WHERE a.action = 'wod.create' AND a.target_type = 'wod'
 				AND a.challenge_ids = ARRAY[$1::uuid] AND a.old_value IS NULL AND a.new_value = $2))`, id, `{"day": "2026-06-04", "title": null, "description": "Cindy",
 			"format": "amrap", "variant": null, "duration_seconds": 1200, "time_cap_seconds": null, "parts": [{"description": "AMRAP", "name": null, "kind": null, "coach_note": null}]}`).Scan(&stored); err != nil || stored != tt.stored {
-			t.Errorf("%s: stored %s, %v, want %s", tt.name, stored, err, tt.stored)
-		}
-	}
-}
-
-// TestAdminTypesAScoredWOD: in a finished and frozen challenge (README
-// §2.12, Q11) without a WOD category, which could not rank it, an admin gives
-// its format to a WOD of the model before typed WODs: its scores by part go,
-// no points change; judged again, refrozen, in the journal; a preview and a
-// refusal write nothing.
-func TestAdminTypesAScoredWOD(t *testing.T) {
-	fixture := newRecording(t)
-	logger := slog.New(slog.NewJSONHandler(io.Discard, nil))
-	svc := wire(fixture.gdb, fixture.clock, logger, deletedAtAuth0{}, 24*time.Hour, buildinfo.Get())
-	parts := fixture.crossFit([3]int{2026, 6, 1}, 3, "active", "2026-06-02")
-	var id, wodID string
-	if err := fixture.pool.QueryRow(t.Context(), `SELECT w.challenge_id, w.id FROM wods w JOIN wod_parts p ON p.wod_id = w.id WHERE p.id = $1`, parts[0]).Scan(&id, &wodID); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := fixture.pool.Exec(t.Context(), `WITH c AS (INSERT INTO categories (challenge_id, type, position) VALUES ($1, 'attendance', 6)),
-		w AS (UPDATE wods SET format = NULL WHERE challenge_id = $1),
-		a AS (INSERT INTO activities (user_id, sport_code, started_at, duration_seconds)
-			SELECT user_id, 'crossfit', '2026-06-02 22:00Z', 3600 FROM participants WHERE challenge_id = $1 RETURNING id, user_id)
-		INSERT INTO wod_scores (activity_id, user_id, wod_part_id, score_type, time_seconds, load_grams, rx)
-		SELECT a.id, a.user_id, p.id, p.score_type, CASE p.position WHEN 1 THEN 300 END, CASE p.position WHEN 2 THEN 100000 END, true FROM a, wod_parts p`, id); err != nil {
-		t.Fatal(err)
-	}
-	fixture.clock.Set(toronto(t, 2026, 6, 23, 12))
-	if _, err := closure.NewService(closure.NewRepository(fixture.gdb), leaderboard.NewRepository(fixture.gdb), fixture.clock, logger).FinalizeChallenges(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	adminActor := auth.Actor{ID: fixture.newUser("admin"), Admin: true}
-	draft := wod.Draft{Day: "2026-06-02", Description: new("Fran"), Format: new(wod.FormatForTime), TimeCapSeconds: new(900), Parts: []wod.PartDraft{
-		{ID: parts[0], Description: "21-15-9"}, {ID: parts[1], Description: "Squat"},
-	}}
-	for _, tt := range []struct {
-		name, reason string
-		actor        auth.Actor
-		dryRun       bool
-		want         apperr.Code
-		stored       string // format, scores, journal lines: all, the change, those without effect
-	}{
-		{"its creator, not an admin", "Format oublié", auth.Actor{ID: fixture.user}, false, apperr.CodeNotFound, "none 2 0 0 0"},
-		{"without a reason", "", adminActor, false, apperr.CodeValidationFailed, "none 2 0 0 0"},
-		{"a preview without a reason", "", adminActor, true, "", "none 2 0 0 0"},
-		{"the change", "Format oublié", adminActor, false, "", "for_time 0 1 1 0"},
-		{"the same again, without effect", "Format oublié", adminActor, false, "", "for_time 0 2 1 1"},
-	} {
-		previews, err := svc.wodCorrections.Update(t.Context(), tt.actor, id, wodID, draft, tt.reason, tt.dryRun)
-		refusal, _ := errors.AsType[*apperr.Error](err)
-		if tt.want == "" && (err != nil || len(previews) != 1 || previews[0].Results != admin.ResultsRefrozen) || tt.want != "" && (refusal == nil || refusal.Code != tt.want) {
-			t.Fatalf("%s: Update() = %+v, %v, want %q", tt.name, previews, err, tt.want)
-		}
-		if tt.want == "" && (len(previews[0].Points) != 0 || previews[0].After.Categories[0].Entries[0].Value != 1) {
-			t.Errorf("%s: points %+v, attendance %+v; want no points changed, the attendance kept", tt.name, previews[0].Points, previews[0].After.Categories[0])
-		}
-		var stored string
-		if err := fixture.pool.QueryRow(t.Context(), `SELECT concat_ws(' ', (SELECT coalesce(format, 'none') FROM wods WHERE id = $1), (SELECT count(*) FROM wod_scores),
-			(SELECT count(*) FROM admin_actions), (SELECT count(*) FROM admin_actions WHERE action = 'wod.update' AND target_type = 'wod' AND target_id = $1
-				AND challenge_ids = ARRAY[$2::uuid] AND old_value = $3 AND new_value = $4),
-			(SELECT count(*) FROM admin_actions WHERE action = 'wod.update' AND old_value = '{}' AND new_value = '{}'))`, wodID, id,
-			`{"format": null, "time_cap_seconds": null}`, `{"format": "for_time", "time_cap_seconds": 900}`).Scan(&stored); err != nil || stored != tt.stored {
 			t.Errorf("%s: stored %s, %v, want %s", tt.name, stored, err, tt.stored)
 		}
 	}
@@ -259,7 +197,7 @@ func TestAdminChangesACountedWOD(t *testing.T) {
 		if _, err := fixture.pool.Exec(t.Context(), tt.sql); err != nil {
 			t.Fatal(err)
 		}
-		draft := wod.Draft{Day: tt.day, Description: new("Fran"), Format: new(tt.format), Parts: []wod.PartDraft{{ID: parts[0], Description: "21-15-9"}}}
+		draft := wod.Draft{Day: tt.day, Description: new("Fran"), Format: tt.format, Parts: []wod.PartDraft{{ID: parts[0], Description: "21-15-9"}}}
 		if tt.format == wod.FormatAMRAP {
 			draft.DurationSeconds = new(1200)
 		} else {
