@@ -101,7 +101,9 @@ func DraftOf(body api.WODCreate) Draft {
 		Format: &format, Variant: (*string)(body.Variant), DurationSeconds: body.DurationSeconds, TimeCapSeconds: body.TimeCapSeconds,
 	}
 	for _, part := range body.Parts {
-		draft.Parts = append(draft.Parts, PartDraft{Description: part.Description})
+		draft.Parts = append(draft.Parts, PartDraft{
+			Description: part.Description, Name: part.Name, Kind: (*string)(part.Kind), CoachNote: part.CoachNote,
+		})
 	}
 	return draft
 }
@@ -114,7 +116,7 @@ func ChangeDraftOf(body api.WODUpdate) Draft {
 		Format: body.Format, Variant: body.Variant, DurationSeconds: body.DurationSeconds, TimeCapSeconds: body.TimeCapSeconds,
 	})
 	for _, part := range body.Parts {
-		changed := PartDraft{Description: part.Description}
+		changed := PartDraft{Description: part.Description, Name: part.Name, Kind: (*string)(part.Kind), CoachNote: part.CoachNote}
 		if part.Id != nil {
 			changed.ID = part.Id.String()
 		}

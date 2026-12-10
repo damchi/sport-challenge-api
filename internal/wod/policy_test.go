@@ -113,6 +113,11 @@ func TestChangeRefusal(t *testing.T) {
 		{"a result counted: the title and the descriptions (Q9)", true, false, func(d *Draft) {
 			d.Title, d.Description, d.Parts[0].Description, d.Parts[1].Description = ptr("Fran"), ptr("Fran"), "21-15-9 thrusters", "Squat"
 		}, ""},
+		{"a result counted: the name, kind and coach note of a part", true, false, func(draft *Draft) {
+			draft.Parts[1].Name, draft.Parts[1].Kind, draft.Parts[1].CoachNote = ptr("Partie B"), ptr("strength_skill"), ptr("Build to a heavy triple")
+		}, ""},
+		{"its week locked, a result counted: not the coach note of a part", true, true, func(draft *Draft) { draft.Parts[0].CoachNote = ptr("Unbroken") }, apperr.CodeWeekLocked},
+		{"its week locked, without a result: not the name of a part", false, true, func(draft *Draft) { draft.Parts[0].Name = ptr("Partie A") }, apperr.CodeWeekLocked},
 		{"a result counted: the description removed (Q-K)", true, false, func(d *Draft) { d.Description = nil }, ""},
 		{"its week locked, a result counted: not even a description removed", true, true, func(d *Draft) { d.Description = nil }, apperr.CodeWeekLocked},
 		{"a result counted: not moved to another week", true, false, func(d *Draft) { d.Day = "2026-03-10" }, apperr.CodeWODScored},

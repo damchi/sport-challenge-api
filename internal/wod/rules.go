@@ -18,6 +18,8 @@ const (
 	maxTitle       = 80
 	maxDescription = 2000
 	maxParts       = 10
+	maxPartName    = 60
+	maxCoachNote   = 500
 	maxTimeCap     = 4 * 60 * 60 // seconds
 	// The duration of an AMRAP or an EMOM, in seconds (Q-I).
 	minDuration      = 60
@@ -54,12 +56,18 @@ type Draft struct {
 	Parts           []PartDraft
 }
 
+// The kinds of a part of a WOD (README §2.5), displayed only.
+var partKinds = []string{"strength_skill", "metcon", "other"}
+
 // PartDraft is a part of a WOD, which only describes its exercises (README
 // §2.5). ID is that of the stored part, for a change only (matchParts), empty
-// for a new one.
+// for a new one. Name, Kind and CoachNote are displayed only, nil without one.
 type PartDraft struct {
 	ID          string
 	Description string
+	Name        *string
+	Kind        *string
+	CoachNote   *string
 }
 
 // Validate checks draft as validateDraft does; then a valid WOD on a day
@@ -109,7 +117,7 @@ func validateDraft(draft Draft, w scoring.Window) (Draft, error) {
 		}
 		draft.Title = &trimmed
 	}
-	if d := draft.Description; d != nil && !validDescription(*d) {
+	if d := draft.Description; d != nil && !validText(*d, maxDescription) {
 		fields = append(fields, "description")
 	}
 	if draft.Format != nil && *draft.Format == FormatTabata && draft.Variant == nil {
@@ -120,9 +128,10 @@ func validateDraft(draft Draft, w scoring.Window) (Draft, error) {
 	if len(draft.Parts) == 0 || len(draft.Parts) > maxParts {
 		fields = append(fields, "parts") // its parts not listed: a bounded answer
 	} else {
-		for index, part := range draft.Parts {
-			if !validDescription(part.Description) {
-				fields = append(fields, fmt.Sprintf("parts.%d.description", index))
+		draft.Parts = slices.Clone(draft.Parts) // names trimmed below, not those of the caller
+		for index := range draft.Parts {
+			for _, field := range invalidPart(&draft.Parts[index]) {
+				fields = append(fields, fmt.Sprintf("parts.%d.%s", index, field))
 			}
 		}
 	}
@@ -135,6 +144,30 @@ func validateDraft(draft Draft, w scoring.Window) (Draft, error) {
 		return Draft{}, apperr.InvalidFields(nil, fields...)
 	}
 	return draft, nil
+}
+
+// invalidPart returns the invalid fields of part, trimming its name: a
+// description; an optional name on one line, as the title; a known kind; an
+// optional coach note, as a description (README §2.5).
+func invalidPart(part *PartDraft) []string {
+	var fields []string
+	if !validText(part.Description, maxDescription) {
+		fields = append(fields, "description")
+	}
+	if name := part.Name; name != nil {
+		trimmed := strings.TrimSpace(*name)
+		if textx.VisibleLen(trimmed) == 0 || utf8.RuneCountInString(trimmed) > maxPartName || textx.HasHidden(*name, "") {
+			fields = append(fields, "name")
+		}
+		part.Name = &trimmed
+	}
+	if kind := part.Kind; kind != nil && !slices.Contains(partKinds, *kind) {
+		fields = append(fields, "kind")
+	}
+	if note := part.CoachNote; note != nil && !validText(*note, maxCoachNote) {
+		fields = append(fields, "coach_note")
+	}
+	return fields
 }
 
 // weekOf is the week of the challenge of window w that day, YYYY-MM-DD,
@@ -225,10 +258,10 @@ func Scoring(format, variant string) string {
 	return ""
 }
 
-// validDescription checks the description of a WOD or of a part: something
-// visible (textx.VisibleLen), 2000 characters at most, no hidden character
-// except line breaks and tabs.
-func validDescription(d string) bool {
-	return textx.VisibleLen(strings.TrimSpace(d)) > 0 && utf8.RuneCountInString(d) <= maxDescription &&
-		!textx.HasHidden(d, "\n\r\t\u2028\u2029")
+// validText checks a description of a WOD or of a part, or a coach note:
+// something visible (textx.VisibleLen), maxLength characters at most, no
+// hidden character except line breaks and tabs.
+func validText(text string, maxLength int) bool {
+	return textx.VisibleLen(strings.TrimSpace(text)) > 0 && utf8.RuneCountInString(text) <= maxLength &&
+		!textx.HasHidden(text, "\n\r\t\u2028\u2029")
 }

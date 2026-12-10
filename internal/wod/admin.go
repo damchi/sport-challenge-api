@@ -170,7 +170,9 @@ func (s *Service) adminChallenge(ctx context.Context, actor auth.Actor, challeng
 func journalFields(w WOD) map[string]any {
 	parts := make([]map[string]any, len(w.Parts))
 	for index, part := range w.Parts {
-		parts[index] = map[string]any{"description": part.Description}
+		parts[index] = map[string]any{
+			"description": part.Description, "name": part.Name, "kind": part.Kind, "coach_note": part.CoachNote,
+		}
 	}
 	return map[string]any{
 		"day": w.Day, "title": w.Title, "description": w.Description, "parts": parts,

@@ -100,6 +100,7 @@ func newWOD(challengeID, userID string, draft Draft) WOD {
 	for index, part := range draft.Parts {
 		built.Parts = append(built.Parts, Part{
 			ID: part.ID, Position: index + 1, Description: part.Description,
+			Name: part.Name, Kind: part.Kind, CoachNote: part.CoachNote,
 		})
 	}
 	return built

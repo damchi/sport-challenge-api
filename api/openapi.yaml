@@ -4268,6 +4268,20 @@ components:
           description: The part of the WOD kept; absent for a new part.
         description:
           $ref: "#/components/schemas/WODText"
+        name:
+          type: string
+          nullable: true
+          description: As in `WODPartCreate`.
+        kind:
+          type: string
+          nullable: true
+          description: As in `WODPartCreate`.
+          allOf:
+            - $ref: "#/components/schemas/WODPartKind"
+        coach_note:
+          type: string
+          nullable: true
+          description: As in `WODPartCreate`.
     AdminReason:
       type: string
       minLength: 1
@@ -5070,11 +5084,26 @@ components:
       additionalProperties: false
       description: |
         A part of a WOD, which only describes its exercises (README §2.5,
-        Q-A): its description alone, no score per part. An invalid
-        description answers `validation_failed` on `parts.<index>.description`.
+        Q-A): its description, with an optional name, kind and coach note,
+        displayed only; no score per part. An invalid field answers
+        `validation_failed` on `parts.<index>.<field>`.
       properties:
         description:
           $ref: "#/components/schemas/WODText"
+        name:
+          type: string
+          nullable: true
+          description: Optional, absent or `null` for none; 1 to 60 characters once surrounding spaces are removed, on one line, no hidden character (checked by the service), kept trimmed.
+        kind:
+          type: string
+          nullable: true
+          description: Optional, absent or `null` for none.
+          allOf:
+            - $ref: "#/components/schemas/WODPartKind"
+        coach_note:
+          type: string
+          nullable: true
+          description: Optional, absent or `null` for none; something visible, 500 characters at most, no hidden character but line breaks and tabs (checked by the service).
     WODPartKind:
       type: string
       enum: [strength_skill, metcon, other]

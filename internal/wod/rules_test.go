@@ -81,6 +81,24 @@ func TestValidate(t *testing.T) {
 		{"10 parts", during, func(d *Draft) { d.Parts = slices.Repeat(d.Parts[:1], 10) }, ""},
 		{"11 parts", during, func(d *Draft) { d.Parts = slices.Repeat([]PartDraft{{}}, 11) }, "parts"},
 		{"a part without description", during, func(d *Draft) { d.Parts[1].Description = "" }, "parts.1.description"},
+		{"a part named, trimmed, of a kind, with a coach note", during, func(draft *Draft) {
+			draft.Parts[0].Name, draft.Parts[0].Kind, draft.Parts[0].CoachNote = ptr("  Partie A  "), ptr("metcon"), ptr("Scale the thrusters\nto 30 kg")
+		}, ""},
+		{"a part name of 60 characters", during, func(draft *Draft) { draft.Parts[0].Name = ptr(strings.Repeat("é", 60)) }, ""},
+		{"a part name of 60 characters once trimmed", during, func(draft *Draft) { draft.Parts[0].Name = ptr(" " + strings.Repeat("é", 60) + " ") }, ""},
+		{"a part name of 61 characters", during, func(draft *Draft) { draft.Parts[0].Name = ptr(strings.Repeat("é", 61)) }, "parts.0.name"},
+		{"a blank part name", during, func(draft *Draft) { draft.Parts[1].Name = ptr("  ") }, "parts.1.name"},
+		{"a part name on two lines", during, func(draft *Draft) { draft.Parts[0].Name = ptr("Partie\nA") }, "parts.0.name"},
+		{"a part name with a hidden character", during, func(draft *Draft) { draft.Parts[0].Name = ptr("Partie A\u200b") }, "parts.0.name"},
+		{"each kind of part", during, func(draft *Draft) { draft.Parts[0].Kind, draft.Parts[1].Kind = ptr("strength_skill"), ptr("other") }, ""},
+		{"an unknown kind of part", during, func(draft *Draft) { draft.Parts[1].Kind = ptr("cardio") }, "parts.1.kind"},
+		{"a coach note of 500 characters", during, func(draft *Draft) { draft.Parts[0].CoachNote = ptr(strings.Repeat("é", 500)) }, ""},
+		{"a coach note of 501 characters", during, func(draft *Draft) { draft.Parts[0].CoachNote = ptr(strings.Repeat("é", 501)) }, "parts.0.coach_note"},
+		{"a blank coach note", during, func(draft *Draft) { draft.Parts[0].CoachNote = ptr(" \n") }, "parts.0.coach_note"},
+		{"a coach note that turns around", during, func(draft *Draft) { draft.Parts[0].CoachNote = ptr("Go\u202e") }, "parts.0.coach_note"},
+		{"every invalid field of a part, sorted", during, func(draft *Draft) {
+			draft.Parts[0].Description, draft.Parts[0].Name, draft.Parts[0].Kind, draft.Parts[0].CoachNote = "", ptr(""), ptr(""), ptr("")
+		}, "parts.0.coach_note,parts.0.description,parts.0.kind,parts.0.name"},
 		{"no format: a typed WOD stays typed (README §5.4)", during, func(d *Draft) { d.Format, d.TimeCapSeconds = nil, nil }, "format"},
 		{"no format on a day of a locked week: validation_failed before week_locked", lock1, func(d *Draft) { d.Day, d.Format, d.TimeCapSeconds = "2026-03-08", nil, nil }, "format"},
 		{"no format and an invalid part, sorted", during, func(d *Draft) { d.Format, d.TimeCapSeconds, d.Parts[0].Description = nil, nil, "" }, "format,parts.0.description"},
@@ -93,6 +111,11 @@ func TestValidate(t *testing.T) {
 			got, err := Validate(d, window(t, tt.now))
 			if outcome(err) != tt.want || (got.Title != nil && *got.Title != strings.TrimSpace(*got.Title)) {
 				t.Errorf("Validate() = %v (title %v), want %q, the title trimmed", err, got.Title, tt.want)
+			}
+			for _, part := range got.Parts {
+				if part.Name != nil && *part.Name != strings.TrimSpace(*part.Name) {
+					t.Errorf("Validate() part name %q, want it trimmed", *part.Name)
+				}
 			}
 		})
 	}

@@ -59,7 +59,7 @@ func TestAdminCreate(t *testing.T) {
 			want := map[string]any{
 				"day": "2026-03-10", "title": (*string)(nil), "description": ptr("Fran, then a heavy squat"),
 				"format": ptr(FormatForTime), "variant": (*string)(nil), "duration_seconds": (*int)(nil), "time_cap_seconds": ptr(600), "parts": []map[string]any{
-					{"description": "21-15-9"}, {"description": "Back squat\n5 x 3"},
+					partFields("21-15-9", nil, nil, nil), partFields("Back squat\n5 x 3", nil, nil, nil),
 				},
 			}
 			if !reflect.DeepEqual(journal, want) {
@@ -81,8 +81,8 @@ func TestAdminUpdateChangedFields(t *testing.T) {
 	}
 	repo := fakeRepository{day: stored.Day, wods: func() []WOD { return []WOD{stored} }}
 	svc := NewService(fakeChallenges{c: crossFit}, repo, clock.NewFake(week.Now))
-	parts := func(squat string) []map[string]any {
-		return []map[string]any{{"description": "21-15-9"}, {"description": squat}}
+	parts := func(squat string, name, kind, coachNote *string) []map[string]any {
+		return []map[string]any{partFields("21-15-9", nil, nil, nil), partFields(squat, name, kind, coachNote)}
 	}
 	for _, tt := range []struct {
 		name, wodID     string
@@ -93,7 +93,10 @@ func TestAdminUpdateChangedFields(t *testing.T) {
 		{"without effect", "w1", func(*Draft) {}, map[string]any{}, map[string]any{}, ""},
 		{"the title", "w1", func(d *Draft) { d.Title = ptr("Fran") }, map[string]any{"title": (*string)(nil)}, map[string]any{"title": ptr("Fran")}, ""},
 		{"the description removed (Q-K)", "w1", func(d *Draft) { d.Description = nil }, map[string]any{"description": ptr("Fran, then a heavy squat")}, map[string]any{"description": (*string)(nil)}, ""},
-		{"a part", "w1", func(d *Draft) { d.Parts[1].Description = "Front squat" }, map[string]any{"parts": parts("Back squat\n5 x 3")}, map[string]any{"parts": parts("Front squat")}, ""},
+		{"a part", "w1", func(draft *Draft) { draft.Parts[1].Description = "Front squat" }, map[string]any{"parts": parts("Back squat\n5 x 3", nil, nil, nil)}, map[string]any{"parts": parts("Front squat", nil, nil, nil)}, ""},
+		{"the name, kind and coach note of a part, its week locked", "w1", func(draft *Draft) {
+			draft.Parts[1].Name, draft.Parts[1].Kind, draft.Parts[1].CoachNote = ptr(" Partie B "), ptr("strength_skill"), ptr("Heavy")
+		}, map[string]any{"parts": parts("Back squat\n5 x 3", nil, nil, nil)}, map[string]any{"parts": parts("Back squat\n5 x 3", ptr("Partie B"), ptr("strength_skill"), ptr("Heavy"))}, ""},
 		{"without a format: a typed WOD stays typed", "w1", func(d *Draft) { d.Format, d.TimeCapSeconds = nil, nil }, nil, nil, apperr.CodeValidationFailed},
 		{"an unknown wod", "w2", func(*Draft) {}, nil, nil, apperr.CodeWODNotFound},
 	} {
@@ -106,6 +109,11 @@ func TestAdminUpdateChangedFields(t *testing.T) {
 			}
 		})
 	}
+}
+
+// partFields are the fields of a part the journal keeps.
+func partFields(description string, name, kind, coachNote *string) map[string]any {
+	return map[string]any{"description": description, "name": name, "kind": kind, "coach_note": coachNote}
 }
 
 // vanishingRepository reads the WOD of wods, then lost it to Delete and
