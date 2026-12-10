@@ -1043,6 +1043,48 @@ func TestRecordResults(t *testing.T) {
 	}
 }
 
+// A challenge left after its week 1 locked still ranks the activity
+// (ScoresRefusal accepts its WOD, for the admin): the participant's results
+// there are refused by the locked week, nothing written (SC-API-579).
+func TestResultsInWeekLockedAfterLeaving(t *testing.T) {
+	inWeek1, inWeek2 := toronto(t, 2026, 6, 3, 7), toronto(t, 2026, 6, 10, 7)
+	draft := Draft{SportCode: "crossfit", StartedAt: inWeek1, DurationSeconds: 3000, Results: []Result{{WODID: "w1", TimeSeconds: ptr(300)}}}
+	crossFit := challengeOf(t, "c1")
+	crossFit.ReferenceSport = "crossfit"
+	left := fakeParticipations{challenges: []Participation{leftAt(crossFit, toronto(t, 2026, 6, 9, 10))}}
+	kept := []Result{{WODID: "w1", TimeSeconds: ptr(400)}}
+	record := func(service *Service) error {
+		_, err := service.Record(t.Context(), actor, nil, draft)
+		return err
+	}
+	update := func(service *Service) error {
+		_, err := service.Update(t.Context(), actor, activityID, draft)
+		return err
+	}
+	for name, tt := range map[string]struct {
+		storedAt time.Time
+		write    func(*Service) error
+	}{
+		"record":                    {inWeek1, record},
+		"update in the locked week": {inWeek1, update},
+		// From week 2, open: only the new start in week 1 is locked.
+		"update moved into it": {inWeek2, update},
+	} {
+		t.Run(name, func(t *testing.T) {
+			stored := Activity{ID: activityID, UserID: actor, SportCode: "crossfit", StartedAt: tt.storedAt, DurationSeconds: 3600, Source: SourceManual}
+			repo := &fakeRepository{stored: map[string]Activity{activityID: stored}}
+			service := newService(t, repo, left)
+			wods := &judgedResults{targets: []ScoreTarget{{ChallengeID: "c1", Day: "2026-06-03"}}}
+			wods.results = kept
+			service.wods = wods
+			checkError(t, tt.write(service), apperr.CodeWeekLocked, nil)
+			if repo.recorded != nil || repo.updated != nil || !reflect.DeepEqual(wods.results, kept) {
+				t.Fatalf("recorded %+v, updated %+v, results %+v: want nothing written", repo.recorded, repo.updated, wods.results)
+			}
+		})
+	}
+}
+
 // A change refused for a WOD names it in params.wods, and only it: the other
 // result, of a challenge where the activity counts, is kept out (SC-API-577).
 func TestUpdateResultsNamesRefusedWODs(t *testing.T) {
