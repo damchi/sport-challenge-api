@@ -190,8 +190,8 @@ func TestAdminTypesAScoredWOD(t *testing.T) {
 		if tt.want == "" && (err != nil || len(previews) != 1 || previews[0].Results != admin.ResultsRefrozen) || tt.want != "" && (refusal == nil || refusal.Code != tt.want) {
 			t.Fatalf("%s: Update() = %+v, %v, want %q", tt.name, previews, err, tt.want)
 		}
-		if tt.want == "" && len(previews[0].Points) != 0 {
-			t.Errorf("%s: points %+v, want none changed", tt.name, previews[0].Points)
+		if tt.want == "" && (len(previews[0].Points) != 0 || previews[0].After.Categories[0].Entries[0].Value != 1) {
+			t.Errorf("%s: points %+v, attendance %+v; want no points changed, the attendance kept", tt.name, previews[0].Points, previews[0].After.Categories[0])
 		}
 		var stored string
 		if err := fixture.pool.QueryRow(t.Context(), `SELECT concat_ws(' ', (SELECT coalesce(format, 'none') FROM wods WHERE id = $1), (SELECT count(*) FROM wod_scores),
