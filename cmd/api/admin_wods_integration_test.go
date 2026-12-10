@@ -190,7 +190,6 @@ func TestAdminChangesAScoredWOD(t *testing.T) {
 	}{
 		{"its creator, not an admin", "Mauvais time cap", auth.Actor{ID: fixture.user}, 900, false, apperr.CodeNotFound, "600 kg 100000 0 0 0"},
 		{"without a reason", "", adminActor, 900, false, apperr.CodeValidationFailed, "600 kg 100000 0 0 0"},
-		{"a cap below a time", "Mauvais time cap", adminActor, 299, false, apperr.CodeWODPartScored, "600 kg 100000 0 0 0"},
 		{"a preview without a reason", "", adminActor, 900, true, "", "600 kg 100000 0 0 0"},
 		{"the change", "Mauvais time cap", adminActor, 900, false, "", "900 lbs 100000 1 1 0"},
 		{"the same again, without effect", "Mauvais time cap", adminActor, 900, false, "", "900 lbs 100000 2 1 1"},

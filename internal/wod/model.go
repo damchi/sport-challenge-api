@@ -33,11 +33,9 @@ type Part struct {
 	ScoreType      scoreType
 	TimeCapSeconds *int
 	LoadUnit       *string
-	// Counted tells whether a score of the part counts (StoredPart), read
-	// by Repository.List.
-	Counted bool `gorm:"-"`
 	// Editable tells whether its creators may still change its score type,
-	// time cap and unit (ChangeRefusal), set by the service.
+	// time cap and unit (ChangeRefusal: its week not locked), set by the
+	// service.
 	Editable bool `gorm:"-"`
 }
 

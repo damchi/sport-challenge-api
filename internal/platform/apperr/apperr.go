@@ -74,12 +74,9 @@ const (
 	// CodeNotCrossFitChallenge refuses a WOD in a challenge that is not a
 	// CrossFit challenge.
 	CodeNotCrossFitChallenge Code = "not_crossfit_challenge"
-	// CodeWODScored refuses deleting a WOD with a scored part, moving it to
-	// another day, or adding or removing a part.
+	// CodeWODScored refuses deleting a WOD a result of which counts, moving
+	// it to another week, changing its format, or adding or removing a part.
 	CodeWODScored Code = "wod_scored"
-	// CodeWODPartScored refuses changing a scored part of a WOD but its
-	// description; to an admin, only what its scores do not allow (README §2.12).
-	CodeWODPartScored Code = "wod_part_scored"
 	// CodeScoresNotAllowed refuses WOD results on an activity whose sport is
 	// not CrossFit.
 	CodeScoresNotAllowed Code = "scores_not_allowed"
@@ -181,8 +178,6 @@ func definitionOf(code Code) (definition, bool) {
 		return definition{http.StatusUnprocessableEntity, "Not a CrossFit challenge"}, true
 	case CodeWODScored:
 		return definition{http.StatusUnprocessableEntity, "WOD already scored"}, true
-	case CodeWODPartScored:
-		return definition{http.StatusUnprocessableEntity, "WOD part already scored"}, true
 	case CodeScoresNotAllowed:
 		return definition{http.StatusUnprocessableEntity, "Scores not allowed"}, true
 	case CodeWODPartUnavailable:

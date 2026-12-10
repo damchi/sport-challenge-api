@@ -465,8 +465,6 @@ func TestAdminWodRoutes(t *testing.T) {
 		{name: "change, unknown challenge", token: adminToken, method: http.MethodPatch, target: target, body: changed + `"dry_run": true}`, refusal: apperr.CodeChallengeNotFound, wantStatus: http.StatusNotFound, wantCode: "challenge_not_found"},
 		{name: "change, day taken", token: adminToken, method: http.MethodPatch, target: target, body: changed + `"dry_run": true}`, refusal: apperr.CodeWODDayTaken, wantStatus: http.StatusConflict, wantCode: "wod_day_taken"},
 		{name: "change, not a CrossFit challenge", token: adminToken, method: http.MethodPatch, target: target, body: changed + `"dry_run": true}`, refusal: apperr.CodeNotCrossFitChallenge, wantStatus: http.StatusUnprocessableEntity, wantCode: "not_crossfit_challenge"},
-		{name: "change, another week", token: adminToken, method: http.MethodPatch, target: target, body: changed + `"dry_run": true}`, refusal: apperr.CodeWODSessionSeparated, wantStatus: http.StatusUnprocessableEntity, wantCode: "wod_session_separated"},
-		{name: "change, a cap below a time", token: adminToken, method: http.MethodPatch, target: target, body: changed + `"dry_run": true}`, refusal: apperr.CodeWODPartScored, wantStatus: http.StatusUnprocessableEntity, wantCode: "wod_part_scored"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			log := &correctionLog{}

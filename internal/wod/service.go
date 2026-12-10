@@ -20,8 +20,8 @@ type repository interface {
 	Create(ctx context.Context, build func(ctx context.Context) (WOD, error)) (WOD, error)
 	List(ctx context.Context, challengeID, before string) ([]WOD, error)
 	Sessions(ctx context.Context, challengeID string) ([]challenge.WODSession, error)
-	Delete(ctx context.Context, challengeID, id string, authorize func(ctx context.Context) error, decide func(stored StoredWOD, parts []StoredPart) error) error
-	Update(ctx context.Context, challengeID, id string, countingFrom *time.Time, authorize func(ctx context.Context) error, decide func(stored StoredWOD, parts []StoredPart) (changed WOD, movedWeek bool, err error)) (WOD, error)
+	Delete(ctx context.Context, challengeID, id string, authorize func(ctx context.Context) error, decide func(stored StoredWOD) error) error
+	Update(ctx context.Context, challengeID, id string, countingFrom *time.Time, authorize func(ctx context.Context) error, decide func(stored StoredWOD, parts []PartDraft) (changed WOD, movedWeek bool, err error)) (WOD, error)
 	DeleteResults(ctx context.Context, activityID string) error
 	WODTargets(ctx context.Context, ids []string) ([]WOD, error)
 	PeekWODTargets(ctx context.Context, ids []string) ([]WOD, error)
@@ -109,7 +109,7 @@ func newWOD(challengeID, userID string, draft Draft) WOD {
 // Checks, in this order: the rights (WriteRefusal: 404, 403, 422
 // not_crossfit_challenge), the WOD itself (404 wod_not_found, one of another
 // challenge included), then DeleteRefusal (422 week_locked, wod_scored) on
-// its results and scores read under the lock of its row. The rights are
+// its results read under the lock of its row. The rights are
 // checked again, with the challenge, locked, and the clock read once the week
 // lock is held, as Create does.
 func (s *Service) Delete(ctx context.Context, actorID, challengeID, wodID string) error {
@@ -120,7 +120,7 @@ func (s *Service) Delete(ctx context.Context, actorID, challengeID, wodID string
 	err = s.repo.Delete(ctx, found.ID, wodID, func(ctx context.Context) (err error) {
 		_, window, err = s.writable(ctx, s.challenges.LockWithMembership, actorID, challengeID)
 		return err
-	}, func(stored StoredWOD, parts []StoredPart) error { return DeleteRefusal(window, stored, parts) })
+	}, func(stored StoredWOD) error { return DeleteRefusal(window, stored) })
 	if errors.Is(err, errWODNotFound) {
 		return apperr.New(apperr.CodeWODNotFound, err)
 	}
@@ -136,14 +136,14 @@ func (s *Service) Delete(ctx context.Context, actorID, challengeID, wodID string
 // (Validate: 400 validation_failed, 422 week_locked for a day of a locked
 // week), FormatRemovalRefusal (400 validation_failed on format), ChangeRefusal
 // (400 validation_failed for an unknown or repeated part id, 422 week_locked,
-// then wod_scored and wod_part_scored once a result or a score counts, then 400
+// then wod_scored once a result counts, then 400
 // validation_failed for a new past day) under the same locks as Delete, and
 // one WOD per day (409 wod_day_taken). Moved to another week,
 // the WOD loses the scores and results that no longer count, and changed, the
 // results that no longer count and that it makes invalid (README §2.5). The
 // rights are checked again once the week lock is held, and the draft judged
-// then, for the reason Create gives. Its week not locked, the WOD is Editable,
-// and a part unless a score of it counts.
+// then, for the reason Create gives. Its week not locked, the WOD and its
+// parts are Editable.
 func (s *Service) Update(ctx context.Context, actorID, challengeID, wodID string, draft Draft) (WOD, error) {
 	found, window, err := s.writable(ctx, s.challenges.WithMembership, actorID, challengeID)
 	if err != nil {
@@ -153,7 +153,7 @@ func (s *Service) Update(ctx context.Context, actorID, challengeID, wodID string
 	wod, err := s.repo.Update(ctx, found.ID, wodID, nil, func(ctx context.Context) (err error) {
 		_, window, err = s.writable(ctx, s.challenges.LockWithMembership, actorID, challengeID)
 		return err
-	}, func(stored StoredWOD, parts []StoredPart) (WOD, bool, error) {
+	}, func(stored StoredWOD, parts []PartDraft) (WOD, bool, error) {
 		checked, err := Validate(draft, window)
 		if err != nil {
 			return WOD{}, false, err
@@ -177,7 +177,7 @@ func (s *Service) Update(ctx context.Context, actorID, challengeID, wodID string
 	}
 	wod.Editable = true
 	for i := range wod.Parts {
-		wod.Parts[i].Editable = !wod.Parts[i].Counted
+		wod.Parts[i].Editable = true
 	}
 	return wod, nil
 }
@@ -217,7 +217,7 @@ func (s *Service) List(ctx context.Context, actor auth.Actor, challengeID string
 		locked := weekLocked(w, wods[i].Day)
 		wods[i].Editable = !locked
 		for j := range wods[i].Parts {
-			wods[i].Parts[j].Editable = !locked && !wods[i].Parts[j].Counted
+			wods[i].Parts[j].Editable = !locked
 		}
 	}
 	return wods, nil

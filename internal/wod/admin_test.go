@@ -114,11 +114,11 @@ func TestAdminUpdateChangedFields(t *testing.T) {
 // Update, as a WOD deleted between the read and the change would be.
 type vanishingRepository struct{ fakeRepository }
 
-func (vanishingRepository) Delete(context.Context, string, string, func(context.Context) error, func(StoredWOD, []StoredPart) error) error {
+func (vanishingRepository) Delete(context.Context, string, string, func(context.Context) error, func(StoredWOD) error) error {
 	return errWODNotFound
 }
 
-func (vanishingRepository) Update(context.Context, string, string, *time.Time, func(context.Context) error, func(StoredWOD, []StoredPart) (WOD, bool, error)) (WOD, error) {
+func (vanishingRepository) Update(context.Context, string, string, *time.Time, func(context.Context) error, func(StoredWOD, []PartDraft) (WOD, bool, error)) (WOD, error) {
 	return WOD{}, errWODNotFound
 }
 

@@ -78,59 +78,22 @@ func visibleBefore(w scoring.Window) string {
 	return next.In(w.Location).Format(time.DateOnly)
 }
 
-// StoredPart is a part of a WOD as stored, in its order, whether it has a
-// score now (a part whose scores all disappeared has none, Q10) and whether
-// one of them counts. A score counts when its author is ranked in the week of
-// the WOD (README §2.5); the rules of its creators judge it before that week
-// locks only, when nobody has left since: Counted is then whether an active
-// participant scored it. Of a part for time, LongestSeconds is its longest
-// time, nil without one, and Stopped tells whether a score is the reps done at
-// the cap. LatestDeparture is when the last author of a score who left did,
-// nil without one: a departure at or after the lock of the week of the WOD
-// keeps their scores counting (countsIn). CountedLongestSeconds and
-// CountedStopped are LongestSeconds and Stopped of the scores that count in
-// that week only, read by Repository.Update for the admin (countsFrom).
-// Repository.Delete reads Counted only.
-type StoredPart struct {
-	PartDraft
-	Scored                bool
-	Counted               bool
-	LatestDeparture       *time.Time
-	LongestSeconds        *int
-	Stopped               bool
-	CountedLongestSeconds *int
-	CountedStopped        bool
-}
-
-// DeleteRefusal is the rule to delete WOD stored, with parts, in the
-// challenge of window w at w.Now: never once its week is locked, with or
-// without a result (422 week_locked); before, not once one of its results or
-// a score of a part counts (422 wod_scored, Q-H).
-func DeleteRefusal(w scoring.Window, stored StoredWOD, parts []StoredPart) error {
+// DeleteRefusal is the rule to delete WOD stored in the challenge of window
+// w at w.Now: never once its week is locked, with or without a result (422
+// week_locked); before, not once one of its results counts (422 wod_scored,
+// Q-H).
+func DeleteRefusal(w scoring.Window, stored StoredWOD) error {
 	if weekLocked(w, stored.Day) {
 		return apperr.New(apperr.CodeWeekLocked, nil)
 	}
-	if stored.ResultCounted || counted(parts) {
+	if stored.ResultCounted {
 		return apperr.New(apperr.CodeWODScored, nil)
 	}
 	return nil
 }
 
-// counted reports whether a score of one of parts counts.
-func counted(parts []StoredPart) bool {
-	return slices.ContainsFunc(parts, func(part StoredPart) bool { return part.Counted })
-}
-
-// countsIn reports whether a score of part counts in week n of w at any time
-// (README §2.5): its author is active, or left at or after that week locks
-// (scoring.RankedAfterLeaving). A day out of the challenge (n 0, Q7) has no
-// week to be ranked in.
-func countsIn(w scoring.Window, n int, part StoredPart) bool {
-	return part.Counted || scoring.RankedAfterLeaving(w, n, part.LatestDeparture)
-}
-
-// countsFrom is when the week of day locks in w: the author of a score who
-// left at or after it is still ranked in that week, their score counting
+// countsFrom is when the week of day locks in w: the author of a result who
+// left at or after it is still ranked in that week, their result counting
 // (README §2.5); nil for a day out of the challenge (Q7), in no week.
 func countsFrom(w scoring.Window, day string) *time.Time {
 	n := weekOf(w, day)
@@ -156,7 +119,9 @@ func FormatRemovalRefusal(storedFormat *string, draft Draft) error {
 // StoredWOD is a WOD as stored, read for a change or a deletion of it
 // (Repository.Update, Repository.Delete, which reads its day and ResultCounted only):
 // its day, its format, variant, duration and time cap, nil for none, and
-// whether one of its results counts, as a score does (StoredPart.Counted).
+// whether one of its results counts: its author is ranked in the week of the
+// WOD (README §2.5); the rules of its creators judge it before that week
+// locks only, when nobody has left since, so only an active author counts.
 type StoredWOD struct {
 	Day             string
 	Format          *string
@@ -170,24 +135,22 @@ type StoredWOD struct {
 // draft, already validated (Validate), in the challenge of window w at w.Now.
 // Its parts are first matched by their ids (matchParts: 400
 // validation_failed), reordering them allowed (README §2.5). Once its week is
-// locked, nothing changes any more, with or without a score, and no WOD moves
-// into a locked week (422 week_locked). Before, once a result or a score of a
-// part counts, the WOD stays in its week, keeping them (Q-H), keeps its
-// format, variant, duration and time cap, and no part is added or
-// removed (422 wod_scored), and such a part changes its description only (422
-// wod_part_scored); others change freely, the title and the descriptions
-// always (Q9, Q10). It moves to today or a later day only (400
-// validation_failed on day), but may keep a past one.
-func ChangeRefusal(w scoring.Window, stored StoredWOD, parts []StoredPart, draft Draft) error {
-	matched, err := matchParts(parts, draft.Parts)
-	if err != nil {
+// locked, nothing changes any more, with or without a result, and no WOD
+// moves into a locked week (422 week_locked). Before, once a result counts,
+// the WOD stays in its week, keeping them (Q-H), keeps its format, variant,
+// duration and time cap, and no part is added or removed (422 wod_scored);
+// the title, the descriptions and the order of the parts change always (Q9).
+// It moves to today or a later day only (400 validation_failed on day), but
+// may keep a past one.
+func ChangeRefusal(w scoring.Window, stored StoredWOD, parts []PartDraft, draft Draft) error {
+	if err := matchParts(parts, draft.Parts); err != nil {
 		return err
 	}
 	if weekLocked(w, stored.Day) || weekLocked(w, draft.Day) {
 		return apperr.New(apperr.CodeWeekLocked, nil)
 	}
-	if stored.ResultCounted || counted(parts) {
-		if err := scoredChangeRefusal(w, stored, matched, parts, draft); err != nil {
+	if stored.ResultCounted {
+		if err := scoredChangeRefusal(w, stored, parts, draft); err != nil {
 			return err
 		}
 	}
@@ -197,12 +160,10 @@ func ChangeRefusal(w scoring.Window, stored StoredWOD, parts []StoredPart, draft
 	return nil
 }
 
-// scoredChangeRefusal is the part of ChangeRefusal for a WOD a result or a
-// score of which counts, its parts matched (matchParts): it stays in its week
-// (Q-H), keeps its format, variant, duration, time cap and parts (422
-// wod_scored) and those counted their type, time cap and
-// unit (422 wod_part_scored).
-func scoredChangeRefusal(w scoring.Window, stored StoredWOD, matched, parts []StoredPart, draft Draft) error {
+// scoredChangeRefusal is the part of ChangeRefusal for a WOD a result of
+// which counts, its parts matched (matchParts): it stays in its week (Q-H),
+// keeps its format, variant, duration, time cap and parts (422 wod_scored).
+func scoredChangeRefusal(w scoring.Window, stored StoredWOD, parts []PartDraft, draft Draft) error {
 	// The ids are distinct and stored (matchParts): with as many parts, none
 	// is added or removed.
 	if weekOf(w, draft.Day) != weekOf(w, stored.Day) || len(draft.Parts) != len(parts) || slices.ContainsFunc(draft.Parts, isNew) {
@@ -212,78 +173,35 @@ func scoredChangeRefusal(w scoring.Window, stored StoredWOD, matched, parts []St
 		!samePtr(draft.DurationSeconds, stored.DurationSeconds) || !samePtr(draft.TimeCapSeconds, stored.TimeCapSeconds) {
 		return apperr.New(apperr.CodeWODScored, nil)
 	}
-	for index, part := range matched {
-		changed := draft.Parts[index]
-		if part.Counted && (changed.ScoreType != part.ScoreType || !samePtr(changed.TimeCapSeconds, part.TimeCapSeconds) || !samePtr(changed.LoadUnit, part.LoadUnit)) {
-			return apperr.New(apperr.CodeWODPartScored, nil)
-		}
-	}
 	return nil
 }
 
-// matchParts gives, for each part of changes, the stored part of parts with
-// its id, the zero StoredPart for a new one (no id). An id that is not one of
-// parts, or already given, answers 400 validation_failed on it.
-func matchParts(parts []StoredPart, changes []PartDraft) ([]StoredPart, error) {
-	stored := make(map[string]StoredPart, len(parts))
+// matchParts checks that each part of changes with an id is one of parts,
+// stored, given once: an id that is not, or already given, answers 400
+// validation_failed on it.
+func matchParts(parts []PartDraft, changes []PartDraft) error {
+	stored := make(map[string]bool, len(parts))
 	for _, part := range parts {
-		stored[part.ID] = part
+		stored[part.ID] = true
 	}
-	matched := make([]StoredPart, len(changes))
 	for index, changed := range changes {
-		part, found := stored[changed.ID]
-		if !isNew(changed) && !found {
-			return nil, apperr.InvalidFields(nil, fmt.Sprintf("parts.%d.id", index))
+		if !isNew(changed) && !stored[changed.ID] {
+			return apperr.InvalidFields(nil, fmt.Sprintf("parts.%d.id", index))
 		}
 		delete(stored, changed.ID)
-		matched[index] = part
 	}
-	return matched, nil
+	return nil
 }
 
 // isNew reports whether part is a new one: it has no id.
 func isNew(part PartDraft) bool { return part.ID == "" }
 
-// AdminChangeRefusal is the rule for an admin to change a WOD stored on day
-// with parts into draft, valid (validateDraft), at any time (README §2.12): a
-// part with an id is that stored part, once (400 validation_failed), one
-// without is new, those left out go; a scored part that keeps its type keeps
-// its scores, and needs a cap they fit in (422 wod_part_scored), any unit:
-// loads are in grams. Once such a score counts in the week of the WOD
-// (countsIn), the WOD stays in that week (422 wod_session_separated); the
-// scores of a part removed or retyped go, and never hold it (README §2.12).
-func AdminChangeRefusal(w scoring.Window, day string, parts []StoredPart, draft Draft) error {
-	matched, err := matchParts(parts, draft.Parts)
-	if err != nil {
-		return err
-	}
-	week := weekOf(w, day)
-	var misfit, held bool
-	for index, part := range matched {
-		changed := draft.Parts[index]
-		if !part.Scored || changed.ScoreType != part.ScoreType {
-			continue // new, without a score, or its scores go
-		}
-		misfit = misfit || !fitsCap(part.CountedLongestSeconds, part.CountedStopped, changed.TimeCapSeconds)
-		held = held || countsIn(w, week, part)
-	}
-	if held && weekOf(w, draft.Day) != week {
-		return apperr.New(apperr.CodeWODSessionSeparated, nil)
-	}
-	if misfit {
-		return apperr.New(apperr.CodeWODPartScored, nil)
-	}
-	return nil
-}
-
-// fitsCap reports whether scores stay valid, as entered, with timeCap, nil
-// for none: longest is their longest time, nil without one, and stopped tells
-// whether one is the reps done at the cap.
-func fitsCap(longest *int, stopped bool, timeCap *int) bool {
-	if timeCap == nil {
-		return !stopped
-	}
-	return longest == nil || *longest <= *timeCap
+// AdminChangeRefusal is the rule for an admin to change a WOD stored with
+// parts into draft, valid (validateDraft), at any time (README §2.12): a part
+// with an id is that stored part, once (400 validation_failed), one without
+// is new, those left out go.
+func AdminChangeRefusal(parts []PartDraft, draft Draft) error {
+	return matchParts(parts, draft.Parts)
 }
 
 // samePtr reports whether a and b are both nil or point to equal values.
