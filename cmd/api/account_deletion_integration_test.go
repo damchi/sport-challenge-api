@@ -362,12 +362,13 @@ func TestAccountDeletionErasesWODScores(t *testing.T) {
 	f := newErasureFixture(t)
 	start := toronto(t, 2026, 6, 1, 0)
 	// crossFit inserts a CrossFit challenge created by alice, deleted at
-	// deletedAt unless nil, with a WOD on its second day: the id of its part.
+	// deletedAt unless nil, with a For Time WOD on its second day: the id of
+	// its part.
 	crossFit := func(deletedAt *time.Time) string {
 		var part string
 		if err := f.pool.QueryRow(t.Context(), `WITH c AS (INSERT INTO challenges (title, visibility, timezone, starts_at, ends_at, created_by, reference_sport, deleted_at)
 				VALUES ('Box', 'private', 'America/Toronto', $1, $2, $3, 'crossfit', $4) RETURNING id, created_by),
-			w AS (INSERT INTO wods (challenge_id, day, description, created_by) SELECT id, '2026-06-02', 'Fran', created_by FROM c RETURNING id)
+			w AS (INSERT INTO wods (challenge_id, day, description, created_by, format) SELECT id, '2026-06-02', 'Fran', created_by, 'for_time' FROM c RETURNING id)
 			INSERT INTO wod_parts (wod_id, position, description, score_type) SELECT id, 1, '21-15-9', 'time' FROM w RETURNING id`,
 			start, start.AddDate(0, 0, 21), f.alice, deletedAt).Scan(&part); err != nil {
 			t.Fatal(err)

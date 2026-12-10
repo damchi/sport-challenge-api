@@ -15,14 +15,15 @@ import (
 	"github.com/damchi/sport-challenge-api/internal/platform/auth"
 )
 
-// crossFit inserts a CrossFit challenge as challenge does, and on day its WOD
-// with a part for time (capped at 10 min) then one for load in kg: their ids.
+// crossFit inserts a CrossFit challenge as challenge does, and on day its For
+// Time WOD with a part for time (capped at 10 min) then one for load in kg:
+// their ids.
 func (r recording) crossFit(start [3]int, weeks int, status, day string) [2]string {
 	r.t.Helper()
 	challengeID := r.challenge(start, weeks, status, false)
 	var parts [2]string
 	if err := r.pool.QueryRow(r.t.Context(), `WITH c AS (UPDATE challenges SET reference_sport = 'crossfit' WHERE id = $1 RETURNING id, created_by),
-		w AS (INSERT INTO wods (challenge_id, day, description, created_by) SELECT id, $2, 'Fran', created_by FROM c RETURNING id),
+		w AS (INSERT INTO wods (challenge_id, day, description, created_by, format) SELECT id, $2, 'Fran', created_by, 'for_time' FROM c RETURNING id),
 		p AS (INSERT INTO wod_parts (wod_id, position, description, score_type, time_cap_seconds, load_unit)
 			SELECT id, 1, '21-15-9', 'time', 600, NULL FROM w UNION ALL SELECT id, 2, 'Squat', 'load', NULL, 'kg' FROM w RETURNING id, position)
 		SELECT (SELECT id FROM p WHERE position = 1), (SELECT id FROM p WHERE position = 2)`, challengeID, day).Scan(&parts[0], &parts[1]); err != nil {

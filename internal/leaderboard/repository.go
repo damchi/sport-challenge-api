@@ -325,8 +325,8 @@ func (r *Repository) Workouts(ctx context.Context, challengeID string, w scoring
 // included (the WOD category keeps them in the weeks locked before they
 // left), never of a deleted account. The day of a WOD is its first instant
 // in the time zone of the window (scoring.StartOfDay). A WOD without a
-// format, of the model before typed WODs, has no way to count nor results,
-// so no points: SC-API-571 makes it an error, as in WODPage.
+// format, of the model before typed WODs, has no way to count: it is an
+// error, as in WODPage.
 func (r *Repository) WODsOf(ctx context.Context, scopes []Scope) (map[string][]scoring.Workout, error) {
 	out := make(map[string][]scoring.Workout, len(scopes))
 	if len(scopes) == 0 {
@@ -443,8 +443,10 @@ func (r *Repository) wodResults(ctx context.Context, windows string) (map[string
 	for _, row := range rows {
 		workout := out[row.WodID]
 		workout.Counting = wod.Scoring(row.Format, row.Variant)
+		// Every WOD has a format since SC-API-551: one without is no case of
+		// the product, it cannot be ranked (as in WODPage).
 		if workout.Counting == "" {
-			continue
+			return nil, fmt.Errorf("wod %s: no way to count format %q, variant %q", row.WodID, row.Format, row.Variant)
 		}
 		if row.UserID != nil {
 			workout.Results = append(workout.Results, scoring.PartScore{

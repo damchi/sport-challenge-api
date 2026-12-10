@@ -143,10 +143,10 @@ func TestAdminAddsAWOD(t *testing.T) {
 }
 
 // TestAdminTypesAScoredWOD: in a finished and frozen challenge (README
-// §2.12, Q11), an admin gives its format to a WOD of the model before typed
-// WODs: its scores by part go, which no longer give points (SC-API-566), and
-// the attendance stays; judged again, refrozen, in the journal; a preview and
-// a refusal write nothing.
+// §2.12, Q11) without a WOD category, which could not rank it, an admin gives
+// its format to a WOD of the model before typed WODs: its scores by part go,
+// no points change; judged again, refrozen, in the journal; a preview and a
+// refusal write nothing.
 func TestAdminTypesAScoredWOD(t *testing.T) {
 	fixture := newRecording(t)
 	logger := slog.New(slog.NewJSONHandler(io.Discard, nil))
@@ -156,7 +156,8 @@ func TestAdminTypesAScoredWOD(t *testing.T) {
 	if err := fixture.pool.QueryRow(t.Context(), `SELECT w.challenge_id, w.id FROM wods w JOIN wod_parts p ON p.wod_id = w.id WHERE p.id = $1`, parts[0]).Scan(&id, &wodID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := fixture.pool.Exec(t.Context(), `WITH c AS (INSERT INTO categories (challenge_id, type, position) VALUES ($1, 'attendance', 6), ($1, 'wod', 7)),
+	if _, err := fixture.pool.Exec(t.Context(), `WITH c AS (INSERT INTO categories (challenge_id, type, position) VALUES ($1, 'attendance', 6)),
+		w AS (UPDATE wods SET format = NULL WHERE challenge_id = $1),
 		a AS (INSERT INTO activities (user_id, sport_code, started_at, duration_seconds)
 			SELECT user_id, 'crossfit', '2026-06-02 22:00Z', 3600 FROM participants WHERE challenge_id = $1 RETURNING id, user_id)
 		INSERT INTO wod_scores (activity_id, user_id, wod_part_id, score_type, time_seconds, load_grams, rx)
@@ -176,26 +177,21 @@ func TestAdminTypesAScoredWOD(t *testing.T) {
 		actor        auth.Actor
 		dryRun       bool
 		want         apperr.Code
-		lost         bool   // 50 points lost, the attendance kept
 		stored       string // format, scores, journal lines: all, the change, those without effect
 	}{
-		{"its creator, not an admin", "Format oublié", auth.Actor{ID: fixture.user}, false, apperr.CodeNotFound, false, "none 2 0 0 0"},
-		{"without a reason", "", adminActor, false, apperr.CodeValidationFailed, false, "none 2 0 0 0"},
-		{"a preview without a reason", "", adminActor, true, "", false, "none 2 0 0 0"},
-		{"the change", "Format oublié", adminActor, false, "", false, "for_time 0 1 1 0"},
-		{"the same again, without effect", "Format oublié", adminActor, false, "", false, "for_time 0 2 1 1"},
+		{"its creator, not an admin", "Format oublié", auth.Actor{ID: fixture.user}, false, apperr.CodeNotFound, "none 2 0 0 0"},
+		{"without a reason", "", adminActor, false, apperr.CodeValidationFailed, "none 2 0 0 0"},
+		{"a preview without a reason", "", adminActor, true, "", "none 2 0 0 0"},
+		{"the change", "Format oublié", adminActor, false, "", "for_time 0 1 1 0"},
+		{"the same again, without effect", "Format oublié", adminActor, false, "", "for_time 0 2 1 1"},
 	} {
 		previews, err := svc.wodCorrections.Update(t.Context(), tt.actor, id, wodID, draft, tt.reason, tt.dryRun)
 		refusal, _ := errors.AsType[*apperr.Error](err)
 		if tt.want == "" && (err != nil || len(previews) != 1 || previews[0].Results != admin.ResultsRefrozen) || tt.want != "" && (refusal == nil || refusal.Code != tt.want) {
 			t.Fatalf("%s: Update() = %+v, %v, want %q", tt.name, previews, err, tt.want)
 		}
-		if tt.want == "" {
-			points := previews[0].Points
-			lost := len(points) == 1 && points[0].Before == 50 && points[0].After == 0 && previews[0].After.Categories[0].Entries[0].Value == 1
-			if lost != tt.lost || !lost && len(points) != 0 {
-				t.Errorf("%s: points %+v, want lost: %t, the attendance kept", tt.name, points, tt.lost)
-			}
+		if tt.want == "" && (len(previews[0].Points) != 0 || previews[0].After.Categories[0].Entries[0].Value != 1) {
+			t.Errorf("%s: points %+v, attendance %+v; want no points changed, the attendance kept", tt.name, previews[0].Points, previews[0].After.Categories[0])
 		}
 		var stored string
 		if err := fixture.pool.QueryRow(t.Context(), `SELECT concat_ws(' ', (SELECT coalesce(format, 'none') FROM wods WHERE id = $1), (SELECT count(*) FROM wod_scores),
