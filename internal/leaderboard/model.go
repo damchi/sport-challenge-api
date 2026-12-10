@@ -57,9 +57,9 @@ type Category struct {
 type Ranked struct {
 	scoring.Entry
 	Name Name
-	// Score is, in the ranking of a WOD or of one of its parts only
-	// (WODPage, PartPage, where Value is the points), the result or the
-	// score ranked; nil for a reader who may not see the values.
+	// Score is, in the ranking of a WOD only (WODPage, where Value is the
+	// points), the result ranked; nil for a reader who may not see the
+	// values.
 	Score *Score
 	// Medals is, in the overall ranking of a Page only (where Value is their
 	// count), the medals of the line.
@@ -182,14 +182,12 @@ type PageRequest struct {
 
 // Position is where the next page of a category starts in its lines after
 // the podium, and the state of the ranking it was given in (Version): a
-// ranking that has changed since refuses it. WOD is the WOD (WODPage) and
-// Part the part of a WOD (PartPage) whose ranking gave it, each empty in
-// the other rankings.
+// ranking that has changed since refuses it. WOD is the WOD (WODPage)
+// whose ranking gave it, empty in the other rankings.
 type Position struct {
 	Category string `json:"c"`
 	Division string `json:"d,omitempty"`
 	WOD      string `json:"x,omitempty"`
-	Part     string `json:"p,omitempty"`
 	Week     int    `json:"w,omitempty"`
 	Offset   int    `json:"o"`
 	Version  string `json:"v"`
@@ -237,9 +235,9 @@ type CategoryPage struct {
 	Entries     []Ranked
 	Me          *Ranked
 	Next        *Position
-	// Unscored is, in a ranking of a WOD or of one of its parts only
-	// (WODPage, PartPage), the participants without a result in it, whole,
-	// by display name; nil in the other rankings.
+	// Unscored is, in a ranking of a WOD only (WODPage), the participants
+	// without a result in it, whole, by display name; nil in the other
+	// rankings.
 	Unscored []Named
 }
 

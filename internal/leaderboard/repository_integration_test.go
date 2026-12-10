@@ -1076,22 +1076,6 @@ func TestWODsOfReadsTheScoresThatCount(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("WODsOf =\n%+v\nwant\n%+v", got, want)
 	}
-	// The settings of a part, of that WOD of that challenge alone.
-	for _, tt := range []struct {
-		name, challengeID, wodID, part string
-		want                           PartSettings
-		found                          bool
-	}{
-		{"for load", crossfit, wod1, week1[1], PartSettings{ScoreType: scoring.ScoreLoad, LoadUnit: "lbs"}, true},
-		{"for time, without a unit", crossfit, wod1, week1[0], PartSettings{ScoreType: scoring.ScoreTime}, true},
-		{"of another WOD", crossfit, wod2, week1[0], PartSettings{}, false},
-		{"of another challenge", crossfit, wodElsewhere, elsewhere[0], PartSettings{}, false},
-	} {
-		settings, found, err := repo.PartSettings(t.Context(), tt.challengeID, tt.wodID, tt.part)
-		if err != nil || settings != tt.want || found != tt.found {
-			t.Errorf("part %s: %+v, %v, %v; want %+v, %v", tt.name, settings, found, err, tt.want, tt.found)
-		}
-	}
 	// The division of each participation comes with the participants.
 	participants, err := repo.ParticipantsOf(t.Context(), []string{crossfit})
 	if err != nil {

@@ -134,8 +134,8 @@ func TestWODPageRefusals(t *testing.T) {
 	early := NewService(&fakeChallenges{c: challenge}, pseudos, repo, clock.NewFake(time.Date(2026, 6, 7, 12, 0, 0, 0, toronto(t))), 24*time.Hour)
 	notCrossFit := NewService(&fakeChallenges{c: twoWeeks(t)}, pseudos, &fakeRepo{}, clock.NewFake(now), 24*time.Hour)
 	invisible := NewService(&fakeChallenges{err: apperr.New(apperr.CodeChallengeNotFound, nil)}, pseudos, &fakeRepo{}, clock.NewFake(now), 24*time.Hour)
-	cursor := func(wodID, partID string) *Position {
-		return &Position{Category: CategoryWOD, Division: scoring.DivisionMen, WOD: wodID, Part: partID, Offset: 1, Version: "x"}
+	cursor := func(wodID string) *Position {
+		return &Position{Category: CategoryWOD, Division: scoring.DivisionMen, WOD: wodID, Offset: 1, Version: "x"}
 	}
 	for _, tt := range []struct {
 		name, wodID, fields string
@@ -149,9 +149,9 @@ func TestWODPageRefusals(t *testing.T) {
 		{"a challenge the actor may not read", "w2", "", invisible, PageRequest{}, apperr.CodeChallengeNotFound},
 		{"an unknown division", "w2", "division", svc, PageRequest{Division: "kids"}, apperr.CodeValidationFailed},
 		{"a negative limit", "w2", "limit", svc, PageRequest{Limit: -1}, apperr.CodeValidationFailed},
-		{"a cursor of another division", "w2", "cursor", svc, PageRequest{Division: scoring.DivisionWomen, Limit: 1, After: cursor("w2", "")}, apperr.CodeValidationFailed},
-		{"a cursor of another WOD", "w2", "cursor", svc, PageRequest{Division: scoring.DivisionMen, Limit: 1, After: cursor("w1", "")}, apperr.CodeValidationFailed},
-		{"a cursor of a part", "w2", "cursor", svc, PageRequest{Division: scoring.DivisionMen, Limit: 1, After: cursor("", "p1")}, apperr.CodeValidationFailed},
+		{"a cursor of another division", "w2", "cursor", svc, PageRequest{Division: scoring.DivisionWomen, Limit: 1, After: cursor("w2")}, apperr.CodeValidationFailed},
+		{"a cursor of another WOD", "w2", "cursor", svc, PageRequest{Division: scoring.DivisionMen, Limit: 1, After: cursor("w1")}, apperr.CodeValidationFailed},
+		{"a cursor of the WOD category", "w2", "cursor", svc, PageRequest{Division: scoring.DivisionMen, Limit: 1, After: cursor("")}, apperr.CodeValidationFailed},
 	} {
 		for _, member := range []bool{false, true} {
 			tt.svc.challenges.(*fakeChallenges).c.ReadsActivities = member
@@ -161,7 +161,7 @@ func TestWODPageRefusals(t *testing.T) {
 		}
 	}
 	// The cursor of a WOD is no cursor of the challenge's WOD category.
-	if _, err := svc.Page(t.Context(), auth.Actor{ID: "a"}, "c1", PageRequest{Category: CategoryWOD, Division: scoring.DivisionMen, Limit: 1, After: cursor("w2", "")}); !isCode(err, apperr.CodeValidationFailed, "cursor") {
+	if _, err := svc.Page(t.Context(), auth.Actor{ID: "a"}, "c1", PageRequest{Category: CategoryWOD, Division: scoring.DivisionMen, Limit: 1, After: cursor("w2")}); !isCode(err, apperr.CodeValidationFailed, "cursor") {
 		t.Errorf("a WOD cursor in Page: err = %v, want validation_failed cursor", err)
 	}
 	// A WOD without a format cannot be ranked: an internal error, no case of the product.

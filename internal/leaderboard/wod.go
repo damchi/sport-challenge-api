@@ -12,9 +12,9 @@ import (
 )
 
 // WODPage returns the rankings of typed WOD wodID of challenge id, as actor
-// may read its leaderboard (the rule is the challenge module's), in the
-// form of PartPage: men, women and scratch, or req.Division alone, each cut
-// as Page cuts a category, with its participants without a result, until
+// may read its leaderboard (the rule is the challenge module's): men,
+// women and scratch, or req.Division alone, each cut as Page cuts a
+// category, with its participants without a result, until
 // the week of the WOD locks (README §5.6, Q-J). A line is a participant with
 // a result that counts, its rank and its points (Value), ranked by the way
 // the WOD counts (scoring.WOD.RankWorkout), among the participants of the
@@ -32,7 +32,7 @@ func (s *Service) WODPage(ctx context.Context, actor auth.Actor, id, wodID strin
 	if err != nil {
 		return Page{}, err
 	}
-	if req.After != nil && (req.After.Category != CategoryWOD || req.After.Division != req.Division || req.After.WOD != wodID || req.After.Part != "" || req.After.Week != 0) {
+	if req.After != nil && (req.After.Category != CategoryWOD || req.After.Division != req.Division || req.After.WOD != wodID || req.After.Week != 0) {
 		return Page{}, apperr.InvalidFields(nil, "cursor")
 	}
 	challenge, err := s.challenges.Challenge(ctx, actor, id)

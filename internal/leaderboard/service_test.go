@@ -64,9 +64,6 @@ type fakeRepo struct {
 	// its calls, also counted in calls.
 	workouts  []scoring.Workout
 	wodsCalls int
-	// settings are what PartSettings gives, by "wodID/partID"; its calls are apart.
-	settings      map[string]PartSettings
-	settingsCalls int
 	// typed are the WODs TypedWOD gives, by ID.
 	typed map[string]TypedWOD
 }
@@ -105,12 +102,6 @@ func (f *fakeRepo) WODsOf(_ context.Context, scopes []Scope) (map[string][]scori
 		out[sc.ChallengeID] = f.workouts
 	}
 	return out, f.err
-}
-
-func (f *fakeRepo) PartSettings(_ context.Context, _, wodID, partID string) (PartSettings, bool, error) {
-	f.settingsCalls++
-	settings, ok := f.settings[wodID+"/"+partID]
-	return settings, ok, f.err
 }
 
 func (f *fakeRepo) TypedWOD(_ context.Context, _, wodID string, _ scoring.Window) (TypedWOD, bool, error) {
