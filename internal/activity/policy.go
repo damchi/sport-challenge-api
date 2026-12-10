@@ -179,32 +179,21 @@ func keptAfterLeaving(c Participation, startedAt time.Time) bool {
 	return scoring.RankedAfterLeaving(w, w.WeekOf(startedAt), c.AbandonedAt)
 }
 
-// adminScored gives challenges as the scores an admin enters on an activity
-// started at startedAt are judged on them (README §2.12): one its author left
-// once that week was locked, where they still count, is as an active one.
-func adminScored(challenges []Participation, startedAt time.Time) []Participation {
-	judged := slices.Clone(challenges)
-	for index, participation := range judged {
-		judged[index].Active = participation.Active || keptAfterLeaving(participation, startedAt)
-	}
-	return judged
-}
-
-// ScoreTarget is the part of a WOD a score targets, as module wod reads it:
-// the challenge of its WOD and its local day there, YYYY-MM-DD.
+// ScoreTarget is the WOD a result targets, as module wod reads it: its
+// challenge and its local day there, YYYY-MM-DD.
 type ScoreTarget struct {
 	ChallengeID string
 	Day         string
 }
 
 // ScoresRefusal tells why activity a, its author having challenges, may not
-// carry a score for each of targets (README §2.5); it returns nil if it may.
-// targets has one entry per score entered, in their order, an absent one for
-// a part not found. Only a CrossFit
-// activity carries scores (422 scores_not_allowed); a part not found and one
-// of a challenge where a does not count answer alike (422
-// wod_part_unavailable), revealing nothing; the day of its WOD is in the
-// week of that challenge a starts in (422 wod_other_week), any day of it.
+// carry a result for each of targets (README §2.5); it returns nil if it
+// may. targets has one entry per result entered, in their order, an absent
+// one for a WOD not found. Only a CrossFit activity carries results (422
+// scores_not_allowed); a WOD not found and one of a challenge where a does
+// not count answer alike (422 wod_part_unavailable), revealing nothing; the
+// day of the WOD is in the week of that challenge a starts in (422
+// wod_other_week), any day of it.
 func ScoresRefusal(a Activity, targets []*ScoreTarget, challenges []Participation) error {
 	if len(targets) == 0 {
 		return nil
@@ -240,7 +229,7 @@ type CarriedWOD struct {
 	StartedAt   time.Time
 }
 
-// WODDayRefusal tells why candidate may not carry a score for each of targets,
+// WODDayRefusal tells why candidate may not carry a result for each of targets,
 // all accepted by ScoresRefusal, carried being the WODs of the other activities
 // of its author: one WOD a day in each challenge, the local day candidate starts
 // on there (README §2.5, Q3; 422 wod_day_already_entered). Module wod refuses the

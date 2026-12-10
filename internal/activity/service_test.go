@@ -32,13 +32,6 @@ type fakeRepository struct {
 	// listing serves List; listed records its query.
 	listing []Activity
 	listed  *ListQuery
-	// scores serve Scores; scoresOf records its challenge, scoresReads counts
-	// its calls and scoresErr fails it. journalScores serve JournalScores.
-	scores        []WODScore
-	scoresOf      *string
-	scoresReads   int
-	scoresErr     error
-	journalScores []JournalScore
 	// results serve Results; resultsOf records its challenge.
 	results   []WODResult
 	resultsOf *string
@@ -111,19 +104,9 @@ func (f *fakeRepository) List(_ context.Context, q ListQuery) ([]Activity, error
 	return f.listing, nil
 }
 
-func (f *fakeRepository) Scores(_ context.Context, _ []string, challengeID *string) ([]WODScore, error) {
-	f.scoresOf = challengeID
-	f.scoresReads++
-	return f.scores, f.scoresErr
-}
-
 func (f *fakeRepository) Results(_ context.Context, _ []string, challengeID *string) ([]WODResult, error) {
 	f.resultsOf = challengeID
 	return f.results, nil
-}
-
-func (f *fakeRepository) JournalScores(context.Context, string) ([]JournalScore, error) {
-	return f.journalScores, nil
 }
 
 func (f *fakeRepository) CarriedWODs(context.Context, Activity) ([]CarriedWOD, error) {
@@ -268,7 +251,7 @@ func run(startedAt time.Time) Draft {
 func newService(t *testing.T, repo *fakeRepository, ps fakeParticipations) *Service {
 	t.Helper()
 	ps.t = t
-	return NewService(repo, fakeProfiles{complete: true}, catalogue, ps, nil, &recordedScores{}, clock.NewFake(recordNow))
+	return NewService(repo, fakeProfiles{complete: true}, catalogue, ps, nil, &recordedResults{}, clock.NewFake(recordNow))
 }
 
 func TestServiceRecord(t *testing.T) {
@@ -560,13 +543,13 @@ func TestServiceDelete(t *testing.T) {
 	c1 := challengeOf(t, "c1")
 	repo := &fakeRepository{stored: map[string]Activity{activityID: storedRun(t)}}
 	service := newService(t, repo, fakeParticipations{challenges: []Participation{c1}})
-	wods := &recordedScores{scores: []Score{{PartID: partID}}}
+	wods := &recordedResults{results: []Result{{WODID: partID}}}
 	service.wods = wods
 	if err := service.Delete(t.Context(), actor, activityID); err != nil {
 		t.Fatal(err)
 	}
-	if len(wods.scores) != 0 {
-		t.Errorf("scores %+v left, want none", wods.scores)
+	if len(wods.results) != 0 {
+		t.Errorf("results %+v left, want none", wods.results)
 	}
 	if repo.deleted != activityID || !repo.deletedAt.Equal(recordNow) {
 		t.Fatalf("deleted %q at %v, want %s at the clock's now", repo.deleted, repo.deletedAt, activityID)
@@ -605,12 +588,12 @@ func TestServiceDeleteRefusals(t *testing.T) {
 				ps.challenges = []Participation{challengeOf(t, "c1")}
 			}
 			service := newService(t, repo, ps)
-			wods := &recordedScores{scores: []Score{{PartID: partID}}}
+			wods := &recordedResults{results: []Result{{WODID: partID}}}
 			service.wods = wods
 			err := service.Delete(t.Context(), actor, activityID)
 			checkError(t, err, tt.code, tt.wantErr)
-			if repo.deleted != "" || len(wods.scores) != 1 {
-				t.Fatalf("deleted %q, scores %+v left, want nothing written", repo.deleted, wods.scores)
+			if repo.deleted != "" || len(wods.results) != 1 {
+				t.Fatalf("deleted %q, results %+v left, want nothing written", repo.deleted, wods.results)
 			}
 		})
 	}
@@ -726,14 +709,14 @@ func TestServiceMineCountsAndLocks(t *testing.T) {
 	week2 := Activity{ID: "a2", UserID: actor, StartedAt: toronto(t, 2026, 6, 10, 7), DurationSeconds: 60, Source: SourceManual}
 	week1 := Activity{ID: "a1", UserID: actor, StartedAt: toronto(t, 2026, 6, 3, 7), DurationSeconds: 60, Source: SourceManual}
 	before := Activity{ID: "a0", UserID: actor, StartedAt: toronto(t, 2026, 5, 20, 7), DurationSeconds: 60, Source: SourceManual}
-	repo := &fakeRepository{listing: []Activity{week2, week1, before}, scores: []WODScore{{ActivityID: "a1", PartID: "p1"}, {ActivityID: "a2", PartID: "p2"}, {ActivityID: "a1", PartID: "p3"}}}
+	repo := &fakeRepository{listing: []Activity{week2, week1, before}, results: []WODResult{{ActivityID: "a1", WODID: "w1"}, {ActivityID: "a2", WODID: "w2"}, {ActivityID: "a1", WODID: "w3"}}}
 	page, err := newService(t, repo, fakeParticipations{challenges: []Participation{c1, c2}}).Mine(t.Context(), actor, Filter{}, 20, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Each activity gets its own scores, in their order, of every challenge.
-	if a2, a1, a0 := page.Items[0].Scores, page.Items[1].Scores, page.Items[2].Scores; repo.scoresOf != nil || len(a2) != 1 || len(a1) != 2 || a1[1].PartID != "p3" || a0 == nil || len(a0) != 0 {
-		t.Fatalf("scores %v, %v, %v of challenge %v, want p2; p1, p3; none, of every challenge", a2, a1, a0, repo.scoresOf)
+	// Each activity gets its own results, in their order, of every challenge.
+	if a2, a1, a0 := page.Items[0].Results, page.Items[1].Results, page.Items[2].Results; repo.resultsOf != nil || len(a2) != 1 || len(a1) != 2 || a1[1].WODID != "w3" || a0 == nil || len(a0) != 0 {
+		t.Fatalf("results %v, %v, %v of challenge %v, want w2; w1, w3; none, of every challenge", a2, a1, a0, repo.resultsOf)
 	}
 	want := []struct {
 		ids    []string
@@ -810,9 +793,9 @@ func TestServiceOfParticipant(t *testing.T) {
 	if asked != (scopeCall{actor: auth.Actor{ID: actor}, challengeID: "c1", userID: participant}) {
 		t.Fatalf("scope asked for %v, want the actor, the challenge and the participant", asked)
 	}
-	// Only the scores of the WODs of the challenge (Q14).
-	if repo.scoresOf == nil || *repo.scoresOf != "c1" {
-		t.Fatalf("scores of challenge %v, want c1", repo.scoresOf)
+	// Only the results of the WODs of the challenge (Q14).
+	if repo.resultsOf == nil || *repo.resultsOf != "c1" {
+		t.Fatalf("results of challenge %v, want c1", repo.resultsOf)
 	}
 	// Activities of the participant, in the window of the challenge.
 	want := ListQuery{UserIDs: []string{participant}, From: &c1.StartsAt, To: &c1.EndsAt, Limit: 4}
@@ -908,8 +891,8 @@ func TestServiceOfChallenge(t *testing.T) {
 	if asked != (scopeCall{actor: auth.Actor{ID: actor}, challengeID: "c1"}) {
 		t.Fatalf("scope asked for %v, want the actor and the challenge", asked)
 	}
-	if repo.scoresOf == nil || *repo.scoresOf != "c1" {
-		t.Fatalf("scores of challenge %v, want c1", repo.scoresOf)
+	if repo.resultsOf == nil || *repo.resultsOf != "c1" {
+		t.Fatalf("results of challenge %v, want c1", repo.resultsOf)
 	}
 	// Activities of every participant, sorted ids, in the window.
 	want := ListQuery{UserIDs: []string{other, participant, gone}, From: &c1.StartsAt, To: &c1.EndsAt, Limit: 4}
@@ -991,17 +974,18 @@ func TestServiceOfChallengeFailures(t *testing.T) {
 	}
 }
 
-// judgedResults records the results only if judge accepts the scores' parts
-// with target, the WOD of each result, as module wod judges them.
+// judgedResults records the results only if judge accepts their WODs, as
+// module wod judges them: targets[index] is the WOD of result index, the last
+// one that of the results after it.
 type judgedResults struct {
-	judgedScores
-	target ScoreTarget
+	recordedResults
+	targets []ScoreTarget
 }
 
 func (j *judgedResults) RecordResults(_ context.Context, _, _ string, results []Result, judge func([]*ScoreTarget) error) error {
 	targets := make([]*ScoreTarget, len(results))
 	for index := range results {
-		targets[index] = &j.target
+		targets[index] = &j.targets[min(index, len(j.targets)-1)]
 	}
 	if err := judge(targets); err != nil {
 		return err
@@ -1010,32 +994,32 @@ func (j *judgedResults) RecordResults(_ context.Context, _, _ string, results []
 	return nil
 }
 
-// The results of an activity follow the rules of its scores, judged with
-// them (README §2.5): a refusal records neither the activity nor its results.
+// The results of an activity are judged together (README §2.5): a refusal
+// records neither the activity nor its results.
 func TestRecordResults(t *testing.T) {
 	wednesday := toronto(t, 2026, 6, 10, 8) // week 2, not locked yet
 	crossFit := Draft{SportCode: "crossfit", StartedAt: wednesday, DurationSeconds: 3600, Results: []Result{{WODID: "w1", TimeSeconds: ptr(300)}}}
-	scored := crossFit
-	scored.Scores = []Score{{PartID: partID, TimeSeconds: ptr(300)}}
+	twoWODs := crossFit
+	twoWODs.Results = []Result{{WODID: "w0", TimeSeconds: ptr(300)}, {WODID: "w1", TimeSeconds: ptr(300)}}
 	running := run(wednesday)
 	running.Results = crossFit.Results
+	monday := ScoreTarget{ChallengeID: "c1", Day: "2026-06-09"}
 	for _, tt := range []struct {
 		name  string
 		draft Draft
-		wod   ScoreTarget
+		wods  []ScoreTarget
 		want  apperr.Code
 	}{
-		{"a WOD of its week", crossFit, ScoreTarget{ChallengeID: "c1", Day: "2026-06-14"}, ""},
-		{"scores and a result of WODs of one day", scored, ScoreTarget{ChallengeID: "c1", Day: "2026-06-09"}, ""},
-		{"not a CrossFit activity", running, ScoreTarget{ChallengeID: "c1", Day: "2026-06-09"}, apperr.CodeScoresNotAllowed},
-		{"a WOD of another week", crossFit, ScoreTarget{ChallengeID: "c1", Day: "2026-06-15"}, apperr.CodeWODOtherWeek},
-		{"a WOD of a challenge it does not count in", crossFit, ScoreTarget{ChallengeID: "c2", Day: "2026-06-09"}, apperr.CodeWODPartUnavailable},
-		{"scores and a result of WODs of two days", scored, ScoreTarget{ChallengeID: "c1", Day: "2026-06-10"}, apperr.CodeWODDayAlreadyEntered},
+		{"a WOD of its week", crossFit, []ScoreTarget{{ChallengeID: "c1", Day: "2026-06-14"}}, ""},
+		{"not a CrossFit activity", running, []ScoreTarget{monday}, apperr.CodeScoresNotAllowed},
+		{"a WOD of another week", crossFit, []ScoreTarget{{ChallengeID: "c1", Day: "2026-06-15"}}, apperr.CodeWODOtherWeek},
+		{"a WOD of a challenge it does not count in", crossFit, []ScoreTarget{{ChallengeID: "c2", Day: "2026-06-09"}}, apperr.CodeWODPartUnavailable},
+		{"results of WODs of two days", twoWODs, []ScoreTarget{monday, {ChallengeID: "c1", Day: "2026-06-10"}}, apperr.CodeWODDayAlreadyEntered},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			repo := &fakeRepository{}
 			service := newService(t, repo, fakeParticipations{challenges: []Participation{challengeOf(t, "c1")}})
-			wods := &judgedResults{judgedScores: judgedScores{target: ScoreTarget{ChallengeID: "c1", Day: "2026-06-09"}}, target: tt.wod}
+			wods := &judgedResults{targets: tt.wods}
 			service.wods = wods
 			_, err := service.Record(t.Context(), actor, nil, tt.draft)
 			if tt.want == "" {
@@ -1058,19 +1042,24 @@ func TestUpdateResults(t *testing.T) {
 	stored := Activity{ID: activityID, UserID: actor, SportCode: "crossfit", StartedAt: toronto(t, 2026, 6, 10, 8), DurationSeconds: 3600, Source: SourceManual}
 	running := run(stored.StartedAt)
 	running.Results = []Result{{WODID: "w1", TimeSeconds: ptr(300)}}
-	scored := Draft{SportCode: "crossfit", StartedAt: stored.StartedAt, DurationSeconds: 3600, Scores: []Score{{PartID: partID}}, Results: running.Results}
+	twoWODs := Draft{SportCode: "crossfit", StartedAt: stored.StartedAt, DurationSeconds: 3600, Results: []Result{{WODID: "w0"}, {WODID: "w1"}}}
+	// Early on Monday of week 3, before week 2 locks at 7:00, its result that
+	// of the WOD of week 2 (Q13).
+	moved := Draft{SportCode: "crossfit", StartedAt: toronto(t, 2026, 6, 15, 1), DurationSeconds: 3600, Results: running.Results}
 	for name, tt := range map[string]struct {
 		draft Draft
 		want  apperr.Code
 	}{
-		"results left out":                        {Draft{SportCode: "crossfit", StartedAt: stored.StartedAt, DurationSeconds: 3600}, ""},
-		"no longer a CrossFit activity":           {running, apperr.CodeScoresNotAllowed},
-		"scores and a result of WODs of two days": {scored, apperr.CodeWODDayAlreadyEntered},
+		"results left out":              {Draft{SportCode: "crossfit", StartedAt: stored.StartedAt, DurationSeconds: 3600}, ""},
+		"no longer a CrossFit activity": {running, apperr.CodeScoresNotAllowed},
+		"results of WODs of two days":   {twoWODs, apperr.CodeWODDayAlreadyEntered},
+		"moved to another week":         {moved, apperr.CodeWODOtherWeek},
 	} {
 		t.Run(name, func(t *testing.T) {
 			repo := &fakeRepository{stored: map[string]Activity{activityID: stored}}
 			service := newService(t, repo, fakeParticipations{challenges: []Participation{challengeOf(t, "c1")}})
-			wods := &judgedResults{judgedScores: judgedScores{target: ScoreTarget{ChallengeID: "c1", Day: "2026-06-10"}}, target: ScoreTarget{ChallengeID: "c1", Day: "2026-06-09"}}
+			service.clock = clock.NewFake(toronto(t, 2026, 6, 15, 6))
+			wods := &judgedResults{targets: []ScoreTarget{{ChallengeID: "c1", Day: "2026-06-10"}, {ChallengeID: "c1", Day: "2026-06-09"}}}
 			wods.results = []Result{{WODID: "w1"}}
 			service.wods = wods
 			_, err := service.Update(t.Context(), actor, activityID, tt.draft)

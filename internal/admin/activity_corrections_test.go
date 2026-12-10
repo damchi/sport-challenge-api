@@ -298,48 +298,32 @@ func TestAdminActivityRoutes(t *testing.T) {
 	}
 }
 
-// TestAdminActivityScores: the WOD scores of a body reach its change as
-// entered, none when left out; the refusal of a score keeps its code, in the
-// contract; without the permission, 404 not_found.
-func TestAdminActivityScores(t *testing.T) {
-	const partID = "3c9e5a7b-2d4f-4a6c-8e1b-5f7a9c0d2e4b"
-	var got []activity.Score
-	var refusal error
-	activities := activityUpdaterFunc(func(_ string, actor auth.Actor, _ string, draft activity.Draft, _ string, _ bool) ([]ChallengePreview, error) {
-		if !actor.Admin {
-			return nil, apperr.New(apperr.CodeNotFound, nil)
-		}
-		got = draft.Scores
-		return []ChallengePreview{}, refusal
+// TestAdminActivityScoresRefused: scores by part are no longer entered
+// (SC-API-494): a body that still sends them is refused by the contract and
+// changes nothing.
+func TestAdminActivityScoresRefused(t *testing.T) {
+	called := false
+	activities := activityUpdaterFunc(func(string, auth.Actor, string, activity.Draft, string, bool) ([]ChallengePreview, error) {
+		called = true
+		return []ChallengePreview{}, nil
 	})
 	handler := NewHandler(NewService(&fakeRepo{}, nil, clock.NewFake(statsAt), buildinfo.Info{}), nil, nil, activities, nil, nil)
-	seconds := 300
-	entered := []activity.Score{{PartID: partID, Rx: true, TimeSeconds: &seconds}}
-	fields := `{"sport_code": "crossfit", "started_at": "2026-06-03T11:00:00Z", "duration_seconds": 1500, "reason": "Score mal saisi"`
-	scores := `, "scores": [{"part_id": "` + partID + `", "rx": true, "time_seconds": 300}]}`
+	body := `{"sport_code": "crossfit", "started_at": "2026-06-03T11:00:00Z", "duration_seconds": 1500, "reason": "Score mal saisi", "scores": [{"part_id": "3c9e5a7b-2d4f-4a6c-8e1b-5f7a9c0d2e4b", "rx": true, "time_seconds": 300}]}`
 	for _, route := range []struct{ method, target string }{
 		{http.MethodPost, "/api/v1/admin/users/" + bobID + "/activities"},
 		{http.MethodPatch, "/api/v1/admin/activities/" + actionID},
 	} {
 		for _, tt := range []struct {
-			name, token, body string
-			refusal           error
-			status            int
-			code              string
-			want              []activity.Score
+			token, code string
+			status      int
 		}{
-			{name: "entered", token: adminToken, body: fields + scores, status: http.StatusOK, want: entered},
-			{name: "left out", token: adminToken, body: fields + "}", status: http.StatusOK},
-			{name: "entered before", token: adminToken, body: fields + scores, refusal: apperr.New(apperr.CodeScoreAlreadyEntered, nil), status: http.StatusConflict, code: "score_already_entered", want: entered},
-			{name: "another day", token: adminToken, body: fields + scores, refusal: apperr.New(apperr.CodeWODDayAlreadyEntered, nil), status: http.StatusUnprocessableEntity, code: "wod_day_already_entered", want: entered},
-			{name: "without the permission", token: "some.access.token", body: fields + scores, status: http.StatusNotFound, code: "not_found"},
+			{adminToken, "validation_failed", http.StatusBadRequest},
+			{"some.access.token", "not_found", http.StatusNotFound}, // without the permission
 		} {
-			got, refusal = nil, tt.refusal
-			rec, body := serveWith(t, handler, tt.token, route.method, route.target, tt.body, io.Discard)
-			answered, _ := body["error"].(map[string]any)
-			code, _ := answered["code"].(string)
-			if rec.Code != tt.status || code != tt.code || !reflect.DeepEqual(got, tt.want) {
-				t.Errorf("%s %s: got %d %v, scores %+v; want %d %q, %+v", route.method, tt.name, rec.Code, body, got, tt.status, tt.code, tt.want)
+			rec, got := serveWith(t, handler, tt.token, route.method, route.target, body, io.Discard)
+			answered, _ := got["error"].(map[string]any)
+			if code, _ := answered["code"].(string); rec.Code != tt.status || code != tt.code || called {
+				t.Errorf("%s: got %d %v, changed %v; want %d %s, nothing changed", route.method, rec.Code, got, called, tt.status, tt.code)
 			}
 		}
 	}

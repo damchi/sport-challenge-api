@@ -20,9 +20,7 @@ type repository interface {
 	Update(ctx context.Context, actorID, id string, a Activity, decide func(ctx context.Context, current Activity) error, attach func(ctx context.Context, stored Activity) error) (Activity, error)
 	Delete(ctx context.Context, actorID, id string, at time.Time, decide func(ctx context.Context, current Activity) error) error
 	List(ctx context.Context, q ListQuery) ([]Activity, error)
-	Scores(ctx context.Context, ids []string, challengeID *string) ([]WODScore, error)
 	Results(ctx context.Context, ids []string, challengeID *string) ([]WODResult, error)
-	JournalScores(ctx context.Context, id string) ([]JournalScore, error)
 	CarriedWODs(ctx context.Context, candidate Activity) ([]CarriedWOD, error)
 	DayTotals(ctx context.Context, userID string, bounds []time.Time) ([]Totals, error)
 	SportCounts(ctx context.Context, userID string) ([]SportCount, int, error)
@@ -69,16 +67,14 @@ type Challenges interface {
 	AllActivitiesScope(ctx context.Context, actor auth.Actor, challengeID string) (Participation, map[string]Participation, error)
 }
 
-// WODs writes the scores and results of an activity in the transaction of
-// ctx (module wod). RecordScores replaces its scores with scores, possibly
-// none, those of a deleted challenge kept, judge getting their parts, nil
-// when not found, its last call under their locks; RecordResults replaces its
-// results alike, judge getting their WODs; DeleteScores deletes them all,
+// WODs writes the results of an activity in the transaction of ctx (module
+// wod). RecordResults replaces its results with results, possibly none,
+// those of a deleted challenge kept, judge getting their WODs, nil when not
+// found, its last call under their locks; DeleteResults deletes them all,
 // with the activity. Scoring is the way a WOD of format and variant counts.
 type WODs interface {
-	RecordScores(ctx context.Context, activityID, userID string, scores []Score, judge func(targets []*ScoreTarget) error) error
 	RecordResults(ctx context.Context, activityID, userID string, results []Result, judge func(targets []*ScoreTarget) error) error
-	DeleteScores(ctx context.Context, activityID string) error
+	DeleteResults(ctx context.Context, activityID string) error
 	Scoring(format, variant string) string
 }
 
@@ -107,7 +103,7 @@ func NewService(repo repository, profiles Profiles, catalogue Catalogue, partici
 // checked in the transaction of the write; it is recorded even if it counts
 // nowhere (ADR 0001). With idempotencyKey, an activity of the actor recorded
 // before with the same key is returned instead, nothing being written, or 404
-// activity_not_found once deleted. Its WOD scores and results, if any, are
+// activity_not_found once deleted. Its WOD results, if any, are
 // recorded once it is, in the same transaction (recordWODs), on the
 // participations read there: a refusal writes none of them.
 func (s *Service) Record(ctx context.Context, actorID string, idempotencyKey *string, draft Draft) (Recorded, error) {
@@ -162,10 +158,10 @@ func (s *Service) Record(ctx context.Context, actorID string, idempotencyKey *st
 // creation (Record): the body replaces every field entered. The activity of
 // someone else, a deleted or a missing one gives 404 activity_not_found. It
 // is refused with 422 week_locked when the week of its current start, or of
-// the new one, is locked (IsLocked), checked in the
-// transaction of the write. Its WOD scores and results are always replaced
-// there, those left out removed, judged on the activity as replaced
-// (recordWODs): a refusal changes nothing (Q13). The profile is not checked
+// the new one, is locked (IsLocked), checked in the transaction of the
+// write. Its WOD results are always replaced there, those left out removed,
+// judged on the activity as replaced (recordWODs): a refusal changes nothing
+// (Q13). The profile is not checked
 // again: the activity was recorded with a complete one. A badge won stays
 // won (README §2.7, V1.1).
 func (s *Service) Update(ctx context.Context, actorID, id string, draft Draft) (Recorded, error) {
@@ -202,42 +198,27 @@ func (s *Service) Update(ctx context.Context, actorID, id string, draft Draft) (
 	}, nil
 }
 
-// recordWODs records the WOD scores of draft on stored, then its results, in
-// the transaction of ctx: scoresJudge judges both together on challenges (one
-// WOD a day, scores and results alike). With replace, each list replaces what
-// stored carried, even empty; otherwise an empty one writes nothing.
+// recordWODs records the WOD results of draft on stored, in the transaction
+// of ctx, judged on challenges (resultsJudge). With replace, they replace what
+// stored carried, even none; otherwise none writes nothing.
 func (s *Service) recordWODs(ctx context.Context, stored Activity, draft Draft, challenges []Participation, replace bool) error {
-	judge := s.scoresJudge(ctx, stored, challenges)
-	// The parts scored, as judged last: under the lock of their WODs.
-	var scored []*ScoreTarget
-	if replace || len(draft.Scores) > 0 {
-		err := s.wods.RecordScores(ctx, stored.ID, stored.UserID, draft.Scores, func(targets []*ScoreTarget) error {
-			scored = targets
-			return judge(targets)
-		})
-		if err != nil {
-			return err
-		}
-	}
 	if !replace && len(draft.Results) == 0 {
 		return nil
 	}
-	return s.wods.RecordResults(ctx, stored.ID, stored.UserID, draft.Results, func(targets []*ScoreTarget) error {
-		return judge(append(slices.Clone(scored), targets...))
-	})
+	return s.wods.RecordResults(ctx, stored.ID, stored.UserID, draft.Results, s.resultsJudge(ctx, stored, challenges))
 }
 
-// scoresJudge judges the parts the scores of candidate target: ScoresRefusal,
+// resultsJudge judges the WODs the results of candidate target: ScoresRefusal,
 // then WODDayRefusal on the WODs its author carries elsewhere, read in the
 // transaction of ctx under the lock of their activities.
-func (s *Service) scoresJudge(ctx context.Context, candidate Activity, challenges []Participation) func(targets []*ScoreTarget) error {
+func (s *Service) resultsJudge(ctx context.Context, candidate Activity, challenges []Participation) func(targets []*ScoreTarget) error {
 	return func(targets []*ScoreTarget) error {
 		if err := ScoresRefusal(candidate, targets, challenges); err != nil {
 			return err
 		}
 		carried, err := s.repo.CarriedWODs(ctx, candidate)
 		if err != nil {
-			return fmt.Errorf("judge scores: %w", err)
+			return fmt.Errorf("judge results: %w", err)
 		}
 		return WODDayRefusal(candidate, targets, challenges, carried)
 	}
@@ -268,7 +249,7 @@ func (s *Service) EraseUser(ctx context.Context, userID string) error {
 }
 
 // Delete marks activity id of actorID deleted: it counts nowhere from then
-// on, and its WOD scores are deleted with it, in the same transaction (README
+// on, and its WOD results are deleted with it, in the same transaction (README
 // §5.4). As for Update, the activity of someone else gives 404
 // activity_not_found and a locked week (IsLocked) 422 week_locked: nothing is
 // deleted then.
@@ -280,7 +261,7 @@ func (s *Service) Delete(ctx context.Context, actorID, id string) error {
 		if _, err := s.changeable(ctx, actorID, current); err != nil {
 			return err
 		}
-		return s.wods.DeleteScores(ctx, current.ID)
+		return s.wods.DeleteResults(ctx, current.ID)
 	})
 	if err != nil {
 		return storageError(err)
@@ -365,7 +346,7 @@ func (s *Service) MySummary(ctx context.Context, actorID, tz string) (Summary, e
 }
 
 // SessionLock returns until when a CrossFit session of actorID starting at start may be
-// recorded or changed, its scores and results included: the first instant Record and
+// recorded or changed, its results included: the first instant Record and
 // Update refuse it with 422 week_locked (FirstLock), false when they never do.
 func (s *Service) SessionLock(ctx context.Context, actorID string, start time.Time) (Lock, bool, error) {
 	challenges, err := s.participations.Participations(ctx, actorID)
@@ -491,10 +472,9 @@ func (s *Service) OfChallenge(ctx context.Context, actor auth.Actor, challengeID
 // page reads the activities of q, limit asked plus one to tell whether a
 // next page exists, with where each counts and whether it is locked, among
 // the challenges that scope gives for its author (scope read once, and only
-// for a page with activities), and its WOD scores and results, all of them
-// or those of the WODs of challenge scoresOf when set, each read once for
-// the page.
-func (s *Service) page(ctx context.Context, q ListQuery, limit int, scoresOf *string, scope func(ctx context.Context) (func(userID string) []Participation, error)) (Page, error) {
+// for a page with activities), and its WOD results, all of them or those of
+// the WODs of challenge resultsOf when set, read once for the page.
+func (s *Service) page(ctx context.Context, q ListQuery, limit int, resultsOf *string, scope func(ctx context.Context) (func(userID string) []Participation, error)) (Page, error) {
 	rows, err := s.repo.List(ctx, q)
 	if err != nil {
 		return Page{}, fmt.Errorf("list activities: %w", err)
@@ -513,11 +493,7 @@ func (s *Service) page(ctx context.Context, q ListQuery, limit int, scoresOf *st
 	if err != nil {
 		return Page{}, err
 	}
-	scores, err := s.pageScores(ctx, rows, scoresOf)
-	if err != nil {
-		return Page{}, err
-	}
-	results, err := s.pageResults(ctx, rows, scoresOf)
+	results, err := s.pageResults(ctx, rows, resultsOf)
 	if err != nil {
 		return Page{}, err
 	}
@@ -528,33 +504,15 @@ func (s *Service) page(ctx context.Context, q ListQuery, limit int, scoresOf *st
 			Activity:      a,
 			Contributions: Contributions(a, ps),
 			Locked:        IsLocked(now, a, ps),
-			Scores:        scores[a.ID],
 			Results:       results[a.ID],
 		})
 	}
 	return page, nil
 }
 
-// pageScores returns the WOD scores of each activity of rows, by its id, an
-// empty list without any, read in one query (Repository.Scores).
-func (s *Service) pageScores(ctx context.Context, rows []Activity, scoresOf *string) (map[string][]WODScore, error) {
-	ids := make([]string, len(rows))
-	byActivity := make(map[string][]WODScore, len(rows))
-	for index, row := range rows {
-		ids[index], byActivity[row.ID] = row.ID, []WODScore{}
-	}
-	scores, err := s.repo.Scores(ctx, ids, scoresOf)
-	if err != nil {
-		return nil, fmt.Errorf("read scores: %w", err)
-	}
-	for _, score := range scores {
-		byActivity[score.ActivityID] = append(byActivity[score.ActivityID], score)
-	}
-	return byActivity, nil
-}
-
-// pageResults returns the results of each activity of rows as pageScores
-// returns its scores, with the way each WOD counts (WODs.Scoring).
+// pageResults returns the results of each activity of rows, by its id, an
+// empty list without any, read in one query (Repository.Results), with the
+// way each WOD counts (WODs.Scoring).
 func (s *Service) pageResults(ctx context.Context, rows []Activity, resultsOf *string) (map[string][]WODResult, error) {
 	ids := make([]string, len(rows))
 	byActivity := make(map[string][]WODResult, len(rows))

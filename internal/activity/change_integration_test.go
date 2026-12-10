@@ -127,7 +127,7 @@ func TestChangeActivityWeekLocked(t *testing.T) {
 	// Week 2 ends on Monday 2026-06-15 and locks at 7 am that day: from then
 	// on, nothing changes.
 	at := func(now time.Time) *Service {
-		return NewService(NewRepository(f.gdb), fakeProfiles{complete: true}, catalogue, staticParticipations{challengeOf(t, "c1")}, nil, &recordedScores{}, clock.NewFake(now))
+		return NewService(NewRepository(f.gdb), fakeProfiles{complete: true}, catalogue, staticParticipations{challengeOf(t, "c1")}, nil, &recordedResults{}, clock.NewFake(now))
 	}
 	locked := at(toronto(t, 2026, 6, 15, 7))
 	_, err = locked.Update(t.Context(), f.user, rec.ID, run(toronto(t, 2026, 6, 10, 9)))
@@ -175,7 +175,7 @@ func TestChangeSportInLockedCrossFitWeek(t *testing.T) {
 	crossFit := challengeOf(t, "c1")
 	crossFit.ReferenceSport = "crossfit"
 	at := func(now time.Time) *Service {
-		return NewService(NewRepository(f.gdb), fakeProfiles{complete: true}, catalogue, staticParticipations{crossFit}, nil, &recordedScores{}, clock.NewFake(now))
+		return NewService(NewRepository(f.gdb), fakeProfiles{complete: true}, catalogue, staticParticipations{crossFit}, nil, &recordedResults{}, clock.NewFake(now))
 	}
 	// Week 1 locks on Monday 2026-06-08 at 7 am.
 	inWeek1, open, locked := toronto(t, 2026, 6, 3, 7), at(toronto(t, 2026, 6, 8, 6)), at(toronto(t, 2026, 6, 8, 7))

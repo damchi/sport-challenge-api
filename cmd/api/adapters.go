@@ -177,25 +177,8 @@ func (c activityCatalogue) SportRules(ctx context.Context, code string) (activit
 	return activity.SportRules{DistanceMode: sp.DistanceMode, ElevationAllowed: sp.ElevationAllowed}, found, err
 }
 
-// activityWODs gives module activity the WOD scores and results, as
-// activity.WODs.
+// activityWODs gives module activity the WOD results, as activity.WODs.
 type activityWODs struct{ wods *wod.Service }
-
-func (a activityWODs) RecordScores(ctx context.Context, activityID, userID string, scores []activity.Score, judge func([]*activity.ScoreTarget) error) error {
-	entries := make([]wod.ScoreEntry, len(scores))
-	for i, s := range scores {
-		entries[i] = wod.ScoreEntry{PartID: s.PartID, ScoreDraft: wod.ScoreDraft{Rx: s.Rx, TimeSeconds: s.TimeSeconds, Rounds: s.Rounds, Reps: s.Reps, Calories: s.Calories, Load: s.Load, HeightDistance: s.HeightDistance}}
-	}
-	return a.wods.RecordScores(ctx, activityID, userID, entries, func(targets []*wod.Target) error {
-		out := make([]*activity.ScoreTarget, len(targets))
-		for i, t := range targets {
-			if t != nil {
-				out[i] = &activity.ScoreTarget{ChallengeID: t.ChallengeID, Day: t.Day}
-			}
-		}
-		return judge(out)
-	})
-}
 
 func (a activityWODs) RecordResults(ctx context.Context, activityID, userID string, results []activity.Result, judge func([]*activity.ScoreTarget) error) error {
 	entries := make([]wod.ResultEntry, len(results))
@@ -213,8 +196,8 @@ func (a activityWODs) RecordResults(ctx context.Context, activityID, userID stri
 	})
 }
 
-func (a activityWODs) DeleteScores(ctx context.Context, activityID string) error {
-	return a.wods.DeleteScores(ctx, activityID)
+func (a activityWODs) DeleteResults(ctx context.Context, activityID string) error {
+	return a.wods.DeleteResults(ctx, activityID)
 }
 
 func (activityWODs) Scoring(format, variant string) string {

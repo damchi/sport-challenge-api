@@ -158,32 +158,26 @@ func TestActivityRepetitionsRefused(t *testing.T) {
 	}
 }
 
-// recordedScores records the scores RecordScores gets and the results
-// RecordResults gets, or refuses them with err.
-type recordedScores struct {
-	scores  []Score
+// recordedResults records the results RecordResults gets, or refuses them
+// with err.
+type recordedResults struct {
 	results []Result
 	err     error
 }
 
-func (r *recordedScores) RecordScores(_ context.Context, _, _ string, scores []Score, _ func([]*ScoreTarget) error) error {
-	r.scores = scores
-	return r.err
-}
-
-func (r *recordedScores) RecordResults(_ context.Context, _, _ string, results []Result, _ func([]*ScoreTarget) error) error {
+func (r *recordedResults) RecordResults(_ context.Context, _, _ string, results []Result, _ func([]*ScoreTarget) error) error {
 	r.results = results
 	return r.err
 }
 
-func (r *recordedScores) DeleteScores(context.Context, string) error {
-	r.scores = nil
+func (r *recordedResults) DeleteResults(context.Context, string) error {
+	r.results = nil
 	return r.err
 }
 
 // Scoring counts an emom death_by in rounds and reps, the only WOD the
 // tests list.
-func (r *recordedScores) Scoring(format, variant string) string {
+func (r *recordedResults) Scoring(format, variant string) string {
 	if format == "emom" && variant == "death_by" {
 		return "rounds_reps"
 	}
@@ -192,100 +186,21 @@ func (r *recordedScores) Scoring(format, variant string) string {
 
 const partID = "3c9e5a7b-2d4f-4a6c-8e1b-5f7a9c0d2e4b"
 
-// crossFitBody is a CrossFit activity carrying scores, a JSON array.
-func crossFitBody(scores string) string {
-	return `{"sport_code":"crossfit","started_at":"2026-06-10T11:00:00Z","duration_seconds":3600,"scores":` + scores + `}`
-}
-
-// The scores reach module wod as entered; the response does not show them
-// (SC-API-298).
-func TestCreateActivityScores(t *testing.T) {
-	wods := &recordedScores{}
-	svc := NewService(&fakeRepository{}, fakeProfiles{complete: true}, catalogue, fakeParticipations{t: t}, nil, wods, clock.NewFake(recordNow))
-	rec, body := postActivity(t, svc, crossFitBody(`[
-		{"part_id":"`+partID+`","rx":true,"time_seconds":300,"rounds":4,"reps":12,"calories":50,"load":102.5,"height_distance_meters":1.25},
-		{"part_id":"4c9e5a7b-2d4f-4a6c-8e1b-5f7a9c0d2e4b","rx":false}]`), nil)
-	if rec.Code != http.StatusCreated {
-		t.Fatalf("status %d (%s), want 201", rec.Code, rec.Body)
-	}
-	if _, present := body["scores"]; present {
-		t.Errorf("body %v, want no scores", body)
-	}
-	seconds, rounds, reps, calories, load, height := 300, 4, 12, 50, 102.5, 1.25
-	want := []Score{
-		{PartID: partID, Rx: true, TimeSeconds: &seconds, Rounds: &rounds, Reps: &reps, Calories: &calories, Load: &load, HeightDistance: &height},
-		{PartID: "4c9e5a7b-2d4f-4a6c-8e1b-5f7a9c0d2e4b"},
-	}
-	if !reflect.DeepEqual(wods.scores, want) {
-		t.Errorf("scores %+v, want %+v", wods.scores, want)
-	}
-}
-
-// A change replaces the scores, those left out of the body being removed
-// (SC-API-265).
-func TestUpdateActivityScores(t *testing.T) {
-	for _, tt := range []struct {
-		name, body string
-		want       []Score
-	}{
-		{name: "sent", body: crossFitBody(`[{"part_id":"` + partID + `","rx":true}]`), want: []Score{{PartID: partID, Rx: true}}},
-		{name: "empty", body: crossFitBody("[]")},
-		{name: "left out", body: runBody},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			wods := &recordedScores{scores: []Score{{PartID: "before"}}}
+// Scores by part are no longer entered (SC-API-494): a body that still
+// sends them is refused by the contract and writes nothing.
+func TestActivityScoresRefused(t *testing.T) {
+	body := `{"sport_code":"crossfit","started_at":"2026-06-10T11:00:00Z","duration_seconds":3600,"scores":[{"part_id":"` + partID + `","rx":true}]}`
+	for _, method := range []string{http.MethodPost, http.MethodPatch} {
+		t.Run(method, func(t *testing.T) {
 			repo := &fakeRepository{stored: map[string]Activity{activityID: storedRun(t)}}
-			svc := NewService(repo, fakeProfiles{}, catalogue, fakeParticipations{t: t}, nil, wods, clock.NewFake(recordNow))
-			rec, body := serve(t, svc, http.MethodPatch, activityTarget, tt.body, nil)
-			if rec.Code != http.StatusOK || !reflect.DeepEqual(wods.scores, tt.want) {
-				t.Errorf("got %d, scores %+v, want 200 and %+v", rec.Code, wods.scores, tt.want)
+			svc := NewService(repo, fakeProfiles{complete: true}, catalogue, fakeParticipations{t: t}, nil, &recordedResults{}, clock.NewFake(recordNow))
+			target := "/api/v1/activities"
+			if method == http.MethodPatch {
+				target = activityTarget
 			}
-			if _, present := body["scores"]; present {
-				t.Errorf("body %v, want no scores", body)
-			}
-		})
-	}
-}
-
-func TestActivityScoresRefusals(t *testing.T) {
-	score := `{"part_id":"` + partID + `","rx":true,"reps":12}`
-	tests := []struct {
-		name, method, scores string
-		refusal              apperr.Code // of module wod
-		status               int
-		code, fields         string
-	}{
-		{name: "part_id not a UUID", scores: `[{"part_id":"part","rx":true}]`, status: 400, code: "validation_failed", fields: "scores.0.part_id"},
-		{name: "part_id in uppercase", scores: `[{"part_id":"` + strings.ToUpper(partID) + `","rx":true}]`, status: 400, code: "validation_failed", fields: "scores.0.part_id"},
-		{name: "rx missing", scores: `[{"part_id":"` + partID + `"}]`, status: 400, code: "validation_failed", fields: "scores.0.rx"},
-		{name: "101 scores", scores: "[" + strings.Repeat(score+",", 100) + score + "]", status: 400, code: "validation_failed", fields: "scores"},
-		{name: "change, 101 scores", method: http.MethodPatch, scores: "[" + strings.Repeat(score+",", 100) + score + "]", status: 400, code: "validation_failed", fields: "scores"},
-		{name: "change, other week", method: http.MethodPatch, scores: "[" + score + "]", refusal: apperr.CodeWODOtherWeek, status: 422, code: "wod_other_week"},
-		{name: "change, already entered", method: http.MethodPatch, scores: "[" + score + "]", refusal: apperr.CodeScoreAlreadyEntered, status: 409, code: "score_already_entered"},
-		{name: "not CrossFit", scores: "[" + score + "]", refusal: apperr.CodeScoresNotAllowed, status: 422, code: "scores_not_allowed"},
-		{name: "part unavailable", scores: "[" + score + "]", refusal: apperr.CodeWODPartUnavailable, status: 422, code: "wod_part_unavailable"},
-		{name: "other week", scores: "[" + score + "]", refusal: apperr.CodeWODOtherWeek, status: 422, code: "wod_other_week"},
-		{name: "another wod that day", scores: "[" + score + "]", refusal: apperr.CodeWODDayAlreadyEntered, status: 422, code: "wod_day_already_entered"},
-		{name: "already entered", scores: "[" + score + "]", refusal: apperr.CodeScoreAlreadyEntered, status: 409, code: "score_already_entered"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			wods := &recordedScores{}
-			if tt.refusal != "" {
-				wods.err = apperr.New(tt.refusal, nil)
-			}
-			repo := &fakeRepository{stored: map[string]Activity{activityID: storedRun(t)}}
-			svc := NewService(repo, fakeProfiles{complete: true}, catalogue, fakeParticipations{t: t}, nil, wods, clock.NewFake(recordNow))
-			method, target := http.MethodPost, "/api/v1/activities"
-			if tt.method == http.MethodPatch {
-				method, target = tt.method, activityTarget
-			}
-			rec, body := serve(t, svc, method, target, crossFitBody(tt.scores), nil)
-			if rec.Code != tt.status || errorCode(body) != tt.code {
-				t.Fatalf("got %d %v, want %d %s", rec.Code, body, tt.status, tt.code)
-			}
-			if tt.fields != "" && !strings.Contains(rec.Body.String(), `"fields":"`+tt.fields+`"`) {
-				t.Errorf("body %s, want fields %s", rec.Body, tt.fields)
+			rec, got := serve(t, svc, method, target, body, nil)
+			if rec.Code != http.StatusBadRequest || errorCode(got) != "validation_failed" {
+				t.Fatalf("got %d %v, want 400 validation_failed", rec.Code, got)
 			}
 			if repo.recorded != nil || repo.updated != nil {
 				t.Error("written despite the refusal")
@@ -302,7 +217,7 @@ func resultsBody(results string) string {
 // The results reach module wod as entered, whatever way their WOD counts;
 // the response does not show them.
 func TestCreateActivityResults(t *testing.T) {
-	wods := &recordedScores{}
+	wods := &recordedResults{}
 	svc := NewService(&fakeRepository{}, fakeProfiles{complete: true}, catalogue, fakeParticipations{t: t}, nil, wods, clock.NewFake(recordNow))
 	rec, body := postActivity(t, svc, resultsBody(`[
 		{"wod_id":"`+partID+`","rx":true,"time_seconds":300},
@@ -336,7 +251,7 @@ func TestUpdateActivityResults(t *testing.T) {
 		{name: "left out", body: runBody},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			wods := &recordedScores{results: []Result{{WODID: "before"}}}
+			wods := &recordedResults{results: []Result{{WODID: "before"}}}
 			repo := &fakeRepository{stored: map[string]Activity{activityID: storedRun(t)}}
 			svc := NewService(repo, fakeProfiles{}, catalogue, fakeParticipations{t: t}, nil, wods, clock.NewFake(recordNow))
 			rec, body := serve(t, svc, http.MethodPatch, activityTarget, tt.body, nil)
@@ -376,7 +291,7 @@ func TestActivityResultsRefusals(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			wods := &recordedScores{err: tt.refusal}
+			wods := &recordedResults{err: tt.refusal}
 			repo := &fakeRepository{stored: map[string]Activity{activityID: storedRun(t)}}
 			svc := NewService(repo, fakeProfiles{complete: true}, catalogue, fakeParticipations{t: t}, nil, wods, clock.NewFake(recordNow))
 			method, target := http.MethodPost, "/api/v1/activities"
@@ -835,45 +750,6 @@ func TestListChallengeActivities(t *testing.T) {
 	}
 }
 
-// The three lists show the scores of each activity, an empty list without any
-// (SC-API-301); the creation and the change do not (TestCreateActivityScores,
-// TestUpdateActivityScores).
-func TestListsShowScores(t *testing.T) {
-	c1 := challengeOf(t, "8a0c2f4e-1b3d-4e5f-9a7b-6c8d0e2f4a6b")
-	const wodID = "2b8d4f6a-1c3e-4d5f-8a7b-9c0d1e2f3a4b"
-	load, title, unit := 102.5, "Fran", "kg"
-	run := storedRun(t)
-	run.UserID = participant
-	bare := run
-	bare.ID = "5f1e7c1a-0000-4000-8000-000000000003"
-	repo := &fakeRepository{listing: []Activity{run, bare}, scores: []WODScore{{
-		ActivityID: activityID, ChallengeID: c1.ChallengeID, WODID: wodID, PartID: partID,
-		Day: time.Date(2026, 6, 9, 0, 0, 0, 0, time.UTC), Rx: true, Load: &load,
-		WODTitle: &title, PartPosition: 2, ScoreType: "load", LoadUnit: &unit,
-	}}}
-	scope := fakeChallenges{scope: c1, members: map[string]Participation{participant: c1}}
-	pseudo := "lea"
-	profiles := fakeProfiles{names: map[string]Name{participant: {Pseudo: &pseudo}}}
-	svc := NewService(repo, profiles, catalogue, fakeParticipations{}, scope, nil, clock.NewFake(recordNow))
-	want := []any{map[string]any{
-		"challenge_id": c1.ChallengeID, "wod_id": wodID, "day": "2026-06-09", "part_id": partID, "rx": true, "load": 102.5,
-		"wod_title": "Fran", "part_position": 2.0, "score_type": "load", "load_unit": "kg",
-		"time_seconds": nil, "rounds": nil, "reps": nil, "calories": nil, "height_distance_meters": nil,
-	}}
-	for _, target := range []string{"/api/v1/me/activities", participantActivities, challengeActivities} {
-		rec, body := serve(t, svc, http.MethodGet, target, "", nil)
-		items, _ := body["items"].([]any)
-		if rec.Code != http.StatusOK || len(items) != 2 {
-			t.Fatalf("%s: status %d (%s), want 200 and two activities", target, rec.Code, rec.Body)
-		}
-		scored, _ := items[0].(map[string]any)
-		empty, _ := items[1].(map[string]any)
-		if !reflect.DeepEqual(scored["scores"], want) || !reflect.DeepEqual(empty["scores"], []any{}) {
-			t.Errorf("%s: scores %v and %v, want %v and []", target, scored["scores"], empty["scores"], want)
-		}
-	}
-}
-
 // The activities of their author and of a participant show their results
 // of typed WODs, an empty list without any, with the way each WOD counts.
 func TestListsShowResults(t *testing.T) {
@@ -889,7 +765,7 @@ func TestListsShowResults(t *testing.T) {
 		Format: "emom", Variant: &variant, Rx: true, Rounds: &rounds, Reps: &reps,
 	}}}
 	scope := fakeChallenges{scope: c1, members: map[string]Participation{participant: c1}}
-	svc := NewService(repo, fakeProfiles{}, catalogue, fakeParticipations{}, scope, &recordedScores{}, clock.NewFake(recordNow))
+	svc := NewService(repo, fakeProfiles{}, catalogue, fakeParticipations{}, scope, &recordedResults{}, clock.NewFake(recordNow))
 	want := []any{map[string]any{
 		"challenge_id": c1.ChallengeID, "wod_id": wodID, "wod_title": nil, "day": "2026-06-09", "format": "emom", "variant": "death_by",
 		"scoring": "rounds_reps", "rx": true, "time_seconds": nil, "rounds": 7.0, "reps": 3.0,
@@ -998,6 +874,35 @@ func TestGetMyActivityLock(t *testing.T) {
 			}
 			if tt.want != nil && !reflect.DeepEqual(body, tt.want) {
 				t.Fatalf("body %v, want %v", body, tt.want)
+			}
+		})
+	}
+}
+
+// No list shows scores by part any more (SC-API-494): neither my activities,
+// those of a participant nor those of the challenge carry a `scores` key.
+func TestListsCarryNoScores(t *testing.T) {
+	c1 := challengeOf(t, "8a0c2f4e-1b3d-4e5f-9a7b-6c8d0e2f4a6b")
+	run := storedRun(t)
+	run.UserID = participant
+	repo := &fakeRepository{listing: []Activity{run}}
+	scope := fakeChallenges{scope: c1, members: map[string]Participation{participant: c1}}
+	for _, target := range []string{"/api/v1/me/activities", participantActivities, challengeActivities} {
+		t.Run(target, func(t *testing.T) {
+			// The list of a challenge reads no participation of the actor.
+			participations := fakeParticipations{}
+			if target == challengeActivities {
+				participations = fakeParticipations{t: t, user: "nobody"}
+			}
+			svc := NewService(repo, fakeProfiles{names: map[string]Name{participant: {}}}, catalogue, participations, scope, &recordedResults{}, clock.NewFake(recordNow))
+			rec, body := serve(t, svc, http.MethodGet, target, "", nil)
+			items, _ := body["items"].([]any)
+			if rec.Code != http.StatusOK || len(items) != 1 {
+				t.Fatalf("status %d (%s), want 200 and one activity", rec.Code, rec.Body)
+			}
+			item, _ := items[0].(map[string]any)
+			if _, present := item["scores"]; present {
+				t.Errorf("item %v, want no scores key", item)
 			}
 		})
 	}

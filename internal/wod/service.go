@@ -22,12 +22,7 @@ type repository interface {
 	Sessions(ctx context.Context, challengeID string) ([]challenge.WODSession, error)
 	Delete(ctx context.Context, challengeID, id string, authorize func(ctx context.Context) error, decide func(stored StoredWOD, parts []StoredPart) error) error
 	Update(ctx context.Context, challengeID, id string, countingFrom *time.Time, authorize func(ctx context.Context) error, decide func(stored StoredWOD, parts []StoredPart) (changed WOD, movedWeek bool, err error)) (WOD, error)
-	Targets(ctx context.Context, ids []string) ([]Target, error)
-	PeekTargets(ctx context.Context, ids []string) ([]Target, error)
-	EnteredElsewhere(ctx context.Context, userID, activityID string, wodIDs, partIDs []string) (bool, error)
-	DeleteReplacedScores(ctx context.Context, activityID string, partIDs []string) error
-	DeleteScores(ctx context.Context, activityID string) error
-	InsertScores(ctx context.Context, scores []StoredScore) error
+	DeleteResults(ctx context.Context, activityID string) error
 	WODTargets(ctx context.Context, ids []string) ([]WOD, error)
 	PeekWODTargets(ctx context.Context, ids []string) ([]WOD, error)
 	CarriedElsewhere(ctx context.Context, userID, activityID string, wodIDs []string) (bool, error)
@@ -278,100 +273,25 @@ func (s *Service) window(c challenge.Challenge) (scoring.Window, error) {
 	return scoring.Window{Start: c.StartsAt, End: c.EndsAt, Location: loc, Now: s.clock.Now()}, nil
 }
 
-// RecordScores replaces the scores of activity activityID of userID with
-// scores, possibly none, in the transaction of ctx (README §2.5), which
+// RecordResults replaces the results of activity activityID of userID with
+// results, possibly none, in the transaction of ctx (README §2.5), which
 // already holds the week lock, shared, and the activity: those left out are
 // removed, except those of a deleted challenge
-// (Repository.DeleteReplacedScores), their WODs not locked: a change of one
-// that still sees them is only refused (Q10). A part targeted twice gives 400
-// validation_failed on scores.<i>.part_id, the second. Then, in this order:
-// judge gets the parts, one per score in its order, nil for a part not found,
-// and may refuse: first read unlocked (Repository.PeekTargets), so that a
-// refusal locks no WOD, then again with their WODs FOR SHARE
-// (Repository.Targets), so that none is deleted nor changed until the
-// transaction ends, judged as they are now (judge, called twice, has no side
-// effect); each
-// score is checked against its part (ValidateScore: 400 validation_failed on
-// scores.<i>.<field>); another part of one of their WODs that userID scored
-// on another activity gives 422 wod_already_entered (Q3: a WOD on a single
-// activity), checked under the lock of its WOD and under the advisory lock
-// of the activities of userID, which activity.Repository holds; then
-// the former scores are deleted and the new ones inserted, a part userID
-// scored on another activity giving 409 score_already_entered. It checks no
-// actor: only activity.Service calls it, for the author (Record, Update) or an
-// admin (AdminRecord, AdminUpdate), whose transaction holds the week lock alone.
-func (s *Service) RecordScores(ctx context.Context, activityID, userID string, scores []ScoreEntry, judge func(targets []*Target) error) error {
-	if len(scores) == 0 {
-		return s.repo.DeleteReplacedScores(ctx, activityID, nil)
-	}
-	ids := make([]string, len(scores))
-	for i, e := range scores {
-		if slices.Contains(ids[:i], e.PartID) {
-			return apperr.InvalidFields(nil, fmt.Sprintf("scores.%d.part_id", i))
-		}
-		ids[i] = e.PartID
-	}
-	peeked, err := s.repo.PeekTargets(ctx, ids)
-	if err != nil {
-		return fmt.Errorf("record scores: %w", err)
-	}
-	if err := judge(targetsOf(peeked, ids, partID)); err != nil {
-		return err
-	}
-	found, err := s.repo.Targets(ctx, ids)
-	if err != nil {
-		return fmt.Errorf("record scores: %w", err)
-	}
-	targets := targetsOf(found, ids, partID)
-	if err := judge(targets); err != nil {
-		return err
-	}
-	rows := make([]StoredScore, len(scores))
-	wodIDs := make([]string, len(scores))
-	for i, e := range scores {
-		if targets[i] == nil {
-			return fmt.Errorf("record scores: part %d not found, yet not refused", i)
-		}
-		score, err := ValidateScore(targets[i].Part, e.ScoreDraft)
-		if err != nil {
-			return entryFields(err, fmt.Sprintf("scores.%d.", i))
-		}
-		rows[i] = StoredScore{ActivityID: activityID, UserID: userID, WODPartID: e.PartID, ScoreType: string(targets[i].ScoreType), Score: score}
-		wodIDs[i] = targets[i].WODID
-	}
-	elsewhere, err := s.repo.EnteredElsewhere(ctx, userID, activityID, wodIDs, ids)
-	if err != nil {
-		return fmt.Errorf("record scores: %w", err)
-	}
-	if elsewhere {
-		return apperr.New(apperr.CodeWODAlreadyEntered, nil)
-	}
-	if err := s.repo.DeleteReplacedScores(ctx, activityID, ids); err != nil {
-		return fmt.Errorf("record scores: %w", err)
-	}
-	err = s.repo.InsertScores(ctx, rows)
-	if errors.Is(err, errScoreEntered) {
-		return apperr.New(apperr.CodeScoreAlreadyEntered, err)
-	}
-	if err != nil {
-		return fmt.Errorf("record scores: %w", err)
-	}
-	return nil
-}
-
-// RecordResults replaces the results of activity activityID of userID with
-// results, possibly none, in the transaction of ctx, as RecordScores does
-// for scores (README §2.5): those left out are removed, except those of a
-// deleted challenge; a WOD targeted twice gives 400 validation_failed on
-// wod_results.<i>.wod_id, the second; judge gets the WODs, one per result in its
-// order, nil for one not found, read unlocked then FOR SHARE (WODTargets);
-// each result is checked against its WOD (ValidateResult: validation_failed
-// on wod_results.<i>.<field>, on wod_results.<i>.wod_id for a WOD without a format);
-// a WOD userID carries on another activity, by a result or by scores of its
-// parts, gives 422 wod_already_entered (Q3), checked under the lock of the
-// WOD and that of the activities of userID, which activity.Repository holds.
-// It checks no actor: only activity.Service calls it, as it calls
-// RecordScores.
+// (Repository.DeleteReplacedResults), their WODs not locked: a change of one
+// that still sees them is only refused. A WOD targeted twice gives 400
+// validation_failed on wod_results.<i>.wod_id, the second. Then, in this
+// order: judge gets the WODs, one per result in its order, nil for one not
+// found, and may refuse: first read unlocked (Repository.PeekWODTargets), so
+// that a refusal locks no WOD, then again FOR SHARE (Repository.WODTargets),
+// so that none is deleted nor changed until the transaction ends, judged as
+// they are now (judge, called twice, has no side effect); each result is
+// checked against its WOD (ValidateResult: validation_failed on
+// wod_results.<i>.<field>, on wod_results.<i>.wod_id for a WOD without a
+// format); a WOD userID carries on another activity gives 422
+// wod_already_entered (Q3: a WOD on a single activity), checked under the
+// lock of the WOD and that of the activities of userID, which
+// activity.Repository holds. It checks no actor: only activity.Service calls
+// it, for the author (Record, Update).
 func (s *Service) RecordResults(ctx context.Context, activityID, userID string, results []ResultEntry, judge func(targets []*WOD) error) error {
 	if len(results) == 0 {
 		return s.repo.DeleteReplacedResults(ctx, activityID, nil)
@@ -428,8 +348,8 @@ func (s *Service) RecordResults(ctx context.Context, activityID, userID string, 
 	return nil
 }
 
-// targetsOf gives the target of found, a part or a WOD of id idOf, each of
-// ids targets, in their order, nil for one not found.
+// targetsOf gives the target of found, a WOD of id idOf, each of ids
+// targets, in their order, nil for one not found.
 func targetsOf[T any](found []T, ids []string, idOf func(T) string) []*T {
 	targets := make([]*T, len(ids))
 	for index, id := range ids {
@@ -440,25 +360,24 @@ func targetsOf[T any](found []T, ids []string, idOf func(T) string) []*T {
 	return targets
 }
 
-// partID and wodID are the ids of a target, for targetsOf.
-func partID(target Target) string { return target.ID }
-func wodID(target WOD) string     { return target.ID }
+// wodID is the id of a target, for targetsOf.
+func wodID(target WOD) string { return target.ID }
 
-// DeleteScores deletes every score and every result of activity activityID,
-// which is being deleted, in the transaction of ctx: those of a deleted
-// challenge too, or they would refuse its WOD on another activity once it is
-// restored. It checks no actor: only activity.Service calls it, for the
-// author (Delete) or an admin (AdminDelete).
-func (s *Service) DeleteScores(ctx context.Context, activityID string) error {
-	if err := s.repo.DeleteScores(ctx, activityID); err != nil {
-		return fmt.Errorf("delete scores: %w", err)
+// DeleteResults deletes every result of activity activityID, which is being
+// deleted, in the transaction of ctx: those of a deleted challenge too, or
+// they would refuse its WOD on another activity once it is restored. It
+// checks no actor: only activity.Service calls it, for the author (Delete)
+// or an admin (AdminDelete).
+func (s *Service) DeleteResults(ctx context.Context, activityID string) error {
+	if err := s.repo.DeleteResults(ctx, activityID); err != nil {
+		return fmt.Errorf("delete results: %w", err)
 	}
 	return nil
 }
 
-// entryFields names the fields of validation_failed err, as ValidateScore or
-// ValidateResult names them, after prefix: scores.<i>. or wod_results.<i>.; any
-// other error is returned as is.
+// entryFields names the fields of validation_failed err, as ValidateResult
+// names them, after prefix: wod_results.<i>.; any other error is returned as
+// is.
 func entryFields(err error, prefix string) error {
 	var e *apperr.Error
 	if !errors.As(err, &e) || e.Code != apperr.CodeValidationFailed {

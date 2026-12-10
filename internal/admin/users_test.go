@@ -20,7 +20,7 @@ const (
 	otherUUID = "7f3e2a1b-4c5d-4e6f-8a9b-0c1d2e3f4a5b"
 )
 
-// fakePlaces gives each activity the contributions, lock and scores of byID,
+// fakePlaces gives each activity the contributions and lock of byID,
 // the account asked and its activities kept in user and asked; err fails it.
 type fakePlaces struct {
 	byID  map[string]activity.Recorded
@@ -36,7 +36,7 @@ func (f *fakePlaces) AdminPlaces(_ context.Context, _ auth.Actor, userID string,
 	}
 	out := make([]activity.Recorded, len(as))
 	for i, a := range as {
-		out[i] = activity.Recorded{Activity: a, Contributions: f.byID[a.ID].Contributions, Locked: f.byID[a.ID].Locked, Scores: f.byID[a.ID].Scores}
+		out[i] = activity.Recorded{Activity: a, Contributions: f.byID[a.ID].Contributions, Locked: f.byID[a.ID].Locked}
 	}
 	return out, nil
 }
@@ -183,8 +183,7 @@ func TestUserActivities(t *testing.T) {
 
 	repo := &fakeRepo{activities: rows}
 	two := []activity.Contribution{{ChallengeID: "c1", DurationSeconds: 60}, {ChallengeID: "c2", DurationSeconds: 60}}
-	scores := []activity.WODScore{{ActivityID: "a2", PartID: someUUID}}
-	places := &fakePlaces{byID: map[string]activity.Recorded{"a2": {Contributions: two, Locked: true, Scores: scores}}}
+	places := &fakePlaces{byID: map[string]activity.Recorded{"a2": {Contributions: two, Locked: true}}}
 	got, err := NewService(repo, places, clock.NewFake(listAt), buildinfo.Info{}).UserActivities(t.Context(), adminActor, otherUUID, 1, encoded(t, after))
 	if err != nil {
 		t.Fatal(err)
@@ -195,7 +194,7 @@ func TestUserActivities(t *testing.T) {
 	if places.user != otherUUID || len(places.asked) != 1 || places.asked[0].ID != "a2" || places.asked[0].UserID != otherUUID || !places.asked[0].StartedAt.Equal(rows[0].StartedAt) {
 		t.Errorf("places asked for %q: %+v, want the page's activity of the account", places.user, places.asked)
 	}
-	want := ActivityPage{Items: []UserActivity{{ActivityRow: rows[0], Contributions: two, Locked: true, Scores: scores}}, Next: &ActivityPosition{StartedAt: rows[0].StartedAt, ID: "a2"}}
+	want := ActivityPage{Items: []UserActivity{{ActivityRow: rows[0], Contributions: two, Locked: true}}, Next: &ActivityPosition{StartedAt: rows[0].StartedAt, ID: "a2"}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("UserActivities() =\n%+v\nwant\n%+v", got, want)
 	}

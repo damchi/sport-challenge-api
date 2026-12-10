@@ -41,30 +41,6 @@ type Part struct {
 	Editable bool `gorm:"-"`
 }
 
-// Target is a part a score targets, with the challenge and the local day,
-// YYYY-MM-DD, of its WOD (Repository.Targets).
-type Target struct {
-	Part
-	ChallengeID string
-	Day         string
-}
-
-// ScoreEntry is a score a participant enters for part PartID.
-type ScoreEntry struct {
-	PartID string
-	ScoreDraft
-}
-
-// StoredScore is a row of the wod_scores table: a valid score of a part,
-// with the score type of the part, carried by an activity of its user.
-type StoredScore struct {
-	ActivityID string
-	UserID     string
-	WODPartID  string `gorm:"column:wod_part_id"`
-	ScoreType  string
-	Score      `gorm:"embedded"`
-}
-
 // ResultEntry is a result a participant enters for WOD WODID; Rx unchecked
 // is Scaled (Q5, Q-E).
 type ResultEntry struct {
@@ -100,9 +76,6 @@ func (WOD) TableName() string { return "wods" }
 
 // TableName maps Part to its table.
 func (Part) TableName() string { return "wod_parts" }
-
-// TableName maps StoredScore to its table.
-func (StoredScore) TableName() string { return "wod_scores" }
 
 // TableName maps StoredResult to its table.
 func (StoredResult) TableName() string { return "wod_results" }

@@ -320,7 +320,6 @@ func toDraft(b api.ActivityCreate) Draft {
 		DurationSeconds:     b.DurationSeconds,
 		DistanceMeters:      b.DistanceMeters,
 		ElevationGainMeters: b.ElevationGainMeters,
-		Scores:              ToScores(b.Scores),
 		Results:             toResults(b.WodResults),
 	}
 }
@@ -335,28 +334,6 @@ func toResults(entered *[]api.WODResultCreate) []Result {
 		results = append(results, Result{WODID: result.WodId.String(), Rx: result.Rx, TimeSeconds: result.TimeSeconds, Rounds: result.Rounds, Reps: result.Reps})
 	}
 	return results
-}
-
-// ToScores are the WOD scores of a body, none when left out; module admin
-// reads those of its own bodies with it.
-func ToScores(entered *[]api.ScoreCreate) []Score {
-	if entered == nil {
-		return nil
-	}
-	var scores []Score
-	for _, score := range *entered {
-		scores = append(scores, Score{
-			PartID:         score.PartId.String(),
-			Rx:             score.Rx,
-			TimeSeconds:    score.TimeSeconds,
-			Rounds:         score.Rounds,
-			Reps:           score.Reps,
-			Calories:       score.Calories,
-			Load:           score.Load,
-			HeightDistance: score.HeightDistanceMeters,
-		})
-	}
-	return scores
 }
 
 func toAPI(rec Recorded) (api.Activity, error) {
@@ -391,13 +368,6 @@ func toAPI(rec Recorded) (api.Activity, error) {
 			DistanceMeters:  c.DistanceMeters,
 			DurationSeconds: c.DurationSeconds,
 		})
-	}
-	if rec.Scores != nil { // read by the lists only
-		scores, err := ToWODScores(rec.Scores)
-		if err != nil {
-			return api.Activity{}, err
-		}
-		out.Scores = &scores
 	}
 	if rec.Results != nil { // read by the lists only
 		results, err := toWODResults(rec.Results)
@@ -438,54 +408,12 @@ func toWODResults(results []WODResult) ([]api.WODResult, error) {
 	return out, nil
 }
 
-// ToWODScores are scores as the contract gives them; module admin gives those of
-// its own lists with it.
-func ToWODScores(scores []WODScore) ([]api.WODScore, error) {
-	out := make([]api.WODScore, 0, len(scores))
-	for _, score := range scores {
-		challengeID, err := uuid.Parse(score.ChallengeID)
-		if err != nil {
-			return nil, fmt.Errorf("score challenge id: %w", err)
-		}
-		wodID, err := uuid.Parse(score.WODID)
-		if err != nil {
-			return nil, fmt.Errorf("score wod id: %w", err)
-		}
-		partID, err := uuid.Parse(score.PartID)
-		if err != nil {
-			return nil, fmt.Errorf("score part id: %w", err)
-		}
-		out = append(out, api.WODScore{
-			ChallengeId:          challengeID,
-			WodId:                wodID,
-			WodTitle:             score.WODTitle,
-			Day:                  openapi_types.Date{Time: score.Day},
-			PartId:               partID,
-			PartPosition:         score.PartPosition,
-			ScoreType:            api.ScoreType(score.ScoreType),
-			LoadUnit:             (*api.LoadUnit)(score.LoadUnit),
-			Rx:                   score.Rx,
-			TimeSeconds:          score.TimeSeconds,
-			Rounds:               score.Rounds,
-			Reps:                 score.Reps,
-			Calories:             score.Calories,
-			Load:                 score.Load,
-			HeightDistanceMeters: score.HeightDistance,
-		})
-	}
-	return out, nil
-}
-
 // toChallengeActivity is toAPI with the author of the activity. Avatar stays
 // null in V1: the avatar upload comes with SC-API-023.
 func toChallengeActivity(it Authored) (api.ChallengeActivity, error) {
 	a, err := toAPI(it.Recorded)
 	if err != nil {
 		return api.ChallengeActivity{}, err
-	}
-	scores := []api.WODScore{}
-	if a.Scores != nil {
-		scores = *a.Scores
 	}
 	userID, err := uuid.Parse(it.UserID)
 	if err != nil {
@@ -504,7 +432,6 @@ func toChallengeActivity(it Authored) (api.ChallengeActivity, error) {
 		PaceSecondsPerKm:    a.PaceSecondsPerKm,
 		Contributions:       a.Contributions,
 		Locked:              a.Locked,
-		Scores:              scores,
 		User:                api.LeaderboardUser{Id: userID, Pseudo: it.Author.Pseudo, FirstName: it.Author.FirstName, LastName: it.Author.LastName},
 	}, nil
 }

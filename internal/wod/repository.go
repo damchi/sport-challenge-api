@@ -23,12 +23,6 @@ const dayKey = "wods_challenge_day_key"
 // errDayTaken reports that the challenge already has a WOD that day.
 var errDayTaken = errors.New("wod day taken")
 
-// scoreKey is the constraint of one score per part and user (Q3).
-const scoreKey = "wod_scores_wod_part_user_key"
-
-// errScoreEntered reports that the user already scored the part.
-var errScoreEntered = errors.New("score already entered")
-
 // resultKey is the constraint of one result per WOD and user (Q3).
 const resultKey = "wod_results_wod_user_key"
 
@@ -321,7 +315,7 @@ func (r *Repository) Update(ctx context.Context, challengeID, id string, countin
 				err = tx.Exec("DELETE FROM wod_scores WHERE wod_part_id = ?", part.ID).Error
 			case part.Scored && !fitsCap(part.LongestSeconds, part.Stopped, w.Parts[index].TimeCapSeconds):
 				// Those that no longer count only, decide refusing the others;
-				// the scores fitsCap rejects, as ValidateScore does.
+				// the scores fitsCap rejects.
 				w.Parts[index].Counted = part.Counted
 				err = tx.Exec(`DELETE FROM wod_scores WHERE wod_part_id = @part AND score_type = 'time'
 					AND (time_seconds > CAST(@cap AS int) OR (CAST(@cap AS int) IS NULL AND reps IS NOT NULL))`,
@@ -410,97 +404,11 @@ func invalidResult(wod WOD, result ResultDraft) (bool, error) {
 	return false, nil
 }
 
-// Targets returns the parts of ids a score targets, with their WODs, in
-// the transaction of ctx, the rows of those WODs and parts locked FOR SHARE
-// until it ends, by WOD id then position: they are locked in that order, so
-// that no stronger lock taken in the same order makes a cycle. A deletion of
-// one of those WODs (Delete) waits for that transaction, or ended before and
-// its parts are not found; a change of a part waited for is read as it is
-// now. A part unknown, or of a challenge deleted or that is no longer a
-// CrossFit one, is left out; the order of ids is not kept. The caller takes
-// the week lock shared first (db.ShareWeekLock), as Delete does, before
-// reading the clock and the participations it judges the scores with.
-func (r *Repository) Targets(ctx context.Context, ids []string) ([]Target, error) {
-	return r.targets(ctx, ids, true)
-}
-
-// PeekTargets returns the parts of ids as Targets does, locking none: what
-// the author of the scores is judged on first, so that a refusal locks no
-// WOD (wod.Service.RecordScores).
-func (r *Repository) PeekTargets(ctx context.Context, ids []string) ([]Target, error) {
-	return r.targets(ctx, ids, false)
-}
-
-// targetsSQL reads the parts a score targets, with their WODs, by WOD id then
-// position; lockedTargetsSQL locks their rows FOR SHARE in that order.
-const (
-	targetsSQL = `SELECT p.id, p.wod_id, p.position, p.description, p.score_type, p.time_cap_seconds, p.load_unit,
-			w.challenge_id, to_char(w.day, 'YYYY-MM-DD') AS day
-		FROM wods w
-		JOIN wod_parts p ON p.wod_id = w.id
-		JOIN challenges c ON c.id = w.challenge_id
-		WHERE p.id = ANY(CAST(? AS uuid[])) AND c.deleted_at IS NULL AND c.reference_sport = ?
-		ORDER BY w.id, p.position`
-	lockedTargetsSQL = targetsSQL + `
-		FOR SHARE OF w, p`
-)
-
-// targets reads the parts of ids for Targets and PeekTargets, their rows and
-// those of their WODs locked FOR SHARE when locked.
-func (r *Repository) targets(ctx context.Context, ids []string, locked bool) ([]Target, error) {
-	query := targetsSQL
-	if locked {
-		query = lockedTargetsSQL
-	}
-	var out []Target
-	if err := db.Conn(ctx, r.db).Raw(query, db.UUIDs(ids), scoring.CrossFitSport).Scan(&out).Error; err != nil {
-		return nil, fmt.Errorf("read wod parts: %w", err)
-	}
-	return out, nil
-}
-
-// EnteredElsewhere reports, in the transaction of ctx, whether userID scored
-// on another activity than activityID a part of one of the WODs of wodIDs,
-// or entered a result of one of them there (Q3); an activity marked deleted
-// carries none, they are deleted with it. Scores are not counted when one of
-// partIDs is among their parts: InsertScores refuses it then, 409 taking
-// precedence. The caller locked those WODs (Targets) and serializes the
-// writes of the scores and results of userID, so that two of them never both
-// see none.
-func (r *Repository) EnteredElsewhere(ctx context.Context, userID, activityID string, wodIDs, partIDs []string) (bool, error) {
-	var found []bool
-	err := db.Conn(ctx, r.db).Raw(`SELECT COALESCE((SELECT NOT bool_or(p.id = ANY(CAST(@parts AS uuid[])))
-			FROM wod_parts p
-			JOIN wod_scores s ON s.wod_part_id = p.id AND s.user_id = @user
-			WHERE p.wod_id = ANY(CAST(@wods AS uuid[])) AND s.activity_id <> @activity), false)
-		OR EXISTS (SELECT 1 FROM wod_results
-			WHERE wod_id = ANY(CAST(@wods AS uuid[])) AND user_id = @user AND activity_id <> @activity)`,
-		map[string]any{"user": userID, "activity": activityID, "wods": db.UUIDs(wodIDs), "parts": db.UUIDs(partIDs)}).Scan(&found).Error
-	if err != nil {
-		return false, fmt.Errorf("read wods entered: %w", err)
-	}
-	return len(found) > 0 && found[0], nil
-}
-
-// DeleteReplacedScores deletes, in the transaction of ctx, the scores of
-// activity activityID that a change of it replaces: those of a deleted
-// challenge stay, to come back with it if it is restored (README §2.5), except
-// those of partIDs, written again: their challenge, not locked, may have been
-// deleted since Targets read it.
-func (r *Repository) DeleteReplacedScores(ctx context.Context, activityID string, partIDs []string) error {
-	err := db.Conn(ctx, r.db).Exec(`DELETE FROM wod_scores s
-		USING wod_parts p, wods w, challenges c
-		WHERE s.activity_id = ? AND p.id = s.wod_part_id AND w.id = p.wod_id AND c.id = w.challenge_id
-			AND (c.deleted_at IS NULL OR p.id = ANY(CAST(? AS uuid[])))`, activityID, db.UUIDs(partIDs)).Error
-	if err != nil {
-		return fmt.Errorf("delete replaced wod scores: %w", err)
-	}
-	return nil
-}
-
-// DeleteScores deletes the scores and the results of activity activityID, if
-// any, those of a deleted challenge included, in the transaction of ctx.
-func (r *Repository) DeleteScores(ctx context.Context, activityID string) error {
+// DeleteResults deletes the results of activity activityID, if any, those
+// of a deleted challenge included, in the transaction of ctx, with the
+// scores by part entered before SC-API-494, which the rankings still read
+// until SC-API-552 drops their table.
+func (r *Repository) DeleteResults(ctx context.Context, activityID string) error {
 	if err := db.Conn(ctx, r.db).Exec("DELETE FROM wod_scores WHERE activity_id = ?", activityID).Error; err != nil {
 		return fmt.Errorf("delete wod scores: %w", err)
 	}
@@ -510,25 +418,15 @@ func (r *Repository) DeleteScores(ctx context.Context, activityID string) error 
 	return nil
 }
 
-// InsertScores inserts scores in the transaction of ctx; the caller locked
-// their parts (Targets). A part its user already scored, even by an
-// insertion running at the same time, gives errScoreEntered.
-func (r *Repository) InsertScores(ctx context.Context, scores []StoredScore) error {
-	err := db.Conn(ctx, r.db).Create(&scores).Error
-	var pgErr *pgconn.PgError
-	if errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.ConstraintName == scoreKey {
-		return errScoreEntered
-	}
-	if err != nil {
-		return fmt.Errorf("insert wod scores: %w", err)
-	}
-	return nil
-}
-
 // WODTargets returns the WODs of ids a result targets, in the transaction of
-// ctx, their rows locked FOR SHARE until it ends, by id, as Targets does for
-// the parts a score targets: a WOD unknown, or of a challenge deleted or not
-// a CrossFit one, is left out; the order of ids is not kept.
+// ctx, their rows locked FOR SHARE until it ends, by id: they are locked in
+// that order, so that no stronger lock taken in the same order makes a
+// cycle. A deletion of one of those WODs (Delete) waits for that transaction,
+// or ended before and it is not found; a change waited for is read as it is
+// now. A WOD unknown, or of a challenge deleted or not a CrossFit one, is
+// left out; the order of ids is not kept. The caller takes the week lock
+// shared first (db.ShareWeekLock), as Delete does, before reading the clock
+// and the participations it judges the results with.
 func (r *Repository) WODTargets(ctx context.Context, ids []string) ([]WOD, error) {
 	return r.wodTargets(ctx, ids, true)
 }
@@ -540,7 +438,7 @@ func (r *Repository) PeekWODTargets(ctx context.Context, ids []string) ([]WOD, e
 }
 
 // wodTargetsSQL reads the WODs a result targets, by id; lockedWODTargetsSQL
-// locks their rows FOR SHARE in that order, as lockedTargetsSQL does.
+// locks their rows FOR SHARE in that order.
 const (
 	wodTargetsSQL = `SELECT w.id, w.challenge_id, to_char(w.day, 'YYYY-MM-DD') AS day,
 			w.format, w.variant, w.duration_seconds, w.time_cap_seconds
@@ -568,17 +466,14 @@ func (r *Repository) wodTargets(ctx context.Context, ids []string, locked bool) 
 
 // CarriedElsewhere reports, in the transaction of ctx, whether userID carries
 // one of the WODs of wodIDs on another activity than activityID, by a result
-// or by scores of its parts (Q3); an activity marked deleted carries none,
-// its results and scores deleted with it (DeleteScores).
-// The caller locked those WODs (WODTargets) and serializes the writes of the
-// results and scores of userID, so that two of them never both see none.
+// (Q3); an activity marked deleted carries none, its results deleted with it
+// (DeleteResults). The caller locked those WODs (WODTargets) and serializes
+// the writes of the results of userID, so that two of them never both see
+// none.
 func (r *Repository) CarriedElsewhere(ctx context.Context, userID, activityID string, wodIDs []string) (bool, error) {
 	var found bool
 	err := db.Conn(ctx, r.db).Raw(`SELECT EXISTS (SELECT 1 FROM wod_results
-			WHERE wod_id = ANY(CAST(@wods AS uuid[])) AND user_id = @user AND activity_id <> @activity)
-		OR EXISTS (SELECT 1 FROM wod_parts p
-			JOIN wod_scores s ON s.wod_part_id = p.id AND s.user_id = @user
-			WHERE p.wod_id = ANY(CAST(@wods AS uuid[])) AND s.activity_id <> @activity)`,
+			WHERE wod_id = ANY(CAST(@wods AS uuid[])) AND user_id = @user AND activity_id <> @activity)`,
 		map[string]any{"user": userID, "activity": activityID, "wods": db.UUIDs(wodIDs)}).Scan(&found).Error
 	if err != nil {
 		return false, fmt.Errorf("read wods carried: %w", err)
@@ -587,9 +482,10 @@ func (r *Repository) CarriedElsewhere(ctx context.Context, userID, activityID st
 }
 
 // DeleteReplacedResults deletes, in the transaction of ctx, the results of
-// activity activityID that a change of it replaces, as DeleteReplacedScores
-// does for scores: those of a deleted challenge stay (README §2.5), except
-// those of wodIDs, written again.
+// activity activityID that a change of it replaces: those of a deleted
+// challenge stay, to come back with it if it is restored (README §2.5),
+// except those of wodIDs, written again: their challenge, not locked, may
+// have been deleted since WODTargets read it.
 func (r *Repository) DeleteReplacedResults(ctx context.Context, activityID string, wodIDs []string) error {
 	err := db.Conn(ctx, r.db).Exec(`DELETE FROM wod_results r
 		USING wods w, challenges c
