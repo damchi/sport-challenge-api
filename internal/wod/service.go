@@ -20,7 +20,7 @@ type repository interface {
 	Create(ctx context.Context, build func(ctx context.Context) (WOD, error)) (WOD, error)
 	List(ctx context.Context, challengeID, before string) ([]WOD, error)
 	Sessions(ctx context.Context, challengeID string) ([]challenge.WODSession, error)
-	Delete(ctx context.Context, challengeID, id string, authorize func(ctx context.Context) error, decide func(day string, parts []StoredPart) error) error
+	Delete(ctx context.Context, challengeID, id string, authorize func(ctx context.Context) error, decide func(stored StoredWOD, parts []StoredPart) error) error
 	Update(ctx context.Context, challengeID, id string, countingFrom *time.Time, authorize func(ctx context.Context) error, decide func(stored StoredWOD, parts []StoredPart) (changed WOD, movedWeek bool, err error)) (WOD, error)
 	Targets(ctx context.Context, ids []string) ([]Target, error)
 	PeekTargets(ctx context.Context, ids []string) ([]Target, error)
@@ -114,9 +114,9 @@ func newWOD(challengeID, userID string, draft Draft) WOD {
 // Checks, in this order: the rights (WriteRefusal: 404, 403, 422
 // not_crossfit_challenge), the WOD itself (404 wod_not_found, one of another
 // challenge included), then DeleteRefusal (422 week_locked, wod_scored) on
-// its scores read under the lock of its row. The rights are checked again,
-// with the challenge, locked, and the clock read once the week lock is held,
-// as Create does.
+// its results and scores read under the lock of its row. The rights are
+// checked again, with the challenge, locked, and the clock read once the week
+// lock is held, as Create does.
 func (s *Service) Delete(ctx context.Context, actorID, challengeID, wodID string) error {
 	found, window, err := s.writable(ctx, s.challenges.WithMembership, actorID, challengeID)
 	if err != nil {
@@ -125,7 +125,7 @@ func (s *Service) Delete(ctx context.Context, actorID, challengeID, wodID string
 	err = s.repo.Delete(ctx, found.ID, wodID, func(ctx context.Context) (err error) {
 		_, window, err = s.writable(ctx, s.challenges.LockWithMembership, actorID, challengeID)
 		return err
-	}, func(day string, parts []StoredPart) error { return DeleteRefusal(window, day, parts) })
+	}, func(stored StoredWOD, parts []StoredPart) error { return DeleteRefusal(window, stored, parts) })
 	if errors.Is(err, errWODNotFound) {
 		return apperr.New(apperr.CodeWODNotFound, err)
 	}

@@ -58,14 +58,14 @@ type fakeRepository struct {
 
 // Delete gives decide the WOD of f, of two parts, the first scored when
 // f.scored, unless f.err.
-func (f fakeRepository) Delete(ctx context.Context, _, _ string, authorize func(context.Context) error, decide func(string, []StoredPart) error) error {
+func (f fakeRepository) Delete(ctx context.Context, _, _ string, authorize func(context.Context) error, decide func(StoredWOD, []StoredPart) error) error {
 	if f.err != nil {
 		return f.err
 	}
 	if err := authorize(ctx); err != nil {
 		return err
 	}
-	return decide(f.day, []StoredPart{{Scored: f.scored, Counted: f.scored}, {}})
+	return decide(StoredWOD{Day: f.day}, []StoredPart{{Scored: f.scored, Counted: f.scored}, {}})
 }
 
 // Update is as Delete, the first part for reps, and stores the WOD decide

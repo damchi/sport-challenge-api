@@ -175,10 +175,11 @@ func (r *Repository) Sessions(ctx context.Context, challengeID string) ([]challe
 // the worker takes it shared, then the accounts, then the challenge, an
 // account deletion the account then its challenges, a change of the members
 // or the deletion of a challenge its row and no WOD, and a score the WOD and
-// no challenge. decide gets the day of the WOD, YYYY-MM-DD, and its parts in
-// order, each telling only whether it is Counted. A WOD of another challenge
-// gives errWODNotFound, as a missing one does.
-func (r *Repository) Delete(ctx context.Context, challengeID, id string, authorize func(ctx context.Context) error, decide func(day string, parts []StoredPart) error) error {
+// no challenge. decide gets the day of the WOD, YYYY-MM-DD, whether one of its
+// results counts (StoredWOD.ResultCounted), and its parts in order, each
+// telling only whether it is Counted. A WOD of another challenge gives
+// errWODNotFound, as a missing one does.
+func (r *Repository) Delete(ctx context.Context, challengeID, id string, authorize func(ctx context.Context) error, decide func(stored StoredWOD, parts []StoredPart) error) error {
 	return db.InTx(ctx, r.db, func(ctx context.Context) error {
 		tx := db.Conn(ctx, r.db)
 		if err := db.ShareWeekLock(tx); err != nil {
@@ -187,13 +188,16 @@ func (r *Repository) Delete(ctx context.Context, challengeID, id string, authori
 		if err := authorize(ctx); err != nil {
 			return err
 		}
-		var days []string
-		err := tx.Raw("SELECT to_char(day, 'YYYY-MM-DD') FROM wods WHERE id = ? AND challenge_id = ? FOR UPDATE", id, challengeID).Scan(&days).Error
+		var locked []StoredWOD
+		err := tx.Raw("SELECT to_char(day, 'YYYY-MM-DD') AS day FROM wods WHERE id = ? AND challenge_id = ? FOR UPDATE", id, challengeID).Scan(&locked).Error
 		if err != nil {
 			return fmt.Errorf("lock wod: %w", err)
 		}
-		if len(days) == 0 {
+		if len(locked) == 0 {
 			return errWODNotFound
+		}
+		if locked[0].ResultCounted, err = resultCounted(tx, challengeID, id); err != nil {
+			return err
 		}
 		var parts []StoredPart
 		err = tx.Raw(`SELECT `+countedPart+` FROM wods w JOIN wod_parts p ON p.wod_id = w.id
@@ -201,7 +205,7 @@ func (r *Repository) Delete(ctx context.Context, challengeID, id string, authori
 		if err != nil {
 			return fmt.Errorf("read wod scores: %w", err)
 		}
-		if err := decide(days[0], parts); err != nil {
+		if err := decide(locked[0], parts); err != nil {
 			return err
 		}
 		// The parts go with it (ON DELETE CASCADE).
@@ -210,6 +214,21 @@ func (r *Repository) Delete(ctx context.Context, challengeID, id string, authori
 		}
 		return nil
 	})
+}
+
+// resultCounted tells whether a result of WOD id of challenge challengeID
+// counts, as a score does (countedPart): its author is an active participant.
+// It is read once the WOD is locked FOR UPDATE, to see a result written
+// meanwhile (RecordResults locks it FOR SHARE first, WODTargets).
+func resultCounted(tx *gorm.DB, challengeID, id string) (bool, error) {
+	var counted bool
+	err := tx.Raw(`SELECT EXISTS (SELECT 1 FROM wod_results r
+		JOIN participants pa ON pa.challenge_id = ? AND pa.user_id = r.user_id AND pa.status = 'active'
+		WHERE r.wod_id = ?)`, challengeID, id).Scan(&counted).Error
+	if err != nil {
+		return false, fmt.Errorf("read wod results: %w", err)
+	}
+	return counted, nil
 }
 
 // Update replaces WOD id of challenge challengeID, its day, title,
@@ -244,13 +263,8 @@ func (r *Repository) Update(ctx context.Context, challengeID, id string, countin
 		if len(locked) == 0 {
 			return errWODNotFound
 		}
-		// Read once the WOD is locked, to see a result written meanwhile
-		// (RecordResults locks it FOR SHARE first, WODTargets): counted as a score is.
-		err = tx.Raw(`SELECT EXISTS (SELECT 1 FROM wod_results r
-			JOIN participants pa ON pa.challenge_id = ? AND pa.user_id = r.user_id AND pa.status = 'active'
-			WHERE r.wod_id = ?)`, challengeID, id).Scan(&locked[0].ResultCounted).Error
-		if err != nil {
-			return fmt.Errorf("read wod results: %w", err)
+		if locked[0].ResultCounted, err = resultCounted(tx, challengeID, id); err != nil {
+			return err
 		}
 		var stored []StoredPart
 		err = tx.Raw(`SELECT p.id, p.description, p.score_type, p.time_cap_seconds, p.load_unit,

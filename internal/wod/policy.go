@@ -102,15 +102,15 @@ type StoredPart struct {
 	CountedStopped        bool
 }
 
-// DeleteRefusal is the rule to delete a WOD stored on day with parts, in
-// the challenge of window w at w.Now: never once its week is locked, with or
-// without a score (422 week_locked); before, not once a score of a part
-// counts (422 wod_scored, Q9).
-func DeleteRefusal(w scoring.Window, day string, parts []StoredPart) error {
-	if weekLocked(w, day) {
+// DeleteRefusal is the rule to delete WOD stored, with parts, in the
+// challenge of window w at w.Now: never once its week is locked, with or
+// without a result (422 week_locked); before, not once one of its results or
+// a score of a part counts (422 wod_scored, Q-H).
+func DeleteRefusal(w scoring.Window, stored StoredWOD, parts []StoredPart) error {
+	if weekLocked(w, stored.Day) {
 		return apperr.New(apperr.CodeWeekLocked, nil)
 	}
-	if counted(parts) {
+	if stored.ResultCounted || counted(parts) {
 		return apperr.New(apperr.CodeWODScored, nil)
 	}
 	return nil
@@ -153,7 +153,8 @@ func FormatRemovalRefusal(storedFormat *string, draft Draft) error {
 	return nil
 }
 
-// StoredWOD is a WOD as stored, read for a change of it (Repository.Update):
+// StoredWOD is a WOD as stored, read for a change or a deletion of it
+// (Repository.Update, Repository.Delete, which reads its day and ResultCounted only):
 // its day, its format, variant, duration and time cap, nil for none, and
 // whether one of its results counts, as a score does (StoredPart.Counted).
 type StoredWOD struct {

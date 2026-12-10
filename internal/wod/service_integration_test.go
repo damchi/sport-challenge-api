@@ -723,6 +723,40 @@ func TestResultLocksFormat(t *testing.T) {
 	}
 }
 
+// Once a result counts, its creator no longer deletes the WOD; its week
+// locked refuses first, and a result that no longer counts goes with the WOD
+// deleted (Q-H, README §2.5).
+func TestResultLocksDeletion(t *testing.T) {
+	svc, pool, users, ids := setup(t, "crossfit", "crossfit")
+	draft := withoutScoreType("2026-03-04")
+	draft.TimeCapSeconds = ptr(600)
+	wod := createDraft(t, svc, users["creator"], ids[0], draft)
+	if _, err := pool.Exec(t.Context(), `WITH a AS (INSERT INTO activities (user_id, sport_code, started_at, duration_seconds)
+			VALUES ($1, 'crossfit', '2026-03-04 12:00Z', 1800) RETURNING id, user_id)
+		INSERT INTO wod_results (activity_id, user_id, wod_id, time_seconds, rx) SELECT a.id, a.user_id, $2, 300, true FROM a`, users["participant"], wod.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.Delete(t.Context(), users["creator"], ids[0], wod.ID); code(err) != apperr.CodeWODScored {
+		t.Errorf("a result counting: Delete() = %v, want wod_scored", err)
+	}
+	fake := svc.clock.(*clock.FakeClock)
+	fake.Set(time.Date(2026, 3, 9, 11, 0, 0, 0, time.UTC))
+	if err := svc.Delete(t.Context(), users["creator"], ids[0], wod.ID); code(err) != apperr.CodeWeekLocked {
+		t.Errorf("a result counting, its week locked: Delete() = %v, want week_locked", err)
+	}
+	fake.Set(time.Date(2026, 3, 3, 12, 0, 0, 0, time.UTC))
+	if _, err := pool.Exec(t.Context(), "UPDATE participants SET status = 'abandoned', abandoned_at = '2026-03-03 11:00Z' WHERE user_id = $1", users["participant"]); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.Delete(t.Context(), users["creator"], ids[0], wod.ID); err != nil {
+		t.Errorf("a result that no longer counts: Delete() = %v, want accepted", err)
+	}
+	var results int
+	if err := pool.QueryRow(t.Context(), "SELECT count(*) FROM wod_results").Scan(&results); err != nil || results != 0 {
+		t.Errorf("wod_results = %d, %v, want the result deleted with its WOD", results, err)
+	}
+}
+
 // countFixture is the WOD of valid() on Wednesday 2026-03-04, in week 1 of
 // the challenge of setup, changed by its creator.
 type countFixture struct {
@@ -1369,7 +1403,7 @@ func TestWritesHoldWeekLock(t *testing.T) {
 			return err
 		},
 		"delete": func(ctx context.Context, r *Repository, w WOD, check func()) error {
-			return r.Delete(ctx, w.ChallengeID, w.ID, func(context.Context) error { return nil }, func(string, []StoredPart) error {
+			return r.Delete(ctx, w.ChallengeID, w.ID, func(context.Context) error { return nil }, func(StoredWOD, []StoredPart) error {
 				check()
 				return nil
 			})

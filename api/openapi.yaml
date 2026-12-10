@@ -1468,11 +1468,12 @@ paths:
       summary: Delete a WOD
       description: |
         Deletes a WOD of a CrossFit challenge and its parts (README §2.5).
-        Creators only, even after abandoning; never once a score of a part
-        counts (Q9), its author ranked in the week of the WOD (an active
-        participant, or one who left at or after that week locked), nor once
-        its week is locked, with or without a score. The scores that no longer
-        count go with it.
+        Creators only, even after abandoning; never once one of its results
+        or a score of a part counts (422 wod_scored, Q-H), its author ranked
+        in the week of the WOD (an active participant, or one who left at or
+        after that week locked), nor once its week is locked, with or without
+        a result (422 week_locked, checked first). The results and scores that
+        no longer count go with it.
       tags: [wods]
       parameters:
         - name: challengeId
@@ -1506,7 +1507,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
         "422":
-          description: Not a CrossFit challenge (`not_crossfit_challenge`), a score of a part counts (`wod_scored`), or the week of the WOD is locked (`week_locked`).
+          description: Not a CrossFit challenge (`not_crossfit_challenge`), a result or a score of a part counts (`wod_scored`), or the week of the WOD is locked (`week_locked`).
           content:
             application/json:
               schema:
@@ -5236,11 +5237,11 @@ components:
             without a score; false from then on (README §2.5, SC-API-288, Q-H).
 
             It does not cover what a result of it or a score of a part that
-            counts freezes before that lock: its week, its format, variant,
-            duration and time cap, and the list of its parts (422
-            `wod_scored`); what a score of a part that counts freezes too: its
-            deletion (422 `wod_scored`), and the score type, time cap and unit
-            of that part (that part's `editable`).
+            counts freezes before that lock: its deletion, its week, its
+            format, variant, duration and time cap, and the list of its parts
+            (422 `wod_scored`); what a score of a part that counts freezes too:
+            the score type, time cap and unit of that part (that part's
+            `editable`).
     WODList:
       type: object
       required: [wods]

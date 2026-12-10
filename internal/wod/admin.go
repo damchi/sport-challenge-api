@@ -58,7 +58,7 @@ func (s *Service) AdminDelete(ctx context.Context, actor auth.Actor, challengeID
 		return nil, fmt.Errorf("admin delete wod: %w", err)
 	}
 	// Nothing to decide: no lock of the creators applies.
-	err = s.repo.Delete(ctx, c.ID, wodID, func(context.Context) error { return nil }, func(string, []StoredPart) error { return nil })
+	err = s.repo.Delete(ctx, c.ID, wodID, func(context.Context) error { return nil }, func(StoredWOD, []StoredPart) error { return nil })
 	if errors.Is(err, errWODNotFound) {
 		return nil, apperr.New(apperr.CodeWODNotFound, err)
 	}
