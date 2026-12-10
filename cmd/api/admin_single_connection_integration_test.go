@@ -82,7 +82,7 @@ func TestAdminChangesRunOnASingleConnection(t *testing.T) {
 	}{
 		{
 			"challenge settings", http.MethodPatch, "/api/v1/admin/challenges/" + id,
-			`{"distance_factors":{"ride":0.4},"reason":"Coefficient mal saisi"}`, http.StatusOK,
+			`{"title":"Défi corrigé","reason":"Titre mal saisi"}`, http.StatusOK,
 		},
 		{
 			"activity of an account", http.MethodPost, "/api/v1/admin/users/" + bob + "/activities",

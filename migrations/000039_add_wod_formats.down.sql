@@ -1,13 +1,13 @@
--- Back to the schema of 000037. A typed WOD or a result is never rewritten:
+-- Back to the schema of 000038. A typed WOD or a result is never rewritten:
 -- rather than erase a format, rounds or reps silently, the migration fails,
 -- changing nothing, once a WOD or a result has one.
 DO $$
 BEGIN
     IF EXISTS (SELECT 1 FROM wods WHERE format IS NOT NULL) THEN
-        RAISE EXCEPTION 'a WOD has a format: remove it before rolling 000038 back';
+        RAISE EXCEPTION 'a WOD has a format: remove it before rolling 000039 back';
     END IF;
     IF EXISTS (SELECT 1 FROM wod_results WHERE rounds IS NOT NULL OR reps IS NOT NULL) THEN
-        RAISE EXCEPTION 'a WOD result has rounds or reps: remove them before rolling 000038 back';
+        RAISE EXCEPTION 'a WOD result has rounds or reps: remove them before rolling 000039 back';
     END IF;
 END
 $$;
@@ -32,7 +32,7 @@ ALTER TABLE wod_results
     DROP COLUMN reps,
     DROP COLUMN rounds;
 
--- The mode of a part of 000036, empty.
+-- The mode of a part of 000037, empty.
 ALTER TABLE wod_parts
     DROP CONSTRAINT wod_parts_time_cap_by_score_type,
     ADD COLUMN fixed_duration_seconds integer,

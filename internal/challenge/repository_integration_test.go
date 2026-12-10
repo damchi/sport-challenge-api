@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"maps"
 	"slices"
 	"testing"
 	"time"
@@ -72,24 +71,6 @@ func (p sqlProfiles) Names(ctx context.Context, ids []string) (map[string]Name, 
 
 type sqlCatalogue struct{ pool *pgxpool.Pool }
 
-func (c sqlCatalogue) SuggestedFactors(ctx context.Context) (map[string]float64, error) {
-	rows, err := c.pool.Query(ctx, "SELECT code, suggested_factor::float8 FROM sports WHERE suggested_factor IS NOT NULL")
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	factors := map[string]float64{}
-	for rows.Next() {
-		var code string
-		var f float64
-		if err := rows.Scan(&code, &f); err != nil {
-			return nil, err
-		}
-		factors[code] = f
-	}
-	return factors, rows.Err()
-}
-
 func (c sqlCatalogue) DistanceMode(ctx context.Context, code string) (string, bool, error) {
 	var mode string
 	err := c.pool.QueryRow(ctx, "SELECT distance_mode FROM sports WHERE code = $1", code).Scan(&mode)
@@ -129,7 +110,6 @@ func TestCreateStoresEverything(t *testing.T) {
 
 	c, err := svc.Create(t.Context(), userID, with(func(d *Draft) {
 		d.Title = " Spring run "
-		d.DistanceFactors = map[string]float64{"ride": 0.25}
 	}))
 	if err != nil {
 		t.Fatal(err)
@@ -152,36 +132,34 @@ func TestCreateStoresEverything(t *testing.T) {
 		t.Fatalf("%d active participations joined at the clock's now, want 1", n)
 	}
 
-	var ride, walk, step float64
-	var sport string
+	var distance, sport string
+	var step float64
 	if err := pool.QueryRow(t.Context(), `SELECT
-		(SELECT (params->'factors'->>'ride')::float8 FROM categories WHERE challenge_id = $1 AND type = 'cumulative_distance'),
-		(SELECT (params->'factors'->>'walk')::float8 FROM categories WHERE challenge_id = $1 AND type = 'cumulative_distance'),
+		(SELECT params::text FROM categories WHERE challenge_id = $1 AND type = 'cumulative_distance'),
 		(SELECT params->>'sport' FROM categories WHERE challenge_id = $1 AND type = 'elimination'),
-		(SELECT (params->>'step_meters')::float8 FROM categories WHERE challenge_id = $1 AND type = 'elimination')`, c.ID).Scan(&ride, &walk, &sport, &step); err != nil {
+		(SELECT (params->>'step_meters')::float8 FROM categories WHERE challenge_id = $1 AND type = 'elimination')`, c.ID).Scan(&distance, &sport, &step); err != nil {
 		t.Fatal(err)
 	}
-	if ride != 0.25 || walk != 1 || sport != "run" || step != 2000 {
-		t.Fatalf("frozen params ride %v walk %v sport %s step %v, want 0.25, the suggested 1, run and 2000", ride, walk, sport, step)
+	if distance != "{}" || sport != "run" || step != 2000 {
+		t.Fatalf("frozen params distance %s sport %s step %v, want no distance factor, run and 2000", distance, sport, step)
 	}
 }
 
 // TestCreateStoresTheReferenceSport: with the catalogue of the migrations,
-// the factors are brought back to the reference, the elimination is run in
-// it, and the reference is stored and read back; run when none is given.
+// the elimination is run in the reference, no factor is frozen for it, and
+// the reference is stored and read back; run when none is given.
 func TestCreateStoresTheReferenceSport(t *testing.T) {
 	pseudo := "marie_92"
 	svc, pool, userID := setup(t, &pseudo)
 	tests := []struct {
-		reference   string
-		want        string
-		wantFactors map[string]float64
+		reference string
+		want      string
 	}{
-		{reference: "", want: "run", wantFactors: map[string]float64{"run": 1, "walk": 1, "ride": 0.3, "rowing": 0.5}},
-		{reference: "ride", want: "ride", wantFactors: map[string]float64{"run": 1, "walk": 1, "ride": 1, "rowing": 1}},
-		{reference: "rowing", want: "rowing", wantFactors: map[string]float64{"run": 1, "ride": 0.6, "rowing": 1, "xc_ski": 1, "hyrox": 1, "paragliding": 0.6}},
-		// SC-API-174: paragliding (×0.3) may be the reference.
-		{reference: "paragliding", want: "paragliding", wantFactors: map[string]float64{"run": 1, "ride": 1, "rowing": 1, "hyrox": 1, "paragliding": 1}},
+		{reference: "", want: "run"},
+		{reference: "ride", want: "ride"},
+		{reference: "rowing", want: "rowing"},
+		// SC-API-174: paragliding may be the reference.
+		{reference: "paragliding", want: "paragliding"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.want, func(t *testing.T) {
@@ -202,14 +180,8 @@ func TestCreateStoresTheReferenceSport(t *testing.T) {
 			if stored != tt.want || sport != tt.want {
 				t.Fatalf("stored reference %s, elimination in %s, want %s", stored, sport, tt.want)
 			}
-			for code, want := range tt.wantFactors {
-				var f float64
-				if err := pool.QueryRow(t.Context(), "SELECT (params->'factors'->>$2)::float8 FROM categories WHERE challenge_id = $1 AND type = 'cumulative_distance'", c.ID, code).Scan(&f); err != nil {
-					t.Fatal(err)
-				}
-				if f != want {
-					t.Errorf("factor of %s = %v, want %v", code, f, want)
-				}
+			if n := count(t, pool, "SELECT count(*) FROM categories WHERE challenge_id = $1 AND params ? 'factors'", c.ID); n != 0 {
+				t.Fatalf("%d categories with factors, want none", n)
 			}
 			d, err := svc.Get(t.Context(), auth.Actor{ID: userID}, c.ID)
 			if err != nil {
@@ -277,7 +249,6 @@ func TestCreateStoresAPrivateChallenge(t *testing.T) {
 		d.Visibility = VisibilityPrivate
 		d.MembersCanInvite = true
 		d.Description = &desc
-		d.DistanceFactors = map[string]float64{"other": 0.5}
 	}))
 	if err != nil {
 		t.Fatal(err)
@@ -312,41 +283,12 @@ func TestCreateStoresAPrivateChallenge(t *testing.T) {
 			t.Fatal(err)
 		}
 		got = append(got, fmt.Sprintf("%d %s", pos, typ))
-		if typ == CategoryCumulativeTime && params != "{}" {
-			t.Errorf("cumulative_time params %s, want {}", params)
+		if (typ == CategoryCumulativeTime || typ == CategoryCumulativeDistance) && params != "{}" {
+			t.Errorf("%s params %s, want {}", typ, params)
 		}
 	}
 	if want := []string{"1 cumulative_time", "2 cumulative_distance", "3 elimination"}; !slices.Equal(got, want) {
 		t.Fatalf("categories %v, want %v", got, want)
-	}
-
-	var run, other float64
-	if err := pool.QueryRow(t.Context(), "SELECT (params->'factors'->>'run')::float8, (params->'factors'->>'other')::float8 FROM categories WHERE challenge_id = $1 AND type = 'cumulative_distance'", c.ID).Scan(&run, &other); err != nil {
-		t.Fatal(err)
-	}
-	if run != 1 || other != 0.5 {
-		t.Fatalf("frozen run %v, other %v, want 1 and the creator's 0.5 (D9)", run, other)
-	}
-}
-
-func TestCreateFreezesTheFactors(t *testing.T) {
-	pseudo := "marie_92"
-	svc, pool, userID := setup(t, &pseudo)
-	c, err := svc.Create(t.Context(), userID, valid())
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// The catalogue changes after the creation: the challenge keeps its copy.
-	if _, err := pool.Exec(t.Context(), "UPDATE sports SET suggested_factor = 0.8 WHERE code = 'ride'"); err != nil {
-		t.Fatal(err)
-	}
-	var ride float64
-	if err := pool.QueryRow(t.Context(), "SELECT (params->'factors'->>'ride')::float8 FROM categories WHERE challenge_id = $1 AND type = 'cumulative_distance'", c.ID).Scan(&ride); err != nil {
-		t.Fatal(err)
-	}
-	if ride != 0.3 {
-		t.Fatalf("ride factor %v after the catalogue change, want the frozen 0.3", ride)
 	}
 }
 
@@ -358,7 +300,7 @@ func TestCreateRefusalsStoreNothing(t *testing.T) {
 		wantCode apperr.Code
 	}{
 		{name: "incomplete profile", draft: valid(), wantCode: apperr.CodeProfileIncomplete},
-		{name: "factor out of range", pseudo: new("marie_92"), draft: with(func(d *Draft) { d.DistanceFactors = map[string]float64{"ride": 2.5} }), wantCode: apperr.CodeValidationFailed},
+		{name: "invalid draft", pseudo: new("marie_92"), draft: with(func(d *Draft) { d.Weeks = 0 }), wantCode: apperr.CodeValidationFailed},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -444,22 +386,20 @@ func TestMembershipsListsTheChallengesJoined(t *testing.T) {
 	if len(got) != len(want) {
 		t.Fatalf("Memberships() = %+v, want %d challenges", got, len(want))
 	}
-	factors := created.Categories[1].Params.Factors
 	for _, m := range got {
 		if w, ok := want[m.ID]; !ok || withoutAbandonedAt(m.Membership) != withoutAbandonedAt(w) || !sameInstant(m.AbandonedAt, w.AbandonedAt) ||
 			m.Timezone != created.Timezone || !m.StartsAt.Equal(created.StartsAt) || !m.EndsAt.Equal(created.EndsAt) {
 			t.Fatalf("membership %+v, want %+v with the window of the challenge", m, w)
 		}
-		// The title, the reference sport and the factors of the distance
-		// category, frozen.
-		if m.Title != created.Title || m.ReferenceSport != created.ReferenceSport || len(factors) == 0 || !maps.Equal(m.Factors, factors) {
-			t.Fatalf("membership %+v, want the title %q, the sport %q and the factors %v", m, created.Title, created.ReferenceSport, factors)
+		// The title, the reference sport and the distance category.
+		if m.Title != created.Title || m.ReferenceSport != created.ReferenceSport || !m.CumulativeDistance {
+			t.Fatalf("membership %+v, want the title %q, the sport %q and the cumulative distance", m, created.Title, created.ReferenceSport)
 		}
 	}
 
 	// Without a distance category (never the case of a challenge created by
-	// the API), a challenge is still listed, with no factors: the week lock
-	// reads every challenge joined.
+	// the API), a challenge is still listed, without the cumulative
+	// distance: the week lock reads every challenge joined.
 	if _, err := pool.Exec(t.Context(), "DELETE FROM categories WHERE challenge_id = $1 AND type = $2", joined.ID, CategoryCumulativeDistance); err != nil {
 		t.Fatal(err)
 	}
@@ -470,8 +410,8 @@ func TestMembershipsListsTheChallengesJoined(t *testing.T) {
 	ids := make([]string, 0, len(got))
 	for _, m := range got {
 		ids = append(ids, m.ID)
-		if m.ID == joined.ID && m.Factors != nil {
-			t.Fatalf("membership %+v, want no factors without a distance category", m)
+		if m.ID == joined.ID && m.CumulativeDistance {
+			t.Fatalf("membership %+v, want no cumulative distance without its category", m)
 		}
 	}
 	if !slices.Contains(ids, joined.ID) || len(got) != len(want) {

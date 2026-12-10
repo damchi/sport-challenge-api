@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -27,8 +28,8 @@ func (f *fakeRepository) UpdateSettings(_ context.Context, _, _ string, _ time.T
 }
 
 // finished is a challenge of 4 weeks in Toronto, from Monday 2026-02-02,
-// over at now (2026-03-04), with the cumulative distance (the factors of
-// the catalogue, ride changed to 0.5) and the elimination.
+// over at now (2026-03-04), with the cumulative distance and the
+// elimination.
 func finished(t *testing.T) *Challenge {
 	t.Helper()
 	toronto, err := time.LoadLocation("America/Toronto")
@@ -40,7 +41,7 @@ func finished(t *testing.T) *Challenge {
 		StartsAt: time.Date(2026, 2, 2, 0, 0, 0, 0, toronto).UTC(), EndsAt: time.Date(2026, 3, 2, 0, 0, 0, 0, toronto).UTC(),
 		Categories: []Category{
 			{ID: "k1", Type: CategoryCumulativeTime, Position: positionTime},
-			{ID: "k2", Type: CategoryCumulativeDistance, Position: positionDistance, Params: Params{Factors: map[string]float64{"run": 1, "walk": 1, "ride": 0.5, "other": 1}}},
+			{ID: "k2", Type: CategoryCumulativeDistance, Position: positionDistance, Params: Params{}},
 			{ID: "k3", Type: CategoryElimination, Position: positionElimination, Params: Params{Sport: "run", StepMeters: 2000}},
 		},
 	}
@@ -87,8 +88,7 @@ func TestServiceAdminUpdate(t *testing.T) {
 				if change.Deadline != nil {
 					t.Fatalf("deadline %v, want none: week 1 did not move", change.Deadline)
 				}
-				if !reflect.DeepEqual(written.Categories, categoriesOf(Draft{Distance: true, Elimination: &EliminationDraft{StepMeters: 2000}},
-					map[string]float64{"run": 1, "walk": 1, "ride": 0.5, "other": 1})) {
+				if !reflect.DeepEqual(written.Categories, categoriesOf(Draft{Distance: true, Elimination: &EliminationDraft{StepMeters: 2000}})) {
 					t.Fatalf("categories %+v, want them as they were", written.Categories)
 				}
 			},
@@ -122,12 +122,11 @@ func TestServiceAdminUpdate(t *testing.T) {
 			},
 		},
 		{
-			name:    "a new reference starts again from the suggested factors",
+			name:    "a new reference computes no distance factor",
 			changes: SettingsChanges{ReferenceSport: text("ride")},
 			check: func(t *testing.T, written Challenge, _ SettingsChange) {
-				want := map[string]float64{"run": 1, "walk": 1, "ride": 1, "other": 1}
-				if got := written.Categories[1].Params.Factors; !reflect.DeepEqual(got, want) {
-					t.Fatalf("factors %v, want %v", got, want)
+				if got := written.Categories[1].Params; !reflect.DeepEqual(got, Params{}) {
+					t.Fatalf("cumulative distance params %+v, want none", got)
 				}
 				if written.ReferenceSport != "ride" || written.Categories[2].Params.Sport != "ride" {
 					t.Fatalf("reference %q, elimination in %q, want ride", written.ReferenceSport, written.Categories[2].Params.Sport)
@@ -138,21 +137,8 @@ func TestServiceAdminUpdate(t *testing.T) {
 			name:    "run to strength without the categories that need a distance",
 			changes: SettingsChanges{ReferenceSport: text("strength"), Categories: &CategoryChoice{}},
 			check: func(t *testing.T, written Challenge, _ SettingsChange) {
-				if written.ReferenceSport != "strength" || len(written.Categories) != 1 || written.Categories[0].Params.Factors != nil {
-					t.Fatalf("reference %q, categories %+v, want strength with the cumulative time only, no factor", written.ReferenceSport, written.Categories)
-				}
-			},
-		},
-		{
-			name:    "factors sent replace those they name, the others kept",
-			changes: SettingsChanges{DistanceFactors: map[string]float64{"walk": 0.8}},
-			check: func(t *testing.T, written Challenge, change SettingsChange) {
-				want := map[string]float64{"run": 1, "walk": 0.8, "ride": 0.5, "other": 1}
-				if got := written.Categories[1].Params.Factors; !reflect.DeepEqual(got, want) {
-					t.Fatalf("factors %v, want %v", got, want)
-				}
-				if _, ok := change.New["categories"]; !ok || len(change.New) != 1 {
-					t.Fatalf("new value %v, want the categories only", change.New)
+				if written.ReferenceSport != "strength" || len(written.Categories) != 1 {
+					t.Fatalf("reference %q, categories %+v, want strength with the cumulative time only", written.ReferenceSport, written.Categories)
 				}
 			},
 		},
@@ -169,8 +155,8 @@ func TestServiceAdminUpdate(t *testing.T) {
 				if want := []string{CategoryCumulativeTime, CategoryPoints, CategoryElevation}; !reflect.DeepEqual(types, want) {
 					t.Fatalf("categories %v, want %v", types, want)
 				}
-				if p := written.Categories[1].Params; p.MinSessionSeconds != 20*60 || p.Factors != nil {
-					t.Fatalf("points %+v, want the default minimum session and no factors", p)
+				if p, want := written.Categories[1].Params, (Params{Criteria: []string{"session_count"}, Podium: 10, MinSessionSeconds: 20 * 60}); !reflect.DeepEqual(p, want) {
+					t.Fatalf("points %+v, want %+v: the default minimum session", p, want)
 				}
 			},
 		},
@@ -190,24 +176,14 @@ func TestServiceAdminUpdate(t *testing.T) {
 			},
 		},
 		{
-			name: "the distance removed, the points by distance keep the factors of the challenge",
+			name: "the distance removed, the points by distance freeze no factor",
 			changes: SettingsChanges{Categories: &CategoryChoice{
 				Points: &PointsDraft{Criteria: []string{"longest_distance"}, Podium: 5},
 			}},
 			check: func(t *testing.T, written Challenge, _ SettingsChange) {
-				want := map[string]float64{"run": 1, "walk": 1, "ride": 0.5, "other": 1}
-				if got := written.Categories[1]; got.Type != CategoryPoints || !reflect.DeepEqual(got.Params.Factors, want) {
-					t.Fatalf("points %+v, want the factors %v", got, want)
-				}
-			},
-		},
-		{
-			name:    "a new reference with factors: suggested ones brought back to it, then those sent",
-			changes: SettingsChanges{ReferenceSport: text("ride"), DistanceFactors: map[string]float64{"walk": 0.4}},
-			check: func(t *testing.T, written Challenge, _ SettingsChange) {
-				want := map[string]float64{"run": 1, "walk": 0.4, "ride": 1, "other": 1}
-				if got := written.Categories[1].Params.Factors; !reflect.DeepEqual(got, want) {
-					t.Fatalf("factors %v, want %v", got, want)
+				want := Params{Criteria: []string{"longest_distance"}, Podium: 5, MinSessionSeconds: 20 * 60}
+				if got := written.Categories[1]; got.Type != CategoryPoints || !reflect.DeepEqual(got.Params, want) {
+					t.Fatalf("points %+v, want params %+v", got, want)
 				}
 			},
 		},
@@ -291,7 +267,7 @@ func TestServiceAdminUpdate(t *testing.T) {
 			if tt.crossfit {
 				repo.challenge = finishedCrossFit(t)
 			}
-			svc := NewService(repo, fakeProfiles{}, fakeCatalogue{factors: suggested()}, fakeStandings{}, clock.NewFake(now)).WithWODs(fakeWODs{})
+			svc := NewService(repo, fakeProfiles{}, fakeCatalogue{}, fakeStandings{}, clock.NewFake(now)).WithWODs(fakeWODs{})
 			change, err := svc.AdminUpdate(t.Context(), adminActor(), "c1", tt.changes)
 			if err != nil {
 				t.Fatal(err)
@@ -304,19 +280,18 @@ func TestServiceAdminUpdate(t *testing.T) {
 	}
 }
 
-// TestServiceAdminUpdateAddsFactors: a challenge without a category that
-// uses factors gets, with the cumulative distance, the suggested ones, as
-// at creation.
-func TestServiceAdminUpdateAddsFactors(t *testing.T) {
+// TestServiceAdminUpdateAddsTheDistance: the cumulative distance added to a
+// challenge freezes no distance factor, as at creation.
+func TestServiceAdminUpdateAddsTheDistance(t *testing.T) {
 	c := finished(t)
 	c.Categories = c.Categories[:1]
 	repo := &fakeRepository{challenge: c}
-	svc := NewService(repo, fakeProfiles{}, fakeCatalogue{factors: suggested()}, fakeStandings{}, clock.NewFake(now))
+	svc := NewService(repo, fakeProfiles{}, fakeCatalogue{}, fakeStandings{}, clock.NewFake(now))
 	if _, err := svc.AdminUpdate(t.Context(), adminActor(), "c1", SettingsChanges{Categories: &CategoryChoice{Distance: true}}); err != nil {
 		t.Fatal(err)
 	}
-	if got := repo.settings.Categories[1].Params.Factors; !reflect.DeepEqual(got, suggested()) {
-		t.Fatalf("factors %v, want the suggested ones %v", got, suggested())
+	if got := repo.settings.Categories[1]; got.Type != CategoryCumulativeDistance || !reflect.DeepEqual(got.Params, Params{}) {
+		t.Fatalf("category %+v, want the cumulative distance without params", got)
 	}
 }
 
@@ -355,6 +330,23 @@ func TestServiceAdminUpdateRefusals(t *testing.T) {
 			wantCode: apperr.CodeValidationFailed, wantStatus: http.StatusBadRequest, wantFields: "categories.cumulative_distance,categories.elimination",
 		},
 		{
+			name: "run to strength with the cumulative elevation", actor: adminActor(),
+			changes:  SettingsChanges{ReferenceSport: text("strength"), Categories: &CategoryChoice{Elevation: true}},
+			wantCode: apperr.CodeValidationFailed, wantStatus: http.StatusBadRequest, wantFields: "categories.cumulative_elevation",
+		},
+		{
+			name: "run to strength with a points criterion by distance", actor: adminActor(),
+			changes: SettingsChanges{ReferenceSport: text("strength"), Categories: &CategoryChoice{
+				Points: &PointsDraft{Criteria: []string{"session_count", "longest_distance"}, Podium: 5},
+			}},
+			wantCode: apperr.CodeValidationFailed, wantStatus: http.StatusBadRequest, wantFields: "categories.points.criteria",
+		},
+		{
+			name: "unknown reference sport", actor: adminActor(),
+			changes:  SettingsChanges{ReferenceSport: text("quidditch")},
+			wantCode: apperr.CodeValidationFailed, wantStatus: http.StatusBadRequest, wantFields: "reference_sport",
+		},
+		{
 			// No elimination without a distance (README §2.1, SC-API-246).
 			name: "run to yoga with an elimination", actor: adminActor(),
 			changes: SettingsChanges{ReferenceSport: text("yoga"), Categories: &CategoryChoice{
@@ -370,15 +362,10 @@ func TestServiceAdminUpdateRefusals(t *testing.T) {
 		{name: "crossfit with an elevation gain", actor: adminActor(), crossfit: true, changes: SettingsChanges{Categories: &CategoryChoice{Elevation: true}}, wantCode: apperr.CodeValidationFailed, wantStatus: http.StatusBadRequest, wantFields: "categories"},
 		{name: "crossfit with points", actor: adminActor(), crossfit: true, changes: SettingsChanges{Categories: &CategoryChoice{Points: &PointsDraft{Criteria: []string{scoring.CriterionSessionCount}, Podium: 5}}}, wantCode: apperr.CodeValidationFailed, wantStatus: http.StatusBadRequest, wantFields: "categories"},
 		{name: "crossfit sport, categories and time zone together", actor: adminActor(), crossfit: true, changes: SettingsChanges{ReferenceSport: text("run"), Categories: &CategoryChoice{Distance: true}, Timezone: text("Europe/Paris")}, wantCode: apperr.CodeValidationFailed, wantStatus: http.StatusBadRequest, wantFields: "categories,reference_sport,timezone"},
-		{name: "crossfit with factors", actor: adminActor(), crossfit: true, changes: SettingsChanges{DistanceFactors: map[string]float64{"ride": 0.25}}, wantCode: apperr.CodeValidationFailed, wantStatus: http.StatusBadRequest, wantFields: "distance_factors"},
-		{name: "crossfit to another time zone", actor: adminActor(), crossfit: true, changes: SettingsChanges{Timezone: text("Europe/Paris")}, wantCode: apperr.CodeValidationFailed, wantStatus: http.StatusBadRequest, wantFields: "timezone"},
-		{name: "factor of the reference", actor: adminActor(), changes: SettingsChanges{DistanceFactors: map[string]float64{"run": 1}}, wantCode: apperr.CodeValidationFailed, wantStatus: http.StatusBadRequest, wantFields: "distance_factors.run"},
-		{name: "factor of the new reference", actor: adminActor(), changes: SettingsChanges{ReferenceSport: text("ride"), DistanceFactors: map[string]float64{"ride": 0.5}}, wantCode: apperr.CodeValidationFailed, wantStatus: http.StatusBadRequest, wantFields: "distance_factors.ride"},
-		{name: "factor over 2", actor: adminActor(), changes: SettingsChanges{DistanceFactors: map[string]float64{"ride": 2.5}}, wantCode: apperr.CodeValidationFailed, wantStatus: http.StatusBadRequest, wantFields: "distance_factors.ride"},
 		{
-			name: "factors without a category that uses them", actor: adminActor(),
-			changes:  SettingsChanges{Categories: &CategoryChoice{Elevation: true}, DistanceFactors: map[string]float64{"ride": 0.5}},
-			wantCode: apperr.CodeValidationFailed, wantStatus: http.StatusBadRequest, wantFields: "distance_factors",
+			name: "crossfit to another time zone", actor: adminActor(), crossfit: true,
+			changes:  SettingsChanges{Timezone: text("Europe/Paris")},
+			wantCode: apperr.CodeValidationFailed, wantStatus: http.StatusBadRequest, wantFields: "timezone",
 		},
 		{
 			name: "one week with an elimination added in the same change", actor: adminActor(),
@@ -407,7 +394,7 @@ func TestServiceAdminUpdateRefusals(t *testing.T) {
 			if tt.crossfit {
 				repo.challenge = finishedCrossFit(t)
 			}
-			svc := NewService(repo, fakeProfiles{}, fakeCatalogue{factors: suggested()}, fakeStandings{}, clock.NewFake(now))
+			svc := NewService(repo, fakeProfiles{}, fakeCatalogue{}, fakeStandings{}, clock.NewFake(now))
 			_, err := svc.AdminUpdate(t.Context(), tt.actor, "c1", tt.changes)
 			var appErr *apperr.Error
 			if !errors.As(err, &appErr) || appErr.Code != tt.wantCode || appErr.Status != tt.wantStatus {
@@ -446,7 +433,7 @@ func TestServiceAdminUpdateWithoutCreator(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			repo := &fakeRepository{challenge: finished(t), creatorless: tt.creatorless}
-			svc := NewService(repo, fakeProfiles{}, fakeCatalogue{factors: suggested()}, fakeStandings{}, clock.NewFake(now))
+			svc := NewService(repo, fakeProfiles{}, fakeCatalogue{}, fakeStandings{}, clock.NewFake(now))
 			_, err := svc.AdminUpdate(t.Context(), adminActor(), "c1", tt.changes)
 			if tt.want != "" {
 				var appErr *apperr.Error
@@ -500,7 +487,7 @@ func TestServiceAdminUpdateKeepsWODs(t *testing.T) {
 			if tt.run {
 				repo.challenge = finished(t)
 			}
-			svc := NewService(repo, fakeProfiles{}, fakeCatalogue{factors: suggested()}, fakeStandings{}, clock.NewFake(now)).WithWODs(tt.days)
+			svc := NewService(repo, fakeProfiles{}, fakeCatalogue{}, fakeStandings{}, clock.NewFake(now)).WithWODs(tt.days)
 			_, err := svc.AdminUpdate(t.Context(), adminActor(), "c1", tt.changes)
 			appErr, _ := errors.AsType[*apperr.Error](err)
 			if refused := appErr != nil && appErr.Code == apperr.CodeWODOutsideChallenge; refused != tt.refused || (repo.settings == nil) != tt.refused {
@@ -556,7 +543,7 @@ func TestServiceAdminUpdateKeepsSessions(t *testing.T) {
 				sessions: []WODSession{{Day: "2026-02-10", StartedAt: time.Date(2026, 2, 13, 17, 0, 0, 0, time.UTC), Active: true}},
 				err:      tt.readErr,
 			}
-			svc := NewService(repo, fakeProfiles{}, fakeCatalogue{factors: suggested()}, fakeStandings{}, clock.NewFake(now)).WithWODs(wods)
+			svc := NewService(repo, fakeProfiles{}, fakeCatalogue{}, fakeStandings{}, clock.NewFake(now)).WithWODs(wods)
 			_, err := svc.AdminUpdate(t.Context(), adminActor(), "c1", SettingsChanges{StartDate: &tt.startDate})
 			if !errors.Is(err, tt.want) || (repo.settings == nil) != (tt.want != nil) {
 				t.Errorf("AdminUpdate() = %v, written %v, want %v", err, repo.settings != nil, tt.want)
@@ -570,7 +557,8 @@ func TestServiceAdminUpdateKeepsSessions(t *testing.T) {
 
 // TestServiceAdminUpdateWithoutEffect: the categories as the database gives
 // them (decoded from JSON), the points among them, show no false change
-// when nothing changes: the journal values stay empty.
+// when nothing changes: the journal values stay empty. The factors frozen
+// before SC-API-529 are ignored, and gone from the categories written again.
 func TestServiceAdminUpdateWithoutEffect(t *testing.T) {
 	c := finished(t)
 	for i, raw := range []string{
@@ -596,7 +584,7 @@ func TestServiceAdminUpdateWithoutEffect(t *testing.T) {
 		Category{ID: "k4", Type: CategoryPoints, Position: positionPoints, Params: points},
 		Category{ID: "k5", Type: CategoryElevation, Position: positionElevation, Params: elevation})
 	repo := &fakeRepository{challenge: c}
-	svc := NewService(repo, fakeProfiles{}, fakeCatalogue{factors: suggested()}, fakeStandings{}, clock.NewFake(now))
+	svc := NewService(repo, fakeProfiles{}, fakeCatalogue{}, fakeStandings{}, clock.NewFake(now))
 	four := 4
 	change, err := svc.AdminUpdate(t.Context(), adminActor(), "c1", SettingsChanges{Weeks: &four})
 	if err != nil {
@@ -604,5 +592,14 @@ func TestServiceAdminUpdateWithoutEffect(t *testing.T) {
 	}
 	if len(change.Old) != 0 || len(change.New) != 0 {
 		t.Fatalf("change %v -> %v, want none", change.Old, change.New)
+	}
+	for _, cat := range repo.settings.Categories {
+		stored, err := cat.Params.Value()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(stored.(string), "factors") {
+			t.Fatalf("%s params written %s, want no factors", cat.Type, stored)
+		}
 	}
 }

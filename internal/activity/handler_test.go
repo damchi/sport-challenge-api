@@ -130,7 +130,7 @@ func TestCreateActivityRecords(t *testing.T) {
 	if body["source"] != "manual" || body["pace_seconds_per_km"] != 300.0 || body["speed_mps"] != 5000.0/1500 || body["sport_label"] != nil {
 		t.Fatalf("body %v, want a manual activity with its computed speed", body)
 	}
-	// 5 km of run, factor 1 in c1, and its 1500 s.
+	// 5 km of run, its real distance in c1, and its 1500 s.
 	want := map[string]any{"challenge_id": c1.ChallengeID, "challenge_title": "Spring run", "distance_meters": 5000.0, "duration_seconds": 1500.0}
 	if cs, _ := body["contributions"].([]any); len(cs) != 1 || !reflect.DeepEqual(cs[0], want) {
 		t.Fatalf("contributions %v, want [%v]", body["contributions"], want)
@@ -441,7 +441,7 @@ func TestCreateActivityWithoutDistanceOrChallenge(t *testing.T) {
 	}
 }
 
-// A sport without a factor in the challenge brings its duration only: the
+// An activity without distance brings its duration only: the
 // distance of the contribution is null, never left out.
 func TestCreateActivityContributionWithoutDistance(t *testing.T) {
 	c1 := challengeOf(t, "8a0c2f4e-1b3d-4e5f-9a7b-6c8d0e2f4a6b")

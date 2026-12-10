@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -155,15 +156,11 @@ func TestConstraints(t *testing.T) {
 		{name: "participation divisions", sql: `INSERT INTO participants VALUES ('` + challengeID + `', '` + userID + `', 'active', '2026-12-02Z', NULL, 'men'); UPDATE participants SET division = 'women'; UPDATE participants SET division = NULL`},
 		{name: "other participation division", sql: `INSERT INTO participants VALUES ('` + challengeID + `', '` + userID + `', 'active', '2026-12-02Z', NULL, 'mixed')`, constraint: "participants_division_check"},
 
-		// sports (000003)
-		{name: "factor for a sport without distance", sql: `INSERT INTO sports VALUES ('dance', 'none', 1)`, constraint: "sports_suggested_factor_by_mode"},
-		{name: "no factor for a sport with distance", sql: `INSERT INTO sports VALUES ('canoe', 'required', NULL)`, constraint: "sports_suggested_factor_by_mode"},
-		{name: "factor under 0.1", sql: `INSERT INTO sports VALUES ('canoe', 'required', 0.05)`, constraint: "sports_suggested_factor_check"},
-		{name: "factor over 2", sql: `INSERT INTO sports VALUES ('canoe', 'required', 2.5)`, constraint: "sports_suggested_factor_check"},
-		{name: "unknown distance mode", sql: `INSERT INTO sports VALUES ('canoe', 'sometimes', 1)`, constraint: "sports_distance_mode_check"},
-		{name: "uppercase code", sql: `INSERT INTO sports VALUES ('Canoe', 'required', 1)`, constraint: "sports_code_check"},
-		{name: "elevation gain for a sport without distance", sql: `INSERT INTO sports (code, distance_mode, suggested_factor, elevation_allowed) VALUES ('dance', 'none', NULL, true)`, constraint: "sports_elevation_allowed_by_mode"},
-		{name: "factor bounds included", sql: `INSERT INTO sports VALUES ('canoe', 'required', 0.1), ('kayak', 'optional', 2)`},
+		// sports (000003, without the suggested factor since 000034)
+		{name: "unknown distance mode", sql: `INSERT INTO sports (code, distance_mode) VALUES ('canoe', 'sometimes')`, constraint: "sports_distance_mode_check"},
+		{name: "uppercase code", sql: `INSERT INTO sports (code, distance_mode) VALUES ('Canoe', 'required')`, constraint: "sports_code_check"},
+		{name: "elevation gain for a sport without distance", sql: `INSERT INTO sports (code, distance_mode, elevation_allowed) VALUES ('dance', 'none', true)`, constraint: "sports_elevation_allowed_by_mode"},
+		{name: "every distance mode", sql: `INSERT INTO sports (code, distance_mode) VALUES ('canoe', 'required'), ('kayak', 'optional'), ('dance', 'none')`},
 
 		// challenges (000004)
 		{name: "valid challenge", sql: `INSERT INTO challenges (title, visibility, timezone, starts_at, ends_at, created_by) VALUES ('T', 'private', 'UTC', '2026-12-01Z', '2026-12-15Z', '` + userID + `')`},
@@ -202,7 +199,7 @@ func TestConstraints(t *testing.T) {
 		{name: "wods the same day in two challenges", sql: otherChallengeFixture + wod + wodRow("DEFAULT", otherChallengeID, "2026-12-01", "NULL", "'Again'", userID)},
 		{name: "empty wod title", sql: wodRow("DEFAULT", challengeID, "2026-12-01", "''", "'For time'", userID), constraint: "wods_title_check"},
 		{name: "wod title of 81 characters", sql: wodRow("DEFAULT", challengeID, "2026-12-01", "repeat('a', 81)", "'For time'", userID), constraint: "wods_title_check"},
-		{name: "wod without description (000039)", sql: wodRow("DEFAULT", challengeID, "2026-12-01", "NULL", "NULL", userID)},
+		{name: "wod without description (000040)", sql: wodRow("DEFAULT", challengeID, "2026-12-01", "NULL", "NULL", userID)},
 		{name: "empty wod description", sql: wodRow("DEFAULT", challengeID, "2026-12-01", "NULL", "''", userID), constraint: "wods_description_check"},
 		{name: "wod description of 2001 characters", sql: wodRow("DEFAULT", challengeID, "2026-12-01", "NULL", "repeat('a', 2001)", userID), constraint: "wods_description_check"},
 		{name: "wod of an unknown challenge", sql: wodRow("DEFAULT", deadID, "2026-12-01", "NULL", "'For time'", userID), constraint: "wods_challenge_id_fkey"},
@@ -222,12 +219,12 @@ func TestConstraints(t *testing.T) {
 		{name: "part of an unknown wod", sql: partRow("1", "'Max'", "'reps'", "NULL", "NULL"), constraint: "wod_parts_wod_id_fkey"},
 		{name: "deleting a wod with its parts", sql: wod + partRow("1", "'Max'", "'reps'", "NULL", "NULL") + `DELETE FROM wods WHERE id = '` + wodID + `'`},
 
-		// time caps, parts for time and of a fixed duration (000036)
+		// time caps, parts for time and of a fixed duration (000037)
 		{name: "wod time caps of 1 s and 4 h", sql: wod + wodRow("DEFAULT", challengeID, "2026-12-02", "NULL", "'AMRAP'", userID) + `UPDATE wods SET format = 'for_time', time_cap_seconds = 1 WHERE id = '` + wodID + `'; UPDATE wods SET format = 'for_time', time_cap_seconds = 14400 WHERE id <> '` + wodID + `';`},
 		{name: "wod time cap of 0", sql: wod + `UPDATE wods SET format = 'for_time', time_cap_seconds = 0;`, constraint: "wods_time_cap_seconds_check"},
 		{name: "wod time cap over 4 h", sql: wod + `UPDATE wods SET format = 'for_time', time_cap_seconds = 14401;`, constraint: "wods_time_cap_seconds_check"},
 
-		// typed WODs, parts that only describe them (000038)
+		// typed WODs, parts that only describe them (000039)
 		{name: "part without a score type", sql: wod + partRow("1", "'Squats'", "NULL", "NULL", "NULL")},
 		{name: "cap on a part without a score type", sql: wod + partRow("1", "'Squats'", "NULL", "480", "NULL"), constraint: "wod_parts_time_cap_by_score_type"},
 		{name: "amraps of 1 min and 4 h", sql: wod + typed("'amrap'", "NULL", "60", "NULL") + wodRow("DEFAULT", challengeID, "2026-12-02", "NULL", "'AMRAP'", userID) + `UPDATE wods SET format = 'amrap', duration_seconds = 14400 WHERE id <> '` + wodID + `';`},
@@ -291,7 +288,7 @@ func TestConstraints(t *testing.T) {
 		{name: "deleting a wod with its scores", sql: scoreFixture + scoreRow(activityID, userID, repsPartID, "reps", "reps", "10") + `DELETE FROM wods WHERE id = '` + wodID + `'`},
 		{name: "changing the score type of a scored part", sql: scoreFixture + scoreRow(activityID, userID, repsPartID, "reps", "reps", "10") + `UPDATE wod_parts SET score_type = 'calories' WHERE id = '` + repsPartID + `'`, constraint: "wod_scores_wod_part_fkey"},
 
-		// wod_results (000037), rounds and reps (000038)
+		// wod_results (000038), rounds and reps (000039)
 		{name: "result of 4 h", sql: scoreFixture + resultRow(activityID, userID, wodID, "14400")},
 		{name: "0 rounds and 10000 reps", sql: scoreFixture + resultRow(activityID, userID, wodID, "NULL") + `UPDATE wod_results SET rounds = 0, reps = 10000;`},
 		{name: "10000 rounds and 0 reps", sql: scoreFixture + resultRow(activityID, userID, wodID, "NULL") + `UPDATE wod_results SET rounds = 10000, reps = 0;`},
@@ -404,7 +401,7 @@ func TestConstraints(t *testing.T) {
 		{name: "admin action by an unknown admin", sql: `INSERT INTO admin_actions (admin_id, created_at, action, target_type, target_id, reason) VALUES ('` + deadID + `', '2026-12-02Z', 'user.block', 'user', '` + userID + `', 'abc')`, constraint: "admin_actions_admin_id_fkey"},
 		{name: "admin action of free text", sql: adminActionRow("'Changed the weeks'", "'challenge'", "'{}'", "NULL", "'abc'"), constraint: "admin_actions_action_check"},
 		{name: "admin action of 65 characters", sql: adminActionRow("repeat('a', 65)", "'challenge'", "'{}'", "NULL", "'abc'"), constraint: "admin_actions_action_check"},
-		{name: "admin action on a wod (000034)", sql: adminActionRow("'wod.delete'", "'wod'", "ARRAY['"+challengeID+"']::uuid[]", "NULL", "'abc'")},
+		{name: "admin action on a wod (000035)", sql: adminActionRow("'wod.delete'", "'wod'", "ARRAY['"+challengeID+"']::uuid[]", "NULL", "'abc'")},
 		{name: "admin action on an unknown target type", sql: adminActionRow("'team.update'", "'team'", "'{}'", "NULL", "'abc'"), constraint: "admin_actions_target_type_check"},
 		{name: "admin action touching a null challenge", sql: adminActionRow("'challenge.update'", "'challenge'", "ARRAY[NULL]::uuid[]", "NULL", "'abc'"), constraint: "admin_actions_challenge_ids_check"},
 		{name: "admin action new value not an object", sql: adminActionRow("'challenge.update'", "'challenge'", "'{}'", "'[2]'", "'abc'"), constraint: "admin_actions_new_value_check"},
@@ -661,7 +658,7 @@ func TestDownThenUp(t *testing.T) {
 	}
 }
 
-// TestAddWODTimeCapsDownKeepsData rolls 000036 back, on the schema of 000037,
+// TestAddWODTimeCapsDownKeepsData rolls 000037 back, on the schema of 000038,
 // with a WOD time cap or a part without a score type: refused, the data and
 // the columns kept.
 func TestAddWODTimeCapsDownKeepsData(t *testing.T) {
@@ -679,15 +676,15 @@ func TestAddWODTimeCapsDownKeepsData(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			pool, _ := testdb.NewEmpty(t)
 			ups := migrationFiles(t, "up")
-			index := slices.Index(ups, "000038_add_wod_formats.up.sql")
+			index := slices.Index(ups, "000039_add_wod_formats.up.sql")
 			if index < 0 {
-				t.Fatal("no 000038 up migration")
+				t.Fatal("no 000039 up migration")
 			}
 			run(t, pool, ups[:index], false)
 			if _, err := pool.Exec(t.Context(), fixture+tt.data); err != nil {
 				t.Fatal(err)
 			}
-			sql, err := os.ReadFile("000036_add_wod_time_caps.down.sql")
+			sql, err := os.ReadFile("000037_add_wod_time_caps.down.sql")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -707,7 +704,7 @@ func TestAddWODTimeCapsDownKeepsData(t *testing.T) {
 	}
 }
 
-// TestAddWODFormatsDownKeepsData rolls 000038 back with a typed WOD or a
+// TestAddWODFormatsDownKeepsData rolls 000039 back with a typed WOD or a
 // result with rounds or reps: refused, the data and the columns kept.
 func TestAddWODFormatsDownKeepsData(t *testing.T) {
 	tests := []struct {
@@ -725,7 +722,7 @@ func TestAddWODFormatsDownKeepsData(t *testing.T) {
 			if _, err := pool.Exec(t.Context(), fixture+tt.data); err != nil {
 				t.Fatal(err)
 			}
-			sql, err := os.ReadFile("000038_add_wod_formats.down.sql")
+			sql, err := os.ReadFile("000039_add_wod_formats.down.sql")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -744,14 +741,14 @@ func TestAddWODFormatsDownKeepsData(t *testing.T) {
 	}
 }
 
-// TestWODDescriptionOptionalDown rolls 000039 back once a WOD has no
+// TestWODDescriptionOptionalDown rolls 000040 back once a WOD has no
 // description: refused, the WOD kept without one.
 func TestWODDescriptionOptionalDown(t *testing.T) {
 	pool := testdb.New(t)
 	if _, err := pool.Exec(t.Context(), fixture+wodRow("DEFAULT", challengeID, "2026-12-01", "NULL", "NULL", userID)); err != nil {
 		t.Fatal(err)
 	}
-	sql, err := os.ReadFile("000039_make_wod_description_optional.down.sql")
+	sql, err := os.ReadFile("000040_make_wod_description_optional.down.sql")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -808,6 +805,9 @@ func run(t *testing.T, pool *pgxpool.Pool, files []string, reverse bool) {
 // up seeds them again.
 func TestAddSportsDownKeepsTheSportsInUse(t *testing.T) {
 	pool := testdb.New(t) // every up applied
+	// 000020 runs on the catalogue it was written for: with its suggested
+	// factors, which 000034 dropped.
+	run(t, pool, []string{"000034_drop_distance_factors.down.sql"}, false)
 	if _, err := pool.Exec(t.Context(), fixture+otherChallengeFixture+`
 		UPDATE challenges SET reference_sport = 'paragliding' WHERE id = '`+otherChallengeID+`';
 		INSERT INTO categories (id, challenge_id, type, position, params) VALUES ('`+categoryID+`', '`+challengeID+`', 'cumulative_distance', 2, '{"factors": {"run": 1, "hyrox": 1}}');
@@ -973,5 +973,71 @@ func TestEliminationFirstWeekMinimum(t *testing.T) {
 	}
 	if _, err := pool.Exec(t.Context(), `UPDATE challenges SET elimination_first_week_min_meters = -1`); err == nil || !strings.Contains(err.Error(), "challenges_elimination_first_week_min_meters_check") {
 		t.Fatalf("negative minimum: error = %v, want the check constraint", err)
+	}
+}
+
+// TestDropDistanceFactors rolls 000034 back and applies it again: the down
+// gives every sport its suggested factor of the catalogue back (1 for a sport
+// added since, with a distance; none without) and its constraints; the up
+// drops the factors frozen in the categories, their other settings kept, and
+// the column.
+func TestDropDistanceFactors(t *testing.T) {
+	const (
+		up   = "000034_drop_distance_factors.up.sql"
+		down = "000034_drop_distance_factors.down.sql"
+	)
+	pool := testdb.New(t) // every up applied
+	if _, err := pool.Exec(t.Context(), `INSERT INTO sports (code, distance_mode) VALUES ('canoe', 'required'), ('dance', 'none')`); err != nil {
+		t.Fatal(err)
+	}
+	column := func(query string) []string {
+		t.Helper()
+		rows, err := pool.Query(t.Context(), query)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+
+	run(t, pool, []string{down}, false)
+	want := []string{
+		"canoe 1.00", "climbing -", "crossfit -", "dance -", "hike 1.00", "hyrox 1.00", "other 1.00", "paragliding 0.30",
+		"ride 0.30", "roller 0.50", "rowing 0.50", "run 1.00", "strength -", "swim 1.00", "walk 1.00", "xc_ski 0.50", "yoga -",
+	}
+	if got := column(`SELECT code || ' ' || coalesce(suggested_factor::text, '-') FROM sports ORDER BY code`); !slices.Equal(got, want) {
+		t.Fatalf("suggested factors after down = %v, want %v", got, want)
+	}
+	for statement, constraint := range map[string]string{
+		`INSERT INTO sports (code, distance_mode, suggested_factor) VALUES ('kayak', 'none', 1)`:     "sports_suggested_factor_by_mode",
+		`INSERT INTO sports (code, distance_mode, suggested_factor) VALUES ('kayak', 'required', 3)`: "sports_suggested_factor_check",
+	} {
+		var pgErr *pgconn.PgError
+		if err := inRolledBackTx(t, pool, statement); !errors.As(err, &pgErr) || pgErr.ConstraintName != constraint {
+			t.Fatalf("%s: error = %v, want constraint %s", statement, err, constraint)
+		}
+	}
+
+	if _, err := pool.Exec(t.Context(), fixture+`
+		INSERT INTO categories (challenge_id, type, position, params) VALUES
+		('`+challengeID+`', 'cumulative_distance', 2, '{"factors": {"run": 1, "ride": 0.3}}'),
+		('`+challengeID+`', 'points', 3, '{"criteria": ["longest_distance"], "podium": 5, "factors": {"run": 1}}'),
+		('`+challengeID+`', 'elimination', 4, '{"step_meters": 2000}')`); err != nil {
+		t.Fatal(err)
+	}
+	run(t, pool, []string{up}, false)
+	want = []string{
+		`cumulative_distance {}`,
+		`points {"podium": 5, "criteria": ["longest_distance"]}`,
+		`elimination {"step_meters": 2000}`,
+	}
+	if got := column(`SELECT type || ' ' || params::text FROM categories ORDER BY position`); !slices.Equal(got, want) {
+		t.Fatalf("categories after up = %v, want %v", got, want)
+	}
+	if got := column(`SELECT column_name::text FROM information_schema.columns WHERE table_name = 'sports' AND column_name = 'suggested_factor'`); len(got) != 0 {
+		t.Fatalf("columns %v after up, want suggested_factor dropped", got)
 	}
 }

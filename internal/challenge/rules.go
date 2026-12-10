@@ -3,7 +3,6 @@ package challenge
 
 import (
 	"errors"
-	"math"
 	"slices"
 	"strings"
 	"time"
@@ -18,16 +17,13 @@ var errInvalidTimezone = errors.New("invalid time zone")
 
 // Limits of README §2.1 and of decisions D2 and D3.
 const (
-	minTitle            = 3
-	maxTitle            = 80
-	maxDescription      = 2000
-	minWeeks            = 1
-	maxWeeks            = 52
-	maxEliminationStep  = 100_000 // meters
-	minDistanceFactor   = 0.1
-	maxDistanceFactor   = 2
-	distanceFactorScale = 100 // two decimals at most, like numeric(4,2)
-	startDateLayout     = time.DateOnly
+	minTitle           = 3
+	maxTitle           = 80
+	maxDescription     = 2000
+	minWeeks           = 1
+	maxWeeks           = 52
+	maxEliminationStep = 100_000 // meters
+	startDateLayout    = time.DateOnly
 	// defaultReferenceSport is the reference sport of a challenge whose
 	// creator chose none.
 	defaultReferenceSport = "run"
@@ -36,10 +32,8 @@ const (
 	crossFitSport = scoring.CrossFitSport
 	// distanceRequired and distanceNone are the distance modes a reference
 	// sport may have (README §2.1).
-	distanceRequired     = "required"
-	distanceNone         = "none"
-	factorFieldPrefix    = "distance_factors."
-	distanceFactorsField = "distance_factors"
+	distanceRequired = "required"
+	distanceNone     = "none"
 	// defaultMinSessionMinutes is the minimum session of the points
 	// category when the creator gives none.
 	defaultMinSessionMinutes = 20
@@ -92,14 +86,9 @@ type Draft struct {
 	// Elevation is whether the challenge has the cumulative elevation gain
 	// category; it has no settings.
 	Elevation bool
-	// ReferenceSport is the sport the distances are brought back to and the
-	// elimination is run in; nil for run (an empty code is refused).
+	// ReferenceSport is the sport the elimination is run in; nil for run
+	// (an empty code is refused).
 	ReferenceSport *string
-	// DistanceFactors are the factors the creator chose, by sport code; the
-	// other distance sports keep their suggested factor, brought back to the
-	// reference (referenceFactors). The reference is ×1 and cannot be
-	// changed.
-	DistanceFactors map[string]float64
 }
 
 // eliminationFirstWeekMinMeters is the minimum of week 1 of the elimination
@@ -131,18 +120,6 @@ func (p PointsDraft) minSessionMinutes() int {
 	return *p.MinSessionMinutes
 }
 
-// longestDistance reports whether the points category ranks the longest
-// session by equivalent distance, which needs the distance factors.
-func (p *PointsDraft) longestDistance() bool {
-	return p != nil && slices.Contains(p.Criteria, scoring.CriterionLongestDistance)
-}
-
-// usesFactors reports whether a category of the draft uses the distance
-// factors: the cumulative distance, or the longest distance of the points.
-func (d Draft) usesFactors() bool {
-	return d.Distance || d.Points.longestDistance()
-}
-
 // reference is the reference sport of the draft, run when none is given.
 func (d Draft) reference() string {
 	if d.ReferenceSport == nil {
@@ -158,33 +135,31 @@ type Window struct {
 }
 
 // Validate checks draft against the challenge rules, at the instant now
-// (from platform/clock), with distanceSports the sports of the catalogue that
-// have a distance and referenceMode the distance mode of the reference sport
-// (empty when the catalogue has no such sport): required or none. Without
-// distance, the categories and criteria that need one are refused, and so
-// are the distance factors (README §2.1 and §2.4); with one, the factors are
-// refused without a category that uses them (usesFactors), and in CrossFit
-// every chosen category (crossFitChoices).
+// (from platform/clock), with referenceMode the distance mode of the
+// reference sport (empty when the catalogue has no such sport): required or
+// none. Without distance, the categories and criteria that need one are
+// refused (README §2.1); in CrossFit, every chosen category
+// (crossFitChoices).
 // It returns the window of the challenge: from the first instant of the
 // first local day (midnight, or the end of the skipped hour where a time
 // change skips midnight: scoring.StartOfDay), for a whole number of weeks
 // counted in local days (a week across a time change lasts 167 or 169
 // hours). A broken rule gives 400 validation_failed listing the fields,
 // sorted.
-func Validate(draft Draft, now time.Time, distanceSports map[string]bool, referenceMode string) (Window, error) {
-	return validate(draft, now, distanceSports, referenceMode, false)
+func Validate(draft Draft, now time.Time, referenceMode string) (Window, error) {
+	return validate(draft, now, referenceMode, false)
 }
 
 // ValidateSettings checks the settings an admin gives a challenge (README
 // §2.12) with the rules of the creation (Validate), but the first day, which
 // may be in the past: the admin moves a challenge in progress or finished.
 // It is still at most a year ahead.
-func ValidateSettings(draft Draft, now time.Time, distanceSports map[string]bool, referenceMode string) (Window, error) {
-	return validate(draft, now, distanceSports, referenceMode, true)
+func ValidateSettings(draft Draft, now time.Time, referenceMode string) (Window, error) {
+	return validate(draft, now, referenceMode, true)
 }
 
 // validate is Validate, the first day allowed in the past with pastAllowed.
-func validate(draft Draft, now time.Time, distanceSports map[string]bool, referenceMode string, pastAllowed bool) (Window, error) {
+func validate(draft Draft, now time.Time, referenceMode string, pastAllowed bool) (Window, error) {
 	var fields []string
 
 	if !validTitle(draft.Title) {
@@ -218,13 +193,6 @@ func validate(draft Draft, now time.Time, distanceSports map[string]bool, refere
 		// Week 1 is not judged and there is no week s+1 to compare week s
 		// with: no one could be eliminated.
 		fields = append(fields, "categories.elimination")
-	}
-	if (noDistance || !draft.usesFactors()) && draft.DistanceFactors != nil {
-		// No category uses them, or no distance at all: the field alone,
-		// its keys never echoed.
-		fields = append(fields, distanceFactorsField)
-	} else {
-		fields = append(fields, invalidFactors(draft.DistanceFactors, distanceSports, draft.reference())...)
 	}
 
 	loc, locErr := location(draft.Timezone)
@@ -398,58 +366,6 @@ func invalidPoints(p PointsDraft) []string {
 		fields = append(fields, "categories.points.min_session_minutes")
 	}
 	return fields
-}
-
-// invalidFactors returns the fields of factors that break the rules: a known
-// distance sport is named ("distance_factors.ride"), the reference among
-// them; a code outside the distance sports gives "distance_factors" only, so
-// a value the client chose is never sent back.
-func invalidFactors(factors map[string]float64, distanceSports map[string]bool, reference string) []string {
-	var fields []string
-	unknown := false
-	for code, factor := range factors {
-		if !distanceSports[code] {
-			unknown = true
-			continue
-		}
-		if code == reference {
-			fields = append(fields, factorFieldPrefix+code)
-			continue
-		}
-		// Written in the positive so that NaN, for which every comparison
-		// is false, is refused.
-		scaled := factor * distanceFactorScale
-		if !(factor >= minDistanceFactor && factor <= maxDistanceFactor) || math.Abs(scaled-math.Round(scaled)) > 1e-9 {
-			fields = append(fields, factorFieldPrefix+code)
-		}
-	}
-	if unknown {
-		fields = append(fields, distanceFactorsField)
-	}
-	return fields
-}
-
-// referenceFactors brings the suggested factors of the catalogue, made for
-// run, back to reference (README §2.4): min(1, f / f_reference), rounded to
-// two decimals (half up) and never under 0.1, the reference itself ×1. The
-// sports slower than the reference count 1 for 1. Computed in hundredths, as
-// the catalogue stores them, so the rounding is exact. A reference the
-// catalogue gives no factor counts as ×1.
-func referenceFactors(suggested map[string]float64, reference string) map[string]float64 {
-	ref := int64(math.Round(suggested[reference] * distanceFactorScale))
-	if ref <= 0 {
-		ref = distanceFactorScale
-	}
-	factors := make(map[string]float64, len(suggested))
-	for code, f := range suggested {
-		hundredths := int64(math.Round(f * distanceFactorScale))
-		// Half up: floor(100 f / ref + 1/2), in integers.
-		ratio := (2*distanceFactorScale*hundredths + ref) / (2 * ref)
-		ratio = min(max(ratio, minDistanceFactor*distanceFactorScale), distanceFactorScale)
-		factors[code] = float64(ratio) / distanceFactorScale
-	}
-	factors[reference] = 1
-	return factors
 }
 
 // BestResult is the best ranked line of rankings, in category order: the

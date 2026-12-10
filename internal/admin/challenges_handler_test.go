@@ -137,6 +137,7 @@ func TestGetAdminChallenge(t *testing.T) {
 		Categories: []CategoryRow{
 			{Type: "cumulative_time", Position: 1, Params: []byte(`{}`)},
 			{Type: "elimination", Position: 3, Params: []byte(`{"sport": "run", "step_meters": 1000}`)},
+			// Factors still stored are not sent back (README §2.4).
 			{Type: "points", Position: 4, Params: []byte(`{"criteria": ["longest_distance"], "podium": 5, "factors": {"run": 1, "ride": 0.3}}`)},
 		},
 		Creators:        []UserRef{ann},
@@ -164,7 +165,7 @@ func TestGetAdminChallenge(t *testing.T) {
 		"categories": []any{
 			map[string]any{"type": "cumulative_time", "position": 1, "params": map[string]any{}},
 			map[string]any{"type": "elimination", "position": 3, "params": map[string]any{"sport": "run", "step_meters": 1000}},
-			map[string]any{"type": "points", "position": 4, "params": map[string]any{"criteria": []any{"longest_distance"}, "factors": map[string]any{"ride": 0.3, "run": 1}, "podium": 5}},
+			map[string]any{"type": "points", "position": 4, "params": map[string]any{"criteria": []any{"longest_distance"}, "podium": 5}},
 		},
 		"created_at":  "2026-11-09T04:00:00Z",
 		"creators":    []any{annJSON},

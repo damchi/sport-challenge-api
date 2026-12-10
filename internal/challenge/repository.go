@@ -264,28 +264,27 @@ func (r *Repository) LastCreatorChallenges(ctx context.Context, userID string, n
 
 // Memberships returns the challenges, not deleted, finished ones included,
 // that userID joined, whatever the status of the participation, with their
-// membership and their distance factors, by start then id. It reads in the
-// transaction of ctx, if any (recording an activity). A challenge without a
-// cumulative distance category still appears, with no factors (outer join):
-// the week lock must see every challenge joined.
+// membership and whether they have the cumulative distance category, by
+// start then id. It reads in the transaction of ctx, if any (recording an
+// activity). Every challenge joined appears, the week lock must see them
+// all.
 func (r *Repository) Memberships(ctx context.Context, userID string) ([]UserChallenge, error) {
 	var rows []struct {
-		ID             string
-		Title          string
-		Timezone       string
-		ReferenceSport string
-		StartsAt       time.Time
-		EndsAt         time.Time
-		Creator        bool
-		Participant    string
-		AbandonedAt    *time.Time
-		DistanceParams Params
+		ID                 string
+		Title              string
+		Timezone           string
+		ReferenceSport     string
+		StartsAt           time.Time
+		EndsAt             time.Time
+		Creator            bool
+		Participant        string
+		AbandonedAt        *time.Time
+		CumulativeDistance bool
 	}
 	err := db.Conn(ctx, r.db).Raw(`SELECT c.id, c.title, c.timezone, c.reference_sport, c.starts_at, c.ends_at, p.status AS participant, p.abandoned_at,
 		EXISTS (SELECT 1 FROM challenge_creators WHERE challenge_id = c.id AND user_id = p.user_id) AS creator,
-		COALESCE(cat.params, '{}') AS distance_params
+		EXISTS (SELECT 1 FROM categories WHERE challenge_id = c.id AND type = ?) AS cumulative_distance
 		FROM participants p JOIN challenges c ON c.id = p.challenge_id
-		LEFT JOIN categories cat ON cat.challenge_id = c.id AND cat.type = ?
 		WHERE p.user_id = ? AND c.deleted_at IS NULL
 		ORDER BY c.starts_at, c.id`, CategoryCumulativeDistance, userID).Scan(&rows).Error
 	if err != nil {
@@ -294,14 +293,14 @@ func (r *Repository) Memberships(ctx context.Context, userID string) ([]UserChal
 	out := make([]UserChallenge, 0, len(rows))
 	for _, row := range rows {
 		out = append(out, UserChallenge{
-			ID:             row.ID,
-			Title:          row.Title,
-			Timezone:       row.Timezone,
-			ReferenceSport: row.ReferenceSport,
-			StartsAt:       row.StartsAt,
-			EndsAt:         row.EndsAt,
-			Factors:        row.DistanceParams.Factors,
-			Membership:     Membership{Creator: row.Creator, Participant: ParticipantStatus(row.Participant), AbandonedAt: row.AbandonedAt},
+			ID:                 row.ID,
+			Title:              row.Title,
+			Timezone:           row.Timezone,
+			ReferenceSport:     row.ReferenceSport,
+			StartsAt:           row.StartsAt,
+			EndsAt:             row.EndsAt,
+			CumulativeDistance: row.CumulativeDistance,
+			Membership:         Membership{Creator: row.Creator, Participant: ParticipantStatus(row.Participant), AbandonedAt: row.AbandonedAt},
 		})
 	}
 	return out, nil

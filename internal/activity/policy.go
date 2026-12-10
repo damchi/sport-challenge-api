@@ -38,9 +38,9 @@ type Participation struct {
 	// ReferenceSport is the reference sport of the challenge: a CrossFit
 	// challenge counts CrossFit sessions only (README §2.3).
 	ReferenceSport string
-	// Factors are those of the cumulative distance category of the
-	// challenge, frozen at its creation.
-	Factors map[string]float64
+	// CumulativeDistance is true when the challenge has the cumulative
+	// distance category.
+	CumulativeDistance bool
 	// Active is true when the author is an active participant: read from the
 	// participation status, never the role (a creator who abandoned no
 	// longer competes).
@@ -53,8 +53,9 @@ type Participation struct {
 }
 
 // Contribution is what an activity brings to a challenge where it counts:
-// its duration to the cumulative time, and its distance weighted by the
-// factor of its sport to the cumulative distance, nil when it brings none.
+// its duration to the cumulative time, and its real distance to the
+// cumulative distance, whatever its sport (README §2.4), nil when it brings
+// none.
 type Contribution struct {
 	ChallengeID     string
 	ChallengeTitle  string
@@ -66,18 +67,21 @@ type Contribution struct {
 // challenges, where it counts (ADR 0001): finished ones included, whose
 // window holds its start and where the author is an active participant, a
 // CrossFit challenge only for a CrossFit session (sportCounts).
-// The weighted distance is the one of the ranking (scoring.Distance). Never
-// a reason to refuse an activity: it may count nowhere.
+// Never a reason to refuse an activity: it may count nowhere.
 func Contributions(a Activity, challenges []Participation) []Contribution {
 	var out []Contribution
 	for _, c := range challenges {
 		if !counts(c, a) {
 			continue
 		}
+		var distance *int
+		if c.CumulativeDistance {
+			distance = a.DistanceMeters
+		}
 		out = append(out, Contribution{
 			ChallengeID:     c.ChallengeID,
 			ChallengeTitle:  c.Title,
-			DistanceMeters:  scoring.Distance{Factors: c.Factors}.Weighted(a.SportCode, a.DistanceMeters),
+			DistanceMeters:  distance,
 			DurationSeconds: a.DurationSeconds,
 		})
 	}

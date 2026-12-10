@@ -201,8 +201,7 @@ func TestUpdateAdminChallenge(t *testing.T) {
 	})
 	h := NewHandler(NewService(&fakeRepo{}, nil, clock.NewFake(statsAt), buildinfo.Info{}), settings, nil, nil, nil, nil)
 	body := `{"reason": "Durée mal saisie", "dry_run": true, "weeks": 6, "start_date": "2026-01-26", "visibility": "public",
-		"categories": {"elimination": {"step_meters": 1500}, "points": {"criteria": ["session_count"], "podium": 10}},
-		"distance_factors": {"ride": 0.5}}`
+		"categories": {"elimination": {"step_meters": 1500}, "points": {"criteria": ["session_count"], "podium": 10}}}`
 	rec, got := serveWith(t, h, adminToken, http.MethodPatch, "/api/v1/admin/challenges/"+challengeID, body, io.Discard)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("got %d %v, want 200", rec.Code, got)
@@ -214,7 +213,6 @@ func TestUpdateAdminChallenge(t *testing.T) {
 			// The default of the contract, filled in as at creation.
 			Points: &challenge.PointsDraft{Criteria: []string{"session_count"}, Podium: 10, MinSessionMinutes: new(20)},
 		},
-		DistanceFactors: map[string]float64{"ride": 0.5},
 	}
 	if !reflect.DeepEqual(gotChanges, want) || gotReason != "Durée mal saisie" || !gotDryRun || gotID != challengeID {
 		t.Fatalf("asked %+v %q %v %s, want %+v", gotChanges, gotReason, gotDryRun, gotID, want)
@@ -252,6 +250,12 @@ func TestUpdateAdminChallenge(t *testing.T) {
 		rec, got := serveWith(t, h, adminToken, http.MethodPatch, "/api/v1/admin/challenges/"+challengeID, `{"reason": "Durée mal saisie"}`, io.Discard)
 		if e, _ := got["error"].(map[string]any); rec.Code != http.StatusServiceUnavailable || e["code"] != "busy" {
 			t.Fatalf("got %d %v, want 503 busy", rec.Code, got)
+		}
+	})
+	t.Run("distance factors are no longer in the contract", func(t *testing.T) {
+		rec, got := serveWith(t, h, adminToken, http.MethodPatch, "/api/v1/admin/challenges/"+challengeID, `{"reason": "Coefficient mal saisi", "distance_factors": {"ride": 0.5}}`, io.Discard)
+		if e, _ := got["error"].(map[string]any); rec.Code != http.StatusBadRequest || e["code"] != "validation_failed" || e["params"] != nil {
+			t.Fatalf("got %d %v, want 400 validation_failed without fields", rec.Code, got)
 		}
 	})
 	t.Run("null is refused by the contract", func(t *testing.T) {
