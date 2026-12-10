@@ -204,6 +204,75 @@ func TestAdminTypesAScoredWOD(t *testing.T) {
 	}
 }
 
+// TestAdminChangesACountedWOD: in a finished and frozen challenge, an admin
+// keeps valid the results that count, those of an author who left after the
+// lock of the week included (README §2.12): a change that breaks one, or
+// another type or variant, answers 422 wod_scored and writes nothing; one
+// that breaks only results that do not count deletes them, as a move to
+// another week does.
+func TestAdminChangesACountedWOD(t *testing.T) {
+	fixture := newRecording(t)
+	logger := slog.New(slog.NewJSONHandler(io.Discard, nil))
+	svc := wire(fixture.gdb, fixture.clock, logger, deletedAtAuth0{}, 24*time.Hour, buildinfo.Get())
+	parts := fixture.crossFit([3]int{2026, 6, 1}, 3, "active", "2026-06-02")
+	var id, wodID string
+	if err := fixture.pool.QueryRow(t.Context(), `SELECT w.challenge_id, w.id FROM wods w JOIN wod_parts p ON p.wod_id = w.id WHERE p.id = $1`, parts[0]).Scan(&id, &wodID); err != nil {
+		t.Fatal(err)
+	}
+	// The quitter left before the lock of week 1: their result does not count.
+	fixture.join(id, fixture.newUser("quitter"), string(challenge.ParticipantAbandoned))
+	if _, err := fixture.pool.Exec(t.Context(), `WITH c AS (INSERT INTO categories (challenge_id, type, position) VALUES ($1, 'attendance', 6), ($1, 'wod', 7)),
+		w AS (UPDATE wods SET time_cap_seconds = 600 WHERE challenge_id = $1),
+		q AS (UPDATE participants SET joined_at = '2026-06-01 12:00Z', abandoned_at = CASE status WHEN 'abandoned' THEN timestamptz '2026-06-03 12:00Z' END WHERE challenge_id = $1),
+		a AS (INSERT INTO activities (user_id, sport_code, started_at, duration_seconds)
+			SELECT user_id, 'crossfit', '2026-06-02 22:00Z', 3600 FROM participants WHERE challenge_id = $1 RETURNING id, user_id)
+		INSERT INTO wod_results (activity_id, user_id, wod_id, time_seconds, rx)
+		SELECT a.id, a.user_id, $2, CASE WHEN a.user_id = $3 THEN 300 ELSE 500 END, true FROM a`, id, wodID, fixture.user); err != nil {
+		t.Fatal(err)
+	}
+	fixture.clock.Set(toronto(t, 2026, 6, 23, 12))
+	if _, err := closure.NewService(closure.NewRepository(fixture.gdb), leaderboard.NewRepository(fixture.gdb), fixture.clock, logger).FinalizeChallenges(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	adminActor := auth.Actor{ID: fixture.newUser("admin"), Admin: true}
+	// In order: each case starts from what the one before left.
+	for _, tt := range []struct {
+		name, sql, day, format string
+		timeCap                int
+		dryRun                 bool
+		want                   apperr.Code
+		stored                 string // results, journal lines
+	}{
+		{"a time cap under a counted time", "SELECT 1", "2026-06-02", wod.FormatForTime, 299, false, apperr.CodeWODScored, "2 0"},
+		{"another type", "SELECT 1", "2026-06-02", wod.FormatAMRAP, 0, false, apperr.CodeWODScored, "2 0"},
+		{"a preview", "SELECT 1", "2026-06-02", wod.FormatForTime, 400, true, "", "2 0"},
+		{"a time cap under the time of the quitter only", "SELECT 1", "2026-06-02", wod.FormatForTime, 400, false, "", "1 1"},
+		{"its author left after the lock: still counted", "UPDATE participants SET status = 'abandoned', abandoned_at = '2026-06-10 12:00Z'", "2026-06-02", wod.FormatForTime, 299, false, apperr.CodeWODScored, "1 1"},
+		{"its author left before the lock: moved", "UPDATE participants SET abandoned_at = '2026-06-03 12:00Z'", "2026-06-09", wod.FormatForTime, 400, false, "", "0 2"},
+		{"no result: another type", "SELECT 1", "2026-06-09", wod.FormatAMRAP, 0, false, "", "0 3"},
+	} {
+		if _, err := fixture.pool.Exec(t.Context(), tt.sql); err != nil {
+			t.Fatal(err)
+		}
+		draft := wod.Draft{Day: tt.day, Description: new("Fran"), Format: new(tt.format), Parts: []wod.PartDraft{{ID: parts[0], Description: "21-15-9"}}}
+		if tt.format == wod.FormatAMRAP {
+			draft.DurationSeconds = new(1200)
+		} else {
+			draft.TimeCapSeconds = new(tt.timeCap)
+		}
+		previews, err := svc.wodCorrections.Update(t.Context(), adminActor, id, wodID, draft, "Time cap corrigé", tt.dryRun)
+		refusal, _ := errors.AsType[*apperr.Error](err)
+		if tt.want == "" && (err != nil || len(previews) != 1 || previews[0].Results != admin.ResultsRefrozen) || tt.want != "" && (refusal == nil || refusal.Code != tt.want) {
+			t.Fatalf("%s: Update() = %+v, %v, want %q", tt.name, previews, err, tt.want)
+		}
+		var stored string
+		if err := fixture.pool.QueryRow(t.Context(), `SELECT concat_ws(' ', (SELECT count(*) FROM wod_results),
+			(SELECT count(*) FROM admin_actions WHERE action = 'wod.update' AND target_id = $1))`, wodID).Scan(&stored); err != nil || stored != tt.stored {
+			t.Errorf("%s: stored %s, %v, want %s", tt.name, stored, err, tt.stored)
+		}
+	}
+}
+
 // TestAdminSettingsKeepWODs: wired as in production, a challenge is not cut
 // before one of its WODs, preview included, until that WOD is deleted.
 func TestAdminSettingsKeepWODs(t *testing.T) {

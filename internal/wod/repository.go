@@ -219,9 +219,10 @@ func resultCounted(tx *gorm.DB, challengeID, id string) (bool, error) {
 // the scores entered by part before SC-API-494, which only a WOD of the model
 // before typed WODs has.
 // A result counts when its author is active or left at or after
-// countingFrom; with nil, only an active author counts. Those that do not
-// count go: when the WOD changes week, so that none is separated from its
-// session; otherwise, those w makes invalid (deleteStaleResults, README §2.5).
+// countingFrom; with nil, only an active author counts: decide sees those
+// (StoredWOD.CountedResults). Those that do not count go: when the WOD
+// changes week, so that none is separated from its session; otherwise, those
+// w makes invalid (deleteStaleResults, README §2.5).
 // It returns w with the ids of its parts. A WOD of another challenge gives
 // errWODNotFound, a day the challenge already has a WOD on errDayTaken.
 func (r *Repository) Update(ctx context.Context, challengeID, id string, countingFrom *time.Time, authorize func(ctx context.Context) error, decide func(stored StoredWOD, parts []PartDraft) (changed WOD, movedWeek bool, err error)) (WOD, error) {
@@ -242,9 +243,10 @@ func (r *Repository) Update(ctx context.Context, challengeID, id string, countin
 		if len(locked) == 0 {
 			return errWODNotFound
 		}
-		if locked[0].ResultCounted, err = resultCounted(tx, challengeID, id); err != nil {
+		if locked[0].CountedResults, err = countedResults(tx, challengeID, id, countingFrom); err != nil {
 			return err
 		}
+		locked[0].ResultCounted = len(locked[0].CountedResults) > 0
 		var stored []PartDraft
 		err = tx.Raw("SELECT id, description FROM wod_parts WHERE wod_id = ? ORDER BY position", id).Scan(&stored).Error
 		if err != nil {
@@ -311,13 +313,27 @@ func (r *Repository) Update(ctx context.Context, challengeID, id string, countin
 	return w, nil
 }
 
+// countedResults are the results of WOD id of challenge challengeID that
+// count (countsSince, from countingFrom), read once the WOD is locked FOR
+// UPDATE, as resultCounted is (Update).
+func countedResults(tx *gorm.DB, challengeID, id string, countingFrom *time.Time) ([]ResultDraft, error) {
+	var results []ResultDraft
+	err := tx.Raw(`SELECT r.time_seconds, r.rounds, r.reps FROM wod_results r WHERE r.wod_id = @id
+		AND EXISTS (SELECT 1 FROM participants pa WHERE pa.challenge_id = @challenge AND pa.user_id = r.user_id AND (`+countsSince+`))`,
+		map[string]any{"id": id, "challenge": challengeID, "counts_from": countingFrom}).Scan(&results).Error
+	if err != nil {
+		return nil, fmt.Errorf("read results that count: %w", err)
+	}
+	return results, nil
+}
+
 // deleteStaleResults deletes the results of WOD changed, of challenge
 // challengeID, that do not count (countsSince, from countingFrom) and that its
 // change separates from their sessions, moved to another week, or makes
 // invalid for its format, variant, duration and time cap (ValidateResult):
 // a reinstatement does not bring them back (README §2.5). Those that count
-// stay: the rules of the creators refuse such a change beforehand
-// (ChangeRefusal), those of the admin are to come with SC-API-493.
+// stay: the rules refuse such a change beforehand (ChangeRefusal,
+// AdminChangeRefusal).
 func deleteStaleResults(tx *gorm.DB, challengeID string, changed WOD, movedWeek bool, countingFrom *time.Time) error {
 	var results []struct {
 		UserID      string

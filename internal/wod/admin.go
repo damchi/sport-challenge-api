@@ -101,7 +101,7 @@ func (s *Service) AdminUpdate(ctx context.Context, actor auth.Actor, challengeID
 		if day != stored.Day {
 			return WOD{}, false, fmt.Errorf("wod moved from %s to %s since its read", stored.Day, day)
 		}
-		if err := AdminChangeRefusal(parts, checked); err != nil {
+		if err := AdminChangeRefusal(locked, parts, checked); err != nil {
 			return WOD{}, false, err
 		}
 		// its creator is not written

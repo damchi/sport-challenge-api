@@ -75,7 +75,8 @@ const (
 	// CrossFit challenge.
 	CodeNotCrossFitChallenge Code = "not_crossfit_challenge"
 	// CodeWODScored refuses deleting a WOD a result of which counts, moving
-	// it to another week, changing its format, or adding or removing a part.
+	// it to another week, changing its format or variant, adding or removing
+	// a part, or making that result invalid (README §2.5, §2.12).
 	CodeWODScored Code = "wod_scored"
 	// CodeScoresNotAllowed refuses WOD results on an activity whose sport is
 	// not CrossFit.
