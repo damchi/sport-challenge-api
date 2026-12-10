@@ -4,6 +4,7 @@ import (
 	"errors"
 	"reflect"
 	"slices"
+	"strconv"
 	"testing"
 	"time"
 
@@ -443,9 +444,9 @@ func TestScoresRefusal(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			var got apperr.Code
-			var e *apperr.Error
-			if err := ScoresRefusal(tt.a, tt.targets, tt.challenges); errors.As(err, &e) {
-				got = e.Code
+			var refusal *apperr.Error
+			if err := ScoresRefusal(tt.a, make([]string, len(tt.targets)), tt.targets, tt.challenges); errors.As(err, &refusal) {
+				got = refusal.Code
 			} else if err != nil {
 				t.Fatalf("ScoresRefusal() = %v", err)
 			}
@@ -453,6 +454,59 @@ func TestScoresRefusal(t *testing.T) {
 				t.Errorf("ScoresRefusal() = %q, want %q", got, tt.want)
 			}
 		})
+	}
+}
+
+// A refusal of a WOD names in params.wods every WOD refused, as sent, and
+// only them, with the code of the first refused (SC-API-577).
+func TestScoresRefusalNamesWODs(t *testing.T) {
+	monday, thursday := participation(t, [3]int{2026, 3, 2}, 3), participation(t, [3]int{2026, 3, 5}, 3)
+	monday.ChallengeID, thursday.ChallengeID = "monday", "thursday"
+	both := []Participation{monday, thursday}
+	saturday := Activity{SportCode: "crossfit", StartedAt: toronto(t, 2026, 3, 7, 18)}
+	target := func(challengeID, day string) *ScoreTarget { return &ScoreTarget{ChallengeID: challengeID, Day: day} }
+	for _, tt := range []struct {
+		name       string
+		activity   Activity
+		targets    []*ScoreTarget
+		challenges []Participation
+		wantCode   apperr.Code
+		wantParams map[string]string
+	}{
+		{"none refused", saturday, []*ScoreTarget{target("monday", "2026-03-02"), target("thursday", "2026-03-05")}, both, "", nil},
+		{"one challenge of two refuses", saturday, []*ScoreTarget{target("monday", "2026-03-02"), target("thursday", "2026-03-05")}, []Participation{thursday}, apperr.CodeWODPartUnavailable, map[string]string{"wods": "wod-0"}},
+		{"two refused, the code of the first", saturday, []*ScoreTarget{target("monday", "2026-03-09"), target("monday", "2026-03-02"), target("other", "2026-03-02")}, both, apperr.CodeWODOtherWeek, map[string]string{"wods": "wod-0,wod-2"}},
+		{"two refused, the other way round", saturday, []*ScoreTarget{target("other", "2026-03-02"), target("monday", "2026-03-09")}, both, apperr.CodeWODPartUnavailable, map[string]string{"wods": "wod-0,wod-1"}},
+		{"an unknown WOD, as sent", saturday, []*ScoreTarget{target("monday", "2026-03-02"), nil}, both, apperr.CodeWODPartUnavailable, map[string]string{"wods": "wod-1"}},
+		{"not CrossFit: no params", Activity{SportCode: "run", StartedAt: saturday.StartedAt}, []*ScoreTarget{target("monday", "2026-03-02")}, both, apperr.CodeScoresNotAllowed, nil},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			wodIDs := make([]string, len(tt.targets))
+			for index := range wodIDs {
+				wodIDs[index] = "wod-" + strconv.Itoa(index)
+			}
+			err := ScoresRefusal(tt.activity, wodIDs, tt.targets, tt.challenges)
+			if tt.wantCode == "" {
+				if err != nil {
+					t.Fatalf("ScoresRefusal() = %v, want nil", err)
+				}
+				return
+			}
+			var refusal *apperr.Error
+			if !errors.As(err, &refusal) || refusal.Code != tt.wantCode || !reflect.DeepEqual(refusal.Params, tt.wantParams) {
+				t.Fatalf("ScoresRefusal() = %v %v, want %s %v", err, refusal, tt.wantCode, tt.wantParams)
+			}
+		})
+	}
+}
+
+// WOD ids not aligned with their targets are a programming error, never a
+// refusal of the client.
+func TestScoresRefusalIDsNotAligned(t *testing.T) {
+	saturday := Activity{SportCode: "crossfit", StartedAt: toronto(t, 2026, 3, 7, 18)}
+	var refusal *apperr.Error
+	if err := ScoresRefusal(saturday, nil, []*ScoreTarget{nil}, nil); err == nil || errors.As(err, &refusal) {
+		t.Fatalf("ScoresRefusal() = %v, want an internal error", err)
 	}
 }
 

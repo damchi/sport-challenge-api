@@ -1,7 +1,9 @@
 package activity
 
 import (
+	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/damchi/sport-challenge-api/internal/platform/apperr"
@@ -196,38 +198,64 @@ type ScoreTarget struct {
 // ScoresRefusal tells why activity a, its author having challenges, may not
 // carry a result for each of targets (README §2.5); it returns nil if it
 // may. targets has one entry per result entered, in their order, an absent
-// one for a WOD not found. Only a CrossFit activity carries results (422
-// scores_not_allowed); a WOD not found and one of a challenge where a is not
-// ranked (ranked) answer alike (422 wod_part_unavailable), revealing nothing:
-// a challenge its author left once the week of a was locked takes results
-// from an admin only, the week being locked to its author (IsLocked); the
-// day of the WOD is in the week of that challenge a starts in (422
-// wod_other_week), any day of it.
-func ScoresRefusal(a Activity, targets []*ScoreTarget, challenges []Participation) error {
+// one for a WOD not found, and wodIDs as many, the WODs they entered, as sent. Only a
+// CrossFit activity carries results (422 scores_not_allowed, without
+// params); otherwise each WOD is judged (wodRefusal), the refusal has the
+// code of the first refused and names every one refused in params.wods.
+func ScoresRefusal(a Activity, wodIDs []string, targets []*ScoreTarget, challenges []Participation) error {
 	if len(targets) == 0 {
 		return nil
 	}
 	if a.SportCode != scoring.CrossFitSport {
 		return apperr.New(apperr.CodeScoresNotAllowed, nil)
 	}
-	for _, t := range targets {
-		i := -1
-		if t != nil {
-			i = slices.IndexFunc(challenges, func(c Participation) bool {
-				return c.ChallengeID == t.ChallengeID && ranked(c, a)
-			})
-		}
-		// A challenge whose weeks cannot be cut holds no WOD that counts.
-		if i < 0 || challenges[i].Location == nil {
-			return apperr.New(apperr.CodeWODPartUnavailable, nil)
-		}
-		w := window(challenges[i])
-		day, err := time.Parse(time.DateOnly, t.Day)
-		if err != nil || w.WeekOf(scoring.StartOfDay(day.Year(), day.Month(), day.Day(), w.Location)) != w.WeekOf(a.StartedAt) {
-			return apperr.New(apperr.CodeWODOtherWeek, nil)
-		}
+	if len(wodIDs) != len(targets) {
+		return fmt.Errorf("judge results: %d wod ids for %d targets", len(wodIDs), len(targets))
 	}
-	return nil
+	var code apperr.Code
+	var refused []string
+	for index, target := range targets {
+		refusal := wodRefusal(a, target, challenges)
+		if refusal == "" {
+			continue
+		}
+		if code == "" {
+			code = refusal
+		}
+		refused = append(refused, wodIDs[index])
+	}
+	if code == "" {
+		return nil
+	}
+	refusal := apperr.New(code, nil)
+	refusal.Params = map[string]string{apperr.WODsParam: strings.Join(refused, ",")}
+	return refusal
+}
+
+// wodRefusal is the code refusing a result of CrossFit activity a for target,
+// empty if none: a WOD not found and one of a challenge where a is not
+// ranked (ranked) answer alike (wod_part_unavailable), revealing nothing: a
+// challenge its author left once the week of a was locked takes results from
+// an admin only, the week being locked to its author (IsLocked); the day of
+// the WOD is in the week of that challenge a starts in (wod_other_week), any
+// day of it.
+func wodRefusal(a Activity, target *ScoreTarget, challenges []Participation) apperr.Code {
+	index := -1
+	if target != nil {
+		index = slices.IndexFunc(challenges, func(c Participation) bool {
+			return c.ChallengeID == target.ChallengeID && ranked(c, a)
+		})
+	}
+	// A challenge whose weeks cannot be cut holds no WOD that counts.
+	if index < 0 || challenges[index].Location == nil {
+		return apperr.CodeWODPartUnavailable
+	}
+	weeks := window(challenges[index])
+	day, err := time.Parse(time.DateOnly, target.Day)
+	if err != nil || weeks.WeekOf(scoring.StartOfDay(day.Year(), day.Month(), day.Day(), weeks.Location)) != weeks.WeekOf(a.StartedAt) {
+		return apperr.CodeWODOtherWeek
+	}
+	return ""
 }
 
 // CarriedWOD is a WOD, of local day Day (YYYY-MM-DD, at most one a day in its

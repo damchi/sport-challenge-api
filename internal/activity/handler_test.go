@@ -312,6 +312,27 @@ func TestActivityResultsRefusals(t *testing.T) {
 	}
 }
 
+// A refusal of WODs names them in params.wods, as the contract describes it
+// (SC-API-577), on the creation and on the change.
+func TestActivityResultsRefusalNamesWODs(t *testing.T) {
+	refusal := apperr.New(apperr.CodeWODOtherWeek, nil)
+	refusal.Params = map[string]string{apperr.WODsParam: partID}
+	for _, method := range []string{http.MethodPost, http.MethodPatch} {
+		t.Run(method, func(t *testing.T) {
+			repo := &fakeRepository{stored: map[string]Activity{activityID: storedRun(t)}}
+			svc := NewService(repo, fakeProfiles{complete: true}, catalogue, fakeParticipations{t: t}, nil, &recordedResults{err: refusal}, clock.NewFake(recordNow))
+			target := "/api/v1/activities"
+			if method == http.MethodPatch {
+				target = activityTarget
+			}
+			rec, body := serve(t, svc, method, target, resultsBody(`[{"wod_id":"`+partID+`","rx":true}]`), nil)
+			if rec.Code != http.StatusUnprocessableEntity || errorCode(body) != "wod_other_week" || !strings.Contains(rec.Body.String(), `"params":{"wods":"`+partID+`"}`) {
+				t.Fatalf("got %d %s, want 422 wod_other_week naming %s", rec.Code, rec.Body, partID)
+			}
+		})
+	}
+}
+
 // The elevation gain is shown as entered; null when not entered
 // (SC-API-149).
 func TestCreateActivityElevationGain(t *testing.T) {
