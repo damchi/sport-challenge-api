@@ -131,18 +131,17 @@ func (r *Repository) List(ctx context.Context, challengeID, before string) ([]WO
 }
 
 // Sessions returns the starts of the activities, not deleted, that carry a
-// score of a WOD of challenge challengeID, each once per WOD with its day and
+// result of a WOD of challenge challengeID, each with the day of that WOD and
 // the participation of its author in the challenge, in the transaction ctx
 // carries, if any.
 func (r *Repository) Sessions(ctx context.Context, challengeID string) ([]challenge.WODSession, error) {
 	var sessions []challenge.WODSession
-	err := db.Conn(ctx, r.db).Raw(`SELECT DISTINCT to_char(w.day, 'YYYY-MM-DD') AS day, a.started_at,
+	err := db.Conn(ctx, r.db).Raw(`SELECT to_char(w.day, 'YYYY-MM-DD') AS day, a.started_at,
 			COALESCE(pa.status = 'active', false) AS active, pa.abandoned_at AS left_at
 		FROM wods w
-		JOIN wod_parts p ON p.wod_id = w.id
-		JOIN wod_scores s ON s.wod_part_id = p.id
-		JOIN activities a ON a.id = s.activity_id AND a.deleted_at IS NULL
-		LEFT JOIN participants pa ON pa.challenge_id = w.challenge_id AND pa.user_id = s.user_id
+		JOIN wod_results res ON res.wod_id = w.id
+		JOIN activities a ON a.id = res.activity_id AND a.deleted_at IS NULL
+		LEFT JOIN participants pa ON pa.challenge_id = w.challenge_id AND pa.user_id = res.user_id
 		WHERE w.challenge_id = ?`, challengeID).Scan(&sessions).Error
 	if err != nil {
 		return nil, fmt.Errorf("read wod sessions: %w", err)
@@ -314,11 +313,13 @@ func (r *Repository) Update(ctx context.Context, challengeID, id string, countin
 }
 
 // countedResults are the results of WOD id of challenge challengeID that
-// count (countsSince, from countingFrom), read once the WOD is locked FOR
-// UPDATE, as resultCounted is (Update).
-func countedResults(tx *gorm.DB, challengeID, id string, countingFrom *time.Time) ([]ResultDraft, error) {
-	var results []ResultDraft
-	err := tx.Raw(`SELECT r.time_seconds, r.rounds, r.reps FROM wod_results r WHERE r.wod_id = @id
+// count (countsSince, from countingFrom), with the starts of their sessions,
+// read once the WOD is locked FOR UPDATE, as resultCounted is (Update).
+func countedResults(tx *gorm.DB, challengeID, id string, countingFrom *time.Time) ([]CountedResult, error) {
+	var results []CountedResult
+	err := tx.Raw(`SELECT r.time_seconds, r.rounds, r.reps, a.started_at FROM wod_results r
+		JOIN activities a ON a.id = r.activity_id
+		WHERE r.wod_id = @id
 		AND EXISTS (SELECT 1 FROM participants pa WHERE pa.challenge_id = @challenge AND pa.user_id = r.user_id AND (`+countsSince+`))`,
 		map[string]any{"id": id, "challenge": challengeID, "counts_from": countingFrom}).Scan(&results).Error
 	if err != nil {

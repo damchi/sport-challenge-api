@@ -118,7 +118,14 @@ type StoredWOD struct {
 	DurationSeconds *int
 	TimeCapSeconds  *int
 	ResultCounted   bool
-	CountedResults  []ResultDraft `gorm:"-"`
+	CountedResults  []CountedResult `gorm:"-"`
+}
+
+// CountedResult is a result of a WOD that counts (StoredWOD.CountedResults)
+// and the start of the session that carries it.
+type CountedResult struct {
+	ResultDraft `gorm:"embedded"`
+	StartedAt   time.Time
 }
 
 // ChangeRefusal is the rule to change WOD stored, with parts, into
@@ -189,25 +196,34 @@ func matchParts(parts []PartDraft, changes []PartDraft) error {
 func isNew(part PartDraft) bool { return part.ID == "" }
 
 // AdminChangeRefusal is the rule for an admin to change WOD stored, with
-// parts, into draft, valid (validateDraft), at any time (README §2.12): a
-// part with an id is that stored part, once (400 validation_failed), one
-// without is new, those left out go. Once a result counts, the WOD keeps its
-// type and variant, even with the same way of counting (2026-12-09), and
-// every result that counts stays valid (ValidateResult) for its duration and
-// time cap (422 wod_scored).
-func AdminChangeRefusal(stored StoredWOD, parts []PartDraft, draft Draft) error {
+// parts, into draft, valid (validateDraft), in the challenge of window w, at
+// any time (README §2.12): a part with an id is that stored part, once (400
+// validation_failed), one without is new, those left out go. Once a result
+// counts, the WOD does not leave the week of its session, when that session
+// is in the week of the WOD (422 wod_session_separated); it keeps its type and
+// variant, even with the same way of counting (2026-12-09), and every result
+// that counts stays valid (ValidateResult) for its duration and time cap (422
+// wod_scored).
+func AdminChangeRefusal(w scoring.Window, stored StoredWOD, parts []PartDraft, draft Draft) error {
 	if err := matchParts(parts, draft.Parts); err != nil {
 		return err
 	}
 	if len(stored.CountedResults) == 0 {
 		return nil
 	}
+	from, to := weekOf(w, stored.Day), weekOf(w, draft.Day)
+	if slices.ContainsFunc(stored.CountedResults, func(result CountedResult) bool {
+		week := w.WeekOf(result.StartedAt)
+		return week == from && week != to
+	}) {
+		return apperr.New(apperr.CodeWODSessionSeparated, nil)
+	}
 	if !samePtr(draft.Format, stored.Format) || !samePtr(draft.Variant, stored.Variant) {
 		return apperr.New(apperr.CodeWODScored, nil)
 	}
 	changed := WOD{Format: draft.Format, Variant: draft.Variant, DurationSeconds: draft.DurationSeconds, TimeCapSeconds: draft.TimeCapSeconds}
 	for _, result := range stored.CountedResults {
-		invalid, err := invalidResult(changed, result)
+		invalid, err := invalidResult(changed, result.ResultDraft)
 		if err != nil {
 			return err
 		}

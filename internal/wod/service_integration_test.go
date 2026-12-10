@@ -328,8 +328,7 @@ type execer interface {
 }
 
 // scoreSQL gives part $2, scored for time, a score of user $1, carried by an
-// activity of its own: a score by part of the model before typed WODs, which
-// Sessions still reads.
+// activity of its own: a score by part of the model before typed WODs.
 const scoreSQL = `WITH a AS (INSERT INTO activities (user_id, sport_code, started_at, duration_seconds)
 		VALUES ($1, 'crossfit', '2026-03-03 12:00Z', 1800) RETURNING id, user_id)
 	INSERT INTO wod_scores (activity_id, user_id, wod_part_id, score_type, time_seconds, rx)
@@ -1075,8 +1074,8 @@ func TestAdminFirstDayJudgesSessionsThatCount(t *testing.T) {
 	}
 	exec("INSERT INTO categories (challenge_id, type, position) VALUES ($1, 'attendance', 6), ($1, 'wod', 7)", ids[0])
 	wod := create(t, svc, users["creator"], ids[0], "2026-03-04")
-	score(t, pool, users["creator"], wod.Parts[0].ID)
-	score(t, pool, users["participant"], wod.Parts[0].ID)
+	result(t, pool, users["creator"], wod.ID)
+	result(t, pool, users["participant"], wod.ID)
 	exec("UPDATE activities SET started_at = '2026-03-02 17:00Z' WHERE user_id = $1", users["participant"])
 	exec("UPDATE challenges SET deleted_at = '2026-03-03 12:00Z' WHERE id = $1", ids[0])
 	exec("UPDATE activities SET started_at = '2026-03-10 17:00Z' WHERE user_id = $1", users["creator"])
