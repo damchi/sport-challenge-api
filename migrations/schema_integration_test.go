@@ -100,6 +100,12 @@ func partRow(position, description, scoreType, timeCap, loadUnit string) string 
 	return `INSERT INTO wod_parts (wod_id, position, description, score_type, time_cap_seconds, load_unit) VALUES ('` + wodID + `', ` + position + `, ` + description + `, ` + scoreType + `, ` + timeCap + `, ` + loadUnit + `);`
 }
 
+// labeledPart is the insertion of a part of the WOD wodID, with SQL
+// expressions for its position, name, kind and coach note.
+func labeledPart(position, name, kind, coachNote string) string {
+	return `INSERT INTO wod_parts (wod_id, position, description, name, kind, coach_note) VALUES ('` + wodID + `', ` + position + `, 'Squats', ` + name + `, ` + kind + `, ` + coachNote + `);`
+}
+
 // modeRow is the insertion of part 1 of the WOD wodID, with SQL expressions
 // for its score type, fixed duration, reps counted, time cap and reps to do.
 func modeRow(scoreType, fixedDuration, repsCounted, timeCap, targetReps string) string {
@@ -257,6 +263,14 @@ func TestConstraints(t *testing.T) {
 		{name: "unknown format", sql: wod + typed("'chipper'", "NULL", "NULL", "NULL"), constraint: "wods_format_check"},
 		{name: "unit without a score type", sql: wod + partRow("1", "'Clean'", "NULL", "NULL", "'kg'"), constraint: "wod_parts_load_unit_by_score_type"},
 		{name: "score of a part without a score type", sql: scoreFixture + `UPDATE wod_parts SET score_type = NULL WHERE id = '` + repsPartID + `';` + scoreRow(activityID, userID, repsPartID, "reps", "reps", "10"), constraint: "wod_scores_wod_part_fkey"},
+
+		// names, kinds and coach notes of the parts (000041)
+		{name: "part labels at their bounds", sql: wod + labeledPart("1", "repeat('a', 60)", "'strength_skill'", "repeat('a', 500)") + labeledPart("2", "'a'", "'metcon'", "'a'") + labeledPart("3", "NULL", "'other'", "E'Heavy\\nthen light'")},
+		{name: "empty part name", sql: wod + labeledPart("1", "''", "NULL", "NULL"), constraint: "wod_parts_name_check"},
+		{name: "part name of 61 characters", sql: wod + labeledPart("1", "repeat('a', 61)", "NULL", "NULL"), constraint: "wod_parts_name_check"},
+		{name: "unknown part kind", sql: wod + labeledPart("1", "NULL", "'cardio'", "NULL"), constraint: "wod_parts_kind_check"},
+		{name: "empty coach note", sql: wod + labeledPart("1", "NULL", "NULL", "''"), constraint: "wod_parts_coach_note_check"},
+		{name: "coach note of 501 characters", sql: wod + labeledPart("1", "NULL", "NULL", "repeat('a', 501)"), constraint: "wod_parts_coach_note_check"},
 
 		// wod_scores (000030)
 		{name: "scores of every score type with their bounds", sql: scoreFixture + scoreRow(activityID, userID, timePartID, "time", "time_seconds", "14400") + scoreRow(activityID, userID, roundsRepsPartID, "rounds_reps", "rounds, reps", "10000, 0") + scoreRow(activityID, userID, repsPartID, "reps", "reps", "10000") + scoreRow(activityID, userID, caloriesPartID, "calories", "calories", "10000") + scoreRow(activityID, userID, loadPartID, "load", "load_grams", "500000") + scoreRow(activityID, userID, heightDistancePartID, "height_distance", "height_distance_cm", "1000000")},

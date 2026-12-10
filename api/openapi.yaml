@@ -5075,6 +5075,10 @@ components:
       properties:
         description:
           $ref: "#/components/schemas/WODText"
+    WODPartKind:
+      type: string
+      enum: [strength_skill, metcon, other]
+      description: The nature of a part of a WOD, displayed only (README §2.5).
     WODFormat:
       type: string
       enum: [amrap, for_time, emom, tabata]
@@ -5161,7 +5165,7 @@ components:
             $ref: "#/components/schemas/WOD"
     WODPart:
       type: object
-      required: [id, position, description, editable]
+      required: [id, position, description, name, kind, coach_note, editable]
       additionalProperties: false
       properties:
         id:
@@ -5172,6 +5176,20 @@ components:
           minimum: 1
         description:
           type: string
+        name:
+          type: string
+          nullable: true
+          description: "`null` for a part without one."
+        kind:
+          type: string
+          nullable: true
+          description: "`null` for a part without one."
+          allOf:
+            - $ref: "#/components/schemas/WODPartKind"
+        coach_note:
+          type: string
+          nullable: true
+          description: "`null` for a part without one."
         editable:
           type: boolean
           description: |

@@ -145,7 +145,10 @@ func toAPI(w WOD) (api.WOD, error) {
 		if err != nil {
 			return api.WOD{}, fmt.Errorf("wod part id %q: %w", p.ID, err)
 		}
-		out.Parts = append(out.Parts, api.WODPart{Id: partID, Position: p.Position, Description: p.Description, Editable: p.Editable})
+		out.Parts = append(out.Parts, api.WODPart{
+			Id: partID, Position: p.Position, Description: p.Description, Editable: p.Editable,
+			Name: p.Name, Kind: (*api.WODPartKind)(p.Kind), CoachNote: p.CoachNote,
+		})
 	}
 	return out, nil
 }
