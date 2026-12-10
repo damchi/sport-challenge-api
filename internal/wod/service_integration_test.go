@@ -560,15 +560,13 @@ func TestOptionalDescription(t *testing.T) {
 	}
 }
 
-// A part is listed with its name, kind and coach note, nil without one.
+// A part is created and changed with its name, kind and coach note, listed
+// with them, nil without one (README §2.5).
 func TestListPartLabels(t *testing.T) {
-	svc, pool, users, ids := setup(t, "crossfit", "crossfit")
-	stored, err := svc.Create(t.Context(), users["creator"], ids[0], withoutScoreType("2026-03-04"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, err = pool.Exec(t.Context(), `UPDATE wod_parts SET name = 'Part A', kind = 'strength_skill', coach_note = E'Heavy\nthen light'
-		WHERE wod_id = $1 AND position = 1`, stored.ID)
+	svc, _, users, ids := setup(t, "crossfit", "crossfit")
+	draft := withoutScoreType("2026-03-04")
+	draft.Parts[0].Name, draft.Parts[0].Kind, draft.Parts[0].CoachNote = ptr("Part A"), ptr("strength_skill"), ptr("Heavy\nthen light")
+	stored, err := svc.Create(t.Context(), users["creator"], ids[0], draft)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -582,6 +580,20 @@ func TestListPartLabels(t *testing.T) {
 	}
 	if plain.Name != nil || plain.Kind != nil || plain.CoachNote != nil {
 		t.Errorf("part 2 = %+v, want none", plain)
+	}
+	draft = keeping(withoutScoreType("2026-03-04"), stored)
+	draft.Parts[1].Name, draft.Parts[1].Kind, draft.Parts[1].CoachNote = ptr("Part B"), ptr("metcon"), ptr("Unbroken")
+	changed, err := svc.Update(t.Context(), users["creator"], ids[0], stored.ID, draft)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if listed, err = svc.List(t.Context(), auth.Actor{ID: users["creator"]}, ids[0]); err != nil || len(listed) != 1 {
+		t.Fatalf("List() = %+v, %v, want the wod", listed, err)
+	}
+	cleared, labeled := listed[0].Parts[0], listed[0].Parts[1]
+	if cleared.Name != nil || cleared.Kind != nil || cleared.CoachNote != nil || changed.Parts[1].ID != labeled.ID ||
+		!reflect.DeepEqual([]*string{labeled.Name, labeled.Kind, labeled.CoachNote}, []*string{ptr("Part B"), ptr("metcon"), ptr("Unbroken")}) {
+		t.Errorf("parts once changed = %+v, %+v, want none on part 1, part 2 labeled", cleared, labeled)
 	}
 }
 

@@ -290,7 +290,8 @@ func (r *Repository) Update(ctx context.Context, challengeID, id string, countin
 			p.WODID = w.ID
 			if p.ID != "" {
 				err = tx.Model(p).Where("wod_id = ?", w.ID).Updates(map[string]any{
-					"position": p.Position, "description": p.Description, "score_type": nil, "time_cap_seconds": nil, "load_unit": nil,
+					"position": p.Position, "description": p.Description, "name": p.Name, "kind": p.Kind, "coach_note": p.CoachNote,
+					"score_type": nil, "time_cap_seconds": nil, "load_unit": nil,
 				}).Error
 			} else {
 				err = tx.Clauses(clause.Returning{Columns: []clause.Column{{Name: "id"}}}).Create(p).Error
