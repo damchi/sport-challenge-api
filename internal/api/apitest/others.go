@@ -132,6 +132,10 @@ func (unimplemented) GetLeaderboard(context.Context, api.GetLeaderboardRequestOb
 	return nil, errNotImplemented
 }
 
+func (unimplemented) GetWodLeaderboard(context.Context, api.GetWodLeaderboardRequestObject) (api.GetWodLeaderboardResponseObject, error) {
+	return nil, errNotImplemented
+}
+
 func (unimplemented) GetWodPartLeaderboard(context.Context, api.GetWodPartLeaderboardRequestObject) (api.GetWodPartLeaderboardResponseObject, error) {
 	return nil, errNotImplemented
 }
