@@ -24,15 +24,6 @@ type Activity struct {
 	IdempotencyKey *string
 }
 
-// Score is a score entered for part PartID of a WOD, as wod.ScoreDraft: each
-// value nil when not entered, the load in the unit of the part.
-type Score struct {
-	PartID                              string
-	Rx                                  bool
-	TimeSeconds, Rounds, Reps, Calories *int
-	Load, HeightDistance                *float64
-}
-
 // Result is the result entered for WOD WODID, as wod.ResultEntry: each value
 // nil when not entered, those its format counts checked by module wod.
 type Result struct {
@@ -52,9 +43,6 @@ type Recorded struct {
 	// Locked is true once its week is locked in a challenge where it counts
 	// (IsLocked): it can no longer be changed nor deleted.
 	Locked bool
-	// Scores are the WOD scores it carries, as the lists read them; nil
-	// elsewhere.
-	Scores []WODScore
 	// Results are the results of typed WODs it carries, as the lists read
 	// them; nil elsewhere.
 	Results []WODResult
@@ -72,36 +60,6 @@ type WODResult struct {
 	Scoring                        string
 	Rx                             bool
 	TimeSeconds, Rounds, Reps      *int
-}
-
-// WODScore is a WOD score an activity carries, as the lists read it: its
-// part (position from 1, score type, unit of a load), its WOD (challenge,
-// title, local day), the load in the unit of the part and the height or
-// distance in metres, each value nil when not set.
-type WODScore struct {
-	ActivityID, ChallengeID, WODID, PartID string
-	WODTitle                               *string
-	Day                                    time.Time
-	PartPosition                           int
-	ScoreType                              string
-	LoadUnit                               *string
-	Rx                                     bool
-	TimeSeconds, Rounds, Reps, Calories    *int
-	Load, HeightDistance                   *float64
-}
-
-// JournalScore is a WOD score as the admin journal keeps it: as stored, the
-// load in grams and the height or distance in cm, which no later change of
-// the unit of its part makes ambiguous.
-type JournalScore struct {
-	PartID           string `json:"part_id"`
-	Rx               bool   `json:"rx"`
-	TimeSeconds      *int   `json:"time_seconds"`
-	Rounds           *int   `json:"rounds"`
-	Reps             *int   `json:"reps"`
-	Calories         *int   `json:"calories"`
-	LoadGrams        *int   `json:"load_grams"`
-	HeightDistanceCm *int   `json:"height_distance_cm"`
 }
 
 // ListQuery selects a page of the activities of some users, deleted ones

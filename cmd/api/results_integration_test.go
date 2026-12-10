@@ -3,6 +3,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"slices"
@@ -14,26 +15,70 @@ import (
 	"github.com/damchi/sport-challenge-api/internal/platform/auth"
 )
 
+// crossFit inserts a CrossFit challenge as challenge does, and on day its WOD
+// with a part for time (capped at 10 min) then one for load in kg: their ids.
+func (r recording) crossFit(start [3]int, weeks int, status, day string) [2]string {
+	r.t.Helper()
+	challengeID := r.challenge(start, weeks, status, false)
+	var parts [2]string
+	if err := r.pool.QueryRow(r.t.Context(), `WITH c AS (UPDATE challenges SET reference_sport = 'crossfit' WHERE id = $1 RETURNING id, created_by),
+		w AS (INSERT INTO wods (challenge_id, day, description, created_by) SELECT id, $2, 'Fran', created_by FROM c RETURNING id),
+		p AS (INSERT INTO wod_parts (wod_id, position, description, score_type, time_cap_seconds, load_unit)
+			SELECT id, 1, '21-15-9', 'time', 600, NULL FROM w UNION ALL SELECT id, 2, 'Squat', 'load', NULL, 'kg' FROM w RETURNING id, position)
+		SELECT (SELECT id FROM p WHERE position = 1), (SELECT id FROM p WHERE position = 2)`, challengeID, day).Scan(&parts[0], &parts[1]); err != nil {
+		r.t.Fatal(err)
+	}
+	return parts
+}
+
+// recordTogether runs first and second, two records of r.user, at the same
+// time: the lock of the activities of the user (activity, lockActivities) is
+// held until both wait for it, so that neither ends before the other starts.
+// It gives their errors, in any order.
+func (r recording) recordTogether(first, second func() error) []error {
+	r.t.Helper()
+	hold, err := r.pool.Begin(r.t.Context())
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	defer func() { _ = hold.Rollback(context.Background()) }()
+	if _, err := hold.Exec(r.t.Context(), "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", "activities:"+r.user); err != nil {
+		r.t.Fatal(err)
+	}
+	ended := make(chan error, 2)
+	go func() { ended <- first() }()
+	go func() { ended <- second() }()
+	for deadline, waiting := time.Now().Add(10*time.Second), 0; waiting < 2; time.Sleep(10 * time.Millisecond) {
+		if err := r.pool.QueryRow(r.t.Context(), `SELECT count(*) FROM pg_stat_activity
+			WHERE datname = current_database() AND wait_event = 'advisory'`).Scan(&waiting); err != nil || time.Now().After(deadline) {
+			r.t.Fatalf("%d of 2 records wait for the lock after 10 s at most, %v", waiting, err)
+		}
+	}
+	if err := hold.Commit(r.t.Context()); err != nil {
+		r.t.Fatal(err)
+	}
+	return []error{<-ended, <-ended}
+}
+
 // typedWOD is a WOD of a type and its single part.
 type typedWOD struct{ wodID, partID string }
 
 // forTime adds a For Time WOD on day to the challenge of part, with a single
-// part for time, which module wod still scores, and returns their ids.
+// part, and returns their ids.
 func (r recording) forTime(part, day string) typedWOD {
 	r.t.Helper()
 	var added typedWOD
 	if err := r.pool.QueryRow(r.t.Context(), `WITH added AS (INSERT INTO wods (challenge_id, day, format, created_by)
 		SELECT w.challenge_id, $2, 'for_time', w.created_by FROM wod_parts p JOIN wods w ON w.id = p.wod_id WHERE p.id = $1 RETURNING id)
-		INSERT INTO wod_parts (wod_id, position, description, score_type) SELECT id, 1, '21-15-9', 'time' FROM added RETURNING wod_id, id`, part, day).Scan(&added.wodID, &added.partID); err != nil {
+		INSERT INTO wod_parts (wod_id, position, description) SELECT id, 1, '21-15-9' FROM added RETURNING wod_id, id`, part, day).Scan(&added.wodID, &added.partID); err != nil {
 		r.t.Fatal(err)
 	}
 	return added
 }
 
-// The results of an activity follow the rules of its scores (README §2.5),
-// under the lock of the activities of its author: one WOD a day, scores and
-// results alike, and a WOD on a single activity, two records at the same
-// time included.
+// The results of an activity follow the rules of an entry (README §2.5),
+// under the lock of the activities of its author: one WOD a day and a WOD on
+// a single activity, two records at the same time included.
 func TestRecordResults(t *testing.T) {
 	r := newRecording(t)
 	anchor := r.crossFit([3]int{2026, 6, 1}, 3, "active", "2026-06-08")
@@ -45,12 +90,9 @@ func TestRecordResults(t *testing.T) {
 	result := func(day int) []activity.Result {
 		return []activity.Result{{WODID: wods[day].wodID, TimeSeconds: &seconds}}
 	}
-	scores := func(day int) []activity.Score {
-		return []activity.Score{{PartID: wods[day].partID, TimeSeconds: &seconds}}
-	}
-	record := func(day, hour int, results []activity.Result, scores []activity.Score) func() error {
+	record := func(day, hour int, results []activity.Result) func() error {
 		return func() error {
-			_, err := r.activities.Record(t.Context(), r.user, nil, activity.Draft{SportCode: "crossfit", StartedAt: toronto(t, 2026, 6, day, hour), DurationSeconds: 3600, Scores: scores, Results: results})
+			_, err := r.activities.Record(t.Context(), r.user, nil, activity.Draft{SportCode: "crossfit", StartedAt: toronto(t, 2026, 6, day, hour), DurationSeconds: 3600, Results: results})
 			return err
 		}
 	}
@@ -78,33 +120,34 @@ func TestRecordResults(t *testing.T) {
 		}
 	}
 	before := r.count()
-	refused("another WOD scored the day of a result", record(9, 8, nil, scores(10))(), before)
-	refused("the result of another WOD the day of a result", record(9, 8, result(10), nil)(), before)
+	refused("the result of another WOD the day of a result", record(9, 8, result(10))(), before)
 	if _, err := r.activities.Update(t.Context(), r.user, recorded.ID, activity.Draft{SportCode: "crossfit", StartedAt: toronto(t, 2026, 6, 9, 6), DurationSeconds: 3600, Results: result(10)}); err != nil {
 		t.Errorf("its result replaced by that of another WOD: %v", err)
 	}
 	if err := r.activities.Delete(t.Context(), r.user, recorded.ID); err != nil {
 		t.Fatal(err)
 	}
-	if err := record(9, 8, nil, scores(10))(); err != nil {
-		t.Errorf("another WOD scored the day of a deleted result: %v", err)
+	var left int
+	if err := r.pool.QueryRow(t.Context(), "SELECT count(*) FROM wod_results WHERE activity_id = $1", recorded.ID).Scan(&left); err != nil || left != 0 {
+		t.Errorf("results of a deleted activity: %d, %v, want none", left, err)
 	}
-	// Scores accepted, then a result of another day: nothing written.
+	if err := record(9, 8, result(10))(); err != nil {
+		t.Errorf("the result of another WOD the day of a deleted result: %v", err)
+	}
+	// Results of two days: nothing written.
 	before = r.count()
-	refused("scores and a result of two days", record(10, 20, result(9), scores(14))(), before)
+	refused("results of two days", record(10, 20, append(result(9), result(14)...))(), before)
 	var written int
-	if err := r.pool.QueryRow(t.Context(), `SELECT (SELECT count(*) FROM wod_scores WHERE wod_part_id = $1)
-		+ (SELECT count(*) FROM wod_results WHERE wod_id = $2)`, wods[14].partID, wods[9].wodID).Scan(&written); err != nil || written != 0 {
-		t.Errorf("scores or result of a refused activity: %d, %v, want none", written, err)
+	if err := r.pool.QueryRow(t.Context(), "SELECT count(*) FROM wod_results WHERE wod_id IN ($1, $2)", wods[9].wodID, wods[14].wodID).Scan(&written); err != nil || written != 0 {
+		t.Errorf("results of a refused activity: %d, %v, want none", written, err)
 	}
 	for _, tt := range []struct {
 		name          string
 		first, second func() error
 		code          apperr.Code
 	}{
-		{"two results of a WOD", record(10, 6, result(11), nil), record(10, 8, result(11), nil), apperr.CodeWODAlreadyEntered},
-		{"a result and scores of a WOD", record(8, 6, result(12), nil), record(8, 8, nil, scores(12)), apperr.CodeWODAlreadyEntered},
-		{"a result and another WOD scored the same day", record(11, 6, result(13), nil), record(11, 8, nil, scores(14)), apperr.CodeWODDayAlreadyEntered},
+		{"two results of a WOD", record(10, 6, result(11)), record(10, 8, result(11)), apperr.CodeWODAlreadyEntered},
+		{"the results of two WODs the same day", record(11, 6, result(13)), record(11, 8, result(14)), apperr.CodeWODDayAlreadyEntered},
 	} {
 		got := r.recordTogether(tt.first, tt.second)
 		if (got[0] == nil) == (got[1] == nil) || !errors.Is(errors.Join(got...), apperr.New(tt.code, nil)) {
@@ -145,7 +188,7 @@ func TestRecordResultsUnavailable(t *testing.T) {
 	}
 }
 
-// The lists read the results of an activity as its scores (README §2.5):
+// The lists read the results of an activity (README §2.5):
 // all of them in my activities, those of a deleted challenge left out; those
 // of the WODs of the challenge only in the activities of a participant, with
 // the title, day, format and way of counting of their WOD.

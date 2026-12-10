@@ -1,7 +1,6 @@
 package activity
 
 import (
-	"context"
 	"errors"
 	"reflect"
 	"slices"
@@ -23,7 +22,7 @@ var admin = auth.Actor{ID: actor, Admin: true}
 func adminService(t *testing.T, repo *fakeRepository, profileComplete bool, challenges ...Participation) *Service {
 	t.Helper()
 	ps := fakeParticipations{t: t, user: author, challenges: challenges}
-	return NewService(repo, fakeProfiles{complete: profileComplete}, catalogue, ps, nil, &recordedScores{}, clock.NewFake(recordNow))
+	return NewService(repo, fakeProfiles{complete: profileComplete}, catalogue, ps, nil, &recordedResults{}, clock.NewFake(recordNow))
 }
 
 func TestAdminRecord(t *testing.T) {
@@ -198,6 +197,29 @@ func TestAdminUpdate(t *testing.T) {
 	}
 }
 
+// An admin change carries no WOD result until SC-API-493: replacing the
+// activity leaves the results it carries as they are.
+func TestAdminUpdateKeepsResults(t *testing.T) {
+	june := challengeOf(t, "june")
+	when := toronto(t, 2026, 6, 3, 7)
+	current := Activity{ID: "a1", UserID: author, SportCode: "crossfit", StartedAt: when, DurationSeconds: 3600, Source: SourceManual}
+	repo := &fakeRepository{stored: map[string]Activity{"a1": current}}
+	service := adminService(t, repo, false, june)
+	wods := &recordedResults{results: []Result{{WODID: partID}}}
+	service.wods = wods
+	changed := Draft{SportCode: "crossfit", StartedAt: when, DurationSeconds: 3000}
+	write, err := service.AdminUpdate(t.Context(), admin, "a1", changed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := write.Write(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if repo.updated == nil || !reflect.DeepEqual(wods.results, []Result{{WODID: partID}}) {
+		t.Fatalf("updated %+v, results %+v; want the activity updated and its result kept", repo.updated, wods.results)
+	}
+}
+
 func TestAdminUpdateMovedBetweenChallenges(t *testing.T) {
 	june := challengeOf(t, "june")
 	july := participation(t, [3]int{2026, 7, 6}, 2)
@@ -217,16 +239,16 @@ func TestAdminUpdateMovedBetweenChallenges(t *testing.T) {
 func TestAdminDelete(t *testing.T) {
 	june := challengeOf(t, "june")
 	current := Activity{ID: "a1", UserID: author, SportCode: "run", StartedAt: toronto(t, 2026, 6, 3, 7), DurationSeconds: 1500, DistanceMeters: ptr(5000)}
-	repo := &fakeRepository{stored: map[string]Activity{"a1": current}, journalScores: []JournalScore{{PartID: partID, TimeSeconds: ptr(300)}}}
+	repo := &fakeRepository{stored: map[string]Activity{"a1": current}}
 	service := adminService(t, repo, false, june)
-	wods := &recordedScores{scores: []Score{{PartID: partID}}}
+	wods := &recordedResults{results: []Result{{WODID: partID}}}
 	service.wods = wods
 	w, err := service.AdminDelete(t.Context(), admin, "a1")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(wods.scores) != 1 {
-		t.Fatal("scores deleted before Write")
+	if len(wods.results) != 1 {
+		t.Fatal("results deleted before Write")
 	}
 	if !slices.Equal(w.Touched, []string{"june"}) {
 		t.Fatalf("touched %v, want june", w.Touched)
@@ -238,9 +260,8 @@ func TestAdminDelete(t *testing.T) {
 	if repo.deleted != "a1" || !repo.deletedAt.Equal(recordNow) || got.New != nil || got.Old["duration_seconds"] != 1500 {
 		t.Fatalf("change = %+v, deleted %q at %v; want a1 deleted now, its old fields", got, repo.deleted, repo.deletedAt)
 	}
-	journaled, _ := got.Old["scores"].([]JournalScore)
-	if len(wods.scores) != 0 || !slices.Equal(journaled, repo.journalScores) {
-		t.Fatalf("scores %+v left, journal %+v; want none left, the old one kept", wods.scores, journaled)
+	if len(wods.results) != 0 {
+		t.Fatalf("results %+v left, want none", wods.results)
 	}
 }
 
@@ -292,13 +313,9 @@ func TestAdminPlaces(t *testing.T) {
 	open := Activity{ID: "a2", UserID: author, SportCode: "run", StartedAt: toronto(t, 2026, 6, 10, 7), DurationSeconds: 60}
 	locked := Activity{ID: "a1", UserID: author, SportCode: "run", StartedAt: toronto(t, 2026, 6, 3, 7), DurationSeconds: 60}
 	nowhere := Activity{ID: "a0", UserID: author, SportCode: "run", StartedAt: toronto(t, 2026, 3, 2, 7), DurationSeconds: 60}
-	repo := &fakeRepository{scores: []WODScore{{ActivityID: "a1", PartID: partID}}}
-	got, err := adminService(t, repo, true, c1, c2).AdminPlaces(t.Context(), admin, author, []Activity{open, locked, nowhere})
+	got, err := adminService(t, &fakeRepository{}, true, c1, c2).AdminPlaces(t.Context(), admin, author, []Activity{open, locked, nowhere})
 	if err != nil {
 		t.Fatal(err)
-	}
-	if repo.scoresReads != 1 || repo.scoresOf != nil || !reflect.DeepEqual([][]WODScore{got[0].Scores, got[1].Scores, got[2].Scores}, [][]WODScore{{}, repo.scores, {}}) {
-		t.Errorf("scores %v, %v, %v of challenge %v, read %d times; want none, %v, none, of every challenge, read once", got[0].Scores, got[1].Scores, got[2].Scores, repo.scoresOf, repo.scoresReads, repo.scores)
 	}
 	want := []struct {
 		ids    []string
@@ -314,104 +331,19 @@ func TestAdminPlaces(t *testing.T) {
 func TestAdminPlacesRefused(t *testing.T) {
 	calls := 0
 	ps := fakeParticipations{t: t, user: author, calls: &calls}
-	repo := &fakeRepository{}
-	s := NewService(repo, fakeProfiles{}, catalogue, ps, nil, nil, clock.NewFake(recordNow))
+	s := NewService(&fakeRepository{}, fakeProfiles{}, catalogue, ps, nil, nil, clock.NewFake(recordNow))
 	_, err := s.AdminPlaces(t.Context(), auth.Actor{ID: actor}, author, []Activity{{ID: "a1"}})
 	checkError(t, err, apperr.CodeNotFound, nil)
-	if calls != 0 || repo.scoresReads != 0 {
-		t.Fatalf("non-admin: %d reads, %d of scores, want none", calls, repo.scoresReads)
+	if calls != 0 {
+		t.Fatalf("non-admin: %d reads, want none", calls)
 	}
-	if got, err := s.AdminPlaces(t.Context(), admin, author, nil); err != nil || got != nil || calls != 0 || repo.scoresReads != 0 {
+	if got, err := s.AdminPlaces(t.Context(), admin, author, nil); err != nil || got != nil || calls != 0 {
 		t.Fatalf("no activity: %v, %v, %d reads, want nothing read", got, err, calls)
 	}
 	storage := errors.New("connection reset")
-	repo.scoresErr = storage
-	if _, err := s.AdminPlaces(t.Context(), admin, author, []Activity{{ID: "a1"}}); !errors.Is(err, storage) {
-		t.Fatalf("scores fail: error = %v, want the cause kept", err)
-	}
 	ps.err = storage
 	s = NewService(&fakeRepository{}, fakeProfiles{}, catalogue, ps, nil, nil, clock.NewFake(recordNow))
 	if _, err := s.AdminPlaces(t.Context(), admin, author, []Activity{{ID: "a1"}}); !errors.Is(err, storage) {
 		t.Fatalf("read fails: error = %v, want the cause kept", err)
-	}
-}
-
-// judgedScores records the scores only if judge accepts target, the WOD of
-// each one, as module wod judges them.
-type judgedScores struct {
-	recordedScores
-	target ScoreTarget
-}
-
-func (j *judgedScores) RecordScores(_ context.Context, _, _ string, scores []Score, judge func([]*ScoreTarget) error) error {
-	targets := make([]*ScoreTarget, len(scores))
-	for index := range scores {
-		targets[index] = &j.target
-	}
-	if err := judge(targets); err != nil {
-		return err
-	}
-	j.scores = scores
-	return nil
-}
-
-// An admin enters and keeps the WOD score of a participant who left the
-// challenge once the week of the activity was locked, where it still counts,
-// by adding or changing the activity; left before, the score is refused, as
-// for its author (README §2.12, SC-API-329).
-func TestAdminScoresOfALeaver(t *testing.T) {
-	// Wednesday of week 1 of june, which locks on Monday 2026-06-08 at 7:00.
-	wednesday := toronto(t, 2026, 6, 3, 18)
-	current := Activity{ID: "a1", UserID: author, SportCode: "crossfit", StartedAt: wednesday, DurationSeconds: 3600, Source: SourceManual}
-	draft := Draft{SportCode: "crossfit", StartedAt: wednesday, DurationSeconds: 3600, Scores: []Score{{PartID: partID, Rx: true, TimeSeconds: ptr(300)}}}
-	useCases := map[string]struct {
-		stored map[string]Activity
-		write  func(service *Service) (AdminWrite, error)
-	}{
-		"record": {nil, func(service *Service) (AdminWrite, error) {
-			return service.AdminRecord(t.Context(), admin, author, nil, draft)
-		}},
-		"update": {map[string]Activity{"a1": current}, func(service *Service) (AdminWrite, error) {
-			return service.AdminUpdate(t.Context(), admin, "a1", draft)
-		}},
-	}
-	for _, tt := range []struct {
-		name string
-		left *time.Time
-		want apperr.Code
-	}{
-		{"active", nil, ""},
-		{"left after the lock of the week", ptr(toronto(t, 2026, 6, 9, 12)), ""},
-		{"left before the lock of the week", ptr(toronto(t, 2026, 6, 5, 12)), apperr.CodeWODPartUnavailable},
-	} {
-		for name, useCase := range useCases {
-			t.Run(name+", "+tt.name, func(t *testing.T) {
-				june := challengeOf(t, "june")
-				if tt.left != nil {
-					june.Active, june.AbandonedAt = false, tt.left
-				}
-				service := adminService(t, &fakeRepository{stored: useCase.stored}, true, june)
-				wods := &judgedScores{target: ScoreTarget{ChallengeID: "june", Day: "2026-06-02"}}
-				service.wods = wods
-				write, err := useCase.write(service)
-				if err != nil {
-					t.Fatal(err)
-				}
-				_, err = write.Write(t.Context())
-				if tt.want != "" {
-					checkError(t, err, tt.want, nil)
-					if wods.scores != nil {
-						t.Errorf("scores recorded %+v, want none", wods.scores)
-					}
-					return
-				}
-				if err != nil {
-					t.Fatal(err)
-				}
-				if len(wods.scores) != 1 {
-					t.Fatalf("scores recorded %+v, want the score kept", wods.scores)
-				}
-			})
-		}
 	}
 }

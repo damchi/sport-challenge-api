@@ -1548,33 +1548,6 @@ func TestWritesHoldWeekLock(t *testing.T) {
 	}
 }
 
-// The parts scores target, with their WODs; those not found left out.
-func TestTargets(t *testing.T) {
-	svc, pool, users, ids := setup(t, "crossfit", "crossfit", "crossfit", "crossfit", "crossfit")
-	gdb, err := db.NewGorm(pool, slog.New(slog.NewJSONHandler(io.Discard, nil)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	a, b := create(t, svc, users["creator"], ids[0], "2026-03-04"), create(t, svc, users["creator"], ids[1], "2026-03-02")
-	taken, deleted := create(t, svc, users["creator"], ids[2], "2026-03-04"), create(t, svc, users["creator"], ids[3], "2026-03-04")
-	// ids[2] an admin took out of CrossFit, ids[3] deleted since.
-	if _, err := pool.Exec(t.Context(), `UPDATE challenges SET reference_sport = CASE id WHEN $1 THEN 'run' ELSE reference_sport END,
-		deleted_at = CASE id WHEN $2 THEN '2026-03-03Z'::timestamptz ELSE deleted_at END WHERE id IN ($1, $2)`, ids[2], ids[3]); err != nil {
-		t.Fatal(err)
-	}
-	got, err := NewRepository(gdb).Targets(t.Context(), []string{a.Parts[1].ID, b.Parts[0].ID, taken.Parts[0].ID, deleted.Parts[0].ID, "00000000-0000-0000-0000-000000000000"})
-	var keys []string
-	for _, p := range got {
-		keys = append(keys, fmt.Sprintf("%s %s %d %s", p.ChallengeID, p.Day, p.Position, p.ScoreType))
-	}
-	slices.Sort(keys)
-	want := []string{ids[0] + " 2026-03-04 2 load", ids[1] + " 2026-03-02 1 time"}
-	slices.Sort(want)
-	if err != nil || !slices.Equal(keys, want) {
-		t.Errorf("Targets() = %q, %v, want %q", keys, err, want)
-	}
-}
-
 // The WODs a result targets, with their format: none of a challenge deleted
 // or not a CrossFit one, nor an unknown one.
 func TestWODTargets(t *testing.T) {
@@ -1650,128 +1623,8 @@ func TestStoreResults(t *testing.T) {
 	if err := repo.DeleteReplacedResults(t.Context(), first, []string{typed.ID}); err != nil || results() != "400 f, 600 f" {
 		t.Errorf("DeleteReplacedResults() = %v, stored %q, want those of a deleted challenge kept but the WOD written again", err, results())
 	}
-	if err := repo.DeleteScores(t.Context(), first); err != nil || results() != "600 f" {
-		t.Errorf("DeleteScores() = %v, stored %q, want those of the other activity only", err, results())
-	}
-}
-
-// A WOD whose part a score targets stays until the score's transaction
-// ends: its deletion waits for it, then sees the score (Delete).
-func TestTargetsHoldWOD(t *testing.T) {
-	svc, pool, users, ids := setup(t, "crossfit", "crossfit")
-	gdb, err := db.NewGorm(pool, slog.New(slog.NewJSONHandler(io.Discard, nil)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	w := create(t, svc, users["creator"], ids[0], "2026-03-04")
-	read, release, written := make(chan struct{}), make(chan struct{}), make(chan error, 1)
-	go func() {
-		written <- db.InTx(t.Context(), gdb, func(ctx context.Context) error {
-			if got, err := NewRepository(gdb).Targets(ctx, []string{w.Parts[0].ID}); err != nil || len(got) != 1 {
-				return fmt.Errorf("Targets() = %v, %v", got, err)
-			}
-			close(read)
-			<-release
-			// The score, written as SC-API-292 will, in the same transaction.
-			return db.Conn(ctx, gdb).Exec(scoreSQL, users["participant"], w.Parts[0].ID).Error
-		})
-	}()
-	<-read
-	deleted := make(chan error, 1)
-	go func() { deleted <- svc.Delete(t.Context(), users["creator"], ids[0], w.ID) }()
-	awaitWaiting(t, pool, deleted, "query LIKE '%FOR UPDATE%'")
-	close(release)
-	if err := <-written; err != nil {
-		t.Fatal(err)
-	}
-	if err := <-deleted; code(err) != apperr.CodeWODScored {
-		t.Errorf("Delete() = %v, want wod_scored", err)
-	}
-}
-
-// The scores of an activity: written once judged and valid, nothing
-// written otherwise.
-func TestRecordScores(t *testing.T) {
-	svc, pool, users, ids := setup(t, "crossfit", "crossfit")
-	gdb, err := db.NewGorm(pool, slog.New(slog.NewJSONHandler(io.Discard, nil)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	w, gone := create(t, svc, users["creator"], ids[0], "2026-03-04"), create(t, svc, users["creator"], ids[0], "2026-03-05")
-	if err := svc.Delete(t.Context(), users["creator"], ids[0], gone.ID); err != nil {
-		t.Fatal(err)
-	}
-	scored := create(t, svc, users["creator"], ids[0], "2026-03-06")
-	score(t, pool, users["participant"], scored.Parts[0].ID)
-	score(t, pool, users["creator"], w.Parts[0].ID) // scored by someone else: no conflict
-	untyped, err := svc.Create(t.Context(), users["creator"], ids[0], withoutScoreType("2026-03-07"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	timed := ScoreEntry{PartID: w.Parts[0].ID, ScoreDraft: ScoreDraft{Rx: true, TimeSeconds: ptr(300)}}
-	load := ScoreEntry{PartID: w.Parts[1].ID, ScoreDraft: ScoreDraft{Load: ptr(102.5)}}
-	refused := apperr.New(apperr.CodeWODPartUnavailable, nil)
-	tests := []struct {
-		name   string
-		scores []ScoreEntry
-		refuse bool
-		want   string // the targets judged then the error, or "" when refused before
-	}{
-		{name: "valid", scores: []ScoreEntry{timed, load}, want: ids[0] + " 2026-03-04 1, " + ids[0] + " 2026-03-04 2: <nil>"},
-		{name: "part twice", scores: []ScoreEntry{timed, timed}, want: "validation_failed scores.1.part_id"},
-		{
-			name: "invalid value", scores: []ScoreEntry{timed, {PartID: w.Parts[1].ID, ScoreDraft: ScoreDraft{Reps: ptr(5)}}},
-			want: ids[0] + " 2026-03-04 1, " + ids[0] + " 2026-03-04 2: validation_failed scores.1.load,scores.1.reps",
-		},
-		{
-			name: "a part without a score type", scores: []ScoreEntry{{PartID: untyped.Parts[1].ID, ScoreDraft: ScoreDraft{Reps: ptr(120)}}},
-			want: ids[0] + " 2026-03-07 2: validation_failed scores.0.part_id",
-		},
-		{name: "refused", scores: []ScoreEntry{timed}, refuse: true, want: ids[0] + " 2026-03-04 1: wod_part_unavailable"},
-		{name: "wod deleted", scores: []ScoreEntry{{PartID: gone.Parts[0].ID}}, refuse: true, want: "none: wod_part_unavailable"},
-		{
-			name: "scored before", scores: []ScoreEntry{{PartID: scored.Parts[0].ID, ScoreDraft: ScoreDraft{TimeSeconds: ptr(200)}}},
-			want: ids[0] + " 2026-03-06 1: score_already_entered",
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			var judged []string
-			err := db.InTx(t.Context(), gdb, func(ctx context.Context) error {
-				return svc.RecordScores(ctx, newActivity(ctx, t, gdb, users["participant"]), users["participant"], tt.scores, func(targets []*Target) error {
-					// The last judgment only: an accepted entry is judged twice
-					// (unlocked, then locked), a refused one once.
-					judged = []string{}
-					for _, p := range targets {
-						if p == nil {
-							judged = append(judged, "none")
-							continue
-						}
-						judged = append(judged, fmt.Sprintf("%s %s %d", p.ChallengeID, p.Day, p.Position))
-					}
-					if tt.refuse {
-						return refused
-					}
-					return nil
-				})
-			})
-			got := fmt.Sprint(err)
-			if e := (*apperr.Error)(nil); errors.As(err, &e) {
-				got = strings.TrimSpace(string(e.Code) + " " + e.Params[apperr.FieldsParam])
-			}
-			if judged != nil {
-				got = strings.Join(judged, ", ") + ": " + got
-			}
-			if got != tt.want {
-				t.Errorf("RecordScores() = %q, want %q", got, tt.want)
-			}
-		})
-	}
-	// The valid scores only, as stored, beside those scored before.
-	var rows string
-	if err := pool.QueryRow(t.Context(), `SELECT string_agg(concat_ws(' ', score_type, time_seconds, load_grams, rx), ', ' ORDER BY score_type)
-		FROM wod_scores WHERE wod_part_id <> $1`, scored.Parts[0].ID).Scan(&rows); err != nil || rows != "load 102500 f, time 300 t, time 300 t" {
-		t.Errorf("wod_scores = %q, %v", rows, err)
+	if err := repo.DeleteResults(t.Context(), first); err != nil || results() != "600 f" {
+		t.Errorf("DeleteResults() = %v, stored %q, want those of the other activity only", err, results())
 	}
 }
 
@@ -1875,8 +1728,7 @@ func TestReplaceResults(t *testing.T) {
 }
 
 // A WOD is entered once per user (Q3): carried by a result on another
-// activity, or by scores of its parts there, it is refused; replaced on the
-// same activity, it is not.
+// activity, it is refused; replaced on the same activity, it is not.
 func TestResultCarriedElsewhere(t *testing.T) {
 	svc, pool, users, ids := setup(t, "crossfit", "crossfit")
 	gdb, err := db.NewGorm(pool, slog.New(slog.NewJSONHandler(io.Discard, nil)))
@@ -1884,8 +1736,6 @@ func TestResultCarriedElsewhere(t *testing.T) {
 		t.Fatal(err)
 	}
 	typed := createDraft(t, svc, users["creator"], ids[0], withoutScoreType("2026-03-04"))
-	scored := create(t, svc, users["creator"], ids[0], "2026-03-05")
-	score(t, pool, users["participant"], scored.Parts[0].ID)
 	first, second := newActivity(t.Context(), t, gdb, users["participant"]), newActivity(t.Context(), t, gdb, users["participant"])
 	record := func(activityID string, timeSeconds int) error {
 		return db.InTx(t.Context(), gdb, func(ctx context.Context) error {
@@ -1902,118 +1752,14 @@ func TestResultCarriedElsewhere(t *testing.T) {
 	if err := record(second, 200); code(err) != apperr.CodeWODAlreadyEntered {
 		t.Errorf("RecordResults() on another activity = %v, want wod_already_entered", err)
 	}
-	if found, err := NewRepository(gdb).CarriedElsewhere(t.Context(), users["participant"], first, []string{scored.ID}); err != nil || !found {
-		t.Errorf("CarriedElsewhere() of a WOD scored by its parts on another activity = %v, %v, want true", found, err)
-	}
-	// The other way: scores of the parts of a WOD whose result another
-	// activity carries, once that WOD has no type left (until SC-API-533).
-	if _, err := pool.Exec(t.Context(), "WITH untyped AS (UPDATE wods SET format = NULL WHERE id = $1) UPDATE wod_parts SET score_type = 'time' WHERE wod_id = $1", typed.ID); err != nil {
-		t.Fatal(err)
-	}
-	err = db.InTx(t.Context(), gdb, func(ctx context.Context) error {
-		entry := []ScoreEntry{{PartID: typed.Parts[0].ID, ScoreDraft: ScoreDraft{TimeSeconds: ptr(200)}}}
-		return svc.RecordScores(ctx, second, users["participant"], entry, func([]*Target) error { return nil })
-	})
-	if code(err) != apperr.CodeWODAlreadyEntered {
-		t.Errorf("RecordScores() of a WOD whose result another activity carries = %v, want wod_already_entered", err)
-	}
 	var stored string
 	if err := pool.QueryRow(t.Context(), "SELECT string_agg(time_seconds::text, ', ') FROM wod_results").Scan(&stored); err != nil || stored != "250" {
 		t.Errorf("wod_results = %q, %v, want the replaced result only", stored, err)
 	}
 }
 
-// The author is judged before any WOD is locked: a refused entry leaves its
-// WOD free to change while its transaction goes on, an accepted one holds it
-// (Targets); a part changed between the two judgments is judged as it is
-// once locked.
-func TestRecordScoresJudgesBeforeLocking(t *testing.T) {
-	svc, pool, users, ids := setup(t, "crossfit", "crossfit")
-	gdb, err := db.NewGorm(pool, slog.New(slog.NewJSONHandler(io.Discard, nil)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	workout := create(t, svc, users["creator"], ids[0], "2026-03-04")
-	part := workout.Parts[0]
-	entry := []ScoreEntry{{PartID: part.ID, ScoreDraft: ScoreDraft{Rx: true, TimeSeconds: ptr(300)}}}
-	// lockable reports whether another transaction may lock the WOD and its
-	// part for a change now, without waiting.
-	lockable := func() bool {
-		t.Helper()
-		tx, err := pool.Begin(t.Context())
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer func() { _ = tx.Rollback(t.Context()) }()
-		if _, err := tx.Exec(t.Context(), "SET LOCAL lock_timeout = '50ms'"); err != nil {
-			t.Fatal(err)
-		}
-		_, err = tx.Exec(t.Context(), "SELECT 1 FROM wods w JOIN wod_parts p ON p.wod_id = w.id WHERE p.id = $1 FOR UPDATE OF w, p", part.ID)
-		return err == nil
-	}
-	for _, tt := range []struct {
-		name     string
-		refusal  error
-		lockable bool
-	}{
-		{"refused", apperr.New(apperr.CodeWODPartUnavailable, nil), true},
-		{"accepted", nil, false},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			_ = db.InTx(t.Context(), gdb, func(ctx context.Context) error {
-				err := svc.RecordScores(ctx, newActivity(ctx, t, gdb, users["participant"]), users["participant"], entry, func([]*Target) error { return tt.refusal })
-				if !errors.Is(err, tt.refusal) {
-					t.Fatalf("RecordScores() = %v, want %v", err, tt.refusal)
-				}
-				if got := lockable(); got != tt.lockable {
-					t.Errorf("the WOD lockable by a change during the entry: %v, want %v", got, tt.lockable)
-				}
-				return errors.New("roll back")
-			})
-		})
-	}
-
-	// The time cap changed once the author is judged, before the lock: judged
-	// again as it is then.
-	var judged []string
-	err = db.InTx(t.Context(), gdb, func(ctx context.Context) error {
-		return svc.RecordScores(ctx, newActivity(ctx, t, gdb, users["participant"]), users["participant"], entry, func(targets []*Target) error {
-			judged = append(judged, fmt.Sprint(*targets[0].TimeCapSeconds))
-			if len(judged) == 1 {
-				if _, err := pool.Exec(t.Context(), "UPDATE wod_parts SET time_cap_seconds = $2 WHERE id = $1", part.ID, *part.TimeCapSeconds+300); err != nil {
-					t.Fatal(err)
-				}
-			}
-			return nil
-		})
-	})
-	if want := []string{fmt.Sprint(*part.TimeCapSeconds), fmt.Sprint(*part.TimeCapSeconds + 300)}; err != nil || !slices.Equal(judged, want) {
-		t.Errorf("RecordScores() = %v, time caps judged %v; want %v, the stored one then the changed one", err, judged, want)
-	}
-
-	// The WOD deleted once the author is judged, before the lock: refused
-	// then, as the part is no longer found.
-	gone := create(t, svc, users["creator"], ids[0], "2026-03-05")
-	refused := apperr.New(apperr.CodeWODPartUnavailable, nil)
-	judged = nil
-	err = db.InTx(t.Context(), gdb, func(ctx context.Context) error {
-		goneEntry := []ScoreEntry{{PartID: gone.Parts[0].ID, ScoreDraft: ScoreDraft{Rx: true, TimeSeconds: ptr(300)}}}
-		return svc.RecordScores(ctx, newActivity(ctx, t, gdb, users["participant"]), users["participant"], goneEntry, func(targets []*Target) error {
-			judged = append(judged, fmt.Sprint(targets[0] != nil))
-			if targets[0] == nil {
-				return refused
-			}
-			_, err := pool.Exec(t.Context(), "DELETE FROM wods WHERE id = $1", gone.ID)
-			return err
-		})
-	})
-	if !errors.Is(err, refused) || !slices.Equal(judged, []string{"true", "false"}) {
-		t.Errorf("RecordScores() = %v, parts found at each judgment %v; want refused, found then gone", err, judged)
-	}
-}
-
 // newActivity inserts a CrossFit activity of userID in the transaction of
-// ctx, for its scores.
+// ctx, for its results.
 func newActivity(ctx context.Context, t *testing.T, gdb *gorm.DB, userID string) string {
 	t.Helper()
 	var activity string
@@ -2022,59 +1768,4 @@ func newActivity(ctx context.Context, t *testing.T, gdb *gorm.DB, userID string)
 		t.Fatal(err)
 	}
 	return activity
-}
-
-// A change of the scores of an activity: one sent replaces that of its part,
-// even when its challenge is deleted once the parts are read (Targets); an
-// empty list removes them, nothing judged, and their part is editable again
-// by its creator (Q10).
-func TestReplaceScores(t *testing.T) {
-	svc, pool, users, ids := setup(t, "crossfit", "crossfit")
-	gdb, err := db.NewGorm(pool, slog.New(slog.NewJSONHandler(io.Discard, nil)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	workout := create(t, svc, users["creator"], ids[0], "2026-03-04")
-	score(t, pool, users["participant"], workout.Parts[0].ID)
-	setDeleted := func(deleted bool) error {
-		_, err := pool.Exec(t.Context(), "UPDATE challenges SET deleted_at = CASE WHEN $2 THEN now() END WHERE id = $1", ids[0], deleted)
-		return err
-	}
-	replace := func(want string, judge func([]*Target) error, scores ...ScoreEntry) {
-		t.Helper()
-		err := db.InTx(t.Context(), gdb, func(ctx context.Context) error {
-			var activityID string
-			if err := db.Conn(ctx, gdb).Raw("SELECT id FROM activities").Scan(&activityID).Error; err != nil {
-				return err
-			}
-			return svc.RecordScores(ctx, activityID, users["participant"], scores, judge)
-		})
-		var stored string
-		if scanErr := pool.QueryRow(t.Context(), "SELECT COALESCE(string_agg(time_seconds::text, ', '), '') FROM wod_scores").Scan(&stored); err != nil || scanErr != nil || stored != want {
-			t.Errorf("RecordScores() = %v, stored %q, %v, want %q", err, stored, scanErr, want)
-		}
-	}
-	changed := keeping(valid(), workout)
-	changed.Day = workout.Day
-	changed.Parts[0].Description, changed.Parts[0].ScoreType, changed.Parts[0].TimeCapSeconds = "Row", "calories", nil
-
-	// Deleted at the second judgment, once the parts are read locked (Targets).
-	judgments := 0
-	deleteOnceLocked := func([]*Target) error {
-		if judgments++; judgments == 2 {
-			return setDeleted(true)
-		}
-		return nil
-	}
-	replace("250", deleteOnceLocked, ScoreEntry{PartID: workout.Parts[0].ID, ScoreDraft: ScoreDraft{TimeSeconds: ptr(250)}})
-	if err := setDeleted(false); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := svc.Update(t.Context(), users["creator"], ids[0], workout.ID, changed); code(err) != apperr.CodeWODPartScored {
-		t.Errorf("Update() of a scored part = %v, want wod_part_scored", err)
-	}
-	replace("", nil)
-	if _, err := svc.Update(t.Context(), users["creator"], ids[0], workout.ID, changed); err != nil {
-		t.Errorf("Update() of a part without score left = %v, want it changed", err)
-	}
 }

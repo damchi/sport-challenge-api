@@ -8,6 +8,16 @@ import (
 	"github.com/damchi/sport-challenge-api/internal/scoring"
 )
 
+// Technical bounds of a result (README §2.5, Q-I), a time being 4 h at most
+// like a time cap (maxTimeCap), and its fields as validation_failed names them.
+const (
+	maxCount = 10000 // rounds, reps
+
+	fieldTime   = "time_seconds"
+	fieldRounds = "rounds"
+	fieldReps   = "reps"
+)
+
 // ResultDraft is the result of a typed WOD as a participant enters it, each
 // value nil when not entered.
 type ResultDraft struct {

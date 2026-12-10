@@ -276,7 +276,7 @@ func AdminChangeRefusal(w scoring.Window, day string, parts []StoredPart, draft 
 	return nil
 }
 
-// fitsCap reports whether scores stay valid (ValidateScore) with timeCap, nil
+// fitsCap reports whether scores stay valid, as entered, with timeCap, nil
 // for none: longest is their longest time, nil without one, and stopped tells
 // whether one is the reps done at the cap.
 func fitsCap(longest *int, stopped bool, timeCap *int) bool {

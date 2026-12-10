@@ -292,8 +292,8 @@ paths:
       summary: Tell until when a CrossFit session may change
       description: |
         For a CrossFit session of the authenticated user starting at
-        `start`, recorded or not, the instant from which it (its WOD scores
-        and results included) may no longer be recorded or changed
+        `start`, recorded or not, the instant from which it (its WOD results
+        included) may no longer be recorded or changed
         (`week_locked`): the earliest lock of its week among the challenges
         where it would count, CrossFit or not (or left once that week was
         locked), with that challenge's time zone. It may be past.
@@ -1717,9 +1717,8 @@ paths:
         recorded first, as it is now (replaced since, maybe), even if the
         body differs; once that activity is deleted, it answers 404
         `activity_not_found` and records nothing. A CrossFit activity may
-        carry WOD scores (`scores`) and the results of typed WODs
-        (`wod_results`), recorded with it: a refused score or result records
-        nothing. The response does not show them.
+        carry the results of typed WODs (`wod_results`), recorded with it: a
+        refused result records nothing. The response does not show them.
       tags: [activities]
       parameters:
         - name: Idempotency-Key
@@ -1754,12 +1753,6 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/ActivityNotFound"
-        "409":
-          description: The user already entered a score for one of the parts of `scores` (`score_already_entered`).
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
         "422":
           description: |
             The profile is incomplete (`profile_incomplete`), the sport needs
@@ -1769,25 +1762,16 @@ paths:
             activity overlaps another of the user (`activity_overlap`), or
             the week of `started_at` is locked in a challenge where the
             activity counts, or was already locked when the user left a
-            challenge (`week_locked`), or scores or results are sent for a
-            sport other than `crossfit` (`scores_not_allowed`), or a score is
-            entered for a part that is unknown or of a challenge where the
-            activity does not count (`wod_part_unavailable`, alike), for a
-            WOD whose day is
-            not in the week of its challenge `started_at` is in
-            (`wod_other_week`), or for a part of a
-            WOD the user already entered on another activity: a WOD is
-            entered once, all its parts on one activity
-            (`wod_already_entered`), or the activity would carry a second WOD
-            of a challenge that day: one WOD a day in each challenge, the
-            local day of the challenge the activity starts on, scores and
-            results alike (`wod_day_already_entered`). A result of
-            `wod_results` follows the same rules, on its WOD: unknown or of
-            a challenge where the activity does not count
-            (`wod_part_unavailable`), a WOD whose day is not in the week of
-            its challenge `started_at` is in (`wod_other_week`), and a WOD
-            carried by another activity, by a result or by scores of its
-            parts (`wod_already_entered`).
+            challenge (`week_locked`), or results are sent for a sport other
+            than `crossfit` (`scores_not_allowed`), or a result is entered for
+            a WOD that is unknown or of a challenge where the activity does
+            not count (`wod_part_unavailable`), whose day is not in the week
+            of its challenge `started_at` is in (`wod_other_week`), or that
+            the user already entered on another activity: a WOD is entered
+            once (`wod_already_entered`), or the activity would carry a
+            second WOD of a challenge that day: one WOD a day in each
+            challenge, the local day of the challenge the activity starts on
+            (`wod_day_already_entered`).
           content:
             application/json:
               schema:
@@ -1819,11 +1803,11 @@ paths:
         already locked when the user left a challenge (as at the creation),
         and
         (`activity_overlap`) when it would overlap another activity of the
-        user. `scores` replaces the WOD scores it carries, judged with the new
-        sport and `started_at` as at the creation: left out or empty, they are
-        removed; `wod_results` replaces its results the same way. Those of a
-        deleted challenge, which the lists leave out, stay as they are and
-        come back with it if it is restored.
+        user. `wod_results` replaces the results of typed WODs it carries,
+        judged with the new sport and `started_at` as at the creation: left
+        out or empty, they are removed. Those of a deleted challenge, which
+        the lists leave out, stay as they are and come back with it if it is
+        restored.
       tags: [activities]
       requestBody:
         required: true
@@ -1844,12 +1828,6 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/ActivityNotFound"
-        "409":
-          description: The user already entered a score for one of the parts of `scores` on another activity (`score_already_entered`).
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
         "422":
           description: |
             The sport needs a distance (`distance_required`) or takes none
@@ -1858,11 +1836,10 @@ paths:
             would overlap another activity of the user (`activity_overlap`),
             or the week of the current or the new `started_at` is locked in
             a challenge where the activity counts, or was already locked
-            when the user left a challenge (`week_locked`), or a score or a
-            result may not be carried by the activity as replaced, as at the
-            creation (`scores_not_allowed`, `wod_part_unavailable`,
-            `wod_other_week`, `wod_already_entered`,
-            `wod_day_already_entered`).
+            when the user left a challenge (`week_locked`), or a result may
+            not be carried by the activity as replaced, as at the creation
+            (`scores_not_allowed`, `wod_part_unavailable`, `wod_other_week`,
+            `wod_already_entered`, `wod_day_already_entered`).
           content:
             application/json:
               schema:
@@ -1876,8 +1853,8 @@ paths:
       summary: Delete an activity
       description: |
         Author only, as for the update (404 `activity_not_found`). The
-        activity stops counting at once and its WOD scores and results are
-        deleted with it, those of a deleted challenge included; it is refused
+        activity stops counting at once and its WOD results are deleted with
+        it, those of a deleted challenge included; it is refused
         (`week_locked`) when its week is locked in a challenge where it
         counts, or was already locked when the user left a challenge (as at
         the creation). Deleting it again answers 404.
@@ -3153,11 +3130,9 @@ paths:
         included (README §2.12), with the validations of `POST /activities`:
         the account needs a complete profile (`profile_incomplete`), the
         activity never overlaps another of the account (`activity_overlap`),
-        and its end is never in the future. Its `scores` follow the rules of
-        an entry but the week lock, in the challenges where the activity
-        counts, those the account left once that week was locked included.
-        Its source is `manual`, as an
-        entry by the account; the journal tells them apart. An unknown or
+        and its end is never in the future. It carries no WOD result. Its
+        source is `manual`, as an entry by the account; the journal tells
+        them apart. An unknown or
         deleted account answers 404 `user_not_found`. Every challenge where
         the activity counts (the account an active participant, its window
         holding `started_at`, or a challenge the account left once that week
@@ -3211,22 +3186,14 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Error"
-        "409":
-          description: The account already entered a score for one of the parts of `scores` on another activity (`score_already_entered`).
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
         "422":
           description: |
             The profile of the account is incomplete (`profile_incomplete`),
             the sport needs a distance (`distance_required`) or takes none
             (`distance_not_allowed`), an elevation gain is sent for a sport
-            or an activity that takes none (`elevation_not_allowed`), the
-            activity would overlap another of the account (`activity_overlap`),
-            or a score may not be carried by the activity (`scores_not_allowed`,
-            `wod_part_unavailable`, `wod_other_week`, `wod_already_entered`,
-            `wod_day_already_entered`).
+            or an activity that takes none (`elevation_not_allowed`), or the
+            activity would overlap another of the account
+            (`activity_overlap`).
           content:
             application/json:
               schema:
@@ -3252,12 +3219,10 @@ paths:
         Admin only (404 `not_found` otherwise). Replaces the activity, in any
         week, locked ones and those of a finished challenge included (README
         §2.12), with the validations of `PATCH /activities/{activityId}`: the
-        body replaces every field entered, a field left out is cleared, the
-        `scores` too (those of a deleted challenge stay, as for
-        `updateActivity`): send them all back to keep them, judged as for
-        `POST /admin/users/{userId}/activities`. The
-        source stays. A missing or deleted activity, or that of a deleted
-        account, answers 404 `activity_not_found`. Every challenge where it
+        body replaces every field entered, a field left out is cleared; the
+        WOD results it carries stay. The source stays. A missing or deleted
+        activity, or that of a deleted account, answers 404
+        `activity_not_found`. Every challenge where it
         counts before the change, and after it (a new `started_at` may move
         it from a challenge to another), is judged again; journal and
         `dry_run` as for `POST /admin/users/{userId}/activities`.
@@ -3281,21 +3246,13 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/AdminActivityNotFound"
-        "409":
-          description: The account already entered a score for one of the parts of `scores` on another activity (`score_already_entered`).
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
         "422":
           description: |
             The sport needs a distance (`distance_required`) or takes none
             (`distance_not_allowed`), an elevation gain is sent for a sport
-            or an activity that takes none (`elevation_not_allowed`), the
-            activity would overlap another of the account (`activity_overlap`),
-            or a score may not be carried by the activity (`scores_not_allowed`,
-            `wod_part_unavailable`, `wod_other_week`, `wod_already_entered`,
-            `wod_day_already_entered`).
+            or an activity that takes none (`elevation_not_allowed`), or the
+            activity would overlap another of the account
+            (`activity_overlap`).
           content:
             application/json:
               schema:
@@ -3668,7 +3625,6 @@ components:
         - scores_not_allowed
         - wod_part_unavailable
         - wod_other_week
-        - score_already_entered
         - wod_outside_challenge
         - wod_session_separated
         - cursor_invalid
@@ -4232,12 +4188,6 @@ components:
           minimum: 0
           maximum: 20000
           description: As in `ActivityCreate`.
-        scores:
-          type: array
-          maxItems: 100
-          description: As in `ActivityCreate`, judged on the challenges of the account.
-          items:
-            $ref: "#/components/schemas/ScoreCreate"
     AdminWODCreate:
       type: object
       required: [day, parts]
@@ -4752,7 +4702,7 @@ components:
           description: Pass it as `cursor` for the next page; null on the last page.
     AdminActivity:
       type: object
-      required: [id, sport_code, sport_label, started_at, duration_seconds, distance_meters, elevation_gain_meters, source, speed_mps, pace_seconds_per_km, created_at, contributions, locked, scores, admin_change]
+      required: [id, sport_code, sport_label, started_at, duration_seconds, distance_meters, elevation_gain_meters, source, speed_mps, pace_seconds_per_km, created_at, contributions, locked, admin_change]
       additionalProperties: false
       description: An activity as stored, with where it counts now.
       properties:
@@ -4809,15 +4759,6 @@ components:
             in a challenge where it counts, or was already locked when the
             author left a challenge (abandoned or excluded). An admin can
             still change it.
-        scores:
-          type: array
-          description: |
-            The WOD scores the activity carries, possibly none, those of a
-            deleted challenge left out, as in the activities of its author.
-            `updateAdminActivity` removes those not sent back; `WODScore`
-            tells how to send one.
-          items:
-            $ref: "#/components/schemas/WODScore"
         admin_change:
           type: object
           nullable: true
@@ -5978,8 +5919,8 @@ components:
       required: [rx, time_seconds, rounds, reps, calories, load, height_distance_meters]
       additionalProperties: false
       description: |
-        The score of a participant on a part of a WOD, with the values of
-        `WODScore`, each null when not entered: `time_seconds`, or `reps` when
+        The score of a participant on a part of a WOD, each value null when
+        not entered: `time_seconds`, or `reps` when
         stopped at the time cap, for a part for time; `rounds` and `reps` for
         rounds and reps; the value of its score type otherwise.
       properties:
@@ -6351,7 +6292,7 @@ components:
           description: |
             7 am, local time, the first day of the next week (for the last
             week, the first day after the challenge; README §2.3, §2.5): from
-            then on, the activities of the week, WOD scores included, can no
+            then on, the activities of the week, WOD results included, can no
             longer be added, changed or deleted, except by an admin
             correction. The same instant as `AdminChallengeWeek.locks_at`.
     ChallengeUpdate:
@@ -6503,24 +6444,14 @@ components:
             badge). Refused (`elevation_not_allowed`)
             when the sport's `elevation_allowed` is false or the activity has
             no distance. On a change, leaving it out removes it.
-        scores:
-          type: array
-          maxItems: 100
-          description: |
-            WOD scores the activity carries, one per part (a part sent twice
-            is refused, `validation_failed`); `crossfit` only. On a change,
-            leaving it out removes them (see `updateActivity`). 100 is a technical bound.
-          items:
-            $ref: "#/components/schemas/ScoreCreate"
         wod_results:
           type: array
           maxItems: 100
           description: |
             Results of typed WODs (with a `format`) the activity carries, one
             per WOD (a WOD sent twice is refused, `validation_failed`);
-            `crossfit` only. A WOD without a format is scored by its parts
-            (`scores`), never here (`validation_failed` on
-            `wod_results.<index>.wod_id`). On a change, leaving it out removes
+            `crossfit` only. A WOD without a format takes no result
+            (`validation_failed` on `wod_results.<index>.wod_id`). On a change, leaving it out removes
             them (see `updateActivity`). 100 is a technical bound.
           items:
             $ref: "#/components/schemas/WODResultCreate"
@@ -6564,58 +6495,6 @@ components:
           minimum: 0
           maximum: 10000
           description: Reps done; for `rounds_reps`, those after the last full round.
-    ScoreCreate:
-      type: object
-      required: [part_id, rx]
-      additionalProperties: false
-      description: |
-        Score of a part of a WOD, with the values its `score_type` takes and
-        no other (`validation_failed` on `scores.<index>.<field>`): `time`,
-        `time_seconds`, or `reps` instead when the part has a time cap and it
-        was not finished; `rounds_reps`, `rounds` and `reps`, one of them at
-        least 1; `reps`, `calories` and `load`, the field of that name;
-        `height_distance`, `height_distance_meters`. Every other value is
-        strictly positive. A part without a `score_type`, as are those of a
-        typed WOD, takes no score (`validation_failed` on
-        `scores.<index>.part_id`): a typed WOD takes a result
-        (`wod_results`).
-      properties:
-        part_id:
-          type: string
-          format: uuid
-          pattern: "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
-          description: Part of a WOD (`WODPart.id`), in lowercase.
-        rx:
-          type: boolean
-          description: Done as prescribed (Rx); false is Scaled.
-        time_seconds:
-          type: integer
-          minimum: 1
-          maximum: 14400
-          description: At most the time cap of the part; equal to it, the part is finished.
-        rounds:
-          type: integer
-          minimum: 0
-          maximum: 10000
-          description: Full rounds done.
-        reps:
-          type: integer
-          minimum: 0
-          maximum: 10000
-          description: Reps done; for `rounds_reps`, those after the last full round.
-        calories:
-          type: integer
-          minimum: 1
-          maximum: 10000
-          description: Calories done.
-        load:
-          type: number
-          format: double
-          description: In the `load_unit` of the part, rounded to the gram, 500 kg at most.
-        height_distance_meters:
-          type: number
-          format: double
-          description: Rounded to the centimetre, 10000 m at most.
     Activity:
       type: object
       required: [id, sport_code, sport_label, started_at, duration_seconds, distance_meters, elevation_gain_meters, source, speed_mps, pace_seconds_per_km, contributions, locked]
@@ -6670,22 +6549,14 @@ components:
             of the next week, or was already locked when the user left a
             challenge (abandoned or excluded): it can no longer be changed nor
             deleted.
-        scores:
-          type: array
-          description: |
-            In the lists only, absent from the answers of the creation and of
-            the change: the WOD scores the activity carries, possibly none,
-            those of a deleted challenge left out. In the activities of a
-            participant in a challenge, only those of its own WODs.
-          items:
-            $ref: "#/components/schemas/WODScore"
         wod_results:
           type: array
           description: |
-            As `scores`: in the lists only, the results of typed WODs the
-            activity carries, possibly none, those of a deleted challenge left
-            out; in the activities of a participant in a challenge, only those
-            of its own WODs.
+            In the lists only, absent from the answers of the creation and of
+            the change: the results of typed WODs the activity carries,
+            possibly none, those of a deleted challenge left out. In the
+            activities of a participant in a challenge, only those of its own
+            WODs.
           items:
             $ref: "#/components/schemas/WODResult"
     WODResult:
@@ -6733,69 +6604,6 @@ components:
           nullable: true
         reps:
           type: integer
-          nullable: true
-    WODScore:
-      type: object
-      required: [challenge_id, wod_id, wod_title, day, part_id, part_position, score_type, load_unit, rx, time_seconds, rounds, reps, calories, load, height_distance_meters]
-      additionalProperties: false
-      description: |
-        Score of a part of a WOD, with the values of `ScoreCreate`, each null
-        when not entered. To send it back as a `ScoreCreate`, leave out the
-        null ones, `challenge_id`, `wod_id`, `wod_title`, `day`,
-        `part_position`, `score_type` and `load_unit`.
-      properties:
-        challenge_id:
-          type: string
-          format: uuid
-        wod_id:
-          type: string
-          format: uuid
-        wod_title:
-          type: string
-          nullable: true
-          description: Null when the WOD has no title.
-        day:
-          type: string
-          format: date
-          description: Local day of the WOD in its challenge.
-        part_id:
-          type: string
-          format: uuid
-        part_position:
-          type: integer
-          minimum: 1
-          description: Position of the part in its WOD, from 1.
-        score_type:
-          $ref: "#/components/schemas/ScoreType"
-        load_unit:
-          type: string
-          nullable: true
-          description: Unit of `load`; null when the part is not scored for `load`.
-          allOf:
-            - $ref: "#/components/schemas/LoadUnit"
-        rx:
-          type: boolean
-          description: Done as prescribed (Rx); false is Scaled.
-        time_seconds:
-          type: integer
-          nullable: true
-        rounds:
-          type: integer
-          nullable: true
-        reps:
-          type: integer
-          nullable: true
-        calories:
-          type: integer
-          nullable: true
-        load:
-          type: number
-          format: double
-          nullable: true
-          description: In the `load_unit` of the part; in lbs, the load kept in grams rounded to 0.01 lbs.
-        height_distance_meters:
-          type: number
-          format: double
           nullable: true
     ActivityContribution:
       type: object
@@ -6978,7 +6786,7 @@ components:
         An activity in the list of a challenge: the fields of `Activity`,
         `contributions` and `locked` read from this challenge only, plus its
         author.
-      required: [id, sport_code, sport_label, started_at, duration_seconds, distance_meters, elevation_gain_meters, source, speed_mps, pace_seconds_per_km, contributions, locked, user, scores]
+      required: [id, sport_code, sport_label, started_at, duration_seconds, distance_meters, elevation_gain_meters, source, speed_mps, pace_seconds_per_km, contributions, locked, user]
       additionalProperties: false
       properties:
         id:
@@ -7031,11 +6839,6 @@ components:
             when the week was already locked when they left.
         user:
           $ref: "#/components/schemas/LeaderboardUser"
-        scores:
-          type: array
-          description: The scores of the WODs of this challenge the activity carries, possibly none.
-          items:
-            $ref: "#/components/schemas/WODScore"
     ChallengeActivityPage:
       type: object
       required: [items, next_cursor]

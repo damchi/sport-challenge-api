@@ -80,22 +80,19 @@ const (
 	// CodeWODPartScored refuses changing a scored part of a WOD but its
 	// description; to an admin, only what its scores do not allow (README §2.12).
 	CodeWODPartScored Code = "wod_part_scored"
-	// CodeScoresNotAllowed refuses WOD scores on an activity whose sport is
+	// CodeScoresNotAllowed refuses WOD results on an activity whose sport is
 	// not CrossFit.
 	CodeScoresNotAllowed Code = "scores_not_allowed"
-	// CodeWODPartUnavailable refuses a score for a part that is unknown or of
+	// CodeWODPartUnavailable refuses a result for a WOD that is unknown or of
 	// a challenge where the activity does not count, alike.
 	CodeWODPartUnavailable Code = "wod_part_unavailable"
-	// CodeWODOtherWeek refuses a score for a WOD whose day is not in the week
+	// CodeWODOtherWeek refuses a result for a WOD whose day is not in the week
 	// of its challenge the activity starts in.
 	CodeWODOtherWeek Code = "wod_other_week"
 	// CodeWODDayTaken refuses a second WOD on a day of a challenge.
 	CodeWODDayTaken Code = "wod_day_taken"
-	// CodeScoreAlreadyEntered refuses a score for a part of a WOD its
-	// participant already scored.
-	CodeScoreAlreadyEntered Code = "score_already_entered"
-	// CodeWODAlreadyEntered refuses a score for a part of a WOD, or a result
-	// of a WOD, its participant already entered on another activity (Q3).
+	// CodeWODAlreadyEntered refuses a result of a WOD its participant already
+	// entered on another activity (Q3).
 	CodeWODAlreadyEntered Code = "wod_already_entered"
 	// CodeWODDayAlreadyEntered refuses a second WOD of a challenge in a day (Q3).
 	CodeWODDayAlreadyEntered Code = "wod_day_already_entered"
@@ -194,8 +191,6 @@ func definitionOf(code Code) (definition, bool) {
 		return definition{http.StatusUnprocessableEntity, "WOD of another week"}, true
 	case CodeWODDayTaken:
 		return definition{http.StatusConflict, "A WOD already on this day"}, true
-	case CodeScoreAlreadyEntered:
-		return definition{http.StatusConflict, "Score already entered"}, true
 	case CodeWODAlreadyEntered:
 		return definition{http.StatusUnprocessableEntity, "WOD already entered on another activity"}, true
 	case CodeWODDayAlreadyEntered:
