@@ -16,16 +16,15 @@ import (
 )
 
 // crossFit inserts a CrossFit challenge as challenge does, and on day its For
-// Time WOD with a part for time (capped at 10 min) then one for load in kg:
-// their ids.
+// Time WOD, without a time cap, of two parts: their ids.
 func (r recording) crossFit(start [3]int, weeks int, status, day string) [2]string {
 	r.t.Helper()
 	challengeID := r.challenge(start, weeks, status, false)
 	var parts [2]string
 	if err := r.pool.QueryRow(r.t.Context(), `WITH c AS (UPDATE challenges SET reference_sport = 'crossfit' WHERE id = $1 RETURNING id, created_by),
 		w AS (INSERT INTO wods (challenge_id, day, description, created_by, format) SELECT id, $2, 'Fran', created_by, 'for_time' FROM c RETURNING id),
-		p AS (INSERT INTO wod_parts (wod_id, position, description, score_type, time_cap_seconds, load_unit)
-			SELECT id, 1, '21-15-9', 'time', 600, NULL FROM w UNION ALL SELECT id, 2, 'Squat', 'load', NULL, 'kg' FROM w RETURNING id, position)
+		p AS (INSERT INTO wod_parts (wod_id, position, description)
+			SELECT id, 1, '21-15-9' FROM w UNION ALL SELECT id, 2, 'Squat' FROM w RETURNING id, position)
 		SELECT (SELECT id FROM p WHERE position = 1), (SELECT id FROM p WHERE position = 2)`, challengeID, day).Scan(&parts[0], &parts[1]); err != nil {
 		r.t.Fatal(err)
 	}
@@ -158,8 +157,8 @@ func TestRecordResults(t *testing.T) {
 }
 
 // A WOD of a challenge where the activity does not count is refused as
-// unavailable before its result is checked: a time over its cap or a WOD
-// without a format tell nothing of it.
+// unavailable before its result is checked: a time over its cap tells
+// nothing of it, nor does one within the WOD without a cap.
 func TestRecordResultsUnavailable(t *testing.T) {
 	r := newRecording(t)
 	overCap := 700
@@ -171,15 +170,15 @@ func TestRecordResultsUnavailable(t *testing.T) {
 		{name: "abandoned", status: "abandoned"},
 		{name: "deleted challenge", status: "active", deleted: true},
 	} {
-		untyped := r.crossFit([3]int{2026, 6, 1}, 3, tt.status, "2026-06-09")
-		typed := r.forTime(untyped[0], "2026-06-10")
-		var untypedID string
+		uncapped := r.crossFit([3]int{2026, 6, 1}, 3, tt.status, "2026-06-09")
+		typed := r.forTime(uncapped[0], "2026-06-10")
+		var uncappedID string
 		if err := r.pool.QueryRow(t.Context(), `WITH capped AS (UPDATE wods SET time_cap_seconds = 600 WHERE id = $1 RETURNING challenge_id)
 			UPDATE challenges SET deleted_at = CASE WHEN $2 THEN now() END WHERE id = (SELECT challenge_id FROM capped)
-			RETURNING (SELECT wod_id FROM wod_parts WHERE id = $3)`, typed.wodID, tt.deleted, untyped[0]).Scan(&untypedID); err != nil {
+			RETURNING (SELECT wod_id FROM wod_parts WHERE id = $3)`, typed.wodID, tt.deleted, uncapped[0]).Scan(&uncappedID); err != nil {
 			t.Fatal(err)
 		}
-		for _, result := range []activity.Result{{WODID: typed.wodID, TimeSeconds: &overCap}, {WODID: untypedID, TimeSeconds: &overCap}} {
+		for _, result := range []activity.Result{{WODID: typed.wodID, TimeSeconds: &overCap}, {WODID: uncappedID, TimeSeconds: &overCap}} {
 			before := r.count()
 			_, err := r.activities.Record(t.Context(), r.user, nil, activity.Draft{SportCode: "crossfit", StartedAt: toronto(t, 2026, 6, 10, 6), DurationSeconds: 3600, Results: []activity.Result{result}})
 			if !errors.Is(err, apperr.New(apperr.CodeWODPartUnavailable, nil)) || r.count() != before {

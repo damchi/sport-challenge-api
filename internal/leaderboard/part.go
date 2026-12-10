@@ -2,7 +2,6 @@ package leaderboard
 
 import (
 	"cmp"
-	"math"
 	"slices"
 	"strings"
 	"unicode"
@@ -97,9 +96,8 @@ func folded(name string) string {
 	}, norm.NFD.String(name)))
 }
 
-// entered gives score as it was entered in a part with settings p: a 0 is a
-// value for rounds and reps alone, and a load in lbs, kept in grams, is
-// rounded to 0.01 lbs as module activity gives it.
+// entered gives score as it was entered in a WOD with settings p: a 0 is a
+// value for rounds and reps alone.
 func (p PartSettings) entered(score scoring.PartScore) *Score {
 	out := &Score{Rx: score.Rx}
 	switch p.ScoreType {
@@ -113,17 +111,6 @@ func (p PartSettings) entered(score scoring.PartScore) *Score {
 		out.Rounds, out.Reps = &score.Rounds, &score.Reps
 	case scoring.ScoreReps:
 		out.Reps = &score.Reps
-	case scoring.ScoreCalories:
-		out.Calories = &score.Value
-	case scoring.ScoreLoad:
-		load := float64(score.Value) / 1000
-		if p.LoadUnit == "lbs" {
-			load = math.Round(float64(score.Value)/scoring.GramsPerPound*100) / 100
-		}
-		out.Load = &load
-	case scoring.ScoreHeightDistance:
-		meters := float64(score.Value) / 100
-		out.HeightDistance = &meters
 	}
 	return out
 }

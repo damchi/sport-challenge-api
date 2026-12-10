@@ -1071,12 +1071,6 @@ func TestWODsOfReadsTheResultsThatCount(t *testing.T) {
 	if want := map[string]string{man: "men", woman: "women", plain: "", quitter: "men", eraser: "", early: ""}; !reflect.DeepEqual(divisions, want) {
 		t.Errorf("divisions = %v, want %v", divisions, want)
 	}
-	// A WOD without a format, of the model before typed WODs, has no way to
-	// count: it is an error, as in WODPage.
-	s.exec("UPDATE wods SET format = NULL WHERE id = $1", wod1)
-	if got, err = repo.WODsOf(t.Context(), []Scope{{ChallengeID: crossfit, Window: w}}); err == nil || !strings.Contains(err.Error(), "wod "+wod1+": no way to count") {
-		t.Errorf("WODsOf of a WOD without a format = %+v, %v; want no way to count it", got, err)
-	}
 }
 
 func TestTypedWOD(t *testing.T) {

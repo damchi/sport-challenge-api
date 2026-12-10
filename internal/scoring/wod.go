@@ -6,18 +6,12 @@ import (
 	"time"
 )
 
-// Score types of a part of a WOD.
+// The ways a WOD counts (README §2.3, Q-C).
 const (
-	ScoreTime           = "time"
-	ScoreRoundsReps     = "rounds_reps"
-	ScoreReps           = "reps"
-	ScoreCalories       = "calories"
-	ScoreLoad           = "load"
-	ScoreHeightDistance = "height_distance"
+	ScoreTime       = "time"
+	ScoreRoundsReps = "rounds_reps"
+	ScoreReps       = "reps"
 )
-
-// GramsPerPound converts a load in lbs, kept in grams (README §2.5).
-const GramsPerPound = 453.59237
 
 // Divisions of a participant of a CrossFit challenge.
 const (
@@ -35,10 +29,8 @@ type PartScore struct {
 	// TimeSeconds is 0 for a part for time stopped at the cap.
 	TimeSeconds int
 	Rounds      int
-	// Reps of a part for reps or rounds and reps, or done at the cap.
+	// Reps of a WOD for reps or rounds and reps, or done at the cap.
 	Reps int
-	// Value is the calories, the load in grams or the height/distance in cm.
-	Value int
 }
 
 // PartLine is the line of a participant in a ranking of a part.
@@ -62,8 +54,7 @@ type PartRankings struct {
 // rounds and reps the most rounds, then the most reps; for reps the most
 // reps. Equal results share the rank and the points (1, 1, 3), at the edge
 // of the top too. A participant without a result is neither ranked nor
-// scores; without a division, they are in the scratch only (Q16). Any other
-// counting ranks the highest Value first.
+// scores; without a division, they are in the scratch only (Q16).
 func RankWOD(counting string, results []PartScore) PartRankings {
 	divisions := make(map[string][]PartScore)
 	for _, result := range results {
@@ -92,10 +83,8 @@ func keyOf(scoreType string, s PartScore) partKey {
 		return partKey{rx, 0, s.Reps}
 	case ScoreRoundsReps:
 		return partKey{rx, s.Rounds, s.Reps}
-	case ScoreReps:
-		return partKey{rx, s.Reps}
 	}
-	return partKey{rx, s.Value}
+	return partKey{rx, s.Reps} // ScoreReps
 }
 
 func rankPart(scoreType string, scores []PartScore) []PartLine {

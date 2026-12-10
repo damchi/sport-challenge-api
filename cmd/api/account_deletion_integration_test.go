@@ -355,51 +355,50 @@ func TestAccountDeletionErasesEveryRow(t *testing.T) {
 	}
 }
 
-// The WOD scores of a deleted account go with its activities, through the
-// cascade of wod_scores_activity_fkey, those of a deleted challenge included;
-// the scores of the others stay (README §2.2).
-func TestAccountDeletionErasesWODScores(t *testing.T) {
+// The WOD results of a deleted account go with its activities, through the
+// cascade of wod_results_activity_fkey, those of a deleted challenge
+// included; the results of the others stay (README §2.2).
+func TestAccountDeletionErasesWODResults(t *testing.T) {
 	f := newErasureFixture(t)
 	start := toronto(t, 2026, 6, 1, 0)
 	// crossFit inserts a CrossFit challenge created by alice, deleted at
-	// deletedAt unless nil, with a For Time WOD on its second day: the id of
-	// its part.
+	// deletedAt unless nil, with a For Time WOD on its second day: its id.
 	crossFit := func(deletedAt *time.Time) string {
-		var part string
+		var wodID string
 		if err := f.pool.QueryRow(t.Context(), `WITH c AS (INSERT INTO challenges (title, visibility, timezone, starts_at, ends_at, created_by, reference_sport, deleted_at)
 				VALUES ('Box', 'private', 'America/Toronto', $1, $2, $3, 'crossfit', $4) RETURNING id, created_by),
 			w AS (INSERT INTO wods (challenge_id, day, description, created_by, format) SELECT id, '2026-06-02', 'Fran', created_by, 'for_time' FROM c RETURNING id)
-			INSERT INTO wod_parts (wod_id, position, description, score_type) SELECT id, 1, '21-15-9', 'time' FROM w RETURNING id`,
-			start, start.AddDate(0, 0, 21), f.alice, deletedAt).Scan(&part); err != nil {
+			INSERT INTO wod_parts (wod_id, position, description) SELECT id, 1, '21-15-9' FROM w RETURNING wod_id`,
+			start, start.AddDate(0, 0, 21), f.alice, deletedAt).Scan(&wodID); err != nil {
 			t.Fatal(err)
 		}
-		return part
+		return wodID
 	}
 	deletedAt := start.AddDate(0, 0, 3)
-	for _, part := range []string{crossFit(nil), crossFit(&deletedAt)} {
+	for _, wodID := range []string{crossFit(nil), crossFit(&deletedAt)} {
 		for _, userID := range []string{f.gone, f.alice} {
 			f.exec(`WITH a AS (INSERT INTO activities (user_id, sport_code, started_at, duration_seconds)
 				VALUES ($1, 'crossfit', $2, 3600) RETURNING id, user_id)
-				INSERT INTO wod_scores (activity_id, user_id, wod_part_id, score_type, time_seconds, rx)
-				SELECT id, user_id, $3, 'time', 300, true FROM a`, userID, start.Add(40*time.Hour), part)
+				INSERT INTO wod_results (activity_id, user_id, wod_id, time_seconds, rx)
+				SELECT id, user_id, $3, 300, true FROM a`, userID, start.Add(40*time.Hour), wodID)
 		}
 	}
-	scoresOf := func(userID string) int {
-		return f.count("SELECT count(*) FROM wod_scores WHERE user_id = $1", userID)
+	resultsOf := func(userID string) int {
+		return f.count("SELECT count(*) FROM wod_results WHERE user_id = $1", userID)
 	}
-	if scores := scoresOf(f.gone); scores != 2 {
-		t.Fatalf("fixture: %d scores of gone, want one per challenge", scores)
+	if results := resultsOf(f.gone); results != 2 {
+		t.Fatalf("fixture: %d results of gone, want one per challenge", results)
 	}
 
 	if err := f.users.Delete(t.Context(), f.gone); err != nil {
 		t.Fatal(err)
 	}
 
-	if scores := scoresOf(f.gone); scores != 0 {
-		t.Errorf("%d scores of the deleted account left, want none", scores)
+	if results := resultsOf(f.gone); results != 0 {
+		t.Errorf("%d results of the deleted account left, want none", results)
 	}
-	if scores := scoresOf(f.alice); scores != 2 {
-		t.Errorf("%d scores of alice, want her 2 kept", scores)
+	if results := resultsOf(f.alice); results != 2 {
+		t.Errorf("%d results of alice, want her 2 kept", results)
 	}
 }
 

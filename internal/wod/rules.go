@@ -43,13 +43,13 @@ const (
 
 // Draft is a WOD as a creator describes it: a local day of the challenge
 // (YYYY-MM-DD), an optional title and description (nil without one), its
-// format, required, with its variant, duration or time cap (nil without
-// one), and its parts.
+// format, required ("" without one), with its variant, duration or time cap
+// (nil without one), and its parts.
 type Draft struct {
 	Day             string
 	Title           *string
 	Description     *string
-	Format          *string
+	Format          string
 	Variant         *string
 	DurationSeconds *int
 	TimeCapSeconds  *int
@@ -120,7 +120,7 @@ func validateDraft(draft Draft, w scoring.Window) (Draft, error) {
 	if d := draft.Description; d != nil && !validText(*d, maxDescription) {
 		fields = append(fields, "description")
 	}
-	if draft.Format != nil && *draft.Format == FormatTabata && draft.Variant == nil {
+	if draft.Format == FormatTabata && draft.Variant == nil {
 		total := VariantTotal // the default of a Tabata (Q-B)
 		draft.Variant = &total
 	}
@@ -195,7 +195,7 @@ func weekLocked(w scoring.Window, day string) bool {
 // EMOM in whole minutes), a For Time an optional time cap.
 func invalidFormat(draft Draft) []string {
 	var variants []string
-	switch valueOf(draft.Format) {
+	switch draft.Format {
 	case FormatAMRAP, FormatForTime:
 	case FormatEMOM:
 		variants = []string{VariantMaxReps, VariantDeathBy, VariantCumulativeTime}
@@ -205,7 +205,7 @@ func invalidFormat(draft Draft) []string {
 		// The other fields depend on the format: not judged without a known one.
 		return []string{"format"}
 	}
-	format := *draft.Format
+	format := draft.Format
 	var fields []string
 	if !validVariant(variants, draft.Variant) {
 		fields = append(fields, "variant")
@@ -243,8 +243,7 @@ func validDuration(format string, duration *int) bool {
 }
 
 // Scoring is the way a WOD of format and variant counts: a time, rounds and
-// reps, or reps (README §2.3, Q-C); "" without a format, or for a
-// combination Validate refuses.
+// reps, or reps (README §2.3, Q-C); "" for a combination Validate refuses.
 func Scoring(format, variant string) string {
 	switch {
 	case format == FormatForTime && variant == "", format == FormatEMOM && variant == VariantCumulativeTime:

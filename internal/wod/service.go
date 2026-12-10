@@ -138,12 +138,11 @@ func (s *Service) Delete(ctx context.Context, actorID, challengeID, wodID string
 // week), ChangeRefusal (400 validation_failed for an unknown or repeated part
 // id, 422 week_locked, then wod_scored once a result counts, then 400
 // validation_failed for a new past day) under the same locks as Delete, and
-// one WOD per day (409 wod_day_taken). It loses its scores by part
-// (Repository.Update); moved to another week, the results that no longer
-// count, and changed, the results that no longer count and that it makes
-// invalid (README §2.5). The
-// rights are checked again once the week lock is held, and the draft judged
-// then, for the reason Create gives. Its week not locked, the WOD and its
+// one WOD per day (409 wod_day_taken). Moved to another week, it loses the
+// results that no longer count, and changed, the results that no longer
+// count and that it makes invalid (README §2.5). The rights are checked
+// again once the week lock is held, and the draft judged then, for the
+// reason Create gives. Its week not locked, the WOD and its
 // parts are Editable.
 func (s *Service) Update(ctx context.Context, actorID, challengeID, wodID string, draft Draft) (WOD, error) {
 	found, window, err := s.writable(ctx, s.challenges.WithMembership, actorID, challengeID)
@@ -284,8 +283,7 @@ func (s *Service) window(c challenge.Challenge) (scoring.Window, error) {
 // so that none is deleted nor changed until the transaction ends, judged as
 // they are now (judge, called twice, has no side effect); each result is
 // checked against its WOD (ValidateResult: validation_failed on
-// wod_results.<i>.<field>, on wod_results.<i>.wod_id for a WOD without a
-// format); a WOD userID carries on another activity gives 422
+// wod_results.<i>.<field>); a WOD userID carries on another activity gives 422
 // wod_already_entered (Q3: a WOD on a single activity), checked under the
 // lock of the WOD and that of the activities of userID, which
 // activity.Repository holds. It checks no actor: only activity.Service calls

@@ -40,7 +40,7 @@ func outcome(err error) string {
 
 func valid() Draft {
 	return Draft{
-		Day: "2026-03-10", Description: ptr("Fran, then a heavy squat"), Format: ptr(FormatForTime), TimeCapSeconds: ptr(600),
+		Day: "2026-03-10", Description: ptr("Fran, then a heavy squat"), Format: FormatForTime, TimeCapSeconds: ptr(600),
 		Parts: []PartDraft{{Description: "21-15-9"}, {Description: "Back squat\n5 x 3"}},
 	}
 }
@@ -99,9 +99,9 @@ func TestValidate(t *testing.T) {
 		{"every invalid field of a part, sorted", during, func(draft *Draft) {
 			draft.Parts[0].Description, draft.Parts[0].Name, draft.Parts[0].Kind, draft.Parts[0].CoachNote = "", ptr(""), ptr(""), ptr("")
 		}, "parts.0.coach_note,parts.0.description,parts.0.kind,parts.0.name"},
-		{"no format: a typed WOD stays typed (README §5.4)", during, func(d *Draft) { d.Format, d.TimeCapSeconds = nil, nil }, "format"},
-		{"no format on a day of a locked week: validation_failed before week_locked", lock1, func(d *Draft) { d.Day, d.Format, d.TimeCapSeconds = "2026-03-08", nil, nil }, "format"},
-		{"no format and an invalid part, sorted", during, func(d *Draft) { d.Format, d.TimeCapSeconds, d.Parts[0].Description = nil, nil, "" }, "format,parts.0.description"},
+		{"no format: a typed WOD stays typed (README §5.4)", during, func(d *Draft) { d.Format, d.TimeCapSeconds = "", nil }, "format"},
+		{"no format on a day of a locked week: validation_failed before week_locked", lock1, func(d *Draft) { d.Day, d.Format, d.TimeCapSeconds = "2026-03-08", "", nil }, "format"},
+		{"no format and an invalid part, sorted", during, func(d *Draft) { d.Format, d.TimeCapSeconds, d.Parts[0].Description = "", nil, "" }, "format,parts.0.description"},
 		{"every invalid field, sorted", lock1, func(d *Draft) { d.Day, d.Description, d.Parts[1].Description = "2026-03-08", ptr(""), "" }, "description,parts.1.description"},
 	}
 	for _, tt := range tests {
@@ -127,53 +127,53 @@ func TestValidateFormat(t *testing.T) {
 	during := window(t, time.Time{}).WeekLocksAt(1).Add(-time.Second)
 	tests := []struct {
 		name              string
-		format, variant   *string
+		format            string
+		variant           *string
 		duration, timeCap *int
 		want              string // "" valid, or the fields of validation_failed
 		wantVariant       *string
 	}{
 		{name: "no format", want: "format"},
-		{name: "amrap of 1 min", format: ptr(FormatAMRAP), duration: ptr(60)},
-		{name: "amrap of 3 h 59 min 59 s, to the second", format: ptr(FormatAMRAP), duration: ptr(14399)},
-		{name: "amrap of 4 h", format: ptr(FormatAMRAP), duration: ptr(14400)},
-		{name: "amrap of 0 s", format: ptr(FormatAMRAP), duration: ptr(0), want: "duration_seconds"},
-		{name: "emom of 30 s, under the minimum", format: ptr(FormatEMOM), variant: ptr(VariantMaxReps), duration: ptr(30), want: "duration_seconds"},
-		{name: "for time capped at -1", format: ptr(FormatForTime), timeCap: ptr(-1), want: "time_cap_seconds"},
-		{name: "tabata with the total variant given", format: ptr(FormatTabata), variant: ptr(VariantTotal), wantVariant: ptr(VariantTotal)},
-		{name: "amrap of 59 s", format: ptr(FormatAMRAP), duration: ptr(59), want: "duration_seconds"},
-		{name: "amrap over 4 h", format: ptr(FormatAMRAP), duration: ptr(14401), want: "duration_seconds"},
-		{name: "amrap without a duration", format: ptr(FormatAMRAP), want: "duration_seconds"},
-		{name: "amrap with a variant", format: ptr(FormatAMRAP), variant: ptr(VariantTotal), duration: ptr(600), want: "variant"},
-		{name: "amrap with a time cap", format: ptr(FormatAMRAP), duration: ptr(600), timeCap: ptr(600), want: "time_cap_seconds"},
-		{name: "for time without a time cap", format: ptr(FormatForTime)},
-		{name: "for time capped at 1 s", format: ptr(FormatForTime), timeCap: ptr(1)},
-		{name: "for time capped at 4 h", format: ptr(FormatForTime), timeCap: ptr(14400)},
-		{name: "for time capped at 0", format: ptr(FormatForTime), timeCap: ptr(0), want: "time_cap_seconds"},
-		{name: "for time capped over 4 h", format: ptr(FormatForTime), timeCap: ptr(14401), want: "time_cap_seconds"},
-		{name: "for time with a duration", format: ptr(FormatForTime), duration: ptr(600), want: "duration_seconds"},
-		{name: "for time with a variant", format: ptr(FormatForTime), variant: ptr(VariantMaxReps), want: "variant"},
-		{name: "emom max reps of 1 min", format: ptr(FormatEMOM), variant: ptr(VariantMaxReps), duration: ptr(60)},
-		{name: "emom death by of 240 min", format: ptr(FormatEMOM), variant: ptr(VariantDeathBy), duration: ptr(14400)},
-		{name: "emom cumulative time", format: ptr(FormatEMOM), variant: ptr(VariantCumulativeTime), duration: ptr(720)},
-		{name: "emom of 12 min 30 s", format: ptr(FormatEMOM), variant: ptr(VariantMaxReps), duration: ptr(750), want: "duration_seconds"},
-		{name: "emom of 241 min", format: ptr(FormatEMOM), variant: ptr(VariantMaxReps), duration: ptr(14460), want: "duration_seconds"},
-		{name: "emom without a duration", format: ptr(FormatEMOM), variant: ptr(VariantMaxReps), want: "duration_seconds"},
-		{name: "emom without a variant", format: ptr(FormatEMOM), duration: ptr(720), want: "variant"},
-		{name: "emom with a tabata variant", format: ptr(FormatEMOM), variant: ptr(VariantTotal), duration: ptr(720), want: "variant"},
-		{name: "emom with a time cap", format: ptr(FormatEMOM), variant: ptr(VariantMaxReps), duration: ptr(720), timeCap: ptr(600), want: "time_cap_seconds"},
-		{name: "tabata without a variant: total", format: ptr(FormatTabata), wantVariant: ptr(VariantTotal)},
-		{name: "tabata lowest interval", format: ptr(FormatTabata), variant: ptr(VariantLowestInterval), wantVariant: ptr(VariantLowestInterval)},
-		{name: "tabata with an emom variant", format: ptr(FormatTabata), variant: ptr(VariantDeathBy), want: "variant"},
-		{name: "tabata with a duration", format: ptr(FormatTabata), duration: ptr(240), want: "duration_seconds"},
-		{name: "tabata with a time cap", format: ptr(FormatTabata), timeCap: ptr(600), want: "time_cap_seconds"},
-		{name: "empty format", format: ptr(""), want: "format"},
-		{name: "empty variant", format: ptr(FormatEMOM), variant: ptr(""), duration: ptr(720), want: "variant"},
-		{name: "emom of 0 s", format: ptr(FormatEMOM), variant: ptr(VariantMaxReps), duration: ptr(0), want: "duration_seconds"},
-		{name: "tabata of an unknown variant", format: ptr(FormatTabata), variant: ptr("ladder"), want: "variant"},
-		{name: "unknown format", format: ptr("chipper"), variant: ptr(VariantTotal), duration: ptr(600), want: "format"},
-		{name: "unknown variant", format: ptr(FormatEMOM), variant: ptr("ladder"), duration: ptr(720), want: "variant"},
+		{name: "amrap of 1 min", format: FormatAMRAP, duration: ptr(60)},
+		{name: "amrap of 3 h 59 min 59 s, to the second", format: FormatAMRAP, duration: ptr(14399)},
+		{name: "amrap of 4 h", format: FormatAMRAP, duration: ptr(14400)},
+		{name: "amrap of 0 s", format: FormatAMRAP, duration: ptr(0), want: "duration_seconds"},
+		{name: "emom of 30 s, under the minimum", format: FormatEMOM, variant: ptr(VariantMaxReps), duration: ptr(30), want: "duration_seconds"},
+		{name: "for time capped at -1", format: FormatForTime, timeCap: ptr(-1), want: "time_cap_seconds"},
+		{name: "tabata with the total variant given", format: FormatTabata, variant: ptr(VariantTotal), wantVariant: ptr(VariantTotal)},
+		{name: "amrap of 59 s", format: FormatAMRAP, duration: ptr(59), want: "duration_seconds"},
+		{name: "amrap over 4 h", format: FormatAMRAP, duration: ptr(14401), want: "duration_seconds"},
+		{name: "amrap without a duration", format: FormatAMRAP, want: "duration_seconds"},
+		{name: "amrap with a variant", format: FormatAMRAP, variant: ptr(VariantTotal), duration: ptr(600), want: "variant"},
+		{name: "amrap with a time cap", format: FormatAMRAP, duration: ptr(600), timeCap: ptr(600), want: "time_cap_seconds"},
+		{name: "for time without a time cap", format: FormatForTime},
+		{name: "for time capped at 1 s", format: FormatForTime, timeCap: ptr(1)},
+		{name: "for time capped at 4 h", format: FormatForTime, timeCap: ptr(14400)},
+		{name: "for time capped at 0", format: FormatForTime, timeCap: ptr(0), want: "time_cap_seconds"},
+		{name: "for time capped over 4 h", format: FormatForTime, timeCap: ptr(14401), want: "time_cap_seconds"},
+		{name: "for time with a duration", format: FormatForTime, duration: ptr(600), want: "duration_seconds"},
+		{name: "for time with a variant", format: FormatForTime, variant: ptr(VariantMaxReps), want: "variant"},
+		{name: "emom max reps of 1 min", format: FormatEMOM, variant: ptr(VariantMaxReps), duration: ptr(60)},
+		{name: "emom death by of 240 min", format: FormatEMOM, variant: ptr(VariantDeathBy), duration: ptr(14400)},
+		{name: "emom cumulative time", format: FormatEMOM, variant: ptr(VariantCumulativeTime), duration: ptr(720)},
+		{name: "emom of 12 min 30 s", format: FormatEMOM, variant: ptr(VariantMaxReps), duration: ptr(750), want: "duration_seconds"},
+		{name: "emom of 241 min", format: FormatEMOM, variant: ptr(VariantMaxReps), duration: ptr(14460), want: "duration_seconds"},
+		{name: "emom without a duration", format: FormatEMOM, variant: ptr(VariantMaxReps), want: "duration_seconds"},
+		{name: "emom without a variant", format: FormatEMOM, duration: ptr(720), want: "variant"},
+		{name: "emom with a tabata variant", format: FormatEMOM, variant: ptr(VariantTotal), duration: ptr(720), want: "variant"},
+		{name: "emom with a time cap", format: FormatEMOM, variant: ptr(VariantMaxReps), duration: ptr(720), timeCap: ptr(600), want: "time_cap_seconds"},
+		{name: "tabata without a variant: total", format: FormatTabata, wantVariant: ptr(VariantTotal)},
+		{name: "tabata lowest interval", format: FormatTabata, variant: ptr(VariantLowestInterval), wantVariant: ptr(VariantLowestInterval)},
+		{name: "tabata with an emom variant", format: FormatTabata, variant: ptr(VariantDeathBy), want: "variant"},
+		{name: "tabata with a duration", format: FormatTabata, duration: ptr(240), want: "duration_seconds"},
+		{name: "tabata with a time cap", format: FormatTabata, timeCap: ptr(600), want: "time_cap_seconds"},
+		{name: "empty variant", format: FormatEMOM, variant: ptr(""), duration: ptr(720), want: "variant"},
+		{name: "emom of 0 s", format: FormatEMOM, variant: ptr(VariantMaxReps), duration: ptr(0), want: "duration_seconds"},
+		{name: "tabata of an unknown variant", format: FormatTabata, variant: ptr("ladder"), want: "variant"},
+		{name: "unknown format", format: "chipper", variant: ptr(VariantTotal), duration: ptr(600), want: "format"},
+		{name: "unknown variant", format: FormatEMOM, variant: ptr("ladder"), duration: ptr(720), want: "variant"},
 		{name: "a variant, a duration and a time cap without a format: not judged", variant: ptr(VariantTotal), duration: ptr(600), timeCap: ptr(600), want: "format"},
-		{name: "every invalid field, sorted", format: ptr(FormatAMRAP), variant: ptr(VariantTotal), timeCap: ptr(600), want: "duration_seconds,time_cap_seconds,variant"},
+		{name: "every invalid field, sorted", format: FormatAMRAP, variant: ptr(VariantTotal), timeCap: ptr(600), want: "duration_seconds,time_cap_seconds,variant"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

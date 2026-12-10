@@ -66,13 +66,11 @@ type Ranked struct {
 	Medals *Medals
 }
 
-// Score is the score of a participant on a part of a WOD as it was entered:
-// the values the score type of the part takes, the others nil, the load in
-// the unit of the part and the height or distance in meters.
+// Score is the result of a participant on a WOD as it was entered: the
+// values the way it counts takes, the others nil.
 type Score struct {
-	Rx                                  bool
-	TimeSeconds, Rounds, Reps, Calories *int
-	Load, HeightDistance                *float64
+	Rx                        bool
+	TimeSeconds, Rounds, Reps *int
 }
 
 // TypedWOD is a WOD of a challenge as its ranking needs it: its day, as its
@@ -84,10 +82,10 @@ type TypedWOD struct {
 	Variant string
 }
 
-// PartSettings is what the scores of a part of a WOD are given back with:
-// its score type, and for a load its unit, kg or lbs (empty otherwise).
+// PartSettings is what the results of a WOD are given back with: the way it
+// counts.
 type PartSettings struct {
-	ScoreType, LoadUnit string
+	ScoreType string
 }
 
 // Medals is the medals of a participant over the categories of a challenge:

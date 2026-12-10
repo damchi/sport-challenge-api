@@ -32,15 +32,9 @@ const (
 	// Two activities, of the fixture user for the first.
 	activityID      = "00000000-0000-0000-0000-0000000000ac"
 	otherActivityID = "00000000-0000-0000-0000-0000000000ad"
-	// A WOD of the fixture challenge.
-	wodID = "00000000-0000-0000-0000-0000000000d1"
-	// The parts of the WOD wodID in scoreFixture, one per score type.
-	timePartID           = "00000000-0000-0000-0000-0000000000e1"
-	roundsRepsPartID     = "00000000-0000-0000-0000-0000000000e2"
-	repsPartID           = "00000000-0000-0000-0000-0000000000e3"
-	caloriesPartID       = "00000000-0000-0000-0000-0000000000e4"
-	loadPartID           = "00000000-0000-0000-0000-0000000000e5"
-	heightDistancePartID = "00000000-0000-0000-0000-0000000000e6"
+	// A WOD of the fixture challenge, and a part of it.
+	wodID  = "00000000-0000-0000-0000-0000000000d1"
+	partID = "00000000-0000-0000-0000-0000000000e1"
 )
 
 // fixture is a user and a two-week challenge the cases build on.
@@ -85,19 +79,19 @@ func recipientRow(user string) string {
 	return `INSERT INTO invitation_recipients VALUES ('` + invitationID + `', '` + user + `', '2026-12-02Z');`
 }
 
-// wodRow is the insertion of a WOD of the fixture challenge, with SQL
+// wodRow is the insertion of a For Time of the fixture challenge, with SQL
 // expressions for its id, challenge, day, title, description and author.
 func wodRow(id, challenge, day, title, description, author string) string {
-	return `INSERT INTO wods (id, challenge_id, day, title, description, created_by) VALUES (` + id + `, '` + challenge + `', '` + day + `', ` + title + `, ` + description + `, '` + author + `');`
+	return `INSERT INTO wods (id, challenge_id, day, title, description, created_by, format) VALUES (` + id + `, '` + challenge + `', '` + day + `', ` + title + `, ` + description + `, '` + author + `', 'for_time');`
 }
 
-// wod is the WOD wodID of the fixture challenge, on its first day.
-const wod = `INSERT INTO wods (id, challenge_id, day, description, created_by) VALUES ('` + wodID + `', '` + challengeID + `', '2026-12-01', 'For time', '` + userID + `');`
+// wod is the For Time wodID of the fixture challenge, on its first day.
+const wod = `INSERT INTO wods (id, challenge_id, day, description, created_by, format) VALUES ('` + wodID + `', '` + challengeID + `', '2026-12-01', 'For time', '` + userID + `', 'for_time');`
 
 // partRow is the insertion of a part of the WOD wodID, with SQL expressions
-// for its position, description, score type, time cap and load unit.
-func partRow(position, description, scoreType, timeCap, loadUnit string) string {
-	return `INSERT INTO wod_parts (wod_id, position, description, score_type, time_cap_seconds, load_unit) VALUES ('` + wodID + `', ` + position + `, ` + description + `, ` + scoreType + `, ` + timeCap + `, ` + loadUnit + `);`
+// for its position and description.
+func partRow(position, description string) string {
+	return `INSERT INTO wod_parts (wod_id, position, description) VALUES ('` + wodID + `', ` + position + `, ` + description + `);`
 }
 
 // labeledPart is the insertion of a part of the WOD wodID, with SQL
@@ -112,23 +106,10 @@ func modeRow(scoreType, fixedDuration, repsCounted, timeCap, targetReps string) 
 	return `INSERT INTO wod_parts (wod_id, position, description, score_type, fixed_duration_seconds, reps_counted, time_cap_seconds, target_reps) VALUES ('` + wodID + `', 1, 'Squats', ` + scoreType + `, ` + fixedDuration + `, ` + repsCounted + `, ` + timeCap + `, ` + targetReps + `);`
 }
 
-// scoreFixture is the WOD wodID with a part of each score type, and the
-// crossfit activity activityID of the fixture user.
-const scoreFixture = wod + `
-INSERT INTO wod_parts (id, wod_id, position, description, score_type, time_cap_seconds, load_unit) VALUES
-    ('` + timePartID + `', '` + wodID + `', 1, 'Fran', 'time', 600, NULL),
-    ('` + roundsRepsPartID + `', '` + wodID + `', 2, 'Cindy', 'rounds_reps', NULL, NULL),
-    ('` + repsPartID + `', '` + wodID + `', 3, 'Max', 'reps', NULL, NULL),
-    ('` + caloriesPartID + `', '` + wodID + `', 4, 'Row', 'calories', NULL, NULL),
-    ('` + loadPartID + `', '` + wodID + `', 5, 'Clean', 'load', NULL, 'kg'),
-    ('` + heightDistancePartID + `', '` + wodID + `', 6, 'Jump', 'height_distance', NULL, NULL);
+// resultFixture is the WOD wodID and the crossfit activity activityID of the
+// fixture user.
+const resultFixture = wod + `
 INSERT INTO activities (id, user_id, sport_code, started_at, duration_seconds) VALUES ('` + activityID + `', '` + userID + `', 'crossfit', '2026-12-02Z', 3600);`
-
-// scoreRow is the insertion of a score of the user on the part, with the
-// value columns given and SQL expressions for their values.
-func scoreRow(activity, user, part, scoreType, columns, values string) string {
-	return `INSERT INTO wod_scores (activity_id, user_id, wod_part_id, score_type, rx, ` + columns + `) VALUES ('` + activity + `', '` + user + `', '` + part + `', '` + scoreType + `', true, ` + values + `);`
-}
 
 // resultRow is the insertion of a result of the user for the WOD on the
 // activity, with an SQL expression for its time.
@@ -210,20 +191,13 @@ func TestConstraints(t *testing.T) {
 		{name: "wod description of 2001 characters", sql: wodRow("DEFAULT", challengeID, "2026-12-01", "NULL", "repeat('a', 2001)", userID), constraint: "wods_description_check"},
 		{name: "wod of an unknown challenge", sql: wodRow("DEFAULT", deadID, "2026-12-01", "NULL", "'For time'", userID), constraint: "wods_challenge_id_fkey"},
 		{name: "wod by an unknown author", sql: wodRow("DEFAULT", challengeID, "2026-12-01", "NULL", "'For time'", deadID), constraint: "wods_created_by_fkey"},
-		{name: "parts of every score type", sql: wod + partRow("1", "'Fran'", "'time'", "14400", "NULL") + partRow("2", "'Cindy'", "'rounds_reps'", "NULL", "NULL") + partRow("3", "'Max'", "'reps'", "NULL", "NULL") + partRow("4", "'Row'", "'calories'", "NULL", "NULL") + partRow("5", "'Clean'", "'load'", "NULL", "'kg'") + partRow("6", "'Snatch'", "'load'", "NULL", "'lbs'") + partRow("7", "'Jump'", "'height_distance'", "NULL", "NULL") + partRow("10", "repeat('é', 2000)", "'time'", "1", "NULL")},
-		{name: "unknown score type", sql: wod + partRow("1", "'Run'", "'pace'", "NULL", "NULL"), constraint: "wod_parts_score_type_check"},
-		{name: "time cap on a part not for time", sql: wod + partRow("1", "'Max'", "'reps'", "600", "NULL"), constraint: "wod_parts_time_cap_by_score_type"},
-		{name: "time cap of 0", sql: wod + partRow("1", "'Fran'", "'time'", "0", "NULL"), constraint: "wod_parts_time_cap_seconds_check"},
-		{name: "time cap over 4 h", sql: wod + partRow("1", "'Fran'", "'time'", "14401", "NULL"), constraint: "wod_parts_time_cap_seconds_check"},
-		{name: "load without a unit", sql: wod + partRow("1", "'Clean'", "'load'", "NULL", "NULL"), constraint: "wod_parts_load_unit_by_score_type"},
-		{name: "unit on a part not for load", sql: wod + partRow("1", "'Max'", "'reps'", "NULL", "'kg'"), constraint: "wod_parts_load_unit_by_score_type"},
-		{name: "unknown load unit", sql: wod + partRow("1", "'Clean'", "'load'", "NULL", "'g'"), constraint: "wod_parts_load_unit_check"},
-		{name: "part 11", sql: wod + partRow("11", "'Max'", "'reps'", "NULL", "NULL"), constraint: "wod_parts_position_check"},
-		{name: "same part position twice", sql: wod + partRow("1", "'Max'", "'reps'", "NULL", "NULL") + partRow("1", "'Row'", "'calories'", "NULL", "NULL"), constraint: "wod_parts_wod_position_key"},
-		{name: "empty part description", sql: wod + partRow("1", "''", "'reps'", "NULL", "NULL"), constraint: "wod_parts_description_check"},
-		{name: "part description of 2001 characters", sql: wod + partRow("1", "repeat('a', 2001)", "'reps'", "NULL", "NULL"), constraint: "wod_parts_description_check"},
-		{name: "part of an unknown wod", sql: partRow("1", "'Max'", "'reps'", "NULL", "NULL"), constraint: "wod_parts_wod_id_fkey"},
-		{name: "deleting a wod with its parts", sql: wod + partRow("1", "'Max'", "'reps'", "NULL", "NULL") + `DELETE FROM wods WHERE id = '` + wodID + `'`},
+		{name: "parts at their bounds", sql: wod + partRow("1", "'Fran'") + partRow("10", "repeat('é', 2000)")},
+		{name: "part 11", sql: wod + partRow("11", "'Max'"), constraint: "wod_parts_position_check"},
+		{name: "same part position twice", sql: wod + partRow("1", "'Max'") + partRow("1", "'Row'"), constraint: "wod_parts_wod_position_key"},
+		{name: "empty part description", sql: wod + partRow("1", "''"), constraint: "wod_parts_description_check"},
+		{name: "part description of 2001 characters", sql: wod + partRow("1", "repeat('a', 2001)"), constraint: "wod_parts_description_check"},
+		{name: "part of an unknown wod", sql: partRow("1", "'Max'"), constraint: "wod_parts_wod_id_fkey"},
+		{name: "deleting a wod with its parts", sql: wod + partRow("1", "'Max'") + `DELETE FROM wods WHERE id = '` + wodID + `'`},
 
 		// time caps, parts for time and of a fixed duration (000037)
 		{name: "wod time caps of 1 s and 4 h", sql: wod + wodRow("DEFAULT", challengeID, "2026-12-02", "NULL", "'AMRAP'", userID) + `UPDATE wods SET format = 'for_time', time_cap_seconds = 1 WHERE id = '` + wodID + `'; UPDATE wods SET format = 'for_time', time_cap_seconds = 14400 WHERE id <> '` + wodID + `';`},
@@ -231,8 +205,6 @@ func TestConstraints(t *testing.T) {
 		{name: "wod time cap over 4 h", sql: wod + `UPDATE wods SET format = 'for_time', time_cap_seconds = 14401;`, constraint: "wods_time_cap_seconds_check"},
 
 		// typed WODs, parts that only describe them (000039)
-		{name: "part without a score type", sql: wod + partRow("1", "'Squats'", "NULL", "NULL", "NULL")},
-		{name: "cap on a part without a score type", sql: wod + partRow("1", "'Squats'", "NULL", "480", "NULL"), constraint: "wod_parts_time_cap_by_score_type"},
 		{name: "amraps of 1 min and 4 h", sql: wod + typed("'amrap'", "NULL", "60", "NULL") + wodRow("DEFAULT", challengeID, "2026-12-02", "NULL", "'AMRAP'", userID) + `UPDATE wods SET format = 'amrap', duration_seconds = 14400 WHERE id <> '` + wodID + `';`},
 		{name: "amrap of 12 min 30 s, to the second", sql: wod + typed("'amrap'", "NULL", "750", "NULL")},
 		{name: "amrap of 59 s", sql: wod + typed("'amrap'", "NULL", "59", "NULL"), constraint: "wods_duration_seconds_check"},
@@ -257,12 +229,7 @@ func TestConstraints(t *testing.T) {
 		{name: "tabata without a variant", sql: wod + typed("'tabata'", "NULL", "NULL", "NULL"), constraint: "wods_variant_by_format"},
 		{name: "tabata with a time cap", sql: wod + typed("'tabata'", "'total'", "NULL", "600"), constraint: "wods_time_cap_by_format"},
 		{name: "tabata with a duration", sql: wod + typed("'tabata'", "'total'", "240", "NULL"), constraint: "wods_duration_by_format"},
-		{name: "variant without a format", sql: wod + typed("NULL", "'total'", "NULL", "NULL"), constraint: "wods_variant_by_format"},
-		{name: "time cap without a format", sql: wod + typed("NULL", "NULL", "NULL", "600"), constraint: "wods_time_cap_by_format"},
-		{name: "duration without a format", sql: wod + typed("NULL", "NULL", "600", "NULL"), constraint: "wods_duration_by_format"},
 		{name: "unknown format", sql: wod + typed("'chipper'", "NULL", "NULL", "NULL"), constraint: "wods_format_check"},
-		{name: "unit without a score type", sql: wod + partRow("1", "'Clean'", "NULL", "NULL", "'kg'"), constraint: "wod_parts_load_unit_by_score_type"},
-		{name: "score of a part without a score type", sql: scoreFixture + `UPDATE wod_parts SET score_type = NULL WHERE id = '` + repsPartID + `';` + scoreRow(activityID, userID, repsPartID, "reps", "reps", "10"), constraint: "wod_scores_wod_part_fkey"},
 
 		// names, kinds and coach notes of the parts (000041)
 		{name: "part labels at their bounds", sql: wod + labeledPart("1", "repeat('a', 60)", "'strength_skill'", "repeat('a', 500)") + labeledPart("2", "'a'", "'metcon'", "'a'") + labeledPart("3", "NULL", "'other'", "E'Heavy\\nthen light'")},
@@ -272,55 +239,25 @@ func TestConstraints(t *testing.T) {
 		{name: "empty coach note", sql: wod + labeledPart("1", "NULL", "NULL", "''"), constraint: "wod_parts_coach_note_check"},
 		{name: "coach note of 501 characters", sql: wod + labeledPart("1", "NULL", "NULL", "repeat('a', 501)"), constraint: "wod_parts_coach_note_check"},
 
-		// wod_scores (000030)
-		{name: "scores of every score type with their bounds", sql: scoreFixture + scoreRow(activityID, userID, timePartID, "time", "time_seconds", "14400") + scoreRow(activityID, userID, roundsRepsPartID, "rounds_reps", "rounds, reps", "10000, 0") + scoreRow(activityID, userID, repsPartID, "reps", "reps", "10000") + scoreRow(activityID, userID, caloriesPartID, "calories", "calories", "10000") + scoreRow(activityID, userID, loadPartID, "load", "load_grams", "500000") + scoreRow(activityID, userID, heightDistancePartID, "height_distance", "height_distance_cm", "1000000")},
-		{name: "lowest scores", sql: scoreFixture + scoreRow(activityID, userID, timePartID, "time", "time_seconds", "1") + scoreRow(activityID, userID, roundsRepsPartID, "rounds_reps", "rounds, reps", "0, 1") + scoreRow(activityID, userID, repsPartID, "reps", "reps", "1") + scoreRow(activityID, userID, caloriesPartID, "calories", "calories", "1") + scoreRow(activityID, userID, loadPartID, "load", "load_grams", "1") + scoreRow(activityID, userID, heightDistancePartID, "height_distance", "height_distance_cm", "1")},
-		{name: "reps at the time cap", sql: scoreFixture + scoreRow(activityID, userID, timePartID, "time", "reps", "45")},
-		{name: "time and reps at the cap", sql: scoreFixture + scoreRow(activityID, userID, timePartID, "time", "time_seconds, reps", "600, 45"), constraint: "wod_scores_values_by_score_type"},
-		{name: "time without a value", sql: scoreFixture + scoreRow(activityID, userID, timePartID, "time", "reps", "NULL"), constraint: "wod_scores_values_by_score_type"},
-		{name: "rounds without reps", sql: scoreFixture + scoreRow(activityID, userID, roundsRepsPartID, "rounds_reps", "rounds", "3"), constraint: "wod_scores_values_by_score_type"},
-		{name: "a value of another score type", sql: scoreFixture + scoreRow(activityID, userID, repsPartID, "reps", "calories", "50"), constraint: "wod_scores_values_by_score_type"},
-		{name: "another score type than the part", sql: scoreFixture + scoreRow(activityID, userID, repsPartID, "calories", "calories", "50"), constraint: "wod_scores_wod_part_fkey"},
-		{name: "time over 4 h", sql: scoreFixture + scoreRow(activityID, userID, timePartID, "time", "time_seconds", "14401"), constraint: "wod_scores_time_seconds_check"},
-		{name: "time of 0", sql: scoreFixture + scoreRow(activityID, userID, timePartID, "time", "time_seconds", "0"), constraint: "wod_scores_time_seconds_check"},
-		{name: "0 reps at the time cap", sql: scoreFixture + scoreRow(activityID, userID, timePartID, "time", "reps", "0"), constraint: "wod_scores_reps_positive"},
-		{name: "0 round and 0 rep", sql: scoreFixture + scoreRow(activityID, userID, roundsRepsPartID, "rounds_reps", "rounds, reps", "0, 0"), constraint: "wod_scores_rounds_reps_positive"},
-		{name: "10001 rounds", sql: scoreFixture + scoreRow(activityID, userID, roundsRepsPartID, "rounds_reps", "rounds, reps", "10001, 0"), constraint: "wod_scores_rounds_check"},
-		{name: "negative reps", sql: scoreFixture + scoreRow(activityID, userID, roundsRepsPartID, "rounds_reps", "rounds, reps", "3, -1"), constraint: "wod_scores_reps_check"},
-		{name: "0 reps", sql: scoreFixture + scoreRow(activityID, userID, repsPartID, "reps", "reps", "0"), constraint: "wod_scores_reps_positive"},
-		{name: "10001 reps", sql: scoreFixture + scoreRow(activityID, userID, repsPartID, "reps", "reps", "10001"), constraint: "wod_scores_reps_check"},
-		{name: "10001 calories", sql: scoreFixture + scoreRow(activityID, userID, caloriesPartID, "calories", "calories", "10001"), constraint: "wod_scores_calories_check"},
-		{name: "load over 500 kg", sql: scoreFixture + scoreRow(activityID, userID, loadPartID, "load", "load_grams", "500001"), constraint: "wod_scores_load_grams_check"},
-		{name: "height or distance over 10 km", sql: scoreFixture + scoreRow(activityID, userID, heightDistancePartID, "height_distance", "height_distance_cm", "1000001"), constraint: "wod_scores_height_distance_cm_check"},
-		{name: "height or distance of 0", sql: scoreFixture + scoreRow(activityID, userID, heightDistancePartID, "height_distance", "height_distance_cm", "0"), constraint: "wod_scores_height_distance_cm_check"},
-		{name: "same part twice on an activity", sql: scoreFixture + scoreRow(activityID, userID, repsPartID, "reps", "reps", "10") + scoreRow(activityID, userID, repsPartID, "reps", "reps", "12"), constraint: "wod_scores_pkey"},
-		{name: "same part on two activities of a user", sql: scoreFixture + `INSERT INTO activities (id, user_id, sport_code, started_at, duration_seconds) VALUES ('` + otherActivityID + `', '` + userID + `', 'crossfit', '2026-12-03Z', 3600);` + scoreRow(activityID, userID, repsPartID, "reps", "reps", "10") + scoreRow(otherActivityID, userID, repsPartID, "reps", "reps", "12"), constraint: "wod_scores_wod_part_user_key"},
-		{name: "same part by two users", sql: scoreFixture + `INSERT INTO users (id, auth_subject) VALUES ('` + otherUserID + `', 'schema|2'); INSERT INTO activities (id, user_id, sport_code, started_at, duration_seconds) VALUES ('` + otherActivityID + `', '` + otherUserID + `', 'crossfit', '2026-12-02Z', 3600);` + scoreRow(activityID, userID, repsPartID, "reps", "reps", "10") + scoreRow(otherActivityID, otherUserID, repsPartID, "reps", "reps", "12")},
-		{name: "score of another user than the activity", sql: scoreFixture + `INSERT INTO users (id, auth_subject) VALUES ('` + otherUserID + `', 'schema|2');` + scoreRow(activityID, otherUserID, repsPartID, "reps", "reps", "10"), constraint: "wod_scores_activity_fkey"},
-		{name: "score of an unknown part", sql: scoreFixture + scoreRow(activityID, userID, deadID, "reps", "reps", "10"), constraint: "wod_scores_wod_part_fkey"},
-		{name: "deleting an activity with its scores", sql: scoreFixture + scoreRow(activityID, userID, repsPartID, "reps", "reps", "10") + `DELETE FROM activities WHERE id = '` + activityID + `'`},
-		{name: "deleting a wod with its scores", sql: scoreFixture + scoreRow(activityID, userID, repsPartID, "reps", "reps", "10") + `DELETE FROM wods WHERE id = '` + wodID + `'`},
-		{name: "changing the score type of a scored part", sql: scoreFixture + scoreRow(activityID, userID, repsPartID, "reps", "reps", "10") + `UPDATE wod_parts SET score_type = 'calories' WHERE id = '` + repsPartID + `'`, constraint: "wod_scores_wod_part_fkey"},
-
 		// wod_results (000038), rounds and reps (000039)
-		{name: "result of 4 h", sql: scoreFixture + resultRow(activityID, userID, wodID, "14400")},
-		{name: "0 rounds and 10000 reps", sql: scoreFixture + resultRow(activityID, userID, wodID, "NULL") + `UPDATE wod_results SET rounds = 0, reps = 10000;`},
-		{name: "10000 rounds and 0 reps", sql: scoreFixture + resultRow(activityID, userID, wodID, "NULL") + `UPDATE wod_results SET rounds = 10000, reps = 0;`},
-		{name: "result of 1 s", sql: scoreFixture + resultRow(activityID, userID, wodID, "1")},
-		{name: "result not finished", sql: scoreFixture + resultRow(activityID, userID, wodID, "NULL")},
-		{name: "result of 0 s", sql: scoreFixture + resultRow(activityID, userID, wodID, "0"), constraint: "wod_results_time_seconds_check"},
-		{name: "result over 4 h", sql: scoreFixture + resultRow(activityID, userID, wodID, "14401"), constraint: "wod_results_time_seconds_check"},
-		{name: "same wod twice on an activity", sql: scoreFixture + resultRow(activityID, userID, wodID, "600") + resultRow(activityID, userID, wodID, "700"), constraint: "wod_results_pkey"},
-		{name: "same wod on two activities of a user", sql: scoreFixture + otherActivityFixture + resultRow(activityID, userID, wodID, "600") + resultRow(otherActivityID, userID, wodID, "700"), constraint: "wod_results_wod_user_key"},
-		{name: "same wod by two users", sql: scoreFixture + `INSERT INTO users (id, auth_subject) VALUES ('` + otherUserID + `', 'schema|2'); INSERT INTO activities (id, user_id, sport_code, started_at, duration_seconds) VALUES ('` + otherActivityID + `', '` + otherUserID + `', 'crossfit', '2026-12-02Z', 3600);` + resultRow(activityID, userID, wodID, "600") + resultRow(otherActivityID, otherUserID, wodID, "700")},
-		{name: "result of another user than the activity", sql: scoreFixture + `INSERT INTO users (id, auth_subject) VALUES ('` + otherUserID + `', 'schema|2');` + resultRow(activityID, otherUserID, wodID, "600"), constraint: "wod_results_activity_fkey"},
-		{name: "result of an unknown wod", sql: scoreFixture + resultRow(activityID, userID, deadID, "600"), constraint: "wod_results_wod_id_fkey"},
-		{name: "negative rounds", sql: scoreFixture + resultRow(activityID, userID, wodID, "NULL") + `UPDATE wod_results SET rounds = -1;`, constraint: "wod_results_rounds_check"},
-		{name: "10001 rounds", sql: scoreFixture + resultRow(activityID, userID, wodID, "NULL") + `UPDATE wod_results SET rounds = 10001;`, constraint: "wod_results_rounds_check"},
-		{name: "negative reps", sql: scoreFixture + resultRow(activityID, userID, wodID, "NULL") + `UPDATE wod_results SET reps = -1;`, constraint: "wod_results_reps_check"},
-		{name: "10001 reps", sql: scoreFixture + resultRow(activityID, userID, wodID, "NULL") + `UPDATE wod_results SET reps = 10001;`, constraint: "wod_results_reps_check"},
-		{name: "deleting an activity with its result", sql: scoreFixture + resultRow(activityID, userID, wodID, "600") + `DELETE FROM activities WHERE id = '` + activityID + `'`},
-		{name: "deleting a wod with its results", sql: scoreFixture + resultRow(activityID, userID, wodID, "600") + `DELETE FROM wods WHERE id = '` + wodID + `'`},
+		{name: "result of 4 h", sql: resultFixture + resultRow(activityID, userID, wodID, "14400")},
+		{name: "0 rounds and 10000 reps", sql: resultFixture + resultRow(activityID, userID, wodID, "NULL") + `UPDATE wod_results SET rounds = 0, reps = 10000;`},
+		{name: "10000 rounds and 0 reps", sql: resultFixture + resultRow(activityID, userID, wodID, "NULL") + `UPDATE wod_results SET rounds = 10000, reps = 0;`},
+		{name: "result of 1 s", sql: resultFixture + resultRow(activityID, userID, wodID, "1")},
+		{name: "result not finished", sql: resultFixture + resultRow(activityID, userID, wodID, "NULL")},
+		{name: "result of 0 s", sql: resultFixture + resultRow(activityID, userID, wodID, "0"), constraint: "wod_results_time_seconds_check"},
+		{name: "result over 4 h", sql: resultFixture + resultRow(activityID, userID, wodID, "14401"), constraint: "wod_results_time_seconds_check"},
+		{name: "same wod twice on an activity", sql: resultFixture + resultRow(activityID, userID, wodID, "600") + resultRow(activityID, userID, wodID, "700"), constraint: "wod_results_pkey"},
+		{name: "same wod on two activities of a user", sql: resultFixture + otherActivityFixture + resultRow(activityID, userID, wodID, "600") + resultRow(otherActivityID, userID, wodID, "700"), constraint: "wod_results_wod_user_key"},
+		{name: "same wod by two users", sql: resultFixture + `INSERT INTO users (id, auth_subject) VALUES ('` + otherUserID + `', 'schema|2'); INSERT INTO activities (id, user_id, sport_code, started_at, duration_seconds) VALUES ('` + otherActivityID + `', '` + otherUserID + `', 'crossfit', '2026-12-02Z', 3600);` + resultRow(activityID, userID, wodID, "600") + resultRow(otherActivityID, otherUserID, wodID, "700")},
+		{name: "result of another user than the activity", sql: resultFixture + `INSERT INTO users (id, auth_subject) VALUES ('` + otherUserID + `', 'schema|2');` + resultRow(activityID, otherUserID, wodID, "600"), constraint: "wod_results_activity_fkey"},
+		{name: "result of an unknown wod", sql: resultFixture + resultRow(activityID, userID, deadID, "600"), constraint: "wod_results_wod_id_fkey"},
+		{name: "negative rounds", sql: resultFixture + resultRow(activityID, userID, wodID, "NULL") + `UPDATE wod_results SET rounds = -1;`, constraint: "wod_results_rounds_check"},
+		{name: "10001 rounds", sql: resultFixture + resultRow(activityID, userID, wodID, "NULL") + `UPDATE wod_results SET rounds = 10001;`, constraint: "wod_results_rounds_check"},
+		{name: "negative reps", sql: resultFixture + resultRow(activityID, userID, wodID, "NULL") + `UPDATE wod_results SET reps = -1;`, constraint: "wod_results_reps_check"},
+		{name: "10001 reps", sql: resultFixture + resultRow(activityID, userID, wodID, "NULL") + `UPDATE wod_results SET reps = 10001;`, constraint: "wod_results_reps_check"},
+		{name: "deleting an activity with its result", sql: resultFixture + resultRow(activityID, userID, wodID, "600") + `DELETE FROM activities WHERE id = '` + activityID + `'`},
+		{name: "deleting a wod with its results", sql: resultFixture + resultRow(activityID, userID, wodID, "600") + `DELETE FROM wods WHERE id = '` + wodID + `'`},
 
 		// participants (000004)
 		{name: "active participant", sql: `INSERT INTO participants VALUES ('` + challengeID + `', '` + userID + `', 'active', '2026-12-02Z', NULL)`},
@@ -448,13 +385,27 @@ func TestConstraints(t *testing.T) {
 	}
 }
 
-// TestNotNull checks the columns the service must always set.
+// TestNotNull checks the columns the service must always set: the join
+// date, without a default (set from platform/clock), and the format of a
+// WOD, since every WOD is typed (000042).
 func TestNotNull(t *testing.T) {
 	pool := testdb.New(t)
-	err := inRolledBackTx(t, pool, fixture+`INSERT INTO participants (challenge_id, user_id) VALUES ('`+challengeID+`', '`+userID+`')`)
-	var pgErr *pgconn.PgError
-	if !errors.As(err, &pgErr) || pgErr.Code != "23502" || pgErr.ColumnName != "joined_at" {
-		t.Fatalf("error = %v, want joined_at NOT NULL (no default: set from platform/clock)", err)
+	tests := []struct {
+		name   string
+		sql    string
+		column string
+	}{
+		{name: "participation without a join date", sql: `INSERT INTO participants (challenge_id, user_id) VALUES ('` + challengeID + `', '` + userID + `')`, column: "joined_at"},
+		{name: "wod without a format", sql: wod + `UPDATE wods SET format = NULL`, column: "format"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := inRolledBackTx(t, pool, fixture+tt.sql)
+			var pgErr *pgconn.PgError
+			if !errors.As(err, &pgErr) || pgErr.Code != "23502" || pgErr.ColumnName != tt.column {
+				t.Fatalf("error = %v, want %s NOT NULL", err, tt.column)
+			}
+		})
 	}
 }
 
@@ -476,7 +427,7 @@ func TestReferenceSportDefault(t *testing.T) {
 
 // TestQueryIndexes checks that each query of the deletion of an account
 // filtering by user (000011), each read of the admin and the recompute
-// (000023), and each read of the scores of a WOD (000030), can use the index
+// (000023), and each read of the results of a WOD (000038), can use the index
 // made for it. The test tables are tiny, so
 // sequential scans are disabled: the plan then shows whether an index serves
 // the query at all.
@@ -499,11 +450,6 @@ func TestQueryIndexes(t *testing.T) {
 		{name: "invitations of a challenge (Reschedule)", query: "UPDATE invitations SET expires_at = now() WHERE challenge_id = '" + challengeID + "' AND revoked_at IS NULL", index: "invitations_challenge_id_idx"},
 		{name: "admin list of challenges", query: "SELECT id FROM challenges ORDER BY created_at DESC, id DESC LIMIT 51", index: "challenges_created_at_id_idx"},
 		{name: "admin list of accounts", query: "SELECT id FROM users ORDER BY created_at DESC, id DESC LIMIT 51", index: "users_created_at_id_idx"},
-		// The leaderboard of a WOD (SC-API-269), the cascade from wod_parts.
-		{name: "scores of a wod part", query: "SELECT user_id FROM wod_scores WHERE wod_part_id = '" + timePartID + "'", index: "wod_scores_wod_part_user_key"},
-		// The check of one WOD per day (SC-API-282), from the activities of the
-		// day, and the cascade from activities.
-		{name: "scores of an activity", query: "SELECT wod_part_id FROM wod_scores WHERE activity_id = '" + activityID + "'", index: "wod_scores_pkey"},
 		// The leaderboard of a WOD (SC-API-491), a WOD entered once per user,
 		// and the cascade from wods.
 		{name: "results of a wod", query: "SELECT user_id FROM wod_results WHERE wod_id = '" + wodID + "'", index: "wod_results_wod_user_key"},
@@ -676,6 +622,8 @@ func TestDownThenUp(t *testing.T) {
 // with a WOD time cap or a part without a score type: refused, the data and
 // the columns kept.
 func TestAddWODTimeCapsDownKeepsData(t *testing.T) {
+	// The WOD wodID before 000039, without a format.
+	const wod = `INSERT INTO wods (id, challenge_id, day, description, created_by) VALUES ('` + wodID + `', '` + challengeID + `', '2026-12-01', 'For time', '` + userID + `');`
 	tests := []struct {
 		name string
 		data string
@@ -688,13 +636,7 @@ func TestAddWODTimeCapsDownKeepsData(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			pool, _ := testdb.NewEmpty(t)
-			ups := migrationFiles(t, "up")
-			index := slices.Index(ups, "000039_add_wod_formats.up.sql")
-			if index < 0 {
-				t.Fatal("no 000039 up migration")
-			}
-			run(t, pool, ups[:index], false)
+			pool := upTo(t, "000039_add_wod_formats.up.sql")
 			if _, err := pool.Exec(t.Context(), fixture+tt.data); err != nil {
 				t.Fatal(err)
 			}
@@ -718,21 +660,23 @@ func TestAddWODTimeCapsDownKeepsData(t *testing.T) {
 	}
 }
 
-// TestAddWODFormatsDownKeepsData rolls 000039 back with a typed WOD or a
-// result with rounds or reps: refused, the data and the columns kept.
+// TestAddWODFormatsDownKeepsData rolls 000039 back, on the schema of 000041,
+// with a typed WOD or a result with rounds or reps: refused, the data and the
+// columns kept.
 func TestAddWODFormatsDownKeepsData(t *testing.T) {
+	const untyped = `UPDATE wods SET format = NULL;`
 	tests := []struct {
 		name string
 		data string
 		err  string // in the error of the rollback
 	}{
 		{name: "typed wod", data: wod + typed("'tabata'", "'total'", "NULL", "NULL"), err: "a WOD has a format"},
-		{name: "result with rounds", data: scoreFixture + resultRow(activityID, userID, wodID, "NULL") + `UPDATE wod_results SET rounds = 5;`, err: "rounds or reps"},
-		{name: "result with reps", data: scoreFixture + resultRow(activityID, userID, wodID, "NULL") + `UPDATE wod_results SET reps = 25;`, err: "rounds or reps"},
+		{name: "result with rounds", data: resultFixture + untyped + resultRow(activityID, userID, wodID, "NULL") + `UPDATE wod_results SET rounds = 5;`, err: "rounds or reps"},
+		{name: "result with reps", data: resultFixture + untyped + resultRow(activityID, userID, wodID, "NULL") + `UPDATE wod_results SET reps = 25;`, err: "rounds or reps"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			pool := testdb.New(t)
+			pool := upTo(t, "000042_require_wod_format.up.sql")
 			if _, err := pool.Exec(t.Context(), fixture+tt.data); err != nil {
 				t.Fatal(err)
 			}
@@ -773,6 +717,54 @@ func TestWODDescriptionOptionalDown(t *testing.T) {
 	if err := pool.QueryRow(t.Context(), `SELECT count(*) FROM wods WHERE description IS NULL`).Scan(&rows); err != nil || rows != 1 {
 		t.Fatalf("%d WODs without description kept after the refusal (%v), want 1", rows, err)
 	}
+}
+
+// TestRequireWODFormatRefusesData applies 000042 on a WOD without a format
+// or a score by part: refused, the data and the columns kept.
+func TestRequireWODFormatRefusesData(t *testing.T) {
+	const score = `INSERT INTO wod_parts (id, wod_id, position, description, score_type) VALUES ('` + partID + `', '` + wodID + `', 1, 'Max', 'reps');
+INSERT INTO wod_scores (activity_id, user_id, wod_part_id, score_type, reps, rx) VALUES ('` + activityID + `', '` + userID + `', '` + partID + `', 'reps', 10, true);`
+	tests := []struct {
+		name string
+		data string
+		err  string // in the error of the migration
+	}{
+		{name: "wod without a format", data: wod + `UPDATE wods SET format = NULL;`, err: "a WOD has no format"},
+		{name: "score by part", data: resultFixture + score, err: "a score by part is left"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			pool := upTo(t, "000042_require_wod_format.up.sql")
+			if _, err := pool.Exec(t.Context(), fixture+tt.data); err != nil {
+				t.Fatal(err)
+			}
+			sql, err := os.ReadFile("000042_require_wod_format.up.sql")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := pool.Exec(t.Context(), string(sql)); err == nil || !strings.Contains(err.Error(), tt.err) {
+				t.Fatalf("migration error %v, want one with %s", err, tt.err)
+			}
+			const kept = `SELECT (SELECT count(*) FROM wods WHERE format IS NULL) + (SELECT count(*) FROM wod_scores)`
+			var rows int
+			if err := pool.QueryRow(t.Context(), kept).Scan(&rows); err != nil || rows != 1 {
+				t.Fatalf("%d WODs without a format or scores kept after the refusal (%v), want 1", rows, err)
+			}
+		})
+	}
+}
+
+// upTo is an empty database with every up migration before file applied.
+func upTo(t *testing.T, file string) *pgxpool.Pool {
+	t.Helper()
+	pool, _ := testdb.NewEmpty(t)
+	ups := migrationFiles(t, "up")
+	index := slices.Index(ups, file)
+	if index < 0 {
+		t.Fatalf("no up migration %s", file)
+	}
+	run(t, pool, ups[:index], false)
+	return pool
 }
 
 func inRolledBackTx(t *testing.T, pool *pgxpool.Pool, sql string) error {

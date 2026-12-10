@@ -831,14 +831,14 @@ func TestGetWodLeaderboardUnscored(t *testing.T) {
 
 // TestToEntryScore: each value of a score goes to its own field.
 func TestToEntryScore(t *testing.T) {
-	timeSeconds, rounds, reps, calories, load, meters := 1, 2, 3, 4, 5.5, 6.5
+	timeSeconds, rounds, reps := 1, 2, 3
 	entry, err := toEntry(Ranked{Entry: scoring.Entry{UserID: ann, Rank: 1}, Score: &Score{
-		Rx: true, TimeSeconds: &timeSeconds, Rounds: &rounds, Reps: &reps, Calories: &calories, Load: &load, HeightDistance: &meters,
+		Rx: true, TimeSeconds: &timeSeconds, Rounds: &rounds, Reps: &reps,
 	}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := &api.PartScore{Rx: true, TimeSeconds: &timeSeconds, Rounds: &rounds, Reps: &reps, Calories: &calories, Load: &load, HeightDistanceMeters: &meters}
+	want := &api.PartScore{Rx: true, TimeSeconds: &timeSeconds, Rounds: &rounds, Reps: &reps}
 	if !reflect.DeepEqual(entry.Score, want) {
 		t.Errorf("score %+v, want %+v", entry.Score, want)
 	}

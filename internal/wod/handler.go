@@ -95,10 +95,9 @@ func (h *Handler) ListWods(ctx context.Context, req api.ListWodsRequestObject) (
 
 // DraftOf converts a request body to a Draft, not validated yet.
 func DraftOf(body api.WODCreate) Draft {
-	format := string(body.Format)
 	draft := Draft{
 		Day: body.Day.String(), Title: body.Title, Description: body.Description,
-		Format: &format, Variant: (*string)(body.Variant), DurationSeconds: body.DurationSeconds, TimeCapSeconds: body.TimeCapSeconds,
+		Format: string(body.Format), Variant: (*string)(body.Variant), DurationSeconds: body.DurationSeconds, TimeCapSeconds: body.TimeCapSeconds,
 	}
 	for _, part := range body.Parts {
 		draft.Parts = append(draft.Parts, PartDraft{
@@ -137,10 +136,11 @@ func toAPI(w WOD) (api.WOD, error) {
 	}
 	out := api.WOD{
 		Id: id, Day: openapi_types.Date{Time: day}, Title: w.Title, Description: w.Description, Parts: []api.WODPart{}, Editable: w.Editable,
-		Format: (*api.WODFormat)(w.Format), Variant: (*api.WODVariant)(w.Variant), DurationSeconds: w.DurationSeconds, TimeCapSeconds: w.TimeCapSeconds,
+		Format: api.WODFormat(w.Format), Variant: (*api.WODVariant)(w.Variant), DurationSeconds: w.DurationSeconds, TimeCapSeconds: w.TimeCapSeconds,
+		Scoring: api.WODScoring(Scoring(w.Format, valueOf(w.Variant))),
 	}
-	if scoringKind := api.WODScoring(Scoring(valueOf(w.Format), valueOf(w.Variant))); scoringKind != "" {
-		out.Scoring = &scoringKind
+	if out.Scoring == "" {
+		return api.WOD{}, fmt.Errorf("wod %s: no way of counting for format %q, variant %q", w.ID, w.Format, valueOf(w.Variant))
 	}
 	for _, p := range w.Parts {
 		partID, err := uuid.Parse(p.ID)

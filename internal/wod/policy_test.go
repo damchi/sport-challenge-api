@@ -74,7 +74,7 @@ func kept() Draft {
 // counted is the WOD of valid stored on storedDay, a result of which counts
 // when resultCounted.
 func counted(resultCounted bool) StoredWOD {
-	return StoredWOD{Day: storedDay, Format: ptr(FormatForTime), TimeCapSeconds: ptr(600), ResultCounted: resultCounted}
+	return StoredWOD{Day: storedDay, Format: FormatForTime, TimeCapSeconds: ptr(600), ResultCounted: resultCounted}
 }
 
 const storedDay = "2026-03-04"
@@ -111,7 +111,7 @@ func TestChangeRefusal(t *testing.T) {
 		want                  apperr.Code
 	}{
 		{"without a result, anything", false, false, func(d *Draft) {
-			d.Day, d.Format, d.TimeCapSeconds, d.Parts = "2026-03-11", ptr(FormatTabata), nil, []PartDraft{newPart()}
+			d.Day, d.Format, d.TimeCapSeconds, d.Parts = "2026-03-11", FormatTabata, nil, []PartDraft{newPart()}
 		}, ""},
 		{"a result counted: the title and the descriptions (Q9)", true, false, func(d *Draft) {
 			d.Title, d.Description, d.Parts[0].Description, d.Parts[1].Description = ptr("Fran"), ptr("Fran"), "21-15-9 thrusters", "Squat"
@@ -133,7 +133,7 @@ func TestChangeRefusal(t *testing.T) {
 		{"its week locked, without a result: not even the title", false, true, func(d *Draft) { d.Title = ptr("Fran") }, apperr.CodeWeekLocked},
 		{"its week locked, without a result: not moved to an open week", false, true, func(d *Draft) { d.Day = "2026-03-11" }, apperr.CodeWeekLocked},
 		{"its week locked, a result counted: not even a description", true, true, func(d *Draft) { d.Description = ptr("Fran") }, apperr.CodeWeekLocked},
-		{"its week locked, without a result: not another format", false, true, func(d *Draft) { d.Format, d.TimeCapSeconds = ptr(FormatTabata), nil }, apperr.CodeWeekLocked},
+		{"its week locked, without a result: not another format", false, true, func(d *Draft) { d.Format, d.TimeCapSeconds = FormatTabata, nil }, apperr.CodeWeekLocked},
 	}
 	lock1 := window(t, time.Time{}).WeekLocksAt(1)
 	for _, tt := range tests {
@@ -163,8 +163,8 @@ func TestChangeRefusal(t *testing.T) {
 func TestChangeRefusalOnResults(t *testing.T) {
 	lock1 := window(t, time.Time{}).WeekLocksAt(1)
 	during := time.Date(2026, 3, 5, 17, 0, 0, 0, time.UTC)
-	emom := StoredWOD{Day: storedDay, Format: ptr(FormatEMOM), Variant: ptr(VariantMaxReps), DurationSeconds: ptr(600)}
-	forTime := StoredWOD{Day: storedDay, Format: ptr(FormatForTime), TimeCapSeconds: ptr(600)}
+	emom := StoredWOD{Day: storedDay, Format: FormatEMOM, Variant: ptr(VariantMaxReps), DurationSeconds: ptr(600)}
+	forTime := StoredWOD{Day: storedDay, Format: FormatForTime, TimeCapSeconds: ptr(600)}
 	for _, tt := range []struct {
 		name   string
 		stored StoredWOD
@@ -176,7 +176,7 @@ func TestChangeRefusalOnResults(t *testing.T) {
 		}, ""},
 		{"the parts reordered", emom, func(draft *Draft) { draft.Parts[0], draft.Parts[1] = draft.Parts[1], draft.Parts[0] }, ""},
 		{"moved within its week", emom, func(draft *Draft) { draft.Day = "2026-03-08" }, ""},
-		{"another format", emom, func(draft *Draft) { draft.Format, draft.Variant = ptr(FormatAMRAP), nil }, apperr.CodeWODScored},
+		{"another format", emom, func(draft *Draft) { draft.Format, draft.Variant = FormatAMRAP, nil }, apperr.CodeWODScored},
 		{"another variant", emom, func(draft *Draft) { draft.Variant = ptr(VariantDeathBy) }, apperr.CodeWODScored},
 		{"another duration", emom, func(draft *Draft) { draft.DurationSeconds = ptr(720) }, apperr.CodeWODScored},
 		{"another time cap", forTime, func(draft *Draft) { draft.TimeCapSeconds = ptr(900) }, apperr.CodeWODScored},
@@ -373,7 +373,7 @@ func TestAdminChangeRefusal(t *testing.T) {
 		want   apperr.Code
 	}{
 		{"the texts, another week, format and time cap", func(d *Draft) {
-			d.Title, d.Day, d.Format, d.TimeCapSeconds = ptr("Fran"), "2026-03-09", ptr(FormatTabata), nil
+			d.Title, d.Day, d.Format, d.TimeCapSeconds = ptr("Fran"), "2026-03-09", FormatTabata, nil
 		}, ""},
 		{"parts swapped", func(d *Draft) { d.Parts[0], d.Parts[1] = d.Parts[1], d.Parts[0] }, ""},
 		{"a part removed, a new one", func(d *Draft) { d.Parts[0].ID = "" }, ""},
@@ -396,10 +396,10 @@ func TestAdminChangeRefusal(t *testing.T) {
 // Once a result counts, an admin keeps its type and variant, even with the
 // same way of counting, and its results valid (README §2.12, 2026-12-09).
 func TestAdminChangeRefusalOfACountedResult(t *testing.T) {
-	forTime := StoredWOD{Format: ptr(FormatForTime), TimeCapSeconds: ptr(600)}
-	tabata := StoredWOD{Format: ptr(FormatTabata), Variant: ptr(VariantTotal)}
-	cumulative := StoredWOD{Format: ptr(FormatEMOM), Variant: ptr(VariantCumulativeTime), DurationSeconds: ptr(600)}
-	deathBy := StoredWOD{Format: ptr(FormatEMOM), Variant: ptr(VariantDeathBy), DurationSeconds: ptr(600)}
+	forTime := StoredWOD{Format: FormatForTime, TimeCapSeconds: ptr(600)}
+	tabata := StoredWOD{Format: FormatTabata, Variant: ptr(VariantTotal)}
+	cumulative := StoredWOD{Format: FormatEMOM, Variant: ptr(VariantCumulativeTime), DurationSeconds: ptr(600)}
+	deathBy := StoredWOD{Format: FormatEMOM, Variant: ptr(VariantDeathBy), DurationSeconds: ptr(600)}
 	for _, tt := range []struct {
 		name    string
 		stored  StoredWOD
@@ -407,8 +407,8 @@ func TestAdminChangeRefusalOfACountedResult(t *testing.T) {
 		change  func(*Draft)
 		want    apperr.Code
 	}{
-		{"another type", forTime, []ResultDraft{{TimeSeconds: ptr(300)}}, func(changed *Draft) { changed.Format, changed.TimeCapSeconds = ptr(FormatAMRAP), nil }, apperr.CodeWODScored},
-		{"another type, no result counted", forTime, nil, func(changed *Draft) { changed.Format, changed.TimeCapSeconds = ptr(FormatAMRAP), nil }, ""},
+		{"another type", forTime, []ResultDraft{{TimeSeconds: ptr(300)}}, func(changed *Draft) { changed.Format, changed.TimeCapSeconds = FormatAMRAP, nil }, apperr.CodeWODScored},
+		{"another type, no result counted", forTime, nil, func(changed *Draft) { changed.Format, changed.TimeCapSeconds = FormatAMRAP, nil }, ""},
 		{"another variant, the same way of counting", tabata, []ResultDraft{{Reps: ptr(80)}}, func(changed *Draft) { changed.Variant = ptr(VariantLowestInterval) }, apperr.CodeWODScored},
 		{"another variant, no result counted", tabata, nil, func(changed *Draft) { changed.Variant = ptr(VariantLowestInterval) }, ""},
 		{"a time cap at the time", forTime, []ResultDraft{{TimeSeconds: ptr(300)}}, func(changed *Draft) { changed.TimeCapSeconds = ptr(300) }, ""},
@@ -457,7 +457,7 @@ func TestAdminChangeRefusalSeparatesASession(t *testing.T) {
 		{"moved to another week, one session of two separated", []time.Time{week2, storedSession}, "2026-03-10", apperr.CodeWODSessionSeparated},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			storedWOD := StoredWOD{Day: storedDay, Format: ptr(FormatForTime), TimeCapSeconds: ptr(600)}
+			storedWOD := StoredWOD{Day: storedDay, Format: FormatForTime, TimeCapSeconds: ptr(600)}
 			for _, session := range tt.sessions {
 				storedWOD.CountedResults = append(storedWOD.CountedResults, CountedResult{ResultDraft: ResultDraft{TimeSeconds: ptr(300)}, StartedAt: session})
 			}
@@ -477,7 +477,7 @@ func TestAdminChangeRefusalSessionBeforeScored(t *testing.T) {
 	storedWOD.CountedResults = []CountedResult{{ResultDraft: ResultDraft{TimeSeconds: ptr(300)}, StartedAt: storedSession}}
 	draft := kept()
 	draft.Day = "2026-03-10"
-	draft.Format, draft.TimeCapSeconds = ptr(FormatAMRAP), nil
+	draft.Format, draft.TimeCapSeconds = FormatAMRAP, nil
 	if got := code(AdminChangeRefusal(window(t, time.Time{}), storedWOD, stored(), draft)); got != apperr.CodeWODSessionSeparated {
 		t.Errorf("AdminChangeRefusal() = %q, want %q", got, apperr.CodeWODSessionSeparated)
 	}

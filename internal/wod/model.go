@@ -8,9 +8,9 @@ type WOD struct {
 	Day         string `gorm:"type:date"`
 	Title       *string
 	Description *string
-	// Format is nil for a WOD of the model before typed WODs, until it gets
-	// one; Variant, DurationSeconds and TimeCapSeconds are nil without one.
-	Format          *string
+	// Format is always set (README §5.4); Variant, DurationSeconds and
+	// TimeCapSeconds are nil without one.
+	Format          string
 	Variant         *string
 	DurationSeconds *int
 	TimeCapSeconds  *int
@@ -23,9 +23,7 @@ type WOD struct {
 }
 
 // Part is a row of the wod_parts table; Position starts at 1. It only
-// describes exercises of its WOD: its score type, time cap and unit, of the
-// model before typed WODs, are never read, and a change sets them to NULL
-// (Repository.Update).
+// describes exercises of its WOD.
 type Part struct {
 	ID          string `gorm:"->"`
 	WODID       string `gorm:"column:wod_id"`

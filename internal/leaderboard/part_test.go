@@ -22,27 +22,22 @@ func partLines(lines []Ranked) string {
 	return strings.Join(s, " ")
 }
 
-// TestPartSettingsEntered: a score is given back as it was entered, the
-// values its type does not take null (README §2.3, Q4).
+// TestPartSettingsEntered: a result is given back as it was entered, the
+// values the way its WOD counts does not take null (README §2.3, Q-C).
 func TestPartSettingsEntered(t *testing.T) {
 	number := func(value int) *int { return &value }
-	decimal := func(value float64) *float64 { return &value }
 	for _, tt := range []struct {
-		name, scoreType, loadUnit string
-		score                     scoring.PartScore
-		want                      Score
+		name, scoreType string
+		score           scoring.PartScore
+		want            Score
 	}{
-		{"a time", scoring.ScoreTime, "", scoring.PartScore{Rx: true, TimeSeconds: 300}, Score{Rx: true, TimeSeconds: number(300)}},
-		{"stopped at the cap", scoring.ScoreTime, "", scoring.PartScore{Reps: 50}, Score{Reps: number(50)}},
-		{"rounds without more reps", scoring.ScoreRoundsReps, "", scoring.PartScore{Rounds: 5}, Score{Rounds: number(5), Reps: number(0)}},
-		{"reps before a full round", scoring.ScoreRoundsReps, "", scoring.PartScore{Reps: 7}, Score{Rounds: number(0), Reps: number(7)}},
-		{"reps", scoring.ScoreReps, "", scoring.PartScore{Reps: 30}, Score{Reps: number(30)}},
-		{"calories", scoring.ScoreCalories, "", scoring.PartScore{Value: 45}, Score{Calories: number(45)}},
-		{"a load in kg", scoring.ScoreLoad, "kg", scoring.PartScore{Value: 62500}, Score{Load: decimal(62.5)}},
-		{"a load in lbs, 225 kept to the gram", scoring.ScoreLoad, "lbs", scoring.PartScore{Value: 102058}, Score{Load: decimal(225)}},
-		{"a height", scoring.ScoreHeightDistance, "", scoring.PartScore{Value: 155}, Score{HeightDistance: decimal(1.55)}},
+		{"a time", scoring.ScoreTime, scoring.PartScore{Rx: true, TimeSeconds: 300}, Score{Rx: true, TimeSeconds: number(300)}},
+		{"stopped at the cap", scoring.ScoreTime, scoring.PartScore{Reps: 50}, Score{Reps: number(50)}},
+		{"rounds without more reps", scoring.ScoreRoundsReps, scoring.PartScore{Rounds: 5}, Score{Rounds: number(5), Reps: number(0)}},
+		{"reps before a full round", scoring.ScoreRoundsReps, scoring.PartScore{Reps: 7}, Score{Rounds: number(0), Reps: number(7)}},
+		{"reps", scoring.ScoreReps, scoring.PartScore{Reps: 30}, Score{Reps: number(30)}},
 	} {
-		settings := PartSettings{ScoreType: tt.scoreType, LoadUnit: tt.loadUnit}
+		settings := PartSettings{ScoreType: tt.scoreType}
 		if got := settings.entered(tt.score); !reflect.DeepEqual(*got, tt.want) {
 			t.Errorf("%s: %+v, want %+v", tt.name, *got, tt.want)
 		}
