@@ -17,11 +17,10 @@ import (
 // category, with its participants without a result, until
 // the week of the WOD locks (README §5.6, Q-J). A line is a participant with
 // a result that counts, its rank and its points (Value), ranked by the way
-// the WOD counts (scoring.WOD.RankWorkout), among the participants of the
-// leaderboard kept or computed, at its instant; its result only for a reader
-// who may see the activities (README §2.3, Q15). The results are read at
-// each call: until the WOD is ranked from the kept leaderboard (SC-API-572),
-// one entered since its instant already counts. The page gives the format, the variant
+// the WOD counts (scoring.WOD.RankWorkout), from the results and among the
+// participants of the leaderboard kept or computed, at its instant, as its
+// week and the overall ranking; its result only for a reader who may see the
+// activities (README §2.3, §5.6, Q15). The page gives the format, the variant
 // and the way the WOD counts. A challenge without a WOD category, a WOD not
 // of the challenge, or in a week not started, answers 404 not_found; an
 // unknown division, a negative limit or a cursor of another division or
@@ -63,7 +62,9 @@ func (s *Service) WODPage(ctx context.Context, actor auth.Actor, id, wodID strin
 	if err != nil {
 		return Page{}, err
 	}
-	ranked := scoring.WOD{Workouts: []scoring.Workout{{ID: wodID, Day: typed.Day, Counting: counting, Results: typed.Results}}}
+	// A WOD created since the instant of the kept leaderboard is not in it:
+	// not found at that instant.
+	ranked := scoring.WOD{Workouts: live.workouts}
 	rankings, results, ok := ranked.RankWorkout(live.window, live.participants, wodID)
 	if !ok {
 		return Page{}, apperr.New(apperr.CodeNotFound, nil)

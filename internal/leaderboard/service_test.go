@@ -14,6 +14,7 @@ import (
 	"github.com/damchi/sport-challenge-api/internal/platform/auth"
 	"github.com/damchi/sport-challenge-api/internal/platform/clock"
 	"github.com/damchi/sport-challenge-api/internal/scoring"
+	"github.com/damchi/sport-challenge-api/internal/wod"
 )
 
 type fakeChallenges struct {
@@ -66,6 +67,16 @@ type fakeRepo struct {
 	wodsCalls int
 	// typed are the WODs TypedWOD gives, by ID.
 	typed map[string]TypedWOD
+}
+
+// addWOD makes WOD id typed as typed, and adds it with its results to the
+// WODs WODsOf gives, counted by its format and variant.
+func (f *fakeRepo) addWOD(id string, typed TypedWOD, results []scoring.PartScore) {
+	if f.typed == nil {
+		f.typed = make(map[string]TypedWOD)
+	}
+	f.typed[id] = typed
+	f.workouts = append(f.workouts, scoring.Workout{ID: id, Day: typed.Day, Counting: wod.Scoring(typed.Format, typed.Variant), Results: results})
 }
 
 func (f *fakeRepo) ParticipantsOf(_ context.Context, ids []string) (map[string][]scoring.Participant, error) {
