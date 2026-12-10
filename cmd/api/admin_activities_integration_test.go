@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"maps"
 	"reflect"
 	"slices"
 	"strconv"
@@ -498,6 +499,10 @@ func TestAdminCorrectsWODResults(t *testing.T) {
 		INSERT INTO wod_results (activity_id, user_id, wod_id, time_seconds, rx) SELECT id, user_id, $3, 400, true FROM a`, challengeID, rival, wodID); err != nil {
 		t.Fatal(err)
 	}
+	// The user is ranked in the women and the scratch, the rival in the scratch only.
+	if _, err := fixture.pool.Exec(t.Context(), `UPDATE participants SET division = 'women' WHERE user_id = $1`, fixture.user); err != nil {
+		t.Fatal(err)
+	}
 	adminActor := auth.Actor{ID: fixture.newUser("admin"), Admin: true}
 	draft := func(results ...activity.Result) activity.Draft {
 		return activity.Draft{SportCode: "crossfit", StartedAt: toronto(t, 2026, 6, 2, 18), DurationSeconds: 3600, Results: results}
@@ -514,12 +519,78 @@ func TestAdminCorrectsWODResults(t *testing.T) {
 		}
 		return seconds
 	}
-	previews, err := svc.activityCorrections.Record(t.Context(), adminActor, fixture.user, nil, draft(timed(300)), "", true)
-	if err != nil || len(previews) != 1 || len(previews[0].Points) == 0 || stored() != 0 {
-		t.Fatalf("preview = %+v, %v, stored %d; want the points of the WOD ranking, nothing stored", previews, err, stored())
+	// rows are the activities of the user and the journal lines written.
+	type rows struct{ activities, journalLines int }
+	rowCounts := func() rows {
+		t.Helper()
+		var counted rows
+		if err := fixture.pool.QueryRow(t.Context(), `SELECT (SELECT count(*) FROM activities WHERE user_id = $1), (SELECT count(*) FROM admin_actions)`, fixture.user).Scan(&counted.activities, &counted.journalLines); err != nil {
+			t.Fatal(err)
+		}
+		return counted
 	}
-	if _, err := svc.activityCorrections.Record(t.Context(), adminActor, fixture.user, nil, draft(timed(300)), "Résultat oublié", false); err != nil || stored() != 300 {
+	// The judge of an entry refuses, and nothing is written (README §2.5).
+	weekTwo := draft(timed(300))
+	weekTwo.StartedAt = toronto(t, 2026, 6, 9, 18)
+	notCrossFit := draft(timed(300))
+	notCrossFit.SportCode = "strength"
+	for _, tt := range []struct {
+		name  string
+		draft activity.Draft
+		want  apperr.Code
+	}{
+		{"the WOD of another week", weekTwo, apperr.CodeWODOtherWeek},
+		{"another sport than CrossFit", notCrossFit, apperr.CodeScoresNotAllowed},
+	} {
+		_, err := svc.activityCorrections.Record(t.Context(), adminActor, fixture.user, nil, tt.draft, "Refusé : "+tt.name, false)
+		if !errors.Is(err, apperr.New(tt.want, nil)) {
+			t.Errorf("%s: Record() = %v, want %s", tt.name, err, tt.want)
+		}
+		if counted := rowCounts(); counted != (rows{}) || stored() != 0 {
+			t.Errorf("%s: %+v, stored %d; want nothing written", tt.name, counted, stored())
+		}
+	}
+	// The preview gives, in week 1, locked, the points of the user in their
+	// division then the scratch, and those of the rival they pass.
+	previews, err := svc.activityCorrections.Record(t.Context(), adminActor, fixture.user, nil, draft(timed(300)), "", true)
+	if err != nil || len(previews) != 1 {
+		t.Fatalf("preview = %+v, %v; want one challenge", previews, err)
+	}
+	if counted := rowCounts(); counted != (rows{}) || stored() != 0 {
+		t.Fatalf("preview: %+v, stored %d; want nothing written", counted, stored())
+	}
+	type pointsLine struct {
+		user, division      string
+		week, before, after int
+		provisional         bool
+	}
+	var lines []pointsLine
+	for _, change := range previews[0].Points {
+		lines = append(lines, pointsLine{change.User.ID, change.Division, change.Week, change.Before, change.After, change.Provisional})
+	}
+	wantByUser := map[string][]pointsLine{
+		fixture.user: {{fixture.user, "women", 1, 0, 25, false}, {fixture.user, "scratch", 1, 0, 25, false}},
+		rival:        {{rival, "scratch", 1, 25, 18, false}},
+	}
+	// The preview lists the participants by ID.
+	var wantLines []pointsLine
+	for _, user := range slices.Sorted(maps.Keys(wantByUser)) {
+		wantLines = append(wantLines, wantByUser[user]...)
+	}
+	if !reflect.DeepEqual(lines, wantLines) {
+		t.Fatalf("points of the preview = %+v, want %+v", lines, wantLines)
+	}
+	key := "wod-correction"
+	if _, err := svc.activityCorrections.Record(t.Context(), adminActor, fixture.user, &key, draft(timed(300)), "Résultat oublié", false); err != nil || stored() != 300 {
 		t.Fatalf("Record() = %v, stored %d; want 300 s in a locked week", err, stored())
+	}
+	// Its key replayed with other results changes nothing, touches no challenge.
+	before := rowCounts()
+	if replayed, err := svc.activityCorrections.Record(t.Context(), adminActor, fixture.user, &key, draft(timed(200)), "Rejoué", false); err != nil || len(replayed) != 0 {
+		t.Fatalf("replayed key: %+v, %v; want no challenge touched", replayed, err)
+	}
+	if counted := rowCounts(); counted != before || stored() != 300 {
+		t.Fatalf("replayed key: %+v, stored %d; want %+v, 300 s", counted, stored(), before)
 	}
 	var activityID string
 	if err := fixture.pool.QueryRow(t.Context(), `SELECT id FROM activities WHERE user_id = $1`, fixture.user).Scan(&activityID); err != nil {
@@ -543,6 +614,31 @@ func TestAdminCorrectsWODResults(t *testing.T) {
 		_, err := svc.activityCorrections.Update(t.Context(), adminActor, activityID, tt.draft, "Résultat corrigé : "+tt.name, false)
 		if tt.want == "" && err != nil || tt.want != "" && !errors.Is(err, apperr.New(tt.want, nil)) || stored() != tt.stored {
 			t.Errorf("%s: Update() = %v, stored %d; want %q, %d", tt.name, err, stored(), tt.want, tt.stored)
+		}
+	}
+	// A result recorded for an author who left the challenge: refused when they
+	// left before the lock of its week, added when after (README §2.3). The
+	// user has no result left (left out: removed).
+	morning := draft(timed(280))
+	morning.StartedAt = toronto(t, 2026, 6, 2, 8)
+	for _, tt := range []struct {
+		name, abandonedAt string
+		want              apperr.Code
+		stored, added     int
+	}{
+		{"left before the lock", "2026-06-05 12:00Z", apperr.CodeWODPartUnavailable, 0, 0},
+		{"left after the lock", "2026-06-09 12:00Z", "", 280, 1},
+	} {
+		before := rowCounts()
+		if _, err := fixture.pool.Exec(t.Context(), `UPDATE participants SET abandoned_at = $2 WHERE user_id = $1`, fixture.user, tt.abandonedAt); err != nil {
+			t.Fatal(err)
+		}
+		_, err := svc.activityCorrections.Record(t.Context(), adminActor, fixture.user, nil, morning, "Résultat ajouté : "+tt.name, false)
+		if tt.want == "" && err != nil || tt.want != "" && !errors.Is(err, apperr.New(tt.want, nil)) || stored() != tt.stored {
+			t.Errorf("%s: Record() = %v, stored %d; want %q, %d", tt.name, err, stored(), tt.want, tt.stored)
+		}
+		if counted, want := rowCounts(), (rows{before.activities + tt.added, before.journalLines + tt.added}); counted != want {
+			t.Errorf("%s: %+v, want %+v", tt.name, counted, want)
 		}
 	}
 
