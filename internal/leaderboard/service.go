@@ -344,7 +344,7 @@ func (s *Service) scorerOf(cat Category) (scoring.Scorer, error) {
 	case CategoryCumulativeDistance:
 		return scoring.Distance{}, nil
 	case CategoryElimination:
-		return scoring.Elimination{Sport: cat.Sport, StepMeters: cat.StepMeters, FirstWeekMinMeters: cat.FirstWeekMinMeters, ChallengeCreatedAt: cat.ChallengeCreatedAt, AtRisk: s.atRisk}, nil
+		return scoring.Elimination{Sport: cat.Sport, StepMeters: cat.StepMeters, FirstWeekMinMeters: cat.FirstWeekMinMeters, ProgressRanking: cat.ProgressRanking, ChallengeCreatedAt: cat.ChallengeCreatedAt, AtRisk: s.atRisk}, nil
 	case CategoryPoints:
 		return scoring.Points{Criteria: cat.Criteria, Podium: cat.Podium}, nil
 	case CategoryElevation:

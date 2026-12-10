@@ -209,6 +209,7 @@ func (s *Service) closeChallenge(ctx context.Context, c Challenge, now time.Time
 	if err != nil {
 		return 0, 0, err
 	}
+	// No ProgressRanking: it orders the survivors, never who is eliminated.
 	scorer := scoring.Elimination{Sport: c.Sport, StepMeters: c.StepMeters, FirstWeekMinMeters: c.FirstWeekMinMeters, ChallengeCreatedAt: c.CreatedAt}
 	eliminated := scorer.Eliminations(w, participants, activities)
 
@@ -410,6 +411,7 @@ func (s *Service) freeze(ctx context.Context, c EndedChallenge, w scoring.Window
 		}
 		if cat.Type == categoryElimination {
 			last.CategoryID = cat.ID
+			// The eliminations only: the ranking, ProgressRanking included, is scorerOf's.
 			e := scoring.Elimination{Sport: cat.Sport, StepMeters: cat.StepMeters, FirstWeekMinMeters: cat.FirstWeekMinMeters, ChallengeCreatedAt: cat.ChallengeCreatedAt}
 			for _, out := range e.Eliminations(w, participants, activities) {
 				if out.Week == last.Number {
@@ -477,7 +479,7 @@ func scorerOf(cat Category) (scoring.Scorer, error) {
 	case categoryCumulativeDistance:
 		return scoring.Distance{}, nil
 	case categoryElimination:
-		return scoring.Elimination{Sport: cat.Sport, StepMeters: cat.StepMeters, FirstWeekMinMeters: cat.FirstWeekMinMeters, ChallengeCreatedAt: cat.ChallengeCreatedAt}, nil
+		return scoring.Elimination{Sport: cat.Sport, StepMeters: cat.StepMeters, FirstWeekMinMeters: cat.FirstWeekMinMeters, ProgressRanking: cat.ProgressRanking, ChallengeCreatedAt: cat.ChallengeCreatedAt}, nil
 	case categoryPoints:
 		return scoring.Points{Criteria: cat.Criteria, Podium: cat.Podium}, nil
 	case categoryElevation:
