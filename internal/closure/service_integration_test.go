@@ -451,7 +451,7 @@ func TestFinalizeChallengesFromTheDatabase(t *testing.T) {
 			}
 		}
 		want := payload{Entries: []payloadEntry{
-			{UserID: b, Rank: 1, Value: 32000},
+			{UserID: b, Rank: 1, Value: 32000, ProgressMeters: &[]int{12000}[0]}, // 2 + 4 + 6 km over week 1
 			{UserID: a, Rank: 2, Value: 31000, EliminatedWeek: 4},
 			{UserID: quitter, Abandoned: true},
 		}}
@@ -492,7 +492,7 @@ func TestFinalizeChallengesFromTheDatabase(t *testing.T) {
 			Categories: []leaderboard.Category{
 				{Type: leaderboard.CategoryCumulativeTime},
 				{Type: leaderboard.CategoryCumulativeDistance},
-				{Type: leaderboard.CategoryElimination, Sport: "run", StepMeters: 2000},
+				{Type: leaderboard.CategoryElimination, Sport: "run", StepMeters: 2000, ProgressRanking: true},
 			},
 		}
 		board := func(repo interface {

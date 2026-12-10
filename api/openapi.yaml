@@ -745,7 +745,10 @@ paths:
         equal ones still sharing a rank.
 
         In the `elimination` category, `elimination` gives the live situation: the
-        survivors first by distance, then the eliminated, the last
+        survivors first, by total progress over their base week
+        (`progress_meters`) then by distance, or by distance alone in a
+        challenge whose `elimination_ranking` is `cumulative_distance`
+        (finished before the rule); then the eliminated, the last
         eliminated first. `status` is `reached` once the distance of the
         week reaches the minimum, else `at_risk` when the end of the week is
         at most the configured threshold (24 h by default) away, else
@@ -4585,7 +4588,7 @@ components:
           description: Minimum duration of a session counted by `session_count`, in minutes.
     Challenge:
       type: object
-      required: [id, title, description, visibility, members_can_invite, timezone, reference_sport, starts_at, ends_at, elimination_first_week_minimum_meters, categories]
+      required: [id, title, description, visibility, members_can_invite, timezone, reference_sport, starts_at, ends_at, elimination_first_week_minimum_meters, elimination_ranking, categories]
       additionalProperties: false
       properties:
         id:
@@ -4626,6 +4629,15 @@ components:
             (or at its creation, for a challenge created on its first day);
             one who joined after it is not judged in week 1. It is set even
             without the elimination category, which an admin may add later.
+        elimination_ranking:
+          type: string
+          enum: [total_progress, cumulative_distance]
+          description: |
+            How the survivors of the elimination are ranked, frozen on the
+            challenge: `total_progress` (`EliminationProgress.progress_meters`,
+            then the distance), or `cumulative_distance` for a challenge
+            finished before that rule. It is set even without the elimination
+            category, which an admin may add later.
         categories:
           type: array
           description: The categories of the challenge, in their order.
@@ -5091,7 +5103,7 @@ components:
             of the pseudo, or of the first and last names without one.
     EliminationProgress:
       type: object
-      required: [status, eliminated_week, minimum_meters, distance_meters, week_ends_at]
+      required: [status, eliminated_week, minimum_meters, distance_meters, week_ends_at, progress_meters]
       additionalProperties: false
       properties:
         status:
@@ -5118,6 +5130,18 @@ components:
           format: date-time
           nullable: true
           description: The end of the current week; null when eliminated or outside the weeks.
+        progress_meters:
+          type: integer
+          nullable: true
+          description: |
+            The total progress that ranks a survivor (README §2.3): the sum,
+            over each week after their base week (week 1, or the week they
+            joined in) up to the current one, of its distance minus the
+            distance of the base week. 0 during the base week; negative when
+            the weeks after it are below it (at the start of a week, it counts
+            0 − base until the first run). After the end of the challenge, the
+            final score. Null when eliminated, before the start, and in a
+            challenge whose `elimination_ranking` is `cumulative_distance`.
     ChallengeSummary:
       type: object
       required: [id, title, visibility, timezone, reference_sport, starts_at, ends_at, participant_count, my_role, my_status, status, current_week, week_ends_at, week_count, my_week, best_result]
@@ -5271,7 +5295,7 @@ components:
             and once every started week is locked.
     ChallengeDetail:
       type: object
-      required: [id, title, description, visibility, members_can_invite, timezone, reference_sport, starts_at, ends_at, elimination_first_week_minimum_meters, categories, has_overall, participant_count, my_role, my_status, status, can_join, registration_deadline, current_week, week_ends_at, week_count, weeks]
+      required: [id, title, description, visibility, members_can_invite, timezone, reference_sport, starts_at, ends_at, elimination_first_week_minimum_meters, elimination_ranking, categories, has_overall, participant_count, my_role, my_status, status, can_join, registration_deadline, current_week, week_ends_at, week_count, weeks]
       additionalProperties: false
       properties:
         id:
@@ -5303,6 +5327,10 @@ components:
           minimum: 1
           nullable: true
           description: As `Challenge.elimination_first_week_minimum_meters`.
+        elimination_ranking:
+          type: string
+          enum: [total_progress, cumulative_distance]
+          description: As `Challenge.elimination_ranking`.
         categories:
           type: array
           description: The categories of the challenge, in their order.

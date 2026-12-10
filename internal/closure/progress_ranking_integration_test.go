@@ -22,7 +22,7 @@ func TestEliminationRankingRuleIsFrozen(t *testing.T) {
 		f.exec(`UPDATE challenges SET elimination_progress_ranking = $2 WHERE id = $1`, f.id, progress)
 		want := []payloadEntry{{UserID: f.a, Rank: 1, Value: 32000}, {UserID: climber, Rank: 2, Value: 29000}}
 		if progress {
-			want = []payloadEntry{{UserID: climber, Rank: 1, Value: 29000}, {UserID: f.a, Rank: 2, Value: 32000}}
+			want = []payloadEntry{{UserID: climber, Rank: 1, Value: 29000, ProgressMeters: &[]int{25000}[0]}, {UserID: f.a, Rank: 2, Value: 32000, ProgressMeters: &[]int{12000}[0]}}
 		}
 		f.worker(4)
 		if got := f.snapshots(f.id)[2].Payload.Entries[:2]; !reflect.DeepEqual(got, want) {

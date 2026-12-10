@@ -97,6 +97,10 @@ func toAPI(c Challenge) (api.Challenge, error) {
 	if c.EliminationFirstWeekMinMeters != 0 {
 		out.EliminationFirstWeekMinimumMeters = &c.EliminationFirstWeekMinMeters
 	}
+	out.EliminationRanking = api.ChallengeEliminationRankingCumulativeDistance
+	if c.EliminationProgressRanking {
+		out.EliminationRanking = api.ChallengeEliminationRankingTotalProgress
+	}
 	for _, cat := range c.Categories {
 		var params api.CategoryParams
 		if cat.Params.Sport != "" {
@@ -241,7 +245,7 @@ func toMyWeek(st Standing) *api.MyWeek {
 // toProgress turns the live situation into its contract form, zero values
 // being null, as the leaderboard does (leaderboard.toProgress).
 func toProgress(p scoring.Progress) *api.EliminationProgress {
-	out := &api.EliminationProgress{MinimumMeters: p.MinimumMeters, DistanceMeters: p.DistanceMeters}
+	out := &api.EliminationProgress{MinimumMeters: p.MinimumMeters, DistanceMeters: p.DistanceMeters, ProgressMeters: p.ProgressMeters}
 	if p.Status != "" {
 		status := api.EliminationProgressStatus(p.Status)
 		out.Status = &status
@@ -335,6 +339,7 @@ func toDetail(d Detail) (api.ChallengeDetail, error) {
 		EndsAt:                            base.EndsAt,
 		Categories:                        base.Categories,
 		EliminationFirstWeekMinimumMeters: base.EliminationFirstWeekMinimumMeters,
+		EliminationRanking:                api.ChallengeDetailEliminationRanking(base.EliminationRanking),
 		HasOverall:                        hasOverall(d.Challenge),
 		ParticipantCount:                  d.ParticipantCount,
 		MyRole:                            roleName(d.Role),
