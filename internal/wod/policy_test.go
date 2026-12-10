@@ -8,7 +8,6 @@ import (
 
 	"github.com/damchi/sport-challenge-api/internal/challenge"
 	"github.com/damchi/sport-challenge-api/internal/platform/apperr"
-	"github.com/damchi/sport-challenge-api/internal/scoring"
 )
 
 // code is the code of err, "" for nil.
@@ -72,10 +71,10 @@ func kept() Draft {
 	return draft
 }
 
-// counted is the WOD stored on storedDay, a result of which counts when
-// resultCounted.
+// counted is the WOD of valid stored on storedDay, a result of which counts
+// when resultCounted.
 func counted(resultCounted bool) StoredWOD {
-	return StoredWOD{Day: storedDay, ResultCounted: resultCounted}
+	return StoredWOD{Day: storedDay, Format: ptr(FormatForTime), TimeCapSeconds: ptr(600), ResultCounted: resultCounted}
 }
 
 const storedDay = "2026-03-04"
@@ -109,7 +108,7 @@ func TestChangeRefusal(t *testing.T) {
 		want                  apperr.Code
 	}{
 		{"without a result, anything", false, false, func(d *Draft) {
-			d.Day, d.Parts = "2026-03-11", []PartDraft{{Description: "Max reps", ScoreType: scoring.ScoreReps}}
+			d.Day, d.Format, d.TimeCapSeconds, d.Parts = "2026-03-11", ptr(FormatTabata), nil, []PartDraft{newPart()}
 		}, ""},
 		{"a result counted: the title and the descriptions (Q9)", true, false, func(d *Draft) {
 			d.Title, d.Description, d.Parts[0].Description, d.Parts[1].Description = ptr("Fran"), ptr("Fran"), "21-15-9 thrusters", "Squat"
@@ -122,14 +121,11 @@ func TestChangeRefusal(t *testing.T) {
 		{"a result counted: the first part not removed", true, false, func(draft *Draft) { draft.Parts = draft.Parts[1:] }, apperr.CodeWODScored},
 		{"a result counted: no part replaced by a new one", true, false, func(draft *Draft) { draft.Parts[1].ID = "" }, apperr.CodeWODScored},
 		{"a result counted: the parts reordered", true, false, func(draft *Draft) { draft.Parts[0], draft.Parts[1] = draft.Parts[1], draft.Parts[0] }, ""},
-		{"a result counted: the score type, time cap and unit of a part", true, false, func(d *Draft) {
-			d.Parts[0].ScoreType, d.Parts[0].TimeCapSeconds, d.Parts[1].LoadUnit = scoring.ScoreReps, nil, ptr("lbs")
-		}, ""},
 		{"without a result: a part left out and a new one", false, false, func(draft *Draft) { draft.Parts = append(draft.Parts[1:], newPart()) }, ""},
 		{"its week locked, without a result: not even the title", false, true, func(d *Draft) { d.Title = ptr("Fran") }, apperr.CodeWeekLocked},
 		{"its week locked, without a result: not moved to an open week", false, true, func(d *Draft) { d.Day = "2026-03-11" }, apperr.CodeWeekLocked},
 		{"its week locked, a result counted: not even a description", true, true, func(d *Draft) { d.Description = ptr("Fran") }, apperr.CodeWeekLocked},
-		{"its week locked, without a result: not another score type", false, true, func(d *Draft) { d.Parts[0].ScoreType, d.Parts[0].TimeCapSeconds = scoring.ScoreReps, nil }, apperr.CodeWeekLocked},
+		{"its week locked, without a result: not another format", false, true, func(d *Draft) { d.Format, d.TimeCapSeconds = ptr(FormatTabata), nil }, apperr.CodeWeekLocked},
 	}
 	lock1 := window(t, time.Time{}).WeekLocksAt(1)
 	for _, tt := range tests {
@@ -205,7 +201,7 @@ func TestChangeRefusalOnResults(t *testing.T) {
 
 // newPart is a part without an id: a new one.
 func newPart() PartDraft {
-	return PartDraft{Description: "Max pull-ups", ScoreType: scoring.ScoreReps}
+	return PartDraft{Description: "Max pull-ups"}
 }
 
 // The parts are found by their ids, as for an admin (README §2.5): an
@@ -368,8 +364,8 @@ func TestAdminChangeRefusal(t *testing.T) {
 		change func(*Draft)
 		want   apperr.Code
 	}{
-		{"the texts, another week, type, time cap and unit", func(d *Draft) {
-			d.Title, d.Day, d.Parts[0].ScoreType, d.Parts[0].TimeCapSeconds, d.Parts[1].LoadUnit = ptr("Fran"), "2026-03-09", scoring.ScoreReps, nil, ptr("lbs")
+		{"the texts, another week, format and time cap", func(d *Draft) {
+			d.Title, d.Day, d.Format, d.TimeCapSeconds = ptr("Fran"), "2026-03-09", ptr(FormatTabata), nil
 		}, ""},
 		{"parts swapped", func(d *Draft) { d.Parts[0], d.Parts[1] = d.Parts[1], d.Parts[0] }, ""},
 		{"a part removed, a new one", func(d *Draft) { d.Parts[0].ID = "" }, ""},
@@ -397,27 +393,5 @@ func TestCountsFrom(t *testing.T) {
 	}
 	if got := countsFrom(challengeWindow, "2026-03-01"); got != nil {
 		t.Errorf("countsFrom(a day out of the challenge) = %v, want nil", got)
-	}
-}
-
-// A WOD stored with a format keeps one, its parts all typed or not; one of
-// the model before typed WODs may get one (README §5.4).
-func TestFormatRemovalRefusal(t *testing.T) {
-	for _, tt := range []struct {
-		name          string
-		stored, draft *string
-		want          string
-	}{
-		{"typed, sent back without a format", ptr(FormatTabata), nil, "format"},
-		{"typed, changed to another format", ptr(FormatTabata), ptr(FormatAMRAP), ""},
-		{"typed, the same format", ptr(FormatForTime), ptr(FormatForTime), ""},
-		{"of the former model, typed", nil, ptr(FormatEMOM), ""},
-		{"of the former model, kept so", nil, nil, ""},
-	} {
-		draft := valid()
-		draft.Format = tt.draft
-		if got := outcome(FormatRemovalRefusal(tt.stored, draft)); got != tt.want {
-			t.Errorf("%s: FormatRemovalRefusal() = %q, want %q", tt.name, got, tt.want)
-		}
 	}
 }

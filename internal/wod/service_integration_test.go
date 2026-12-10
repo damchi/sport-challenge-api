@@ -93,12 +93,12 @@ func TestCreate(t *testing.T) {
 		t.Fatalf("Create() = %+v, %v", w, err)
 	}
 	var stored string
-	if err := pool.QueryRow(t.Context(), `SELECT w.day || ' ' || w.title || ' ' || string_agg(p.position || ':' || p.score_type || ':' ||
-		coalesce(p.time_cap_seconds::text, p.load_unit), ',' ORDER BY p.position)
+	if err := pool.QueryRow(t.Context(), `SELECT w.day || ' ' || w.title || ' ' || w.format || ' ' || string_agg(concat_ws(':', p.position,
+		coalesce(p.score_type, 'none'), p.time_cap_seconds, p.load_unit), ',' ORDER BY p.position)
 		FROM wods w JOIN wod_parts p ON p.wod_id = w.id WHERE w.id = $1 AND w.created_by = $2 GROUP BY w.id`, w.ID, users["creator"]).Scan(&stored); err != nil {
 		t.Fatal(err)
 	}
-	if want := "2026-03-10 Fran 1:time:600,2:load:kg"; stored != want {
+	if want := "2026-03-10 Fran for_time 1:none,2:none"; stored != want {
 		t.Errorf("stored %q, want %q", stored, want)
 	}
 	// The same day again, even with other parts: refused, nothing written.
@@ -111,8 +111,8 @@ func TestCreate(t *testing.T) {
 	}
 }
 
-// withoutScoreType is a For Time on day of two parts that only describe its
-// exercises (Q-A): a WOD without a format has parts with a score type.
+// withoutScoreType is a For Time on day, without a time cap, of two parts
+// that only describe its exercises (Q-A).
 func withoutScoreType(day string) Draft {
 	return Draft{Day: day, Description: ptr("Squats, then an AMRAP"), Format: ptr(FormatForTime), Parts: []PartDraft{
 		{Description: "100 back squats"},
@@ -184,67 +184,14 @@ func TestPublishWithFormat(t *testing.T) {
 	}
 }
 
-// Parts without a score type are written as such, read back by List, changed
-// by their creator and kept in the journal of an admin change.
-func TestPartsWithoutScoreType(t *testing.T) {
-	svc, pool, users, ids := setup(t, "crossfit", "crossfit")
-	created, err := svc.Create(t.Context(), users["creator"], ids[0], withoutScoreType("2026-03-10"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	stored := func() string {
-		t.Helper()
-		var parts string
-		err := pool.QueryRow(t.Context(), `SELECT string_agg(concat_ws(':', position, coalesce(score_type, 'none'), description), ','
-			ORDER BY position) FROM wod_parts WHERE wod_id = $1`, created.ID).Scan(&parts)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return parts
-	}
-	if got, want := stored(), "1:none:100 back squats,2:none:AMRAP: pull-ups, DB bench"; got != want {
-		t.Errorf("stored %q, want %q", got, want)
-	}
-	listed, err := svc.List(t.Context(), auth.Actor{ID: users["creator"]}, ids[0])
-	if err != nil || len(listed) != 1 || !reflect.DeepEqual(listed[0].Parts, created.Parts) {
-		t.Fatalf("List() = %+v, %v, want the parts %+v", listed, err, created.Parts)
-	}
-	change := keeping(withoutScoreType("2026-03-10"), created)
-	change.Parts[1].Description = "AMRAP 15 min"
-	if _, err := svc.Update(t.Context(), users["creator"], ids[0], created.ID, change); err != nil {
-		t.Fatal(err)
-	}
-	if got, want := stored(), "1:none:100 back squats,2:none:AMRAP 15 min"; got != want {
-		t.Errorf("stored after Update() %q, want %q", got, want)
-	}
-	change.Parts[0].Description = "80 back squats"
-	_, updated, err := svc.AdminUpdate(t.Context(), auth.Actor{ID: users["outsider"], Admin: true}, ids[0], created.ID, change)
-	parts, _ := updated["parts"].([]map[string]any)
-	if err != nil || len(parts) != 2 || parts[0]["score_type"] != nil || parts[0]["description"] != "80 back squats" {
-		t.Errorf("AdminUpdate() journal %+v, %v", updated, err)
-	}
-	// Sent back without its format, the WOD would be of the model before
-	// typed WODs with parts without a score type: refused, admin included
-	// (README §5.4), the WOD kept typed.
-	change.Format = nil
-	if _, _, err := svc.AdminUpdate(t.Context(), auth.Actor{ID: users["outsider"], Admin: true}, ids[0], created.ID, change); outcome(err) != "parts.0.score_type,parts.1.score_type" {
-		t.Errorf("AdminUpdate() without a format = %v, want validation_failed on the score types", err)
-	}
-	if listed, err := svc.List(t.Context(), auth.Actor{ID: users["creator"]}, ids[0]); err != nil || len(listed) != 1 || listed[0].Format == nil {
-		t.Errorf("List() after the refusal = %+v, %v, want the WOD still typed", listed, err)
-	}
-}
-
-// A typed WOD stays typed, for its creator and the admin, even with a score
-// type on each part; one of the model before typed WODs gets a format
-// (README §5.4).
+// A typed WOD stays typed, for its creator and the admin (README §5.4): its
+// format is required. One of the model before typed WODs, stored before it
+// was, gets one, its parts losing their score types and their scores.
 func TestTypedWODStaysTyped(t *testing.T) {
-	svc, _, users, ids := setup(t, "crossfit", "crossfit")
-	typed, err := svc.Create(t.Context(), users["creator"], ids[0], withoutScoreType("2026-03-10"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	svc, pool, users, ids := setup(t, "crossfit", "crossfit")
+	typed := create(t, svc, users["creator"], ids[0], "2026-03-10")
 	untyped := keeping(valid(), typed)
+	untyped.Format, untyped.TimeCapSeconds = nil, nil
 	if _, err := svc.Update(t.Context(), users["creator"], ids[0], typed.ID, untyped); outcome(err) != "format" {
 		t.Errorf("Update() without a format = %v, want validation_failed on format", err)
 	}
@@ -253,30 +200,23 @@ func TestTypedWODStaysTyped(t *testing.T) {
 		t.Errorf("AdminUpdate() without a format = %v, want validation_failed on format", err)
 	}
 	// The format is judged before the parts' ids.
-	unknownPart := keeping(valid(), typed)
-	unknownPart.Parts[0].ID = "00000000-0000-0000-0000-000000000000"
-	if _, err := svc.Update(t.Context(), users["creator"], ids[0], typed.ID, unknownPart); outcome(err) != "format" {
+	untyped.Parts[0].ID = "00000000-0000-0000-0000-000000000000"
+	if _, err := svc.Update(t.Context(), users["creator"], ids[0], typed.ID, untyped); outcome(err) != "format" {
 		t.Errorf("Update() without a format and with an unknown part = %v, want validation_failed on format", err)
 	}
-	former := valid()
-	former.Day = "2026-03-11"
-	created, err := svc.Create(t.Context(), users["creator"], ids[0], former)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := svc.Update(t.Context(), users["creator"], ids[0], created.ID, keeping(withoutScoreType("2026-03-11"), created)); err != nil {
+	former := create(t, svc, users["creator"], ids[0], "2026-03-11")
+	untype(t, pool, former.ID)
+	score(t, pool, users["participant"], former.Parts[0].ID)
+	if _, err := svc.Update(t.Context(), users["creator"], ids[0], former.ID, keeping(withoutScoreType("2026-03-11"), former)); err != nil {
 		t.Errorf("Update() of a WOD of the former model with a format = %v, want nil", err)
 	}
-	former.Day = "2026-03-12"
-	adminTyped, err := svc.Create(t.Context(), users["creator"], ids[0], former)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, _, err := svc.AdminUpdate(t.Context(), admin, ids[0], adminTyped.ID, keeping(withoutScoreType("2026-03-12"), adminTyped)); err != nil {
-		t.Errorf("AdminUpdate() of a WOD of the former model with a format = %v, want nil", err)
+	var scoreTypes, scores int
+	err := pool.QueryRow(t.Context(), "SELECT count(score_type), (SELECT count(*) FROM wod_scores) FROM wod_parts WHERE wod_id = $1", former.ID).Scan(&scoreTypes, &scores)
+	if err != nil || scoreTypes != 0 || scores != 0 {
+		t.Errorf("%d score types, %d scores, %v, want none left", scoreTypes, scores, err)
 	}
 	listed, err := svc.List(t.Context(), auth.Actor{ID: users["creator"]}, ids[0])
-	if err != nil || len(listed) != 3 || slices.ContainsFunc(listed, func(listedWOD WOD) bool { return valueOf(listedWOD.Format) != FormatForTime }) {
+	if err != nil || len(listed) != 2 || slices.ContainsFunc(listed, func(listedWOD WOD) bool { return valueOf(listedWOD.Format) != FormatForTime }) {
 		t.Errorf("List() = %+v, %v, want every WOD typed", listed, err)
 	}
 }
@@ -388,16 +328,29 @@ type execer interface {
 }
 
 // scoreSQL gives part $2, scored for time, a score of user $1, carried by an
-// activity of its own.
+// activity of its own: a score by part of the model before typed WODs, which
+// Sessions still reads.
 const scoreSQL = `WITH a AS (INSERT INTO activities (user_id, sport_code, started_at, duration_seconds)
 		VALUES ($1, 'crossfit', '2026-03-03 12:00Z', 1800) RETURNING id, user_id)
 	INSERT INTO wod_scores (activity_id, user_id, wod_part_id, score_type, time_seconds, rx)
 	SELECT a.id, a.user_id, $2, 'time', 300, true FROM a`
 
-// score runs scoreSQL on q.
+// score runs scoreSQL on q, the part first scored for time as such a part was.
 func score(t *testing.T, q execer, user, partID string) {
 	t.Helper()
+	if _, err := q.Exec(t.Context(), "UPDATE wod_parts SET score_type = 'time' WHERE id = $1", partID); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := q.Exec(t.Context(), scoreSQL, user, partID); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// untype makes WOD wodID one of the model before typed WODs, as stored
+// before its format was required.
+func untype(t *testing.T, q execer, wodID string) {
+	t.Helper()
+	if _, err := q.Exec(t.Context(), "UPDATE wods SET format = NULL, time_cap_seconds = NULL WHERE id = $1", wodID); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -541,11 +494,10 @@ func TestUpdate(t *testing.T) {
 	if _, err := svc.Update(t.Context(), users["creator"], ids[2], free.ID, draft(free, "2026-03-04", same)); code(err) != apperr.CodeChallengeNotFound {
 		t.Errorf("Update() in a deleted challenge = %v, want challenge_not_found", err)
 	}
-	// A result counting, the parts change anything but their list (Q9); a
-	// WOD without a result changes entirely.
+	// A result counting, the descriptions of the parts change, not their list
+	// (Q9); a WOD without a result changes entirely.
 	got, err := svc.Update(t.Context(), users["creator"], ids[0], scored.ID, draft(scored, "2026-03-05", func(changed *Draft) {
-		changed.Parts[0].ScoreType, changed.Parts[0].TimeCapSeconds = "reps", nil
-		changed.Parts[0].Description, changed.Parts[1].Description, changed.Parts[1].ScoreType, changed.Parts[1].LoadUnit = "Fran", "Max reps", "reps", nil
+		changed.Parts[0].Description, changed.Parts[1].Description = "Fran", "Max reps"
 	}))
 	if err != nil || got.Parts[0].ID != scored.Parts[0].ID || !got.Parts[0].Editable || !got.Parts[1].Editable {
 		t.Errorf("Update(scored) = %+v, %v, want its parts kept and editable", got, err)
@@ -557,7 +509,7 @@ func TestUpdate(t *testing.T) {
 	if free, err = svc.Update(t.Context(), users["creator"], ids[0], free.ID, draft(free, "2026-03-06", func(changed *Draft) { changed.Parts = changed.Parts[:1] })); err != nil {
 		t.Errorf("Update(free) = %v", err)
 	}
-	if l, err := svc.List(t.Context(), auth.Actor{ID: users["creator"]}, ids[0]); err != nil || len(l) != 2 || l[1].Day != "2026-03-06" || len(l[1].Parts) != 1 || l[0].Parts[1].ScoreType != "reps" {
+	if l, err := svc.List(t.Context(), auth.Actor{ID: users["creator"]}, ids[0]); err != nil || len(l) != 2 || l[1].Day != "2026-03-06" || len(l[1].Parts) != 1 || l[0].Parts[1].Description != "Max reps" {
 		t.Errorf("List() = %+v, %v, want the changes stored", l, err)
 	}
 	// A scored WOD moves within its week, to a free day, keeping its results (Q-H).
@@ -609,79 +561,24 @@ func TestOptionalDescription(t *testing.T) {
 }
 
 // A creator's change finds the parts by their ids (README §2.5): Fran then
-// Helen, both scored, sent as Helen then Fran, each keeps its scores.
+// Helen, sent as Helen then Fran, each keeps its id.
 func TestUpdateReorderedParts(t *testing.T) {
-	svc, pool, users, ids := setup(t, "crossfit", "crossfit")
+	svc, _, users, ids := setup(t, "crossfit", "crossfit")
 	fake := svc.clock.(*clock.FakeClock)
 	now := fake.Now()
 	fake.Set(time.Date(2026, 3, 1, 12, 0, 0, 0, time.UTC))
-	draft := Draft{Day: "2026-03-04", Description: ptr("Two girls"), Parts: []PartDraft{{Description: "Fran", ScoreType: "time"}, {Description: "Helen", ScoreType: "time"}}}
+	draft := withoutScoreType("2026-03-04")
+	draft.Parts[0].Description, draft.Parts[1].Description = "Fran", "Helen"
 	stored, err := svc.Create(t.Context(), users["creator"], ids[0], draft)
 	fake.Set(now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	score(t, pool, users["participant"], stored.Parts[0].ID)
-	score(t, pool, users["creator"], stored.Parts[1].ID)
 	draft = keeping(draft, stored)
 	draft.Parts[0], draft.Parts[1] = draft.Parts[1], draft.Parts[0]
 	got, err := svc.Update(t.Context(), users["creator"], ids[0], stored.ID, draft)
 	if err != nil || got.Parts[0].ID != stored.Parts[1].ID || got.Parts[1].ID != stored.Parts[0].ID || !got.Parts[0].Editable || !got.Parts[1].Editable {
 		t.Fatalf("Update(reordered) = %+v, %v, want Helen then Fran, both editable", got, err)
-	}
-	var scores string
-	err = pool.QueryRow(t.Context(), `SELECT string_agg(p.position || ' ' || p.description || ' ' || s.user_id, ', ' ORDER BY p.position)
-		FROM wod_scores s JOIN wod_parts p ON p.id = s.wod_part_id`).Scan(&scores)
-	if want := "1 Helen " + users["creator"] + ", 2 Fran " + users["participant"]; err != nil || scores != want {
-		t.Errorf("scores %q, %v, want %q", scores, err, want)
-	}
-}
-
-// The scores of a participant who left before the lock of their week no
-// longer count (README §2.5): they lock nothing, go with a new type or a time
-// cap they do not fit, stay with a new unit (those that count: TestUpdate).
-func TestScoresThatNoLongerCount(t *testing.T) {
-	svc, pool, users, ids := setup(t, "crossfit", "crossfit")
-	wod := create(t, svc, users["creator"], ids[0], "2026-03-04")
-	exec := func(sql string, args ...any) {
-		t.Helper()
-		if _, err := pool.Exec(t.Context(), sql, args...); err != nil {
-			t.Fatal(err)
-		}
-	}
-	score(t, pool, users["participant"], wod.Parts[0].ID)
-	exec(`INSERT INTO wod_scores (activity_id, user_id, wod_part_id, score_type, load_grams, rx)
-		SELECT activity_id, user_id, $2, 'load', 100000, true FROM wod_scores WHERE wod_part_id = $1`, wod.Parts[0].ID, wod.Parts[1].ID)
-	scores := func(part string) (count int) {
-		t.Helper()
-		if err := pool.QueryRow(t.Context(), "SELECT count(*) FROM wod_scores WHERE wod_part_id = $1", part).Scan(&count); err != nil {
-			t.Fatal(err)
-		}
-		return count
-	}
-	change := func(edit func(*Draft)) (WOD, error) {
-		draft := keeping(valid(), wod)
-		draft.Day = "2026-03-04"
-		edit(&draft)
-		return svc.Update(t.Context(), users["creator"], ids[0], wod.ID, draft)
-	}
-	exec("UPDATE participants SET status = 'abandoned', abandoned_at = '2026-03-03 13:00Z' WHERE user_id = $1", users["participant"])
-	if list, err := svc.List(t.Context(), auth.Actor{ID: users["creator"]}, ids[0]); err != nil || len(list) != 1 || !list[0].Parts[0].Editable || !list[0].Parts[1].Editable {
-		t.Errorf("List() = %+v, %v, want its parts editable", list, err)
-	}
-	got, err := change(func(draft *Draft) { draft.Parts[0].TimeCapSeconds, draft.Parts[1].LoadUnit = ptr(200), ptr("lbs") })
-	if err != nil || !got.Parts[0].Editable || scores(wod.Parts[0].ID) != 0 || scores(wod.Parts[1].ID) != 1 {
-		t.Errorf("Update(a lower cap, another unit) = %+v, %v, want the time over the cap deleted, the load kept", got, err)
-	}
-	exec("INSERT INTO wod_scores (activity_id, user_id, wod_part_id, score_type, reps, rx) SELECT activity_id, user_id, $1, 'time', 40, true FROM wod_scores", wod.Parts[0].ID)
-	if _, err := change(func(draft *Draft) {
-		draft.Day, draft.Parts[0].TimeCapSeconds, draft.Parts[1].ScoreType, draft.Parts[1].LoadUnit = "2026-03-05", nil, "reps", nil
-	}); err != nil || scores(wod.Parts[0].ID) != 0 || scores(wod.Parts[1].ID) != 0 {
-		t.Errorf("Update(moved, no cap, another type) = %v, want the reps at the cap and the load deleted", err)
-	}
-	score(t, pool, users["participant"], wod.Parts[0].ID)
-	if err := svc.Delete(t.Context(), users["creator"], ids[0], wod.ID); err != nil || scores(wod.Parts[0].ID) != 0 {
-		t.Errorf("Delete() = %v, want the WOD deleted with its score", err)
 	}
 }
 
@@ -823,154 +720,6 @@ func TestResultsThatNoLongerCount(t *testing.T) {
 			}
 		})
 	}
-}
-
-// countFixture is the WOD of valid() on Wednesday 2026-03-04, in week 1 of
-// the challenge of setup, changed by its creator.
-type countFixture struct {
-	t         *testing.T
-	svc       *Service
-	pool      *pgxpool.Pool
-	users     map[string]string
-	challenge string
-	wod       WOD
-}
-
-func newCountFixture(t *testing.T) countFixture {
-	svc, pool, users, ids := setup(t, "crossfit", "crossfit")
-	return countFixture{t: t, svc: svc, pool: pool, users: users, challenge: ids[0], wod: create(t, svc, users["creator"], ids[0], "2026-03-04")}
-}
-
-func (f countFixture) exec(sql string, args ...any) {
-	f.t.Helper()
-	if _, err := f.pool.Exec(f.t.Context(), sql, args...); err != nil {
-		f.t.Fatal(err)
-	}
-}
-
-// leave makes user leave the challenge before the lock of week 1: their
-// scores no longer count.
-func (f countFixture) leave(user string) {
-	f.t.Helper()
-	f.exec("UPDATE participants SET status = 'abandoned', abandoned_at = '2026-03-03 11:00Z' WHERE challenge_id = $1 AND user_id = $2", f.challenge, f.users[user])
-}
-
-// scores counts the scores of part.
-func (f countFixture) scores(part int) (count int) {
-	f.t.Helper()
-	if err := f.pool.QueryRow(f.t.Context(), "SELECT count(*) FROM wod_scores WHERE wod_part_id = $1", f.wod.Parts[part].ID).Scan(&count); err != nil {
-		f.t.Fatal(err)
-	}
-	return count
-}
-
-// change sends valid() on 2026-03-04, edited, as the change of the WOD.
-func (f countFixture) change(edit func(*Draft)) (WOD, error) {
-	draft := keeping(valid(), f.wod)
-	draft.Day = f.wod.Day
-	edit(&draft)
-	return f.svc.Update(f.t.Context(), f.users["creator"], f.challenge, f.wod.ID, draft)
-}
-
-// editable tells, by part, whether the creator may still change it (List).
-func (f countFixture) editable() []bool {
-	f.t.Helper()
-	list, err := f.svc.List(f.t.Context(), auth.Actor{ID: f.users["creator"]}, f.challenge)
-	if err != nil || len(list) != 1 {
-		f.t.Fatalf("List() = %+v, %v, want the WOD", list, err)
-	}
-	editable := make([]bool, len(list[0].Parts))
-	for index, part := range list[0].Parts {
-		editable[index] = part.Editable
-	}
-	return editable
-}
-
-// The scores of a part, counting or not, against a new time cap, a
-// participant reinstated, a move to another week or within it, and the
-// bounds of a new time cap (README §2.5).
-func TestPartsOfScoresThatNoLongerCount(t *testing.T) {
-	t.Run("a lower cap deletes the scores above it, counting or not", func(t *testing.T) {
-		f := newCountFixture(t)
-		score(t, f.pool, f.users["creator"], f.wod.Parts[0].ID)
-		score(t, f.pool, f.users["participant"], f.wod.Parts[0].ID)
-		f.leave("participant")
-		if _, err := f.change(func(draft *Draft) { draft.Parts[0].TimeCapSeconds = ptr(200) }); err != nil {
-			t.Errorf("Update(a lower cap) = %v, want accepted", err)
-		}
-		if editable := f.editable(); !editable[0] || !editable[1] || f.scores(0) != 0 {
-			t.Errorf("editable %v, %d scores, want the parts editable, both scores deleted", editable, f.scores(0))
-		}
-	})
-	t.Run("a WOD moved to another week loses its scores, counting or not, a reinstatement brings none back", func(t *testing.T) {
-		f := newCountFixture(t)
-		score(t, f.pool, f.users["creator"], f.wod.Parts[0].ID)
-		score(t, f.pool, f.users["participant"], f.wod.Parts[0].ID)
-		f.leave("participant")
-		got, err := f.change(func(draft *Draft) { draft.Day = "2026-03-11" })
-		var activities int
-		if err := f.pool.QueryRow(t.Context(), "SELECT count(*) FROM activities").Scan(&activities); err != nil {
-			t.Fatal(err)
-		}
-		if err != nil || got.Day != "2026-03-11" || f.scores(0) != 0 || activities != 2 {
-			t.Errorf("Update(moved to week 2) = %+v, %v, %d scores, %d activities, want moved, both scores deleted, the activities kept", got, err, f.scores(0), activities)
-		}
-		f.exec("UPDATE participants SET status = 'active', abandoned_at = NULL WHERE challenge_id = $1 AND user_id = $2", f.challenge, f.users["participant"])
-		if editable := f.editable(); !editable[0] || f.scores(0) != 0 {
-			t.Errorf("editable %v, %d scores once reinstated, want the part editable, no score", editable, f.scores(0))
-		}
-	})
-	t.Run("a WOD moved to another week loses the score of an author without participation", func(t *testing.T) {
-		f := newCountFixture(t)
-		score(t, f.pool, f.users["participant"], f.wod.Parts[0].ID)
-		f.exec("DELETE FROM participants WHERE challenge_id = $1 AND user_id = $2", f.challenge, f.users["participant"])
-		if _, err := f.change(func(draft *Draft) { draft.Day = "2026-03-11" }); err != nil || f.scores(0) != 0 {
-			t.Errorf("Update(moved to week 2) = %v, %d scores, want the score deleted", err, f.scores(0))
-		}
-	})
-	t.Run("a WOD moved within its week keeps its scores", func(t *testing.T) {
-		f := newCountFixture(t)
-		score(t, f.pool, f.users["participant"], f.wod.Parts[0].ID)
-		f.leave("participant")
-		got, err := f.change(func(draft *Draft) { draft.Day = "2026-03-05" })
-		if err != nil || got.Day != "2026-03-05" || f.scores(0) != 1 {
-			t.Errorf("Update(moved within week 1) = %+v, %v, %d scores, want moved, its score kept", got, err, f.scores(0))
-		}
-	})
-	t.Run("a score that counts stays when only the title changes or the time cap rises", func(t *testing.T) {
-		f := newCountFixture(t)
-		score(t, f.pool, f.users["creator"], f.wod.Parts[0].ID) // 300 s, an active author
-		if _, err := f.change(func(draft *Draft) { draft.Title = ptr("Fran") }); err != nil || f.scores(0) != 1 {
-			t.Errorf("Update(the title) = %v, %d scores, want its score kept", err, f.scores(0))
-		}
-		if _, err := f.change(func(draft *Draft) { draft.Parts[0].TimeCapSeconds = ptr(900) }); err != nil || f.scores(0) != 1 {
-			t.Errorf("Update(a higher cap) = %v, %d scores, want its score kept", err, f.scores(0))
-		}
-	})
-	t.Run("a new time cap keeps the scores at its bounds", func(t *testing.T) {
-		f := newCountFixture(t)
-		f.exec("INSERT INTO participants (challenge_id, user_id, status, joined_at, abandoned_at) VALUES ($1, $2, 'abandoned', '2026-03-01Z', '2026-03-03 11:00Z')",
-			f.challenge, f.users["outsider"])
-		score(t, f.pool, f.users["participant"], f.wod.Parts[0].ID) // 300 s
-		score(t, f.pool, f.users["outsider"], f.wod.Parts[0].ID)
-		f.exec("UPDATE wod_scores SET time_seconds = 301 WHERE user_id = $1", f.users["outsider"])
-		f.leave("participant")
-		if _, err := f.change(func(draft *Draft) { draft.Parts[0].TimeCapSeconds = ptr(300) }); err != nil {
-			t.Fatalf("Update(a cap of 300 s) = %v", err)
-		}
-		var kept string
-		err := f.pool.QueryRow(t.Context(), "SELECT COALESCE(string_agg(user_id::text, ','), '') FROM wod_scores WHERE wod_part_id = $1", f.wod.Parts[0].ID).Scan(&kept)
-		if err != nil || kept != f.users["participant"] {
-			t.Errorf("scores of %q kept, %v, want the 300 s only", kept, err)
-		}
-		f.exec("UPDATE wod_scores SET time_seconds = NULL, reps = 40 WHERE wod_part_id = $1", f.wod.Parts[0].ID)
-		if _, err := f.change(func(draft *Draft) { draft.Parts[0].TimeCapSeconds = ptr(400) }); err != nil || f.scores(0) != 1 {
-			t.Errorf("Update(another cap) = %v, %d scores, want the reps at the cap kept", err, f.scores(0))
-		}
-		if _, err := f.change(func(draft *Draft) { draft.Parts[0].TimeCapSeconds = nil }); err != nil || f.scores(0) != 0 {
-			t.Errorf("Update(no cap) = %v, %d scores, want the reps at the cap deleted", err, f.scores(0))
-		}
-	})
 }
 
 // A result written while the change runs: as in TestDeleteRace, it is seen.
@@ -1129,13 +878,13 @@ func TestChallengeDeletionAwaitsWrite(t *testing.T) {
 	}
 }
 
-// An admin changes a scored WOD once every week is locked (README §2.12, Q11):
-// its scores stay, and a refusal writes nothing.
+// An admin changes a WOD with a result once every week is locked (README
+// §2.12, Q11): its result, which counts, stays, and a refusal writes nothing.
 func TestAdminUpdate(t *testing.T) {
 	svc, pool, users, ids := setup(t, "crossfit", "crossfit", "crossfit")
 	scored := create(t, svc, users["creator"], ids[0], "2026-03-04")
 	create(t, svc, users["creator"], ids[0], "2026-03-06")
-	score(t, pool, users["participant"], scored.Parts[0].ID) // 300 s
+	result(t, pool, users["participant"], scored.ID) // 300 s
 	svc.clock.(*clock.FakeClock).Set(time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC))
 	admin := auth.Actor{ID: users["outsider"], Admin: true}
 	for _, tt := range []struct {
@@ -1147,84 +896,43 @@ func TestAdminUpdate(t *testing.T) {
 		{"not an admin", "", ids[0], "2026-03-04", auth.Actor{ID: users["creator"]}, ptr(600), apperr.CodeNotFound},
 		{"another challenge", "", ids[1], "2026-03-04", admin, ptr(600), apperr.CodeWODNotFound},
 		{"a day taken", "", ids[0], "2026-03-06", admin, ptr(600), apperr.CodeWODDayTaken},
-		{"the cap, the day and the unit", "", ids[0], "2026-03-05", admin, ptr(300), ""},
+		{"the cap and the day", "", ids[0], "2026-03-05", admin, ptr(300), ""},
 	} {
 		if _, err := pool.Exec(t.Context(), tt.sql); err != nil {
 			t.Fatal(err)
 		}
 		draft := valid()
 		draft.Day, draft.Parts[0].ID, draft.Parts[1].ID = tt.day, scored.Parts[0].ID, scored.Parts[1].ID
-		draft.Parts[0].TimeCapSeconds, draft.Parts[1].LoadUnit = tt.timeCap, ptr("lbs")
+		draft.TimeCapSeconds = tt.timeCap
 		if _, _, err := svc.AdminUpdate(t.Context(), tt.actor, tt.challenge, scored.ID, draft); code(err) != tt.want {
 			t.Errorf("%s: AdminUpdate() = %v, want %q", tt.name, err, tt.want)
 		}
 	}
 	stored, err := svc.stored(t.Context(), ids[0], scored.ID)
-	var scores int
-	if err := pool.QueryRow(t.Context(), "SELECT count(*) FROM wod_scores").Scan(&scores); err != nil {
+	var results int
+	if err := pool.QueryRow(t.Context(), "SELECT count(*) FROM wod_results").Scan(&results); err != nil {
 		t.Fatal(err)
 	}
-	if err != nil || stored.Day != "2026-03-05" || *stored.Parts[0].TimeCapSeconds != 300 || *stored.Parts[1].LoadUnit != "lbs" || scores != 1 {
-		t.Errorf("stored %+v, %d scores, %v, want the change accepted, its score kept", stored, scores, err)
-	}
-	// Another week and a part retyped, its score counting (README §2.12):
-	// the score of the retyped part goes.
-	draft := valid()
-	draft.Day, draft.Parts[0].ID, draft.Parts[1].ID = "2026-03-10", scored.Parts[0].ID, scored.Parts[1].ID
-	draft.Parts[0].ScoreType, draft.Parts[0].TimeCapSeconds = "reps", nil
-	if _, _, err := svc.AdminUpdate(t.Context(), admin, ids[0], scored.ID, draft); err != nil {
-		t.Errorf("AdminUpdate(another week, the part retyped) = %v, want accepted", err)
-	}
-	if err := pool.QueryRow(t.Context(), "SELECT count(*) FROM wod_scores").Scan(&scores); err != nil || scores != 0 {
-		t.Errorf("%d scores, %v, want those of the retyped part deleted", scores, err)
+	if err != nil || stored.Day != "2026-03-05" || valueOf(stored.TimeCapSeconds) != 300 || results != 1 {
+		t.Errorf("stored %+v, %d results, %v, want the change accepted, its result kept", stored, results, err)
 	}
 }
 
-// An admin lowers the time cap of a scored part to 8:00 once every week is
-// locked (README §2.12): the 9:00 of the participant, active, and of the
-// outsider, gone before the lock, are deleted, the 5:00 of the creator kept.
-func TestAdminCapDeletesScoresAboveIt(t *testing.T) {
-	svc, pool, users, ids := setup(t, "crossfit", "crossfit")
-	scored := create(t, svc, users["creator"], ids[0], "2026-03-04")
-	if _, err := pool.Exec(t.Context(), `INSERT INTO participants (challenge_id, user_id, status, joined_at, abandoned_at)
-		VALUES ($1, $2, 'abandoned', '2026-03-01Z', '2026-03-05Z')`, ids[0], users["outsider"]); err != nil {
-		t.Fatal(err)
-	}
-	score(t, pool, users["creator"], scored.Parts[0].ID) // 300 s
-	score(t, pool, users["participant"], scored.Parts[0].ID)
-	score(t, pool, users["outsider"], scored.Parts[0].ID)
-	if _, err := pool.Exec(t.Context(), "UPDATE wod_scores SET time_seconds = 540 WHERE user_id <> $1", users["creator"]); err != nil {
-		t.Fatal(err)
-	}
-	svc.clock.(*clock.FakeClock).Set(time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC))
-	draft := valid()
-	draft.Day, draft.Parts[0].ID, draft.Parts[1].ID, draft.Parts[0].TimeCapSeconds = "2026-03-04", scored.Parts[0].ID, scored.Parts[1].ID, ptr(480)
-	if _, _, err := svc.AdminUpdate(t.Context(), auth.Actor{ID: users["outsider"], Admin: true}, ids[0], scored.ID, draft); err != nil {
-		t.Errorf("AdminUpdate() = %v, want accepted", err)
-	}
-	var scores int
-	var kept bool
-	err := pool.QueryRow(t.Context(), "SELECT count(*), bool_or(user_id = $1) FROM wod_scores", users["creator"]).Scan(&scores, &kept)
-	if err != nil || scores != 1 || !kept {
-		t.Errorf("%d scores, that of the creator kept %t, %v, want 1, kept", scores, kept, err)
-	}
-}
-
-// An admin moves a WOD scored by the participant and by the outsider, who
-// left before the lock of week 1 (2026-03-09 11:00Z), once every week is
+// An admin moves a WOD with results of the participant and of the outsider,
+// who left before the lock of week 1 (2026-03-09 11:00Z), once every week is
 // locked (README §2.12): once the participant left before the lock too,
-// within the week with both scores kept, then, previewed, to week 2 with
-// nothing deleted, and to week 2 with both scores deleted, never their
+// within the week with both results kept, then, previewed, to week 2 with
+// nothing deleted, and to week 2 with both results deleted, never their
 // activities.
-func TestAdminMoveDeletesScoresThatNoLongerCount(t *testing.T) {
+func TestAdminMoveDeletesResultsThatNoLongerCount(t *testing.T) {
 	svc, pool, users, ids := setup(t, "crossfit", "crossfit")
 	scored := create(t, svc, users["creator"], ids[0], "2026-03-04")
 	if _, err := pool.Exec(t.Context(), `INSERT INTO participants (challenge_id, user_id, status, joined_at, abandoned_at)
 		VALUES ($1, $2, 'abandoned', '2026-03-01Z', '2026-03-05Z')`, ids[0], users["outsider"]); err != nil {
 		t.Fatal(err)
 	}
-	score(t, pool, users["participant"], scored.Parts[0].ID)
-	score(t, pool, users["outsider"], scored.Parts[0].ID)
+	result(t, pool, users["participant"], scored.ID)
+	result(t, pool, users["outsider"], scored.ID)
 	svc.clock.(*clock.FakeClock).Set(time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC))
 	admin := auth.Actor{ID: users["outsider"], Admin: true}
 	errPreview := errors.New("preview")
@@ -1252,7 +960,7 @@ func TestAdminMoveDeletesScoresThatNoLongerCount(t *testing.T) {
 		preview        bool
 		refusal        apperr.Code
 		stored         string // the day of the WOD after it
-		scores         int
+		results        int
 	}{
 		{"within week 1", "UPDATE participants SET status = 'abandoned', abandoned_at = '2026-03-09 10:59Z' WHERE user_id = $1", "2026-03-05", false, "", "2026-03-05", 2},
 		{"to week 2, previewed", "", "2026-03-11", true, "", "2026-03-05", 2},
@@ -1267,11 +975,11 @@ func TestAdminMoveDeletesScoresThatNoLongerCount(t *testing.T) {
 			t.Errorf("%s: AdminUpdate() = %v, want %q", tt.name, err, tt.refusal)
 		}
 		var day string
-		var scores, activities int
-		err := pool.QueryRow(t.Context(), `SELECT to_char(day, 'YYYY-MM-DD'), (SELECT count(*) FROM wod_scores), (SELECT count(*) FROM activities)
-			FROM wods WHERE id = $1`, scored.ID).Scan(&day, &scores, &activities)
-		if err != nil || day != tt.stored || scores != tt.scores || activities != 2 {
-			t.Errorf("%s: on %s, %d scores, %d activities, %v; want on %s, %d scores, 2 activities", tt.name, day, scores, activities, err, tt.stored, tt.scores)
+		var results, activities int
+		err := pool.QueryRow(t.Context(), `SELECT to_char(day, 'YYYY-MM-DD'), (SELECT count(*) FROM wod_results), (SELECT count(*) FROM activities)
+			FROM wods WHERE id = $1`, scored.ID).Scan(&day, &results, &activities)
+		if err != nil || day != tt.stored || results != tt.results || activities != 2 {
+			t.Errorf("%s: on %s, %d results, %d activities, %v; want on %s, %d results, 2 activities", tt.name, day, results, activities, err, tt.stored, tt.results)
 		}
 	}
 }
@@ -1353,46 +1061,38 @@ func TestAdminFirstDayJudgesSessionsThatCount(t *testing.T) {
 	}
 }
 
-// An admin removes, swaps, adds and retypes the parts of a scored WOD: the
-// scores follow their part, those of a part removed or retyped go, never
-// their activities.
+// An admin removes, swaps and adds the parts of a WOD, found by their ids.
 func TestAdminUpdateParts(t *testing.T) {
 	svc, pool, users, ids := setup(t, "crossfit", "crossfit")
-	timed := func(id, description string) PartDraft {
-		return PartDraft{ID: id, Description: description, ScoreType: "time"}
+	part := func(id, description string) PartDraft {
+		return PartDraft{ID: id, Description: description}
 	}
 	draft := valid()
-	draft.Day, draft.Parts = "2026-03-04", []PartDraft{timed("", "A"), timed("", "B"), timed("", "C")}
+	draft.Day, draft.Parts = "2026-03-04", []PartDraft{part("", "A"), part("", "B"), part("", "C")}
 	stored, err := svc.Create(t.Context(), users["creator"], ids[0], draft)
 	if err != nil {
 		t.Fatal(err)
 	}
 	first, third := stored.Parts[0].ID, stored.Parts[2].ID
-	for _, part := range stored.Parts {
-		score(t, pool, users["participant"], part.ID)
-	}
-	retyped := timed(first, "A")
-	retyped.ScoreType = "reps"
 	for _, tt := range []struct {
 		name  string
 		parts []PartDraft
-		want  string // the descriptions in order, with their scores, then the activities
+		want  string // the descriptions in order
 	}{
-		{"B removed, A and C swapped, D added", []PartDraft{timed(third, "C"), timed(first, "A"), timed("", "D")}, "C1 A1 D0 3"},
-		{"the type of A changed, D removed", []PartDraft{timed(third, "C"), retyped}, "C1 A0 3"},
+		{"B removed, A and C swapped, D added", []PartDraft{part(third, "C"), part(first, "A"), part("", "D")}, "C A D"},
+		{"D removed", []PartDraft{part(third, "C"), part(first, "A")}, "C A"},
 	} {
 		draft.Parts = tt.parts
 		if _, _, err := svc.AdminUpdate(t.Context(), auth.Actor{ID: users["outsider"], Admin: true}, ids[0], stored.ID, draft); err != nil {
 			t.Fatalf("%s: AdminUpdate() = %v", tt.name, err)
 		}
 		var got string
-		if err := pool.QueryRow(t.Context(), `SELECT string_agg(p.description || (SELECT count(*) FROM wod_scores s WHERE s.wod_part_id = p.id), ' ' ORDER BY p.position)
-			|| ' ' || (SELECT count(*) FROM activities) FROM wod_parts p WHERE p.wod_id = $1`, stored.ID).Scan(&got); err != nil || got != tt.want {
+		if err := pool.QueryRow(t.Context(), "SELECT string_agg(description, ' ' ORDER BY position) FROM wod_parts WHERE wod_id = $1", stored.ID).Scan(&got); err != nil || got != tt.want {
 			t.Errorf("%s: parts %q, %v, want %q", tt.name, got, err, tt.want)
 		}
 	}
 	other := create(t, svc, users["creator"], ids[0], "2026-03-06")
-	draft.Parts = []PartDraft{timed(third, "C"), timed(other.Parts[0].ID, "E")}
+	draft.Parts = []PartDraft{part(third, "C"), part(other.Parts[0].ID, "E")}
 	if _, _, err := svc.AdminUpdate(t.Context(), auth.Actor{ID: users["outsider"], Admin: true}, ids[0], stored.ID, draft); outcome(err) != "parts.1.id" {
 		t.Errorf("AdminUpdate() with a part of another WOD = %v, want validation_failed on its id", err)
 	}
@@ -1485,6 +1185,7 @@ func TestWODTargets(t *testing.T) {
 	}
 	typed := createDraft(t, svc, users["creator"], ids[0], withoutScoreType("2026-03-04"))
 	untyped := create(t, svc, users["creator"], ids[0], "2026-03-05")
+	untype(t, pool, untyped.ID)
 	other, gone := createDraft(t, svc, users["creator"], ids[1], withoutScoreType("2026-03-04")), create(t, svc, users["creator"], ids[2], "2026-03-04")
 	// ids[1] not a CrossFit one (a safeguard: a challenge never leaves CrossFit, §2.1), ids[2] deleted since.
 	if _, err := pool.Exec(t.Context(), `UPDATE challenges SET reference_sport = CASE id WHEN $1 THEN 'run' ELSE reference_sport END,
@@ -1564,6 +1265,7 @@ func TestRecordResults(t *testing.T) {
 		t.Fatal(err)
 	}
 	typed, untyped := createDraft(t, svc, users["creator"], ids[0], withoutScoreType("2026-03-04")), create(t, svc, users["creator"], ids[0], "2026-03-05")
+	untype(t, pool, untyped.ID)
 	timed := ResultEntry{WODID: typed.ID, Rx: true, ResultDraft: ResultDraft{TimeSeconds: ptr(300)}}
 	for _, tt := range []struct {
 		name    string

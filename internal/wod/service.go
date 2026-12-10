@@ -99,7 +99,7 @@ func newWOD(challengeID, userID string, draft Draft) WOD {
 	}
 	for index, part := range draft.Parts {
 		built.Parts = append(built.Parts, Part{
-			ID: part.ID, Position: index + 1, Description: part.Description, ScoreType: scoreType(part.ScoreType), TimeCapSeconds: part.TimeCapSeconds, LoadUnit: part.LoadUnit,
+			ID: part.ID, Position: index + 1, Description: part.Description,
 		})
 	}
 	return built
@@ -134,13 +134,13 @@ func (s *Service) Delete(ctx context.Context, actorID, challengeID, wodID string
 // actorID, its parts matched by their ids. Checks, in this order: the rights
 // as Create does, the WOD itself as Delete does (404 wod_not_found), the draft
 // (Validate: 400 validation_failed, 422 week_locked for a day of a locked
-// week), FormatRemovalRefusal (400 validation_failed on format), ChangeRefusal
-// (400 validation_failed for an unknown or repeated part id, 422 week_locked,
-// then wod_scored once a result counts, then 400
+// week), ChangeRefusal (400 validation_failed for an unknown or repeated part
+// id, 422 week_locked, then wod_scored once a result counts, then 400
 // validation_failed for a new past day) under the same locks as Delete, and
-// one WOD per day (409 wod_day_taken). Moved to another week,
-// the WOD loses the scores and results that no longer count, and changed, the
-// results that no longer count and that it makes invalid (README §2.5). The
+// one WOD per day (409 wod_day_taken). It loses its scores by part
+// (Repository.Update); moved to another week, the results that no longer
+// count, and changed, the results that no longer count and that it makes
+// invalid (README §2.5). The
 // rights are checked again once the week lock is held, and the draft judged
 // then, for the reason Create gives. Its week not locked, the WOD and its
 // parts are Editable.
@@ -156,9 +156,6 @@ func (s *Service) Update(ctx context.Context, actorID, challengeID, wodID string
 	}, func(stored StoredWOD, parts []PartDraft) (WOD, bool, error) {
 		checked, err := Validate(draft, window)
 		if err != nil {
-			return WOD{}, false, err
-		}
-		if err := FormatRemovalRefusal(stored.Format, checked); err != nil {
 			return WOD{}, false, err
 		}
 		if err := ChangeRefusal(window, stored, parts, checked); err != nil {

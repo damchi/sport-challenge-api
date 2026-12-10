@@ -41,8 +41,8 @@ const (
 
 // Draft is a WOD as a creator describes it: a local day of the challenge
 // (YYYY-MM-DD), an optional title and description (nil without one), its
-// format with its variant, duration or time cap (nil without one: a WOD of
-// the model before typed WODs has no format), and its parts.
+// format, required, with its variant, duration or time cap (nil without
+// one), and its parts.
 type Draft struct {
 	Day             string
 	Title           *string
@@ -54,15 +54,12 @@ type Draft struct {
 	Parts           []PartDraft
 }
 
-// PartDraft is a part of a WOD. TimeCapSeconds is optional, for a part for
-// time only; LoadUnit, "kg" or "lbs", is set for a part for load only. ID is
-// that of the stored part, for a change only (matchParts), empty for a new one.
+// PartDraft is a part of a WOD, which only describes its exercises (README
+// §2.5). ID is that of the stored part, for a change only (matchParts), empty
+// for a new one.
 type PartDraft struct {
-	ID             string
-	Description    string
-	ScoreType      string
-	TimeCapSeconds *int
-	LoadUnit       *string
+	ID          string
+	Description string
 }
 
 // Validate checks draft as validateDraft does; then a valid WOD on a day
@@ -123,15 +120,9 @@ func validateDraft(draft Draft, w scoring.Window) (Draft, error) {
 	if len(draft.Parts) == 0 || len(draft.Parts) > maxParts {
 		fields = append(fields, "parts") // its parts not listed: a bounded answer
 	} else {
-		for i, p := range draft.Parts {
-			prefix := fmt.Sprintf("parts.%d.", i)
-			fields = append(fields, invalidPart(prefix, p)...)
-			// The parts of a typed WOD only describe its exercises (README
-			// §2.5): no score type, so no cap and no unit either. A WOD without
-			// a format is of the model before typed WODs, each of its parts
-			// with a score type (§5.4).
-			if (draft.Format != nil) != (p.ScoreType == "") {
-				fields = append(fields, prefix+"score_type")
+		for index, part := range draft.Parts {
+			if !validDescription(part.Description) {
+				fields = append(fields, fmt.Sprintf("parts.%d.description", index))
 			}
 		}
 	}
@@ -141,7 +132,6 @@ func validateDraft(draft Draft, w scoring.Window) (Draft, error) {
 	}
 	if len(fields) > 0 {
 		slices.Sort(fields)
-		fields = slices.Compact(fields) // an unknown score type of a typed WOD's part is named once
 		return Draft{}, apperr.InvalidFields(nil, fields...)
 	}
 	return draft, nil
@@ -166,27 +156,13 @@ func weekLocked(w scoring.Window, day string) bool {
 }
 
 // invalidFormat returns the invalid fields among the format of draft, its
-// variant, its duration and its time cap (README §2.5, Q-A, Q-B, Q-I): an
-// EMOM and a Tabata have a variant of their own, an AMRAP and an EMOM a
-// duration (an EMOM in whole minutes), a For Time an optional time cap; a WOD
-// without a format none of them.
+// variant, its duration and its time cap (README §2.5, Q-A, Q-B, Q-I): the
+// format, required, so a typed WOD stays typed (README §5.4); an EMOM and a
+// Tabata have a variant of their own, an AMRAP and an EMOM a duration (an
+// EMOM in whole minutes), a For Time an optional time cap.
 func invalidFormat(draft Draft) []string {
-	if draft.Format == nil {
-		var fields []string
-		if draft.Variant != nil {
-			fields = append(fields, "variant")
-		}
-		if draft.DurationSeconds != nil {
-			fields = append(fields, "duration_seconds")
-		}
-		if draft.TimeCapSeconds != nil {
-			fields = append(fields, "time_cap_seconds")
-		}
-		return fields
-	}
-	format := *draft.Format
 	var variants []string
-	switch format {
+	switch valueOf(draft.Format) {
 	case FormatAMRAP, FormatForTime:
 	case FormatEMOM:
 		variants = []string{VariantMaxReps, VariantDeathBy, VariantCumulativeTime}
@@ -196,6 +172,7 @@ func invalidFormat(draft Draft) []string {
 		// The other fields depend on the format: not judged without a known one.
 		return []string{"format"}
 	}
+	format := *draft.Format
 	var fields []string
 	if !validVariant(variants, draft.Variant) {
 		fields = append(fields, "variant")
@@ -246,30 +223,6 @@ func Scoring(format, variant string) string {
 		return scoring.ScoreReps
 	}
 	return ""
-}
-
-// invalidPart returns the invalid fields of part p, each after prefix.
-func invalidPart(prefix string, p PartDraft) []string {
-	var fields []string
-	if !validDescription(p.Description) {
-		fields = append(fields, prefix+"description")
-	}
-	switch p.ScoreType {
-	case "", scoring.ScoreTime, scoring.ScoreRoundsReps, scoring.ScoreReps,
-		scoring.ScoreCalories, scoring.ScoreLoad, scoring.ScoreHeightDistance:
-	default:
-		// The other fields depend on the type: not judged without a known one.
-		return append(fields, prefix+"score_type")
-	}
-	// Without a score type (""), a part only describes the exercises of the
-	// WOD (Q-A): no cap, no unit.
-	if c := p.TimeCapSeconds; c != nil && (p.ScoreType != scoring.ScoreTime || *c < 1 || *c > maxTimeCap) {
-		fields = append(fields, prefix+"time_cap_seconds")
-	}
-	if u := p.LoadUnit; (p.ScoreType == scoring.ScoreLoad) != (u != nil) || (u != nil && *u != "kg" && *u != "lbs") {
-		fields = append(fields, prefix+"load_unit")
-	}
-	return fields
 }
 
 // validDescription checks the description of a WOD or of a part: something

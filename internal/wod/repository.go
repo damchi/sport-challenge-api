@@ -96,16 +96,14 @@ func (r *Repository) List(ctx context.Context, challengeID, before string) ([]WO
 	var rows []struct {
 		ID, Day                             string
 		Title, Description, Format, Variant *string
-		DurationSeconds, WODTimeCapSeconds  *int
-		PartID, PartDescription, ScoreType  string
+		DurationSeconds, TimeCapSeconds     *int
+		PartID, PartDescription             string
 		Position                            int
-		TimeCapSeconds                      *int
-		LoadUnit                            *string
 	}
 	q := db.Conn(ctx, r.db).Table("wods w").
 		Select(`w.id, to_char(w.day, 'YYYY-MM-DD') AS day, w.title, w.description,
-			w.format, w.variant, w.duration_seconds, w.time_cap_seconds AS wod_time_cap_seconds,
-			p.id AS part_id, p.position, p.description AS part_description, p.score_type, p.time_cap_seconds, p.load_unit`).
+			w.format, w.variant, w.duration_seconds, w.time_cap_seconds,
+			p.id AS part_id, p.position, p.description AS part_description`).
 		Joins("JOIN wod_parts p ON p.wod_id = w.id").
 		Where("w.challenge_id = ?", challengeID)
 	if before != "" {
@@ -119,14 +117,11 @@ func (r *Repository) List(ctx context.Context, challengeID, before string) ([]WO
 		if len(wods) == 0 || wods[len(wods)-1].ID != row.ID {
 			wods = append(wods, WOD{
 				ID: row.ID, ChallengeID: challengeID, Day: row.Day, Title: row.Title, Description: row.Description,
-				Format: row.Format, Variant: row.Variant, DurationSeconds: row.DurationSeconds, TimeCapSeconds: row.WODTimeCapSeconds,
+				Format: row.Format, Variant: row.Variant, DurationSeconds: row.DurationSeconds, TimeCapSeconds: row.TimeCapSeconds,
 			})
 		}
 		w := &wods[len(wods)-1]
-		w.Parts = append(w.Parts, Part{
-			ID: row.PartID, WODID: row.ID, Position: row.Position, Description: row.PartDescription,
-			ScoreType: scoreType(row.ScoreType), TimeCapSeconds: row.TimeCapSeconds, LoadUnit: row.LoadUnit,
-		})
+		w.Parts = append(w.Parts, Part{ID: row.PartID, WODID: row.ID, Position: row.Position, Description: row.PartDescription})
 	}
 	return wods, nil
 }
@@ -215,11 +210,10 @@ func resultCounted(tx *gorm.DB, challengeID, id string) (bool, error) {
 // description and parts, with the WOD w decide gives from those stored, locked
 // as Delete is: decide sees a result written at the same time, the stored WOD
 // and its parts in order, and refuses the change with an error. A part with
-// the id of a stored one is that part, which keeps the scores entered before
-// SC-API-494 unless its type changes, but those a new time cap makes invalid;
-// one without is new; those left out are deleted with their scores. When
-// decide tells the WOD changes week, all those scores go, so that none is
-// separated from its session.
+// the id of a stored one is that part, one without is new, those left out are
+// deleted. Every part loses its score type, time cap and unit, and with them
+// the scores entered by part before SC-API-494, which only a WOD of the model
+// before typed WODs has.
 // A result counts when its author is active or left at or after
 // countingFrom; with nil, only an active author counts. Those that do not
 // count go: when the WOD changes week, so that none is separated from its
@@ -248,8 +242,7 @@ func (r *Repository) Update(ctx context.Context, challengeID, id string, countin
 			return err
 		}
 		var stored []PartDraft
-		err = tx.Raw(`SELECT id, description, score_type, time_cap_seconds, load_unit
-			FROM wod_parts WHERE wod_id = ? ORDER BY position`, id).Scan(&stored).Error
+		err = tx.Raw("SELECT id, description FROM wod_parts WHERE wod_id = ? ORDER BY position", id).Scan(&stored).Error
 		if err != nil {
 			return fmt.Errorf("read wod parts: %w", err)
 		}
@@ -267,12 +260,12 @@ func (r *Repository) Update(ctx context.Context, challengeID, id string, countin
 		if err != nil {
 			return fmt.Errorf("update wod: %w", err)
 		}
-		if movedWeek {
-			// Every one: none locks the WOD in its week any more.
-			err = tx.Exec("DELETE FROM wod_scores s USING wod_parts p WHERE p.id = s.wod_part_id AND p.wod_id = ?", id).Error
-			if err != nil {
-				return fmt.Errorf("delete wod scores: %w", err)
-			}
+		// Its parts lose their score types below, which key the scores by part
+		// of the model before typed WODs: those go, as README §2.12 has it; a
+		// typed WOD has none.
+		err = tx.Exec("DELETE FROM wod_scores s USING wod_parts p WHERE p.id = s.wod_part_id AND p.wod_id = ?", id).Error
+		if err != nil {
+			return fmt.Errorf("delete wod scores: %w", err)
 		}
 		if err := deleteStaleResults(tx, challengeID, w, movedWeek, countingFrom); err != nil {
 			return err
@@ -282,29 +275,19 @@ func (r *Repository) Update(ctx context.Context, challengeID, id string, countin
 			return fmt.Errorf("defer wod part positions: %w", err)
 		}
 		for _, part := range stored {
-			index := slices.IndexFunc(w.Parts, func(kept Part) bool { return kept.ID == part.ID })
-			switch {
-			case index < 0: // its scores go with it (ON DELETE CASCADE)
-				err = tx.Exec("DELETE FROM wod_parts WHERE id = ?", part.ID).Error
-			case string(w.Parts[index].ScoreType) != part.ScoreType:
-				// Their key holds the type of the part.
-				err = tx.Exec("DELETE FROM wod_scores WHERE wod_part_id = ?", part.ID).Error
-			case !samePtr(w.Parts[index].TimeCapSeconds, part.TimeCapSeconds):
-				// The times above the new cap, and the reps done at the cap
-				// without one.
-				err = tx.Exec(`DELETE FROM wod_scores WHERE wod_part_id = @part AND score_type = 'time'
-					AND (time_seconds > CAST(@cap AS int) OR (CAST(@cap AS int) IS NULL AND reps IS NOT NULL))`,
-					map[string]any{"part": part.ID, "cap": w.Parts[index].TimeCapSeconds}).Error
-			}
-			if err != nil {
-				return fmt.Errorf("delete wod part or scores: %w", err)
+			if !slices.ContainsFunc(w.Parts, func(kept Part) bool { return kept.ID == part.ID }) {
+				if err := tx.Exec("DELETE FROM wod_parts WHERE id = ?", part.ID).Error; err != nil {
+					return fmt.Errorf("delete wod part: %w", err)
+				}
 			}
 		}
 		for i := range w.Parts {
 			p := &w.Parts[i]
 			p.WODID = w.ID
 			if p.ID != "" {
-				err = tx.Model(p).Where("wod_id = ?", w.ID).Select("position", "description", "score_type", "time_cap_seconds", "load_unit").Updates(p).Error
+				err = tx.Model(p).Where("wod_id = ?", w.ID).Updates(map[string]any{
+					"position": p.Position, "description": p.Description, "score_type": nil, "time_cap_seconds": nil, "load_unit": nil,
+				}).Error
 			} else {
 				err = tx.Clauses(clause.Returning{Columns: []clause.Column{{Name: "id"}}}).Create(p).Error
 			}
