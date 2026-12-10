@@ -84,23 +84,27 @@ const storedDay = "2026-03-04"
 func TestDeleteRefusal(t *testing.T) {
 	lock1 := window(t, time.Time{}).WeekLocksAt(1)
 	for _, tt := range []struct {
-		name   string
-		scored bool
-		now    time.Time
-		want   apperr.Code
+		name          string
+		scored        bool
+		resultCounted bool
+		now           time.Time
+		want          apperr.Code
 	}{
-		{"without a score", false, lock1.Add(-time.Second), ""},
-		{"a part scored", true, lock1.Add(-time.Second), apperr.CodeWODScored},
-		{"its week locked, without a score", false, lock1, apperr.CodeWeekLocked},
-		{"its week locked, a part scored", true, lock1, apperr.CodeWeekLocked},
+		{"without a score", false, false, lock1.Add(-time.Second), ""},
+		{"a part scored", true, false, lock1.Add(-time.Second), apperr.CodeWODScored},
+		{"a result counted (Q-H)", false, true, lock1.Add(-time.Second), apperr.CodeWODScored},
+		{"its week locked, without a score", false, false, lock1, apperr.CodeWeekLocked},
+		{"its week locked, a part scored", true, false, lock1, apperr.CodeWeekLocked},
+		{"its week locked, a result counted", false, true, lock1, apperr.CodeWeekLocked},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := code(DeleteRefusal(window(t, tt.now), storedDay, stored(tt.scored))); got != tt.want {
+			storedWOD := StoredWOD{Day: storedDay, ResultCounted: tt.resultCounted}
+			if got := code(DeleteRefusal(window(t, tt.now), storedWOD, stored(tt.scored))); got != tt.want {
 				t.Errorf("DeleteRefusal() = %q, want %q", got, tt.want)
 			}
 		})
 	}
-	if err := DeleteRefusal(window(t, lock1.Add(-time.Second)), storedDay, notCounted()); err != nil {
+	if err := DeleteRefusal(window(t, lock1.Add(-time.Second)), StoredWOD{Day: storedDay}, notCounted()); err != nil {
 		t.Errorf("scores that no longer count: DeleteRefusal() = %v, want nil", err)
 	}
 }
@@ -369,7 +373,7 @@ func TestStoredWeekLockInstants(t *testing.T) {
 	} {
 		challengeWindow, draft := window(t, tt.now), kept()
 		draft.Day = tt.day
-		if got := code(DeleteRefusal(challengeWindow, tt.day, stored(false))); got != tt.want {
+		if got := code(DeleteRefusal(challengeWindow, StoredWOD{Day: tt.day}, stored(false))); got != tt.want {
 			t.Errorf("%s: DeleteRefusal() = %q, want %q", tt.name, got, tt.want)
 		}
 		if got := code(ChangeRefusal(challengeWindow, StoredWOD{Day: tt.day}, stored(false), draft)); got != tt.want {
