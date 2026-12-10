@@ -122,9 +122,9 @@ func TestCreateChallenge(t *testing.T) {
 	if out["elimination_first_week_minimum_meters"] != 1000.0 {
 		t.Fatalf("minimum of week 1 = %v, want 1000 (SC-API-447)", out["elimination_first_week_minimum_meters"])
 	}
-	// The fake repository leaves the rule the database sets at false.
-	if out["elimination_ranking"] != "cumulative_distance" {
-		t.Fatalf("elimination ranking = %v, want cumulative_distance as the repository gives it", out["elimination_ranking"])
+	// A new challenge ranks the survivors by total progress (README §2.3).
+	if out["elimination_ranking"] != "total_progress" {
+		t.Fatalf("elimination ranking = %v, want total_progress", out["elimination_ranking"])
 	}
 	cats, _ := out["categories"].([]any)
 	if len(cats) != 3 {
@@ -673,7 +673,6 @@ func TestGetChallenge(t *testing.T) {
 	repo.challenge.Categories = []Category{{Type: CategoryCumulativeTime, Position: 1}}
 	repo.challenge.ParticipantCount = 4
 	repo.challenge.EliminationFirstWeekMinMeters = 1000
-	repo.challenge.EliminationProgressRanking = true
 	clk := clock.NewFake(time.Date(2026, 3, 5, 12, 0, 0, 0, time.UTC))
 	rec, out := serve(t, NewService(repo, fakeProfiles{}, fakeCatalogue{}, fakeStandings{}, clk), http.MethodGet, "/api/v1/challenges/11111111-1111-1111-1111-111111111111", "")
 
@@ -684,8 +683,9 @@ func TestGetChallenge(t *testing.T) {
 		"my_role": "abandoned", "my_status": "abandoned", "status": "ongoing", "can_join": false,
 		"current_week": 1.0, "week_ends_at": "2026-03-09T04:00:00Z", "registration_deadline": "2026-03-09T04:00:00Z",
 		"participant_count": 4.0, "week_count": 3.0,
-		// The rule is given even without the elimination category.
-		"elimination_first_week_minimum_meters": 1000.0, "has_overall": true, "elimination_ranking": "total_progress",
+		// A challenge finished before the progress ranking; the rule is given
+		// even without the elimination category.
+		"elimination_first_week_minimum_meters": 1000.0, "has_overall": true, "elimination_ranking": "cumulative_distance",
 	}
 	for k, v := range want {
 		if out[k] != v {
