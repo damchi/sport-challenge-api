@@ -76,14 +76,12 @@ type Score struct {
 }
 
 // TypedWOD is a WOD of a challenge as its ranking needs it: its day, as its
-// first instant in the time zone of the challenge, its format and variant
-// (each empty when it has none), and its results that count, at most one per
-// user, by user.
+// first instant in the time zone of the challenge, and its format and variant
+// (each empty when it has none).
 type TypedWOD struct {
 	Day     time.Time
 	Format  string
 	Variant string
-	Results []scoring.PartScore
 }
 
 // PartSettings is what the scores of a part of a WOD are given back with:
