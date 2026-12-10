@@ -118,11 +118,12 @@ func TestAdminSetsTheDivisionOfAParticipation(t *testing.T) {
 	for _, sql := range []string{
 		`INSERT INTO categories (challenge_id, type, position) VALUES ($1, 'attendance', 6), ($1, 'wod', 7)`,
 		`UPDATE participants SET division = 'women' WHERE challenge_id = $1 AND user_id <> (SELECT created_by FROM challenges WHERE id = $1)`,
+		`UPDATE wods SET format = 'for_time' WHERE challenge_id = $1`,
 		`WITH a AS (INSERT INTO activities (user_id, sport_code, started_at, duration_seconds)
 			SELECT user_id, 'crossfit', '2026-06-02 22:00Z', 3600 FROM participants WHERE challenge_id = $1 RETURNING id, user_id)
-			INSERT INTO wod_scores (activity_id, user_id, wod_part_id, score_type, time_seconds, rx)
-			SELECT a.id, a.user_id, p.id, 'time', CASE WHEN a.user_id = c.created_by THEN 300 ELSE 400 END, true
-			FROM a, wod_parts p JOIN wods w ON w.id = p.wod_id JOIN challenges c ON c.id = w.challenge_id WHERE p.position = 1`,
+			INSERT INTO wod_results (activity_id, user_id, wod_id, time_seconds, rx)
+			SELECT a.id, a.user_id, w.id, CASE WHEN a.user_id = c.created_by THEN 300 ELSE 400 END, true
+			FROM a, wods w JOIN challenges c ON c.id = w.challenge_id WHERE w.challenge_id = $1`,
 	} {
 		if _, err := r.pool.Exec(t.Context(), sql, id); err != nil {
 			t.Fatal(err)

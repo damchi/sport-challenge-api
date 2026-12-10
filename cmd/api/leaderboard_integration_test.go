@@ -510,19 +510,21 @@ func TestMyWeekOfACrossFitChallenge(t *testing.T) {
 		}
 	}
 	exec("INSERT INTO categories (challenge_id, type, position) VALUES ($1, 'attendance', 6), ($1, 'wod', 7)", crossFit)
-	// A WOD of week 2, not locked yet: provisional points.
-	exec(`WITH w AS (INSERT INTO wods (challenge_id, day, description, created_by) VALUES ($1, '2026-06-09', 'Cindy', $2) RETURNING id)
-		INSERT INTO wod_parts (wod_id, position, description, score_type) SELECT id, 1, 'AMRAP', 'reps' FROM w`, crossFit, r.user)
+	// The WOD of week 1 is for time; a Tabata of week 2, not locked yet:
+	// provisional points.
+	exec("UPDATE wods SET format = 'for_time' WHERE id = (SELECT wod_id FROM wod_parts WHERE id = $1)", parts[0])
+	exec(`WITH w AS (INSERT INTO wods (challenge_id, day, description, created_by, format, variant) VALUES ($1, '2026-06-09', 'Cindy', $2, 'tabata', 'total') RETURNING id)
+		INSERT INTO wod_parts (wod_id, position, description) SELECT id, 1, 'Tabata' FROM w`, crossFit, r.user)
 	// The fastest of week 1, locked, is first at the scratch.
 	scores := map[string]int{r.user: 300, man: 200, undivided: 250} // seconds in week 1, reps in week 2
 	scratchRanks := map[string]int{man: 1, undivided: 2, r.user: 3}
 	for userID, division := range divisions {
 		exec("UPDATE participants SET division = NULLIF($3, '') WHERE challenge_id = $1 AND user_id = $2", crossFit, userID, division)
 		exec(`WITH a AS (INSERT INTO activities (user_id, sport_code, started_at, duration_seconds) VALUES ($1, 'crossfit', '2026-06-02 22:00Z', 3600) RETURNING id)
-			INSERT INTO wod_scores (activity_id, user_id, wod_part_id, score_type, time_seconds, rx) SELECT id, $1, $2, 'time', $3, true FROM a`, userID, parts[0], scores[userID])
+			INSERT INTO wod_results (activity_id, user_id, wod_id, time_seconds, rx) SELECT a.id, $1, p.wod_id, $3, true FROM a, wod_parts p WHERE p.id = $2`, userID, parts[0], scores[userID])
 		exec(`WITH a AS (INSERT INTO activities (user_id, sport_code, started_at, duration_seconds) VALUES ($1, 'crossfit', '2026-06-09 22:00Z', 3600) RETURNING id)
-			INSERT INTO wod_scores (activity_id, user_id, wod_part_id, score_type, reps, rx)
-			SELECT a.id, $1, p.id, 'reps', $2, true FROM a, wod_parts p WHERE p.score_type = 'reps'`, userID, scores[userID])
+			INSERT INTO wod_results (activity_id, user_id, wod_id, reps, rx)
+			SELECT a.id, $1, d.id, $2, true FROM a, wods d WHERE d.challenge_id = $3 AND d.day = '2026-06-09'`, userID, scores[userID], crossFit)
 	}
 
 	for userID, division := range divisions {

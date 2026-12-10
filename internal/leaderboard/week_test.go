@@ -19,9 +19,10 @@ func TestWeekPage(t *testing.T) {
 	// e, of the men, scores nothing: ranked at 0. d left after the lock of
 	// week 1: in week 1, out of week 2.
 	repo.participants = append(repo.participants, scoring.Participant{UserID: "e", Division: scoring.DivisionMen})
-	repo.workouts = append(repo.workouts, scoring.Workout{ID: "w2", Day: scoring.StartOfDay(2026, 6, 9, loc), Parts: []scoring.WODPart{
-		{ID: "p2", ScoreType: scoring.ScoreReps, Scores: []scoring.PartScore{{UserID: "a", Reps: 10}, {UserID: "b", Reps: 20}, {UserID: "c", Reps: 5}}},
-	}})
+	repo.workouts = append(repo.workouts, scoring.Workout{
+		ID: "w2", Day: scoring.StartOfDay(2026, 6, 9, loc), Counting: scoring.ScoreReps,
+		Results: []scoring.PartScore{{UserID: "a", Reps: 10}, {UserID: "b", Reps: 20}, {UserID: "c", Reps: 5}},
+	})
 	svc := NewService(&fakeChallenges{c: c}, pseudos, repo, clock.NewFake(now), 24*time.Hour)
 	if _, err := svc.Get(t.Context(), auth.Actor{ID: "a"}, "c1"); err != nil {
 		t.Fatal(err)

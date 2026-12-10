@@ -527,7 +527,7 @@ type payloadEntry struct {
 	// categories.
 	Weeks *[]payloadWeek `json:"weeks,omitempty"`
 	// WODWeeks is, in the WOD category only, the points of each week the
-	// participant is ranked in, part by part (scoring.WOD.Breakdown).
+	// participant is ranked in, WOD by WOD (scoring.WOD.Breakdown).
 	WODWeeks *[]wodWeek `json:"wod_weeks,omitempty"`
 }
 
@@ -585,50 +585,42 @@ type wodRanking struct {
 }
 
 type wodWeek struct {
-	Week   int       `json:"week"`
-	Points int       `json:"points"`
-	Parts  []wodPart `json:"parts"`
+	Week   int          `json:"week"`
+	Points int          `json:"points"`
+	WODs   []wodOfAWeek `json:"wods"`
 }
 
-// wodPart is the line of a participant in part PartID of workout WODID;
-// Score is nil without a score, which has no rank.
-type wodPart struct {
-	WODID  string    `json:"wod_id"`
-	PartID string    `json:"part_id"`
-	Rank   int       `json:"rank"`
-	Points int       `json:"points"`
-	Score  *wodScore `json:"score"`
+// wodOfAWeek is the line of a participant in WOD WODID; Result is nil
+// without a result, which has no rank.
+type wodOfAWeek struct {
+	WODID  string     `json:"wod_id"`
+	Rank   int        `json:"rank"`
+	Points int        `json:"points"`
+	Result *wodResult `json:"result"`
 }
 
-type wodScore struct {
+type wodResult struct {
 	Rx          bool `json:"rx"`
 	TimeSeconds int  `json:"time_seconds"`
 	Rounds      int  `json:"rounds"`
 	Reps        int  `json:"reps"`
-	Value       int  `json:"value"`
 }
 
 // wodPayloadOf ranks the WOD category c of window w, every week locked, with
-// the detail of each line by week and part.
+// the detail of each line by week and WOD.
 func wodPayloadOf(c scoring.WOD, w scoring.Window, participants []scoring.Participant) wodPayload {
 	rankings, breakdown := c.Score(w, participants), c.Breakdown(w, participants)
-	workoutOf := make(map[string]string)
-	for _, wo := range c.Workouts {
-		for _, part := range wo.Parts {
-			workoutOf[part.ID] = wo.ID
-		}
-	}
 	var p wodPayload
 	for _, r := range []string{scoring.DivisionMen, scoring.DivisionWomen, scoring.RankingScratch} {
 		entries := newPayload(rankings[r]).Entries
 		for i := range entries {
 			weeks := make([]wodWeek, 0, len(breakdown[r][entries[i].UserID]))
 			for _, wk := range breakdown[r][entries[i].UserID] {
-				week := wodWeek{Week: wk.Week, Points: wk.Points, Parts: make([]wodPart, len(wk.Parts))}
-				for j, part := range wk.Parts {
-					week.Parts[j] = wodPart{WODID: workoutOf[part.PartID], PartID: part.PartID, Rank: part.Rank, Points: part.Points}
-					if sc := part.Score; sc != nil {
-						week.Parts[j].Score = &wodScore{Rx: sc.Rx, TimeSeconds: sc.TimeSeconds, Rounds: sc.Rounds, Reps: sc.Reps, Value: sc.Value}
+				week := wodWeek{Week: wk.Week, Points: wk.Points, WODs: make([]wodOfAWeek, len(wk.WODs))}
+				for index, line := range wk.WODs {
+					week.WODs[index] = wodOfAWeek{WODID: line.WODID, Rank: line.Rank, Points: line.Points}
+					if result := line.Result; result != nil {
+						week.WODs[index].Result = &wodResult{Rx: result.Rx, TimeSeconds: result.TimeSeconds, Rounds: result.Rounds, Reps: result.Reps}
 					}
 				}
 				weeks = append(weeks, week)

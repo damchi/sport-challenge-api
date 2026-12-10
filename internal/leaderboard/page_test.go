@@ -272,9 +272,10 @@ func TestPageWOD(t *testing.T) {
 	// e, of the men, has no score; a and b score the WOD of week 2, not
 	// locked yet: provisional points.
 	repo.participants = append(repo.participants, scoring.Participant{UserID: "e", Division: scoring.DivisionMen})
-	repo.workouts = append(repo.workouts, scoring.Workout{Day: scoring.StartOfDay(2026, 6, 9, loc), Parts: []scoring.WODPart{
-		{ID: "p2", ScoreType: scoring.ScoreReps, Scores: []scoring.PartScore{{UserID: "a", Reps: 50}, {UserID: "b", Reps: 40}}},
-	}})
+	repo.workouts = append(repo.workouts, scoring.Workout{
+		Day: scoring.StartOfDay(2026, 6, 9, loc), Counting: scoring.ScoreReps,
+		Results: []scoring.PartScore{{UserID: "a", Reps: 50}, {UserID: "b", Reps: 40}},
+	})
 	svc := NewService(&fakeChallenges{c: c}, fakeProfiles{}, repo, clock.NewFake(now), 24*time.Hour)
 	actor := auth.Actor{ID: "b"}
 

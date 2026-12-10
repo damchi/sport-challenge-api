@@ -62,11 +62,9 @@ type PartRankings struct {
 // rounds and reps the most rounds, then the most reps; for reps the most
 // reps. Equal results share the rank and the points (1, 1, 3), at the edge
 // of the top too. A participant without a result is neither ranked nor
-// scores; without a division, they are in the scratch only (Q16). Until the
-// points come from the WOD results (SC-API-492), Breakdown still calls it
-// once per part, counting being the score type of the part; until the
-// scores by part go (SC-API-494), calories, load or height/distance rank the
-// highest value first.
+// scores; without a division, they are in the scratch only (Q16). Any other
+// counting, that of a part score type, ranks the highest Value first, until
+// the parts go (SC-API-568).
 func RankWOD(counting string, results []PartScore) PartRankings {
 	divisions := make(map[string][]PartScore)
 	for _, result := range results {
@@ -136,16 +134,17 @@ func rankPart(scoreType string, scores []PartScore) []PartLine {
 // division.
 const RankingScratch = "scratch"
 
-// WOD is the WOD category of a CrossFit challenge: the points of the parts
-// of its workouts, summed by week and at the general, in three rankings.
+// WOD is the WOD category of a CrossFit challenge: the points of its
+// workouts, summed by week and at the general, in three rankings.
 type WOD struct {
 	Workouts []Workout // sorted by Day
 }
 
 // Workout is a WOD published in the challenge: its day, as its first
-// instant, and its parts with the scores that count, those of users who are
-// not participants ignored; a typed WOD, its results, at most one per user,
-// and the way they count (Counting, as in RankWOD).
+// instant, its results that count, at most one per user, those of users who
+// are not participants ignored, and the way they count (Counting, as in
+// RankWOD). Parts, with the scores of each part, no longer count: they go
+// with SC-API-568.
 type Workout struct {
 	ID       string
 	Day      time.Time
@@ -162,21 +161,21 @@ type WODPart struct {
 }
 
 // WODWeek is what a participant scored in a week in a ranking: the line of
-// each part of the workouts of the week, in order, and their sum.
+// each workout of the week, by day, and their sum.
 type WODWeek struct {
 	Week   int
 	Points int
-	Parts  []WODPartPoints
+	WODs   []WODPoints
 }
 
-// WODPartPoints is the line of a participant in a part: their rank and the
-// points it gives, and their score; nil without a score, which has no rank.
-// Score is shared by the lines of the participant in their rankings: read
-// only.
-type WODPartPoints struct {
-	PartID       string
+// WODPoints is the line of a participant in a workout: their rank and the
+// points it gives, and their result; nil without a result, which has no
+// rank. Result is shared by the lines of the participant in their rankings:
+// read only.
+type WODPoints struct {
+	WODID        string
 	Rank, Points int
-	Score        *PartScore
+	Result       *PartScore
 }
 
 // Score ranks the participants in each ranking (DivisionMen, DivisionWomen,
@@ -215,16 +214,17 @@ func (c WOD) Score(w Window, participants []Participant) map[string][]Entry {
 // Breakdown gives, by ranking (DivisionMen, DivisionWomen, RankingScratch)
 // then participant, the points of each week started at Now, in order; Score
 // sums them. A participant is in the ranking of their division and in the
-// scratch; without a division, in the scratch only. A part counts in the
-// week of the day of its workout, nowhere outside the window. As in Points,
-// a participant is in every week while active and, once abandoned, only in
-// those locked by the time they left; each week ranks its parts among them.
+// scratch; without a division, in the scratch only. A workout counts in the
+// week of its day, nowhere outside the window, and ranks its results by the
+// way they count (RankWOD). As in Points, a participant is in every week
+// while active and, once abandoned, only in those locked by the time they
+// left; each week ranks its workouts among them.
 func (c WOD) Breakdown(w Window, participants []Participant) map[string]map[string][]WODWeek {
 	started := startedWeeks(w)
-	parts := make([][]WODPart, started+1)
-	for _, wo := range c.Workouts {
-		if n := w.WeekOf(wo.Day); n > 0 && n <= started {
-			parts[n] = append(parts[n], wo.Parts...)
+	workouts := make([][]Workout, started+1)
+	for _, workout := range c.Workouts {
+		if n := w.WeekOf(workout.Day); n > 0 && n <= started {
+			workouts[n] = append(workouts[n], workout)
 		}
 	}
 	rankings := [...]string{DivisionMen, DivisionWomen, RankingScratch}
@@ -238,27 +238,27 @@ func (c WOD) Breakdown(w Window, participants []Participant) map[string]map[stri
 			division[p.UserID] = p.Division
 			for _, r := range rankings {
 				if r == RankingScratch || r == p.Division {
-					lines := make([]WODPartPoints, len(parts[n]))
-					for j, part := range parts[n] {
-						lines[j].PartID = part.ID
+					lines := make([]WODPoints, len(workouts[n]))
+					for index, workout := range workouts[n] {
+						lines[index].WODID = workout.ID
 					}
-					out[r][p.UserID] = append(out[r][p.UserID], WODWeek{Week: n, Parts: lines})
+					out[r][p.UserID] = append(out[r][p.UserID], WODWeek{Week: n, WODs: lines})
 				}
 			}
 		}
-		for j, part := range parts[n] {
-			scores := counted(part.Scores, division)
-			index := make(map[string]int, len(scores))
-			for i, s := range scores {
-				index[s.UserID] = i
+		for position, workout := range workouts[n] {
+			results := counted(workout.Results, division)
+			resultOf := make(map[string]int, len(results))
+			for index, result := range results {
+				resultOf[result.UserID] = index
 			}
-			pr := RankWOD(part.ScoreType, scores)
-			for k, lines := range [...][]PartLine{pr.Men, pr.Women, pr.Scratch} {
-				for _, l := range lines {
-					weeks := out[rankings[k]][l.UserID] // week n is the last, appended above
+			ranked := RankWOD(workout.Counting, results)
+			for ranking, lines := range [...][]PartLine{ranked.Men, ranked.Women, ranked.Scratch} {
+				for _, line := range lines {
+					weeks := out[rankings[ranking]][line.UserID] // week n is the last, appended above
 					wk := &weeks[len(weeks)-1]
-					wk.Parts[j] = WODPartPoints{PartID: part.ID, Rank: l.Rank, Points: l.Points, Score: &scores[index[l.UserID]]}
-					wk.Points += l.Points
+					wk.WODs[position] = WODPoints{WODID: workout.ID, Rank: line.Rank, Points: line.Points, Result: &results[resultOf[line.UserID]]}
+					wk.Points += line.Points
 				}
 			}
 		}

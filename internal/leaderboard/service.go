@@ -29,8 +29,8 @@ type repository interface {
 	// participants included; with an attendance category, each with its
 	// count of sessions.
 	ActivitiesOf(ctx context.Context, scopes []Scope) (map[string][]scoring.Activity, error)
-	// WODsOf gives, in one query, the WODs of each challenge with their
-	// parts and the scores that count.
+	// WODsOf gives the WODs of each challenge with the way each counts and
+	// its results that count.
 	WODsOf(ctx context.Context, scopes []Scope) (map[string][]scoring.Workout, error)
 	// TypedWOD gives WOD wodID of the challenge and its results that count
 	// in window w; false when the challenge has no such WOD.
@@ -381,28 +381,26 @@ type frozenEntry struct {
 	// Weeks is the breakdown of the points category; nil in the other
 	// categories, and in results frozen before it was stored.
 	Weeks *[]frozenWeek `json:"weeks"`
-	// WODWeeks is the detail of a line of the WOD, by week and part.
+	// WODWeeks is the detail of a line of the WOD, by week and WOD.
 	WODWeeks []struct {
-		Week   int          `json:"week"`
-		Points int          `json:"points"`
-		Parts  []frozenPart `json:"parts"`
+		Week   int         `json:"week"`
+		Points int         `json:"points"`
+		WODs   []frozenWOD `json:"wods"`
 	} `json:"wod_weeks"`
 }
 
-// frozenPart is the line of a participant in a part of a WOD, in the frozen
-// detail of a week; Score is nil without a score, which has no rank.
-type frozenPart struct {
+// frozenWOD is the line of a participant in a WOD, in the frozen detail of a
+// week; Result is nil without a result, which has no rank.
+type frozenWOD struct {
 	WODID  string `json:"wod_id"`
-	PartID string `json:"part_id"`
 	Rank   int    `json:"rank"`
 	Points int    `json:"points"`
-	Score  *struct {
+	Result *struct {
 		Rx          bool `json:"rx"`
 		TimeSeconds int  `json:"time_seconds"`
 		Rounds      int  `json:"rounds"`
 		Reps        int  `json:"reps"`
-		Value       int  `json:"value"`
-	} `json:"score"`
+	} `json:"result"`
 }
 
 // frozenWeek is a week of the frozen breakdown of the points category.
