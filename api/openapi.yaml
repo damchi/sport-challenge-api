@@ -3116,7 +3116,9 @@ paths:
         included (README §2.12), with the validations of `POST /activities`:
         the account needs a complete profile (`profile_incomplete`), the
         activity never overlaps another of the account (`activity_overlap`),
-        and its end is never in the future. It carries no WOD result. Its
+        and its end is never in the future. Its `wod_results` follow the rules
+        of `POST /activities`, without the week lock, even in a challenge the
+        account left once that week was locked, where they still count. Its
         source is `manual`, as an entry by the account; the journal tells
         them apart. An unknown or
         deleted account answers 404 `user_not_found`. Every challenge where
@@ -3179,7 +3181,10 @@ paths:
             (`distance_not_allowed`), an elevation gain is sent for a sport
             or an activity that takes none (`elevation_not_allowed`), or the
             activity would overlap another of the account
-            (`activity_overlap`).
+            (`activity_overlap`), or a result is refused as in `POST
+            /activities`, the week lock aside (`scores_not_allowed`,
+            `wod_part_unavailable`, `wod_other_week`, `wod_already_entered`,
+            `wod_day_already_entered`).
           content:
             application/json:
               schema:
@@ -3205,8 +3210,9 @@ paths:
         Admin only (404 `not_found` otherwise). Replaces the activity, in any
         week, locked ones and those of a finished challenge included (README
         §2.12), with the validations of `PATCH /activities/{activityId}`: the
-        body replaces every field entered, a field left out is cleared; the
-        WOD results it carries stay. The source stays. A missing or deleted
+        body replaces every field entered, a field left out (`wod_results`
+        included: its results are removed, those of a deleted challenge kept)
+        is cleared, as for the author. The source stays. A missing or deleted
         activity, or that of a deleted account, answers 404
         `activity_not_found`. Every challenge where it
         counts before the change, and after it (a new `started_at` may move
@@ -3238,7 +3244,10 @@ paths:
             (`distance_not_allowed`), an elevation gain is sent for a sport
             or an activity that takes none (`elevation_not_allowed`), or the
             activity would overlap another of the account
-            (`activity_overlap`).
+            (`activity_overlap`), or a result is refused as in `POST
+            /activities`, the week lock aside (`scores_not_allowed`,
+            `wod_part_unavailable`, `wod_other_week`, `wod_already_entered`,
+            `wod_day_already_entered`).
           content:
             application/json:
               schema:
@@ -4173,6 +4182,12 @@ components:
           minimum: 0
           maximum: 20000
           description: As in `ActivityCreate`.
+        wod_results:
+          type: array
+          maxItems: 100
+          description: As in `ActivityCreate`, without the week lock; on a change, leaving it out removes them (see `updateAdminActivity`).
+          items:
+            $ref: "#/components/schemas/WODResultCreate"
     AdminWODCreate:
       type: object
       required: [day, format, parts]

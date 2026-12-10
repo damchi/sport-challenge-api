@@ -289,7 +289,7 @@ func (s *Service) window(c challenge.Challenge) (scoring.Window, error) {
 // wod_already_entered (Q3: a WOD on a single activity), checked under the
 // lock of the WOD and that of the activities of userID, which
 // activity.Repository holds. It checks no actor: only activity.Service calls
-// it, for the author (Record, Update).
+// it, for the author (Record, Update) or an admin (AdminRecord, AdminUpdate).
 func (s *Service) RecordResults(ctx context.Context, activityID, userID string, results []ResultEntry, judge func(targets []*WOD) error) error {
 	if len(results) == 0 {
 		return s.repo.DeleteReplacedResults(ctx, activityID, nil)

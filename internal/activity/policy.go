@@ -156,13 +156,20 @@ func Touched(challenges []Participation, activities ...Activity) []string {
 	var out []string
 	for _, c := range challenges {
 		for _, a := range activities {
-			if counts(c, a) || (sportCounts(c, a.SportCode) && keptAfterLeaving(c, a.StartedAt)) {
+			if ranked(c, a) {
 				out = append(out, c.ChallengeID)
 				break
 			}
 		}
 	}
 	return out
+}
+
+// ranked reports whether a is part of the rankings of c: it counts there
+// (counts), or its author left c once its week was locked, where the points
+// category, the elimination and the WOD still judge it (keptAfterLeaving).
+func ranked(c Participation, a Activity) bool {
+	return counts(c, a) || (sportCounts(c, a.SportCode) && keptAfterLeaving(c, a.StartedAt))
 }
 
 // keptAfterLeaving reports whether the author left c once the week of an
@@ -190,8 +197,10 @@ type ScoreTarget struct {
 // carry a result for each of targets (README §2.5); it returns nil if it
 // may. targets has one entry per result entered, in their order, an absent
 // one for a WOD not found. Only a CrossFit activity carries results (422
-// scores_not_allowed); a WOD not found and one of a challenge where a does
-// not count answer alike (422 wod_part_unavailable), revealing nothing; the
+// scores_not_allowed); a WOD not found and one of a challenge where a is not
+// ranked (ranked) answer alike (422 wod_part_unavailable), revealing nothing:
+// a challenge its author left once the week of a was locked takes results
+// from an admin only, the week being locked to its author (IsLocked); the
 // day of the WOD is in the week of that challenge a starts in (422
 // wod_other_week), any day of it.
 func ScoresRefusal(a Activity, targets []*ScoreTarget, challenges []Participation) error {
@@ -205,7 +214,7 @@ func ScoresRefusal(a Activity, targets []*ScoreTarget, challenges []Participatio
 		i := -1
 		if t != nil {
 			i = slices.IndexFunc(challenges, func(c Participation) bool {
-				return c.ChallengeID == t.ChallengeID && counts(c, a)
+				return c.ChallengeID == t.ChallengeID && ranked(c, a)
 			})
 		}
 		// A challenge whose weeks cannot be cut holds no WOD that counts.

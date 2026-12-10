@@ -475,3 +475,73 @@ func TestAdminActivityCorrections(t *testing.T) {
 		}
 	})
 }
+
+// TestAdminCorrectsWODResults: an admin records, replaces and removes the WOD
+// results of an activity in a locked week, with the validations of an entry,
+// those of an author who left after the lock of that week included (README
+// §2.12); a preview gives the points of the WOD ranking before and after and
+// writes nothing.
+func TestAdminCorrectsWODResults(t *testing.T) {
+	fixture := newRecording(t)
+	svc := wire(fixture.gdb, fixture.clock, slog.New(slog.NewJSONHandler(io.Discard, nil)), deletedAtAuth0{}, 24*time.Hour, buildinfo.Get())
+	// Week 1, which holds the WOD of 2026-06-02, is locked at recordNow.
+	parts := fixture.crossFit([3]int{2026, 6, 1}, 3, "active", "2026-06-02")
+	var challengeID, wodID string
+	if err := fixture.pool.QueryRow(t.Context(), `SELECT w.challenge_id, w.id FROM wods w JOIN wod_parts p ON p.wod_id = w.id WHERE p.id = $1`, parts[0]).Scan(&challengeID, &wodID); err != nil {
+		t.Fatal(err)
+	}
+	rival := fixture.newUser("rival")
+	fixture.join(challengeID, rival, "active")
+	if _, err := fixture.pool.Exec(t.Context(), `WITH c AS (INSERT INTO categories (challenge_id, type, position) VALUES ($1, 'attendance', 1), ($1, 'wod', 2)),
+		a AS (INSERT INTO activities (user_id, sport_code, started_at, duration_seconds) VALUES ($2, 'crossfit', '2026-06-02 22:00Z', 3600) RETURNING id, user_id)
+		INSERT INTO wod_results (activity_id, user_id, wod_id, time_seconds, rx) SELECT id, user_id, $3, 400, true FROM a`, challengeID, rival, wodID); err != nil {
+		t.Fatal(err)
+	}
+	adminActor := auth.Actor{ID: fixture.newUser("admin"), Admin: true}
+	draft := func(results ...activity.Result) activity.Draft {
+		return activity.Draft{SportCode: "crossfit", StartedAt: toronto(t, 2026, 6, 2, 18), DurationSeconds: 3600, Results: results}
+	}
+	timed := func(seconds int) activity.Result {
+		return activity.Result{WODID: wodID, Rx: true, TimeSeconds: &seconds}
+	}
+	// stored is the time of the result of the user, 0 for none.
+	stored := func() int {
+		t.Helper()
+		var seconds int
+		if err := fixture.pool.QueryRow(t.Context(), `SELECT coalesce(max(time_seconds), 0) FROM wod_results WHERE user_id = $1`, fixture.user).Scan(&seconds); err != nil {
+			t.Fatal(err)
+		}
+		return seconds
+	}
+	previews, err := svc.activityCorrections.Record(t.Context(), adminActor, fixture.user, nil, draft(timed(300)), "", true)
+	if err != nil || len(previews) != 1 || len(previews[0].Points) == 0 || stored() != 0 {
+		t.Fatalf("preview = %+v, %v, stored %d; want the points of the WOD ranking, nothing stored", previews, err, stored())
+	}
+	if _, err := svc.activityCorrections.Record(t.Context(), adminActor, fixture.user, nil, draft(timed(300)), "Résultat oublié", false); err != nil || stored() != 300 {
+		t.Fatalf("Record() = %v, stored %d; want 300 s in a locked week", err, stored())
+	}
+	var activityID string
+	if err := fixture.pool.QueryRow(t.Context(), `SELECT id FROM activities WHERE user_id = $1`, fixture.user).Scan(&activityID); err != nil {
+		t.Fatal(err)
+	}
+	reps := 50
+	for _, tt := range []struct {
+		name, sql string
+		draft     activity.Draft
+		want      apperr.Code
+		stored    int
+	}{
+		{"reps for a WOD without a time cap", "SELECT 1", draft(activity.Result{WODID: wodID, Reps: &reps}), apperr.CodeValidationFailed, 300},
+		{"replaced", "SELECT 1", draft(timed(250)), "", 250},
+		{"its author left after the lock: still counted", `UPDATE participants SET status = 'abandoned', abandoned_at = '2026-06-09 12:00Z' WHERE user_id = '` + fixture.user + `'`, draft(timed(260)), "", 260},
+		{"left out: removed", "SELECT 1", draft(), "", 0},
+	} {
+		if _, err := fixture.pool.Exec(t.Context(), tt.sql); err != nil {
+			t.Fatal(err)
+		}
+		_, err := svc.activityCorrections.Update(t.Context(), adminActor, activityID, tt.draft, "Résultat corrigé", false)
+		if tt.want == "" && err != nil || tt.want != "" && !errors.Is(err, apperr.New(tt.want, nil)) || stored() != tt.stored {
+			t.Errorf("%s: Update() = %v, stored %d; want %q, %d", tt.name, err, stored(), tt.want, tt.stored)
+		}
+	}
+}

@@ -197,26 +197,48 @@ func TestAdminUpdate(t *testing.T) {
 	}
 }
 
-// An admin change carries no WOD result until SC-API-493: replacing the
-// activity leaves the results it carries as they are.
-func TestAdminUpdateKeepsResults(t *testing.T) {
+// An admin change records the WOD results of its draft as an entry does: a
+// creation writes those sent, a replacement replaces them, those left out
+// removed.
+func TestAdminResults(t *testing.T) {
 	june := challengeOf(t, "june")
+	// In week 1 of june, locked on 2026-06-08.
 	when := toronto(t, 2026, 6, 3, 7)
 	current := Activity{ID: "a1", UserID: author, SportCode: "crossfit", StartedAt: when, DurationSeconds: 3600, Source: SourceManual}
-	repo := &fakeRepository{stored: map[string]Activity{"a1": current}}
-	service := adminService(t, repo, false, june)
-	wods := &recordedResults{results: []Result{{WODID: partID}}}
-	service.wods = wods
-	changed := Draft{SportCode: "crossfit", StartedAt: when, DurationSeconds: 3000}
-	write, err := service.AdminUpdate(t.Context(), admin, "a1", changed)
-	if err != nil {
-		t.Fatal(err)
+	kept := []Result{{WODID: "kept"}}
+	sent := []Result{{WODID: partID, Rx: true}}
+	tests := []struct {
+		name    string
+		update  bool
+		results []Result
+		want    []Result
+	}{
+		{name: "recorded with the activity", results: sent, want: sent},
+		{name: "none recorded: nothing written", want: kept},
+		{name: "replaced", update: true, results: sent, want: sent},
+		{name: "left out: removed", update: true},
 	}
-	if _, err := write.Write(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	if repo.updated == nil || !reflect.DeepEqual(wods.results, []Result{{WODID: partID}}) {
-		t.Fatalf("updated %+v, results %+v; want the activity updated and its result kept", repo.updated, wods.results)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo := &fakeRepository{stored: map[string]Activity{"a1": current}}
+			service := adminService(t, repo, true, june)
+			wods := &recordedResults{results: kept}
+			service.wods = wods
+			draft := Draft{SportCode: "crossfit", StartedAt: when, DurationSeconds: 3000, Results: tt.results}
+			write, err := service.AdminRecord(t.Context(), admin, author, nil, draft)
+			if tt.update {
+				write, err = service.AdminUpdate(t.Context(), admin, "a1", draft)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := write.Write(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(wods.results, tt.want) {
+				t.Fatalf("results %+v, want %+v", wods.results, tt.want)
+			}
+		})
 	}
 }
 

@@ -35,8 +35,9 @@ type AdminChange struct {
 // The admin use cases below change the activity of anyone as actor, an
 // admin (AdminRefusal, 404 not_found otherwise), in any week, locked ones
 // and those of a finished challenge included (README §2.12), with the
-// validations of an entry (Validate, overlap); they carry no WOD result yet
-// (SC-API-493). Each one runs in the transaction ctx carries
+// validations of an entry (Validate, overlap), WOD results included
+// (recordWODs), even in a challenge the author left once the week was locked,
+// where they still count. Each one runs in the transaction ctx carries
 // (admin.Corrections, which took the week lock first): it checks the change
 // and locks the row of the account of the activity, before reading where it
 // counts, then gives the write to make.
@@ -54,7 +55,7 @@ var ErrRecordedBefore = errors.New("activity recorded before with this idempoten
 // account: the journal tells them apart. idempotencyKey, if any, is that of
 // the account, as for Record: an activity of userID recorded before with it
 // makes Write give ErrRecordedBefore, or 404 activity_not_found once
-// deleted, whatever draft is.
+// deleted, whatever draft is. The WOD results of draft are recorded with it.
 func (s *Service) AdminRecord(ctx context.Context, actor auth.Actor, userID string, idempotencyKey *string, draft Draft) (AdminWrite, error) {
 	draft, err := s.adminDraft(ctx, actor, draft)
 	if err != nil {
@@ -80,7 +81,9 @@ func (s *Service) AdminRecord(ctx context.Context, actor auth.Actor, userID stri
 		Touched: Touched(ps, a),
 		Write: func(ctx context.Context) (AdminChange, error) {
 			// Nothing to decide: no week lock applies (anyActivity).
-			stored, created, err := s.repo.Record(ctx, a, func(context.Context) error { return nil }, func(context.Context, Activity) error { return nil })
+			stored, created, err := s.repo.Record(ctx, a, func(context.Context) error { return nil }, func(ctx context.Context, stored Activity) error {
+				return s.recordWODs(ctx, stored, draft, ps, false)
+			})
 			if err != nil {
 				return AdminChange{}, storageError(err)
 			}
@@ -94,8 +97,9 @@ func (s *Service) AdminRecord(ctx context.Context, actor auth.Actor, userID stri
 
 // AdminUpdate prepares the replacement of activity id with draft, as Update
 // replaces it: a missing or deleted activity, or that of a deleted account,
-// answers 404 activity_not_found. Its WOD results are kept. The challenges
-// touched are those of its current start and of the new one.
+// answers 404 activity_not_found. Its WOD results are replaced with those of
+// draft, as Update replaces them (recordWODs). The challenges touched are
+// those of its current start and of the new one.
 func (s *Service) AdminUpdate(ctx context.Context, actor auth.Actor, id string, draft Draft) (AdminWrite, error) {
 	draft, err := s.adminDraft(ctx, actor, draft)
 	if err != nil {
@@ -109,7 +113,9 @@ func (s *Service) AdminUpdate(ctx context.Context, actor auth.Actor, id string, 
 	return AdminWrite{
 		Touched: Touched(ps, current, a),
 		Write: func(ctx context.Context) (AdminChange, error) {
-			stored, err := s.repo.Update(ctx, current.UserID, id, a, anyActivity, func(context.Context, Activity) error { return nil })
+			stored, err := s.repo.Update(ctx, current.UserID, id, a, anyActivity, func(ctx context.Context, stored Activity) error {
+				return s.recordWODs(ctx, stored, draft, ps, true)
+			})
 			if err != nil {
 				return AdminChange{}, storageError(err)
 			}
