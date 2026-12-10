@@ -30,15 +30,9 @@ import (
 // a cursor of another division or ranking (that of the WOD, another part),
 // 400 validation_failed. The cursors given carry the part.
 func (s *Service) PartPage(ctx context.Context, actor auth.Actor, id, wodID, partID string, req PageRequest) (Page, error) {
-	divisions := []string{scoring.DivisionMen, scoring.DivisionWomen, scoring.RankingScratch}
-	if req.Division != "" {
-		if !slices.Contains(divisions, req.Division) {
-			return Page{}, apperr.InvalidFields(nil, "division")
-		}
-		divisions = []string{req.Division}
-	}
-	if req.Limit < 0 {
-		return Page{}, apperr.InvalidFields(nil, "limit")
+	divisions, err := divisionsOf(req)
+	if err != nil {
+		return Page{}, err
 	}
 	if req.After != nil && (req.After.Category != CategoryWOD || req.After.Division != req.Division || req.After.Part != partID || req.After.Week != 0) {
 		return Page{}, apperr.InvalidFields(nil, "cursor")
@@ -108,25 +102,60 @@ func (s *Service) PartPage(ctx context.Context, actor auth.Actor, id, wodID, par
 		return Page{}, apperr.New(apperr.CodeNotFound, nil)
 	}
 	unscored := wod.Unscored(live.window, live.participants, wodID, partID)
+	categories, err := rankedPages(divisions, rankings, scores, unscored, live.names, settings, actor.ID, req)
+	if err != nil {
+		return Page{}, err
+	}
+	for _, cat := range categories {
+		if cat.Next != nil {
+			cat.Next.Part = partID
+		}
+	}
+	return Page{ComputedAt: live.window.Now, Categories: categories}, nil
+}
+
+// divisionsOf gives the rankings of the WOD category req asks for: men,
+// women and scratch, or req.Division alone. An unknown division or a
+// negative limit answers 400 validation_failed.
+func divisionsOf(req PageRequest) ([]string, error) {
+	divisions := []string{scoring.DivisionMen, scoring.DivisionWomen, scoring.RankingScratch}
+	if req.Division != "" {
+		if !slices.Contains(divisions, req.Division) {
+			return nil, apperr.InvalidFields(nil, "division")
+		}
+		divisions = []string{req.Division}
+	}
+	if req.Limit < 0 {
+		return nil, apperr.InvalidFields(nil, "limit")
+	}
+	return divisions, nil
+}
+
+// rankedPages cuts for actorID, as req asks, each ranking of divisions of a
+// WOD or of one of its parts: the lines of rankings, their points as Value,
+// with names, and with settings each score of scores as entered (none
+// without); then the participants of unscored in it, by name.
+func rankedPages(divisions []string, rankings scoring.PartRankings, scores map[string]scoring.PartScore, unscored map[string][]string,
+	names map[string]Name, settings *PartSettings, actorID string, req PageRequest,
+) ([]CategoryPage, error) {
 	byDivision := map[string][]scoring.PartLine{scoring.DivisionMen: rankings.Men, scoring.DivisionWomen: rankings.Women, scoring.RankingScratch: rankings.Scratch}
-	page := Page{ComputedAt: live.window.Now, Categories: make([]CategoryPage, len(divisions))}
-	for i, d := range divisions {
-		cat := CategoryRanking{Type: CategoryWOD, Division: d, RankedCount: len(byDivision[d]), Entries: make([]Ranked, len(byDivision[d]))}
-		for j, l := range byDivision[d] {
-			cat.Entries[j] = Ranked{Entry: scoring.Entry{UserID: l.UserID, Rank: l.Rank, Value: l.Points}, Name: live.names[l.UserID]}
+	pages := make([]CategoryPage, len(divisions))
+	for index, division := range divisions {
+		lines := byDivision[division]
+		cat := CategoryRanking{Type: CategoryWOD, Division: division, RankedCount: len(lines), Entries: make([]Ranked, len(lines))}
+		for lineIndex, line := range lines {
+			cat.Entries[lineIndex] = Ranked{Entry: scoring.Entry{UserID: line.UserID, Rank: line.Rank, Value: line.Points}, Name: names[line.UserID]}
 			if settings != nil {
-				cat.Entries[j].Score = settings.entered(scores[l.UserID])
+				cat.Entries[lineIndex].Score = settings.entered(scores[line.UserID])
 			}
 		}
-		if page.Categories[i], err = paginate(cat, actor.ID, req.Limit, req.After); err != nil {
-			return Page{}, err
+		var err error
+		if pages[index], err = paginate(cat, actorID, req.Limit, req.After); err != nil {
+			return nil, err
 		}
-		if next := page.Categories[i].Next; next != nil {
-			next.Part = partID
-		}
-		page.Categories[i].Unscored = byName(unscored[d], live.names)
+		pages[index].Unscored = byName(unscored[division], names)
 	}
-	return page, nil
+	return pages, nil
 }
 
 // byName gives each participant of userIDs with their name, sorted by

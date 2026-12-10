@@ -35,6 +35,9 @@ type repository interface {
 	// PartSettings gives the settings of part partID of WOD wodID of the
 	// challenge; false when it has no such part.
 	PartSettings(ctx context.Context, challengeID, wodID, partID string) (PartSettings, bool, error)
+	// TypedWOD gives WOD wodID of the challenge and its results that count
+	// in window w; false when the challenge has no such WOD.
+	TypedWOD(ctx context.Context, challengeID, wodID string, w scoring.Window) (TypedWOD, bool, error)
 	// Snapshots gives the frozen results of the challenge by category type,
 	// and when they were frozen; none until the worker has finalized it.
 	Snapshots(ctx context.Context, challengeID string) (map[string]json.RawMessage, time.Time, error)
