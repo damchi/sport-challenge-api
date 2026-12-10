@@ -1,6 +1,7 @@
 package leaderboard
 
 import (
+	"encoding/json"
 	"fmt"
 	"reflect"
 	"strings"
@@ -167,5 +168,76 @@ func TestWODPageRefusals(t *testing.T) {
 	// A WOD without a format cannot be ranked: an internal error, no case of the product.
 	if _, err := svc.WODPage(t.Context(), auth.Actor{ID: "a"}, "c1", "bare", PageRequest{}); err == nil || isCode(err, apperr.CodeNotFound, "") {
 		t.Errorf("a WOD without a format: err = %v, want an internal error", err)
+	}
+}
+
+// TestFrozenWODPage: once the challenge is over and frozen, a typed WOD is
+// read from the frozen detail, its ranks, points and results as frozen; an
+// account deleted since is left out, the others ranked again, equal ones
+// sharing the rank (1, 1, 3), their points unchanged; nobody is without a
+// result (README §2.2, §2.3).
+func TestFrozenWODPage(t *testing.T) {
+	challenge, repo, _ := typedCrossFit(t)
+	// The frozen line of user: in week 1, w1 without a result; in week 2, w2
+	// at rank with points and result.
+	frozenLine := func(user string, rank, points int, result string) string {
+		return fmt.Sprintf(`{"user_id":%q,"rank":%d,"value":%d,"wod_weeks":[`+
+			`{"week":1,"points":0,"wods":[{"wod_id":"w1","rank":0,"points":0,"result":null}]},`+
+			`{"week":2,"points":%[3]d,"wods":[{"wod_id":"w2","rank":%[2]d,"points":%[3]d,"result":%s}]}]}`, user, rank, points, result)
+	}
+	const fast, capped, scaled = `{"rx":true,"time_seconds":300}`, `{"rx":true,"reps":50}`, `{"rx":false,"time_seconds":200}`
+	repo.snapshots = map[string]json.RawMessage{
+		CategoryAttendance: json.RawMessage(`{"entries":[]}`),
+		CategoryWOD: json.RawMessage(`{"rankings":[` +
+			`{"division":"men","entries":[` + frozenLine("e", 2, 18, scaled) + `,` + frozenLine("a", 1, 25, fast) + `]},` +
+			`{"division":"women","entries":[` + frozenLine("gone", 1, 25, `{"rx":true,"time_seconds":100}`) + `,` + frozenLine("b", 2, 18, capped) + `]},` +
+			`{"division":"scratch","entries":[` + frozenLine("gone", 1, 25, `{"rx":true,"time_seconds":100}`) + `,` + frozenLine("b", 2, 18, capped) + `,` +
+			frozenLine("a", 2, 18, fast) + `,` + frozenLine("e", 4, 15, scaled) + `,` + frozenLine("c", 5, 0, "null") + `]}]}`),
+	}
+	repo.deleted = map[string]bool{"gone": true}
+	repo.frozenAt = challenge.EndsAt.Add(time.Hour)
+	challenges := &fakeChallenges{c: challenge}
+	challenges.c.ReadsActivities = true
+	svc := NewService(challenges, pseudos, repo, clock.NewFake(challenge.EndsAt.AddDate(0, 1, 0)), 24*time.Hour)
+	wantWOD := &PageWOD{Format: "for_time", Counting: scoring.ScoreTime}
+
+	for _, tt := range []struct {
+		name, actor string
+		member      bool
+		want        []string
+	}{
+		{"a member", "a", true, []string{"men a:1:25:rx300s e:2:18:sc200s", "women b:1:18:rx50r", "scratch a:1:18:rx300s b:1:18:rx50r e:3:15:sc200s"}},
+		{"a reader who is not a member", "x", false, []string{"men a:1:25:- e:2:18:-", "women b:1:18:-", "scratch a:1:18:- b:1:18:- e:3:15:-"}},
+	} {
+		challenges.c.ReadsActivities = tt.member
+		got, err := svc.WODPage(t.Context(), auth.Actor{ID: tt.actor}, "c1", "w2", PageRequest{})
+		if err != nil || repo.calls != 0 || !got.ComputedAt.Equal(repo.frozenAt) || !reflect.DeepEqual(got.WOD, wantWOD) || len(got.Categories) != len(tt.want) {
+			t.Fatalf("%s: %+v, %v, %d reads; want the frozen results at %v, %+v", tt.name, got, err, repo.calls, repo.frozenAt, wantWOD)
+		}
+		for index, cat := range got.Categories {
+			ranking := cat.Division + " " + wodLines(cat.Entries)
+			if ranking != tt.want[index] || cat.Unscored == nil || len(cat.Unscored) != 0 || (cat.Me == nil) != (tt.actor == "x" || cat.Division == scoring.DivisionWomen) {
+				t.Errorf("%s: ranking %d = %q, %d without a result, me %+v; want %q, nobody", tt.name, index, ranking, len(cat.Unscored), cat.Me, tt.want[index])
+			}
+		}
+	}
+
+	// w1: nobody has a result, three empty rankings.
+	empty, err := svc.WODPage(t.Context(), auth.Actor{ID: "a"}, "c1", "w1", PageRequest{})
+	if err != nil || len(empty.Categories) != 3 {
+		t.Fatalf("w1: %+v, %v; want three rankings", empty, err)
+	}
+	for _, cat := range empty.Categories {
+		if len(cat.Entries) != 0 || cat.Unscored == nil || len(cat.Unscored) != 0 {
+			t.Errorf("w1, %s: %+v; want nobody ranked, nobody without a result", cat.Division, cat)
+		}
+	}
+	if _, err := svc.WODPage(t.Context(), auth.Actor{ID: "a"}, "c1", "nope", PageRequest{}); !isCode(err, apperr.CodeNotFound, "") {
+		t.Errorf("an unknown WOD: err = %v, want not_found", err)
+	}
+	// A challenge the actor may not read stays unknown once frozen.
+	invisible := NewService(&fakeChallenges{err: apperr.New(apperr.CodeChallengeNotFound, nil)}, pseudos, repo, clock.NewFake(challenge.EndsAt.AddDate(0, 1, 0)), 24*time.Hour)
+	if _, err := invisible.WODPage(t.Context(), auth.Actor{ID: "x"}, "c1", "w2", PageRequest{}); !isCode(err, apperr.CodeChallengeNotFound, "") {
+		t.Errorf("a challenge the actor may not read: err = %v, want challenge_not_found", err)
 	}
 }
