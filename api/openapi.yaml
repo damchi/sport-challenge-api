@@ -1385,9 +1385,10 @@ paths:
         even after abandoning. Once a result of it counts (its author ranked
         in the week of the WOD: an active participant, or one who left at or
         after that week locked), it moves within its week only, keeping its
-        results, and keeps its format, variant, duration, time cap and parts
-        (422 `wod_scored`, Q-H). Its title, its descriptions and the order of
-        its parts change until its week is locked. Scores entered by part on
+        results, and keeps its format, variant, duration, time cap and list
+        of parts (422 `wod_scored`, Q-H). Its title, its descriptions, the
+        order of its parts and their names, kinds and coach notes change
+        until its week is locked. Scores entered by part on
         a WOD of the model before typed WODs go once it gets its format.
         Results that no longer
         count go with a day in another week, or with a format, variant,
@@ -5174,8 +5175,9 @@ components:
         editable:
           type: boolean
           description: |
-            Whether its creators may still change its title, its descriptions
-            and the order of its parts (`updateWod`), the same for every
+            Whether its creators may still change its title, its descriptions,
+            the order of its parts and their names, kinds and coach notes
+            (`updateWod`), the same for every
             reader. True until the week of its day is locked (7 am, local time
             of the challenge, on the first day of the next week), with or
             without a score; false from then on (README §2.5, SC-API-288, Q-H).
