@@ -20,7 +20,7 @@ const (
 	otherUUID = "7f3e2a1b-4c5d-4e6f-8a9b-0c1d2e3f4a5b"
 )
 
-// fakePlaces gives each activity the contributions and lock of byID,
+// fakePlaces gives each activity the contributions, lock and results of byID,
 // the account asked and its activities kept in user and asked; err fails it.
 type fakePlaces struct {
 	byID  map[string]activity.Recorded
@@ -36,7 +36,7 @@ func (f *fakePlaces) AdminPlaces(_ context.Context, _ auth.Actor, userID string,
 	}
 	out := make([]activity.Recorded, len(as))
 	for i, a := range as {
-		out[i] = activity.Recorded{Activity: a, Contributions: f.byID[a.ID].Contributions, Locked: f.byID[a.ID].Locked}
+		out[i] = activity.Recorded{Activity: a, Contributions: f.byID[a.ID].Contributions, Locked: f.byID[a.ID].Locked, Results: f.byID[a.ID].Results}
 	}
 	return out, nil
 }

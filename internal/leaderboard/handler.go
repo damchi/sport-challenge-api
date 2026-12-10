@@ -46,34 +46,9 @@ func (h *Handler) GetLeaderboard(ctx context.Context, req api.GetLeaderboardRequ
 	return api.GetLeaderboard200JSONResponse(out), nil
 }
 
-// GetWodPartLeaderboard answers the three rankings of a part of a WOD, or
-// the division asked for, as GetLeaderboard answers those of the WOD.
-func (h *Handler) GetWodPartLeaderboard(ctx context.Context, req api.GetWodPartLeaderboardRequestObject) (api.GetWodPartLeaderboardResponseObject, error) {
-	actor, ok := auth.ActorFrom(ctx)
-	if !ok {
-		return nil, apperr.New(apperr.CodeUnauthenticated, nil)
-	}
-	category := api.GetLeaderboardParamsCategory(CategoryWOD)
-	pageReq, err := pageRequest(api.GetLeaderboardParams{
-		Category: &category, Division: (*api.GetLeaderboardParamsDivision)(req.Params.Division), Limit: req.Params.Limit, Cursor: req.Params.Cursor,
-	})
-	if err != nil {
-		return nil, err
-	}
-	page, err := h.service.PartPage(ctx, actor, req.ChallengeId.String(), req.WodId.String(), req.PartId.String(), pageReq)
-	if err != nil {
-		return nil, err
-	}
-	out, err := toLeaderboard(page)
-	if err != nil {
-		return nil, err
-	}
-	return api.GetWodPartLeaderboard200JSONResponse(out), nil
-}
-
 // GetWodLeaderboard answers the three rankings of a typed WOD, or the
-// division asked for, with the WOD ranked, as GetWodPartLeaderboard answers
-// those of a part.
+// division asked for, with the WOD ranked, as GetLeaderboard answers those of
+// the WOD category.
 func (h *Handler) GetWodLeaderboard(ctx context.Context, req api.GetWodLeaderboardRequestObject) (api.GetWodLeaderboardResponseObject, error) {
 	actor, ok := auth.ActorFrom(ctx)
 	if !ok {

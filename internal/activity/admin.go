@@ -146,9 +146,10 @@ func (s *Service) AdminDelete(ctx context.Context, actor auth.Actor, id string) 
 
 // AdminPlaces returns as, activities of account userID, each with what it
 // brings now to every challenge where it counts, whether its week is
-// locked (Contributions, IsLocked), as their author sees them, for actor, an
+// locked (Contributions, IsLocked), and its WOD results, those of a deleted
+// challenge left out (pageResults), as their author sees them, for actor, an
 // admin (AdminRefusal, 404 not_found otherwise). The participations of userID
-// are read once, and only when as holds an activity.
+// and the results are read once, and only when as holds an activity.
 func (s *Service) AdminPlaces(ctx context.Context, actor auth.Actor, userID string, as []Activity) ([]Recorded, error) {
 	if err := AdminRefusal(actor.Admin); err != nil {
 		return nil, err
@@ -160,10 +161,14 @@ func (s *Service) AdminPlaces(ctx context.Context, actor auth.Actor, userID stri
 	if err != nil {
 		return nil, fmt.Errorf("read participations: %w", err)
 	}
+	results, err := s.pageResults(ctx, as, nil)
+	if err != nil {
+		return nil, err
+	}
 	now := s.clock.Now()
 	out := make([]Recorded, len(as))
 	for i, a := range as {
-		out[i] = Recorded{Activity: a, Contributions: Contributions(a, ps), Locked: IsLocked(now, a, ps)}
+		out[i] = Recorded{Activity: a, Contributions: Contributions(a, ps), Locked: IsLocked(now, a, ps), Results: results[a.ID]}
 	}
 	return out, nil
 }

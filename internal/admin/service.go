@@ -364,7 +364,7 @@ func (s *Service) UserActivities(ctx context.Context, actor auth.Actor, id strin
 	}
 	page := ActivityPage{Items: make([]UserActivity, len(items))}
 	for i, r := range items {
-		page.Items[i] = UserActivity{ActivityRow: r, Contributions: places[i].Contributions, Locked: places[i].Locked}
+		page.Items[i] = UserActivity{ActivityRow: r, Contributions: places[i].Contributions, Locked: places[i].Locked, Results: places[i].Results}
 	}
 	if more {
 		page.Next = &ActivityPosition{StartedAt: last.StartedAt, ID: last.ID}

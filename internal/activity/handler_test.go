@@ -750,8 +750,9 @@ func TestListChallengeActivities(t *testing.T) {
 	}
 }
 
-// The activities of their author and of a participant show their results
-// of typed WODs, an empty list without any, with the way each WOD counts.
+// The activities of their author, of a participant and of a challenge show
+// their results of typed WODs, an empty list without any, with the way each
+// WOD counts.
 func TestListsShowResults(t *testing.T) {
 	c1 := challengeOf(t, "8a0c2f4e-1b3d-4e5f-9a7b-6c8d0e2f4a6b")
 	const wodID = "2b8d4f6a-1c3e-4d5f-8a7b-9c0d1e2f3a4b"
@@ -765,12 +766,13 @@ func TestListsShowResults(t *testing.T) {
 		Format: "emom", Variant: &variant, Rx: true, Rounds: &rounds, Reps: &reps,
 	}}}
 	scope := fakeChallenges{scope: c1, members: map[string]Participation{participant: c1}}
-	svc := NewService(repo, fakeProfiles{}, catalogue, fakeParticipations{}, scope, &recordedResults{}, clock.NewFake(recordNow))
+	profiles := fakeProfiles{names: map[string]Name{participant: {}}}
+	svc := NewService(repo, profiles, catalogue, fakeParticipations{}, scope, &recordedResults{}, clock.NewFake(recordNow))
 	want := []any{map[string]any{
 		"challenge_id": c1.ChallengeID, "wod_id": wodID, "wod_title": nil, "day": "2026-06-09", "format": "emom", "variant": "death_by",
 		"scoring": "rounds_reps", "rx": true, "time_seconds": nil, "rounds": 7.0, "reps": 3.0,
 	}}
-	for _, target := range []string{"/api/v1/me/activities", participantActivities} {
+	for _, target := range []string{"/api/v1/me/activities", participantActivities, challengeActivities} {
 		rec, body := serve(t, svc, http.MethodGet, target, "", nil)
 		items, _ := body["items"].([]any)
 		if rec.Code != http.StatusOK || len(items) != 2 {
@@ -783,7 +785,7 @@ func TestListsShowResults(t *testing.T) {
 		}
 	}
 	if repo.resultsOf == nil || *repo.resultsOf != c1.ChallengeID {
-		t.Errorf("results of challenge %v, want those of %s only for a participant", repo.resultsOf, c1.ChallengeID)
+		t.Errorf("results of challenge %v, want those of %s only in a challenge", repo.resultsOf, c1.ChallengeID)
 	}
 }
 

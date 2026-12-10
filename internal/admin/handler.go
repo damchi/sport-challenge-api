@@ -987,6 +987,10 @@ func (h *Handler) ListAdminUserActivities(ctx context.Context, req api.ListAdmin
 		if err != nil {
 			return nil, fmt.Errorf("activity id: %w", err)
 		}
+		results, err := activity.ToWODResults(a.Results)
+		if err != nil {
+			return nil, fmt.Errorf("wod results: %w", err)
+		}
 		out.Items[i] = api.AdminActivity{
 			Id:                  id,
 			SportCode:           a.SportCode,
@@ -999,6 +1003,7 @@ func (h *Handler) ListAdminUserActivities(ctx context.Context, req api.ListAdmin
 			CreatedAt:           a.CreatedAt.UTC(),
 			Contributions:       make([]api.ActivityContribution, len(a.Contributions)),
 			Locked:              a.Locked,
+			WodResults:          results,
 		}
 		if a.DistanceMeters != nil {
 			v := activity.Speed(*a.DistanceMeters, a.DurationSeconds)

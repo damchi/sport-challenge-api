@@ -370,7 +370,7 @@ func toAPI(rec Recorded) (api.Activity, error) {
 		})
 	}
 	if rec.Results != nil { // read by the lists only
-		results, err := toWODResults(rec.Results)
+		results, err := ToWODResults(rec.Results)
 		if err != nil {
 			return api.Activity{}, err
 		}
@@ -379,8 +379,9 @@ func toAPI(rec Recorded) (api.Activity, error) {
 	return out, nil
 }
 
-// toWODResults are results as the contract gives them.
-func toWODResults(results []WODResult) ([]api.WODResult, error) {
+// ToWODResults are results as the contract gives them: an empty list for
+// none.
+func ToWODResults(results []WODResult) ([]api.WODResult, error) {
 	out := make([]api.WODResult, 0, len(results))
 	for _, result := range results {
 		challengeID, err := uuid.Parse(result.ChallengeID)
@@ -419,6 +420,10 @@ func toChallengeActivity(it Authored) (api.ChallengeActivity, error) {
 	if err != nil {
 		return api.ChallengeActivity{}, fmt.Errorf("author id: %w", err)
 	}
+	results, err := ToWODResults(it.Results)
+	if err != nil {
+		return api.ChallengeActivity{}, fmt.Errorf("wod results: %w", err)
+	}
 	return api.ChallengeActivity{
 		Id:                  a.Id,
 		SportCode:           a.SportCode,
@@ -432,6 +437,7 @@ func toChallengeActivity(it Authored) (api.ChallengeActivity, error) {
 		PaceSecondsPerKm:    a.PaceSecondsPerKm,
 		Contributions:       a.Contributions,
 		Locked:              a.Locked,
+		WodResults:          results,
 		User:                api.LeaderboardUser{Id: userID, Pseudo: it.Author.Pseudo, FirstName: it.Author.FirstName, LastName: it.Author.LastName},
 	}, nil
 }
