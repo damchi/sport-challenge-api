@@ -63,10 +63,10 @@ type PartRankings struct {
 // reps. Equal results share the rank and the points (1, 1, 3), at the edge
 // of the top too. A participant without a result is neither ranked nor
 // scores; without a division, they are in the scratch only (Q16). Until the
-// points come from the WOD results (SC-API-492), Breakdown and Part still
-// call it once per part, counting being the score type of the part; until
-// the scores by part go (SC-API-494), calories, load or height/distance rank
-// the highest value first.
+// points come from the WOD results (SC-API-492), Breakdown still calls it
+// once per part, counting being the score type of the part; until the
+// scores by part go (SC-API-494), calories, load or height/distance rank the
+// highest value first.
 func RankWOD(counting string, results []PartScore) PartRankings {
 	divisions := make(map[string][]PartScore)
 	for _, result := range results {
@@ -293,20 +293,6 @@ func (c WOD) Week(w Window, participants []Participant, n int) (map[string][]Ent
 	return out, true
 }
 
-// Part ranks part partID of workout wodID as Breakdown does in the week of
-// the workout: among the participants ranked in it, each in their division
-// and in the scratch, with the score of each user ranked. It reports false
-// for a part not in that workout, and for a workout outside the window or in
-// a week not started at Now, which ranks nobody yet.
-func (c WOD) Part(w Window, participants []Participant, wodID, partID string) (PartRankings, map[string]PartScore, bool) {
-	part, week, ok := c.startedPart(w, wodID, partID)
-	if !ok {
-		return PartRankings{}, nil, false
-	}
-	rankings, byUser := rankInWeek(w, week, participants, part.ScoreType, part.Scores)
-	return rankings, byUser, true
-}
-
 // RankWorkout ranks the results of typed WOD wodID by RankWOD among the
 // participants ranked in its week, each in their division and in the
 // scratch, with the result of each user ranked (README §2.3, Q-J). It
@@ -336,23 +322,12 @@ func rankInWeek(w Window, week int, participants []Participant, counting string,
 	return RankWOD(counting, scores), byUser
 }
 
-// Unscored gives, by ranking (DivisionMen, DivisionWomen, RankingScratch),
-// the participants who have not left and have no score in part partID of
-// workout wodID, in participants order: each in their division and in the
+// UnscoredWorkout gives, by ranking (DivisionMen, DivisionWomen,
+// RankingScratch), the participants who have not left and have no result in
+// typed WOD wodID, in participants order: each in their division and in the
 // scratch, in the scratch alone without a division (README §2.3). Nobody
-// once the week of the workout is locked, when no score can be entered any
-// more, nor for a part Part does not find. A ranking with nobody has no key.
-func (c WOD) Unscored(w Window, participants []Participant, wodID, partID string) map[string][]string {
-	part, week, ok := c.startedPart(w, wodID, partID)
-	if !ok {
-		return nil
-	}
-	return unscored(w, week, participants, part.Scores)
-}
-
-// UnscoredWorkout gives, as Unscored does for a part, the participants who
-// have not left and have no result in typed WOD wodID: nobody once its week
-// is locked, nor for a WOD RankWorkout does not find.
+// once its week is locked, when no result can be entered any more, nor for a
+// WOD RankWorkout does not find. A ranking with nobody has no key.
 func (c WOD) UnscoredWorkout(w Window, participants []Participant, wodID string) map[string][]string {
 	workout, week, ok := c.startedWorkout(w, wodID)
 	if !ok {
@@ -382,21 +357,6 @@ func unscored(w Window, n int, participants []Participant, scores []PartScore) m
 		}
 	}
 	return out
-}
-
-// startedPart finds part partID of workout wodID and the week of the
-// workout; false for a part not in that workout, and for a workout outside
-// the window or in a week not started at Now.
-func (c WOD) startedPart(w Window, wodID, partID string) (WODPart, int, bool) {
-	workout, week, ok := c.startedWorkout(w, wodID)
-	if ok {
-		for _, part := range workout.Parts {
-			if part.ID == partID {
-				return part, week, true
-			}
-		}
-	}
-	return WODPart{}, 0, false
 }
 
 // startedWorkout finds workout wodID and its week; false for an unknown
