@@ -2653,7 +2653,9 @@ paths:
         count are no longer valid for deletes them. Once a result counts
         (its author ranked in the week of the WOD, README §2.5), another
         format or variant, even with the same way of counting, or a duration
-        or time cap that makes it invalid answers 422 `wod_scored`. The
+        or time cap that makes it invalid answers 422 `wod_scored`, and a day
+        that takes it out of the week of the session of such a result 422
+        `wod_session_separated`. The
         activities stay. An unknown or repeated `id` answers 400
         `validation_failed` on `parts.<i>.id`. Judged again, journal and
         `dry_run` as for `POST …/participants`.
@@ -2697,7 +2699,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
         "422":
-          description: Not a CrossFit challenge (`not_crossfit_challenge`), or the change breaks a result that counts (`wod_scored`).
+          description: Not a CrossFit challenge (`not_crossfit_challenge`), the change breaks a result that counts (`wod_scored`), or moves the WOD out of the week of its session (`wod_session_separated`).
           content:
             application/json:
               schema:

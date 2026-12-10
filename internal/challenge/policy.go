@@ -556,7 +556,7 @@ func AdminWODsRefusal(window scoring.Window, wodDays []string) error {
 	return nil
 }
 
-// WODSession is the start of an activity that carries a score of a WOD, the
+// WODSession is the start of an activity that carries a result of a WOD, the
 // local day (YYYY-MM-DD) of that WOD, and the participation of its author in
 // the challenge: Active, or LeftAt when they left (nil without one).
 type WODSession struct {

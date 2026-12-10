@@ -469,6 +469,7 @@ func TestAdminWodRoutes(t *testing.T) {
 		{name: "change, unknown WOD", token: adminToken, method: http.MethodPatch, target: target, body: changed + `"dry_run": true}`, refusal: apperr.CodeWODNotFound, wantStatus: http.StatusNotFound, wantCode: "wod_not_found"},
 		{name: "change, unknown challenge", token: adminToken, method: http.MethodPatch, target: target, body: changed + `"dry_run": true}`, refusal: apperr.CodeChallengeNotFound, wantStatus: http.StatusNotFound, wantCode: "challenge_not_found"},
 		{name: "change, a counted result broken", token: adminToken, method: http.MethodPatch, target: target, body: changed + `"dry_run": true}`, refusal: apperr.CodeWODScored, wantStatus: http.StatusUnprocessableEntity, wantCode: "wod_scored"},
+		{name: "change, a session separated", token: adminToken, method: http.MethodPatch, target: target, body: changed + `"dry_run": true}`, refusal: apperr.CodeWODSessionSeparated, wantStatus: http.StatusUnprocessableEntity, wantCode: "wod_session_separated"},
 		{name: "change, day taken", token: adminToken, method: http.MethodPatch, target: target, body: changed + `"dry_run": true}`, refusal: apperr.CodeWODDayTaken, wantStatus: http.StatusConflict, wantCode: "wod_day_taken"},
 		{name: "change, not a CrossFit challenge", token: adminToken, method: http.MethodPatch, target: target, body: changed + `"dry_run": true}`, refusal: apperr.CodeNotCrossFitChallenge, wantStatus: http.StatusUnprocessableEntity, wantCode: "not_crossfit_challenge"},
 	} {

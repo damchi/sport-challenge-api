@@ -207,9 +207,10 @@ func TestAdminTypesAScoredWOD(t *testing.T) {
 // TestAdminChangesACountedWOD: in a finished and frozen challenge, an admin
 // keeps valid the results that count, those of an author who left after the
 // lock of the week included (README §2.12): a change that breaks one, or
-// another type or variant, answers 422 wod_scored and writes nothing; one
-// that breaks only results that do not count deletes them, as a move to
-// another week does.
+// another type or variant, answers 422 wod_scored, and a move to another
+// week 422 wod_session_separated, preview included, writing nothing; one that
+// breaks only results that do not count deletes them, as a move to another
+// week does.
 func TestAdminChangesACountedWOD(t *testing.T) {
 	fixture := newRecording(t)
 	logger := slog.New(slog.NewJSONHandler(io.Discard, nil))
@@ -248,8 +249,12 @@ func TestAdminChangesACountedWOD(t *testing.T) {
 		{"a preview", "SELECT 1", "2026-06-02", wod.FormatForTime, 400, true, "", "2 0"},
 		{"a time cap under the time of the quitter only", "SELECT 1", "2026-06-02", wod.FormatForTime, 400, false, "", "1 1"},
 		{"its author left after the lock: still counted", "UPDATE participants SET status = 'abandoned', abandoned_at = '2026-06-10 12:00Z'", "2026-06-02", wod.FormatForTime, 299, false, apperr.CodeWODScored, "1 1"},
-		{"its author left before the lock: moved", "UPDATE participants SET abandoned_at = '2026-06-03 12:00Z'", "2026-06-09", wod.FormatForTime, 400, false, "", "0 2"},
-		{"no result: another type", "SELECT 1", "2026-06-09", wod.FormatAMRAP, 0, false, "", "0 3"},
+		{"its author left after the lock: a preview of another week", "SELECT 1", "2026-06-09", wod.FormatForTime, 400, true, apperr.CodeWODSessionSeparated, "1 1"},
+		{"its author left after the lock: another week", "SELECT 1", "2026-06-09", wod.FormatForTime, 400, false, apperr.CodeWODSessionSeparated, "1 1"},
+		{"its author left after the lock: another day of its week", "SELECT 1", "2026-06-04", wod.FormatForTime, 400, false, "", "1 2"},
+		{"its author left before the lock: a preview of the move", "UPDATE participants SET abandoned_at = '2026-06-03 12:00Z'", "2026-06-09", wod.FormatForTime, 400, true, "", "1 2"},
+		{"its author left before the lock: moved", "SELECT 1", "2026-06-09", wod.FormatForTime, 400, false, "", "0 3"},
+		{"no result: another type", "SELECT 1", "2026-06-09", wod.FormatAMRAP, 0, false, "", "0 4"},
 	} {
 		if _, err := fixture.pool.Exec(t.Context(), tt.sql); err != nil {
 			t.Fatal(err)
@@ -307,7 +312,7 @@ func TestAdminSettingsKeepWODs(t *testing.T) {
 // TestAdminSettingsKeepSessions: wired as in production, a first day that puts
 // a scored WOD of June 9 and its session of June 12 in two weeks is refused,
 // preview included, as is one that leaves the session outside; not a deleted
-// session, a shift of 7 days nor the same day. That session also carries a score
+// session, a shift of 7 days nor the same day. That session also carries a result
 // of a second challenge, which only looks at its own WOD.
 func TestAdminSettingsKeepSessions(t *testing.T) {
 	fixture := newRecording(t)
@@ -319,12 +324,12 @@ func TestAdminSettingsKeepSessions(t *testing.T) {
 		(SELECT w.challenge_id FROM wods w JOIN wod_parts p ON p.wod_id = w.id WHERE p.id = $2)`, parts[0], secondParts[0]).Scan(&id, &secondID); err != nil {
 		t.Fatal(err)
 	}
-	// The activity carries the first part of both WODs.
+	// The activity carries a result of both WODs.
 	if _, err := fixture.pool.Exec(t.Context(), `WITH c AS (INSERT INTO categories (challenge_id, type, position)
 			SELECT id, 'attendance', 6 FROM challenges UNION ALL SELECT id, 'wod', 7 FROM challenges),
 		a AS (INSERT INTO activities (user_id, sport_code, started_at, duration_seconds)
 			SELECT user_id, 'crossfit', '2026-06-12 22:00Z', 3600 FROM participants WHERE challenge_id = $1 RETURNING id, user_id)
-		INSERT INTO wod_scores (activity_id, user_id, wod_part_id, score_type, time_seconds, rx) SELECT a.id, a.user_id, p.id, 'time', 300, true FROM a, wod_parts p WHERE p.position = 1`, id); err != nil {
+		INSERT INTO wod_results (activity_id, user_id, wod_id, time_seconds, rx) SELECT a.id, a.user_id, w.id, 300, true FROM a, wods w`, id); err != nil {
 		t.Fatal(err)
 	}
 	adminActor := auth.Actor{ID: fixture.newUser("admin"), Admin: true}
@@ -351,9 +356,9 @@ func TestAdminSettingsKeepSessions(t *testing.T) {
 		{"7 days later", "SELECT 1", "2026-06-08", nil},
 		{"12 days earlier, over on June 9", "SELECT 1", "2026-05-20", separated},
 		{"3 days later, a deleted session of the day of the WOD too", `WITH a AS (INSERT INTO activities (user_id, sport_code, started_at, duration_seconds, deleted_at)
-				SELECT user_id, sport_code, '2026-06-09 22:00Z', duration_seconds, now() FROM activities WHERE started_at = '2026-06-12 22:00Z' RETURNING id, user_id)
-			INSERT INTO wod_scores (activity_id, user_id, wod_part_id, score_type, load_grams, rx)
-			SELECT a.id, a.user_id, p.id, 'load', 100000, true FROM a, wod_parts p JOIN wods w ON w.id = p.wod_id WHERE p.position = 2 AND w.day = '2026-06-09'`, "2026-06-04", separated},
+				SELECT id, 'crossfit', '2026-06-09 22:00Z', 3600, now() FROM users WHERE id NOT IN (SELECT user_id FROM wod_results) LIMIT 1 RETURNING id, user_id)
+			INSERT INTO wod_results (activity_id, user_id, wod_id, time_seconds, rx)
+			SELECT a.id, a.user_id, w.id, 300, true FROM a, wods w WHERE w.day = '2026-06-09'`, "2026-06-04", separated},
 		{"3 days later, the session of June 12 deleted instead", "UPDATE activities SET deleted_at = CASE WHEN started_at = '2026-06-12 22:00Z' THEN now() END", "2026-06-04", nil},
 		{"already separated, the same first day", "UPDATE activities SET started_at = '2026-06-16 22:00Z'", "2026-06-01", nil},
 		{"every session deleted, 3 days later", "UPDATE activities SET deleted_at = now()", "2026-06-04", nil},

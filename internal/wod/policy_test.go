@@ -79,6 +79,9 @@ func counted(resultCounted bool) StoredWOD {
 
 const storedDay = "2026-03-04"
 
+// storedSession is the start of a session on storedDay, at noon in Toronto.
+var storedSession = time.Date(2026, 3, 4, 17, 0, 0, 0, time.UTC)
+
 func TestDeleteRefusal(t *testing.T) {
 	lock1 := window(t, time.Time{}).WeekLocksAt(1)
 	for _, tt := range []struct {
@@ -383,7 +386,7 @@ func TestAdminChangeRefusal(t *testing.T) {
 			draft := kept()
 			draft.Day = storedDay
 			tt.change(&draft)
-			if got := code(AdminChangeRefusal(StoredWOD{}, stored(), draft)); got != tt.want {
+			if got := code(AdminChangeRefusal(window(t, time.Time{}), StoredWOD{}, stored(), draft)); got != tt.want {
 				t.Errorf("AdminChangeRefusal() = %q, want %q", got, tt.want)
 			}
 		})
@@ -421,14 +424,62 @@ func TestAdminChangeRefusalOfACountedResult(t *testing.T) {
 		{"a duration at the minutes done", deathBy, []ResultDraft{{Rounds: ptr(10), Reps: ptr(3)}}, func(changed *Draft) { changed.DurationSeconds = ptr(600) }, ""},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			tt.stored.CountedResults = tt.results
+			for _, result := range tt.results {
+				tt.stored.CountedResults = append(tt.stored.CountedResults, CountedResult{ResultDraft: result, StartedAt: storedSession})
+			}
+			tt.stored.Day = storedDay
 			draft := kept()
+			draft.Day = storedDay
 			draft.Format, draft.Variant, draft.DurationSeconds, draft.TimeCapSeconds = tt.stored.Format, tt.stored.Variant, tt.stored.DurationSeconds, tt.stored.TimeCapSeconds
 			tt.change(&draft)
-			if got := code(AdminChangeRefusal(tt.stored, stored(), draft)); got != tt.want {
+			if got := code(AdminChangeRefusal(window(t, time.Time{}), tt.stored, stored(), draft)); got != tt.want {
 				t.Errorf("AdminChangeRefusal() = %q, want %q", got, tt.want)
 			}
 		})
+	}
+}
+
+// Once a result counts, an admin moves the WOD within the week of its session
+// only, a session already outside that week not judged (README §2.12).
+func TestAdminChangeRefusalSeparatesASession(t *testing.T) {
+	week2, _ := window(t, time.Time{}).WeekBounds(2)
+	for _, tt := range []struct {
+		name     string
+		sessions []time.Time
+		day      string
+		want     apperr.Code
+	}{
+		{"moved in its week", []time.Time{storedSession}, "2026-03-08", ""},
+		{"moved to another week", []time.Time{storedSession}, "2026-03-10", apperr.CodeWODSessionSeparated},
+		{"moved to another week, no result counted", nil, "2026-03-10", ""},
+		{"moved to another week, a session at the last instant of its week", []time.Time{week2.Add(-time.Nanosecond)}, "2026-03-10", apperr.CodeWODSessionSeparated},
+		{"moved to the week of a session already outside its week", []time.Time{week2}, "2026-03-10", ""},
+		{"moved to another week, one session of two separated", []time.Time{week2, storedSession}, "2026-03-10", apperr.CodeWODSessionSeparated},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			storedWOD := StoredWOD{Day: storedDay, Format: ptr(FormatForTime), TimeCapSeconds: ptr(600)}
+			for _, session := range tt.sessions {
+				storedWOD.CountedResults = append(storedWOD.CountedResults, CountedResult{ResultDraft: ResultDraft{TimeSeconds: ptr(300)}, StartedAt: session})
+			}
+			draft := kept()
+			draft.Day = tt.day
+			if got := code(AdminChangeRefusal(window(t, time.Time{}), storedWOD, stored(), draft)); got != tt.want {
+				t.Errorf("AdminChangeRefusal() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+// A move out of the week of a session and a change that breaks a result
+// together: the separated session is the refusal given (README §2.12).
+func TestAdminChangeRefusalSessionBeforeScored(t *testing.T) {
+	storedWOD := counted(true)
+	storedWOD.CountedResults = []CountedResult{{ResultDraft: ResultDraft{TimeSeconds: ptr(300)}, StartedAt: storedSession}}
+	draft := kept()
+	draft.Day = "2026-03-10"
+	draft.Format, draft.TimeCapSeconds = ptr(FormatAMRAP), nil
+	if got := code(AdminChangeRefusal(window(t, time.Time{}), storedWOD, stored(), draft)); got != apperr.CodeWODSessionSeparated {
+		t.Errorf("AdminChangeRefusal() = %q, want %q", got, apperr.CodeWODSessionSeparated)
 	}
 }
 

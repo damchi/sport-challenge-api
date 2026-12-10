@@ -236,7 +236,7 @@ func (s *Service) Days(ctx context.Context, challengeID string) ([]string, error
 	return days, nil
 }
 
-// Sessions returns the sessions that carry a score of a WOD of challenge
+// Sessions returns the sessions that carry a result of a WOD of challenge
 // challengeID, as Days does its days.
 func (s *Service) Sessions(ctx context.Context, challengeID string) ([]challenge.WODSession, error) {
 	sessions, err := s.repo.Sessions(ctx, challengeID)
