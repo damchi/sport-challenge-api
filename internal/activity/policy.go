@@ -158,13 +158,20 @@ func Touched(challenges []Participation, activities ...Activity) []string {
 	var out []string
 	for _, c := range challenges {
 		for _, a := range activities {
-			if counts(c, a) || (sportCounts(c, a.SportCode) && keptAfterLeaving(c, a.StartedAt)) {
+			if ranked(c, a) {
 				out = append(out, c.ChallengeID)
 				break
 			}
 		}
 	}
 	return out
+}
+
+// ranked reports whether a is part of the rankings of c: it counts there
+// (counts), or its author left c once its week was locked, where the points
+// category, the elimination and the WOD still judge it (keptAfterLeaving).
+func ranked(c Participation, a Activity) bool {
+	return counts(c, a) || (sportCounts(c, a.SportCode) && keptAfterLeaving(c, a.StartedAt))
 }
 
 // keptAfterLeaving reports whether the author left c once the week of an
@@ -226,15 +233,17 @@ func ScoresRefusal(a Activity, wodIDs []string, targets []*ScoreTarget, challeng
 }
 
 // wodRefusal is the code refusing a result of CrossFit activity a for target,
-// empty if none: a WOD not found and one of a challenge where a does not
-// count answer alike (wod_part_unavailable), revealing nothing; the day of
+// empty if none: a WOD not found and one of a challenge where a is not
+// ranked (ranked) answer alike (wod_part_unavailable), revealing nothing: a
+// challenge its author left once the week of a was locked takes results from
+// an admin only, the week being locked to its author (IsLocked); the day of
 // the WOD is in the week of that challenge a starts in (wod_other_week), any
 // day of it.
 func wodRefusal(a Activity, target *ScoreTarget, challenges []Participation) apperr.Code {
 	index := -1
 	if target != nil {
 		index = slices.IndexFunc(challenges, func(c Participation) bool {
-			return c.ChallengeID == target.ChallengeID && counts(c, a)
+			return c.ChallengeID == target.ChallengeID && ranked(c, a)
 		})
 	}
 	// A challenge whose weeks cannot be cut holds no WOD that counts.

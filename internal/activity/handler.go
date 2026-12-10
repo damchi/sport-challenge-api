@@ -320,12 +320,12 @@ func toDraft(b api.ActivityCreate) Draft {
 		DurationSeconds:     b.DurationSeconds,
 		DistanceMeters:      b.DistanceMeters,
 		ElevationGainMeters: b.ElevationGainMeters,
-		Results:             toResults(b.WodResults),
+		Results:             ToResults(b.WodResults),
 	}
 }
 
-// toResults are the results of typed WODs of a body, none when left out.
-func toResults(entered *[]api.WODResultCreate) []Result {
+// ToResults are the results of typed WODs of a body, none when left out.
+func ToResults(entered *[]api.WODResultCreate) []Result {
 	if entered == nil {
 		return nil
 	}

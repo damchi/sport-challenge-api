@@ -394,6 +394,9 @@ func TestScoresRefusal(t *testing.T) {
 	monday.ChallengeID, thursday.ChallengeID = "monday", "thursday"
 	left := monday
 	left.Active, left.AbandonedAt = false, ptr(toronto(t, 2026, 3, 3, 9))
+	// Week 1 of monday locks on Monday 2026-03-09 at 7 am.
+	leftAfterLock := left
+	leftAfterLock.AbandonedAt = ptr(toronto(t, 2026, 3, 9, 7))
 	both := []Participation{monday, thursday}
 	noZone := monday
 	noZone.Location = nil
@@ -417,6 +420,8 @@ func TestScoresRefusal(t *testing.T) {
 		{"a part not found", saturday, []*ScoreTarget{target("monday", "2026-03-02"), nil}, both, apperr.CodeWODPartUnavailable},
 		{"a challenge the author is not in", saturday, []*ScoreTarget{target("other", "2026-03-02")}, both, apperr.CodeWODPartUnavailable},
 		{"a challenge the author left", saturday, []*ScoreTarget{target("monday", "2026-03-02")}, []Participation{left}, apperr.CodeWODPartUnavailable},
+		{"a challenge the author left once the week was locked: still ranked", saturday, []*ScoreTarget{target("monday", "2026-03-02")}, []Participation{leftAfterLock}, ""},
+		{"a week after leaving, even after a lock", crossFit(toronto(t, 2026, 3, 10, 18)), []*ScoreTarget{target("monday", "2026-03-10")}, []Participation{leftAfterLock}, apperr.CodeWODPartUnavailable},
 		{"an activity before the challenge", crossFit(toronto(t, 2026, 3, 1, 18)), []*ScoreTarget{target("monday", "2026-03-02")}, both, apperr.CodeWODPartUnavailable},
 		{"a WOD of the next week", saturday, []*ScoreTarget{target("monday", "2026-03-09")}, both, apperr.CodeWODOtherWeek},
 		{"a day before the challenge of the WOD", saturday, []*ScoreTarget{target("thursday", "2026-03-04")}, both, apperr.CodeWODOtherWeek},

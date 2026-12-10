@@ -187,6 +187,7 @@ func activityDraft(b *api.AdminActivityWrite) activity.Draft {
 		DurationSeconds:     b.DurationSeconds,
 		DistanceMeters:      b.DistanceMeters,
 		ElevationGainMeters: b.ElevationGainMeters,
+		Results:             activity.ToResults(b.WodResults),
 	}
 }
 
