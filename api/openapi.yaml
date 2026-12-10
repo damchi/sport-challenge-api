@@ -1382,14 +1382,16 @@ paths:
         sets them: an omitted title or description is removed, the parts are
         matched by their ids (README §2.5): one without an id is new, those left out are
         removed, and reordering keeps each score on its part. Creators only,
-        even after abandoning. Once a score of a part counts (its author
-        ranked in the week of the WOD: an active participant, or one who left
-        at or after that week locked), it moves within its week only, keeping
-        its scores (a day in another week answers `wod_scored`, Q-H), no part
-        is added or removed, and such a part changes its description only
-        (Q9, Q10); scores that no longer count go with a new score type, a
-        time cap they do not fit or a day in another week, and stay with a new
-        unit. Once its week is locked, nothing changes, with or without a
+        even after abandoning. Once a result of it or a score of a part
+        counts (its author ranked in the week of the WOD: an active
+        participant, or one who left at or after that week locked), it moves
+        within its week only, keeping its results and scores, and keeps its
+        format, variant, duration, time cap and parts (422 `wod_scored`, Q-H);
+        a part a score of which counts changes its description only (422
+        `wod_part_scored`, Q9, Q10). Its title, its descriptions and the
+        order of its parts change until its week is locked. Scores that no
+        longer count go with a new score type, a time cap they do not fit or a
+        day in another week, and stay with a new unit. Once its week is locked, nothing changes, with or without a
         score. It moves to today or a later day only, but may keep a past day:
         a new past day of a week not locked answers `validation_failed`
         (`params.fields` = `day`); one of a locked week, 422 `week_locked`.
@@ -1401,7 +1403,7 @@ paths:
         day of a locked week), a typed WOD sent without `format` (400
         `validation_failed` on `format`), then the locks (400
         `validation_failed` for an unknown or repeated part id, 422
-        `week_locked`, then, once a score
+        `week_locked`, then, once a result or a score
         counts, `wod_scored` and `wod_part_scored`, then 400
         `validation_failed` for a new past day) and the day (409
         `wod_day_taken`).
@@ -1451,7 +1453,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
         "422":
-          description: Not a CrossFit challenge (`not_crossfit_challenge`), the week of the WOD or of its new day is locked (`week_locked`), or a score of a part counts and the day leaves its week or a part is added or removed (`wod_scored`), or the score type, time cap or unit of such a part does (`wod_part_scored`).
+          description: Not a CrossFit challenge (`not_crossfit_challenge`), the week of the WOD or of its new day is locked (`week_locked`), or a result of the WOD or a score of a part counts and the day leaves its week, the format, variant, duration or time cap changes, or a part is added or removed (`wod_scored`), or the score type, time cap or unit of a part a score of which counts does (`wod_part_scored`).
           content:
             application/json:
               schema:
@@ -5232,10 +5234,12 @@ components:
             of the challenge, on the first day of the next week), with or
             without a score; false from then on (README §2.5, SC-API-288, Q-H).
 
-            It does not cover what a score that counts freezes before that
-            lock: its week, the list of its parts and its deletion (422
-            `wod_scored`), and the score type, time cap and unit of a part
-            (that part's `editable`).
+            It does not cover what a result of it or a score of a part that
+            counts freezes before that lock: its week, its format, variant,
+            duration and time cap, and the list of its parts (422
+            `wod_scored`); what a score of a part that counts freezes too: its
+            deletion (422 `wod_scored`), and the score type, time cap and unit
+            of that part (that part's `editable`).
     WODList:
       type: object
       required: [wods]
