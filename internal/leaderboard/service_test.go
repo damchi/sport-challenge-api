@@ -67,6 +67,8 @@ type fakeRepo struct {
 	// settings are what PartSettings gives, by "wodID/partID"; its calls are apart.
 	settings      map[string]PartSettings
 	settingsCalls int
+	// typed are the WODs TypedWOD gives, by ID.
+	typed map[string]TypedWOD
 }
 
 func (f *fakeRepo) ParticipantsOf(_ context.Context, ids []string) (map[string][]scoring.Participant, error) {
@@ -109,6 +111,11 @@ func (f *fakeRepo) PartSettings(_ context.Context, _, wodID, partID string) (Par
 	f.settingsCalls++
 	settings, ok := f.settings[wodID+"/"+partID]
 	return settings, ok, f.err
+}
+
+func (f *fakeRepo) TypedWOD(_ context.Context, _, wodID string, _ scoring.Window) (TypedWOD, bool, error) {
+	typed, ok := f.typed[wodID]
+	return typed, ok, f.err
 }
 
 func (f *fakeRepo) Snapshots(context.Context, string) (map[string]json.RawMessage, time.Time, error) {
