@@ -240,4 +240,10 @@ func TestFrozenWODPage(t *testing.T) {
 	if _, err := invisible.WODPage(t.Context(), auth.Actor{ID: "x"}, "c1", "w2", PageRequest{}); !isCode(err, apperr.CodeChallengeNotFound, "") {
 		t.Errorf("a challenge the actor may not read: err = %v, want challenge_not_found", err)
 	}
+	// Over but not frozen yet: the WOD is computed from its results.
+	repo.snapshots = nil
+	computed, err := svc.WODPage(t.Context(), auth.Actor{ID: "x"}, "c1", "w2", PageRequest{Division: scoring.RankingScratch})
+	if err != nil || repo.calls == 0 || wodLines(computed.Categories[0].Entries) != "a:1:25:- b:2:18:- e:3:15:- f:4:12:- g:5:10:-" {
+		t.Errorf("over, not frozen: %+v, %v, %d reads; want w2 computed", computed, err, repo.calls)
+	}
 }
