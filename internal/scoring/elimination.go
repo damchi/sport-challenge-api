@@ -77,7 +77,11 @@ func (e Elimination) Score(w Window, participants []Participant, activities []Ac
 			values[user] += d
 		}
 		if e.ProgressRanking && eliminatedWeek == 0 {
-			scores[user] = progressScore(distances, baseWeek(w, participant), lastCounted)
+			score := progressScore(distances, baseWeek(w, participant), lastCounted)
+			scores[user] = score
+			if lastCounted > 0 {
+				progress[user].ProgressMeters = &score
+			}
 		}
 		tiers[user] = tier
 	}

@@ -503,6 +503,9 @@ type payloadEntry struct {
 	// EliminatedWeek is the week of the elimination, in the elimination
 	// category; absent for a survivor.
 	EliminatedWeek int `json:"eliminated_week,omitempty"`
+	// ProgressMeters is the final total progress of a survivor of the
+	// elimination ranked by it; absent otherwise.
+	ProgressMeters *int `json:"progress_meters,omitempty"`
 	// Weeks is, in the points category only, the points of each week the
 	// participant is ranked in (scoring.Points.Breakdown), frozen with the
 	// rest: an empty list when there is none, absent in the other
@@ -547,6 +550,9 @@ func newPayload(entries []scoring.Entry) payload {
 		p.Entries[i] = payloadEntry{UserID: e.UserID, Rank: e.Rank, Value: e.Value, Abandoned: e.Abandoned}
 		if e.Progress != nil && e.Progress.Status == scoring.StatusEliminated {
 			p.Entries[i].EliminatedWeek = e.Progress.EliminatedWeek
+		}
+		if e.Progress != nil && !e.Abandoned {
+			p.Entries[i].ProgressMeters = e.Progress.ProgressMeters
 		}
 	}
 	return p

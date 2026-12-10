@@ -605,3 +605,18 @@ func TestGetParticipantPoints(t *testing.T) {
 		}
 	})
 }
+
+// TestGetLeaderboardGivesTheTotalProgress: in week 2 of a challenge ranked by
+// total progress, ann (5 then 4 km) is 1 km under her base week, bob (5 km
+// then none) 5 km (SC-API-558).
+func TestGetLeaderboardGivesTheTotalProgress(t *testing.T) {
+	c := twoWeeks(t)
+	c.Categories[2].ProgressRanking = true
+	_, body := get(t, handlerService(t, &fakeChallenges{c: c}), "/api/v1/challenges/"+challengeID+"/leaderboard", true)
+	entries := body["categories"].([]any)[2].(map[string]any)["entries"].([]any)
+	for index, want := range []float64{-1000, -5000} {
+		if got := entries[index].(map[string]any)["elimination"].(map[string]any)["progress_meters"]; got != want {
+			t.Errorf("entry %d: progress_meters = %v, want %v", index, got, want)
+		}
+	}
+}

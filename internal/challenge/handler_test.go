@@ -122,6 +122,10 @@ func TestCreateChallenge(t *testing.T) {
 	if out["elimination_first_week_minimum_meters"] != 1000.0 {
 		t.Fatalf("minimum of week 1 = %v, want 1000 (SC-API-447)", out["elimination_first_week_minimum_meters"])
 	}
+	// The fake repository leaves the rule the database sets at false.
+	if out["elimination_ranking"] != "cumulative_distance" {
+		t.Fatalf("elimination ranking = %v, want cumulative_distance as the repository gives it", out["elimination_ranking"])
+	}
 	cats, _ := out["categories"].([]any)
 	if len(cats) != 3 {
 		t.Fatalf("categories %v, want 3", out["categories"])
@@ -371,7 +375,7 @@ func TestListChallenges(t *testing.T) {
 func TestListChallengesMyWeek(t *testing.T) {
 	active := string(ParticipantActive)
 	weekEnd := now.Add(48 * time.Hour)
-	minimum, provisional := 7000, 12
+	minimum, provisional, progress := 7000, 12, -1000
 	running := Summary{
 		ID: "11111111-1111-1111-1111-111111111111", Title: "A", Visibility: "public", Timezone: "UTC",
 		StartsAt: now.AddDate(0, 0, -8), EndsAt: now.AddDate(0, 0, 13), ParticipantCount: 8, MyStatus: &active,
@@ -382,7 +386,7 @@ func TestListChallengesMyWeek(t *testing.T) {
 		{Type: CategoryCumulativeTime, Rank: 1, RankedCount: 7},
 		{Type: CategoryCumulativeDistance, Rank: 5, RankedCount: 7},
 		{Type: CategoryElimination, Rank: 3, RankedCount: 7, Progress: &scoring.Progress{
-			Status: scoring.StatusAtRisk, MinimumMeters: &minimum, DistanceMeters: 6000, WeekEndsAt: weekEnd,
+			Status: scoring.StatusAtRisk, MinimumMeters: &minimum, DistanceMeters: 6000, WeekEndsAt: weekEnd, ProgressMeters: &progress,
 		}},
 		{Type: CategoryPoints, Rank: 2, RankedCount: 7, Provisional: &provisional},
 		{Type: CategoryElevation, Rank: 4, RankedCount: 7},
@@ -403,7 +407,7 @@ func TestListChallengesMyWeek(t *testing.T) {
 	want := `{"rankings":[` +
 		`{"elimination":null,"provisional_points":null,"rank":1,"ranked_count":7,"type":"cumulative_time"},` +
 		`{"elimination":null,"provisional_points":null,"rank":5,"ranked_count":7,"type":"cumulative_distance"},` +
-		`{"elimination":{"distance_meters":6000,"eliminated_week":null,"minimum_meters":7000,"status":"at_risk","week_ends_at":"` + weekEnd.UTC().Format(time.RFC3339) + `"},"provisional_points":null,"rank":3,"ranked_count":7,"type":"elimination"},` +
+		`{"elimination":{"distance_meters":6000,"eliminated_week":null,"minimum_meters":7000,"progress_meters":-1000,"status":"at_risk","week_ends_at":"` + weekEnd.UTC().Format(time.RFC3339) + `"},"provisional_points":null,"rank":3,"ranked_count":7,"type":"elimination"},` +
 		`{"elimination":null,"provisional_points":12,"rank":2,"ranked_count":7,"type":"points"},` +
 		`{"elimination":null,"provisional_points":null,"rank":4,"ranked_count":7,"type":"cumulative_elevation"}` +
 		`],"week":2,"week_ends_at":"` + weekEnd.UTC().Format(time.RFC3339) + `"}`
@@ -669,6 +673,7 @@ func TestGetChallenge(t *testing.T) {
 	repo.challenge.Categories = []Category{{Type: CategoryCumulativeTime, Position: 1}}
 	repo.challenge.ParticipantCount = 4
 	repo.challenge.EliminationFirstWeekMinMeters = 1000
+	repo.challenge.EliminationProgressRanking = true
 	clk := clock.NewFake(time.Date(2026, 3, 5, 12, 0, 0, 0, time.UTC))
 	rec, out := serve(t, NewService(repo, fakeProfiles{}, fakeCatalogue{}, fakeStandings{}, clk), http.MethodGet, "/api/v1/challenges/11111111-1111-1111-1111-111111111111", "")
 
@@ -679,7 +684,8 @@ func TestGetChallenge(t *testing.T) {
 		"my_role": "abandoned", "my_status": "abandoned", "status": "ongoing", "can_join": false,
 		"current_week": 1.0, "week_ends_at": "2026-03-09T04:00:00Z", "registration_deadline": "2026-03-09T04:00:00Z",
 		"participant_count": 4.0, "week_count": 3.0,
-		"elimination_first_week_minimum_meters": 1000.0, "has_overall": true,
+		// The rule is given even without the elimination category.
+		"elimination_first_week_minimum_meters": 1000.0, "has_overall": true, "elimination_ranking": "total_progress",
 	}
 	for k, v := range want {
 		if out[k] != v {

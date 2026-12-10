@@ -52,6 +52,7 @@ func (f fakeDetails) ChallengeDetail(_ context.Context, _, id string) (api.Chall
 		Timezone: "America/Toronto", StartsAt: start, EndsAt: end, Categories: []api.Category{}, HasOverall: true,
 		MyRole: api.ChallengeDetailMyRoleParticipant, MyStatus: &status,
 		Status: api.ChallengeDetailStatusOngoing, RegistrationDeadline: deadline, WeekCount: 6, Weeks: weeks,
+		EliminationRanking: api.ChallengeDetailEliminationRankingTotalProgress,
 	}, nil
 }
 

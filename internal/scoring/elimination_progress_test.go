@@ -1,6 +1,7 @@
 package scoring
 
 import (
+	"reflect"
 	"slices"
 	"testing"
 	"time"
@@ -119,6 +120,44 @@ func TestEliminationProgressRanking(t *testing.T) {
 			scorer := Elimination{Sport: "run", StepMeters: firstWeekStep, FirstWeekMinMeters: firstWeekMinimum, ProgressRanking: !tt.cumulative}
 			if got, want := formatEntries(scorer.Score(current, tt.participants, tt.activities)), formatEntries(tt.want); got != want {
 				t.Errorf("Score() =\n%swant\n%s", got, want)
+			}
+		})
+	}
+}
+
+// The total progress given with a survivor (SC-API-558): 0 in the base week,
+// positive, zero or negative after it, the final one after the end; none when
+// eliminated, before the start, or ranked by cumulative distance.
+func TestEliminationProgressMeters(t *testing.T) {
+	period := window(t, "America/Toronto", [3]int{2026, 3, 2}, 3)
+	weekStart := func(week int) time.Time { start, _ := period.WeekBounds(week); return start }
+	late := Participant{UserID: "late", JoinedAt: weekStart(2).Add(time.Hour)}
+	runs := slices.Concat(weeklyRuns(period, "up", 5000, 8000, 11000), weeklyRuns(period, "flat", 5000, 5000), weeklyRuns(period, "late", 0, 4000), weeklyRuns(period, "base", 5000))
+	tests := []struct {
+		name         string
+		cumulative   bool
+		now          time.Time
+		participants []Participant
+		want         map[string]*int
+	}{
+		{name: "in week 1, the base week: 0", now: weekStart(1).Add(48 * time.Hour), participants: users("up"), want: map[string]*int{"up": meters(0)}},
+		{name: "at the start of week 2: 0 − base", now: weekStart(2), participants: users("base"), want: map[string]*int{"base": meters(-5000)}},
+		{name: "in week 2: positive, zero, and 0 in the base week of a late arrival", now: weekStart(2).Add(48 * time.Hour), participants: append(users("up", "flat"), late), want: map[string]*int{"up": meters(3000), "flat": meters(0), "late": meters(0)}},
+		{name: "in week 3, a late arrival counts from its base week", now: weekStart(3).Add(48 * time.Hour), participants: []Participant{late}, want: map[string]*int{"late": meters(-4000)}},
+		{name: "after the end, before the last lock: the final one", now: period.End, participants: users("up"), want: map[string]*int{"up": meters(9000)}},
+		{name: "after the end: the final one; eliminated: none", now: period.WeekLocksAt(3), participants: users("up", "flat"), want: map[string]*int{"up": meters(9000), "flat": nil}},
+		{name: "before the start: none", now: period.Start.Add(-time.Hour), participants: users("up"), want: map[string]*int{"up": nil}},
+		{name: "ranked by cumulative distance: none", cumulative: true, now: weekStart(2).Add(48 * time.Hour), participants: users("up"), want: map[string]*int{"up": nil}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			current := period
+			current.Now = tt.now
+			scorer := Elimination{Sport: "run", StepMeters: firstWeekStep, FirstWeekMinMeters: firstWeekMinimum, ProgressRanking: !tt.cumulative}
+			for _, entry := range scorer.Score(current, tt.participants, runs) {
+				if got, want := entry.Progress.ProgressMeters, tt.want[entry.UserID]; !reflect.DeepEqual(got, want) {
+					t.Errorf("%s: progress %v, want %v", entry.UserID, deref(got), deref(want))
+				}
 			}
 		})
 	}

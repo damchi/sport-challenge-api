@@ -91,4 +91,8 @@ type Progress struct {
 	MinimumMeters  *int
 	DistanceMeters int
 	WeekEndsAt     time.Time
+	// ProgressMeters is the total progress that ranks a survivor
+	// (Elimination.ProgressRanking), the final one after the end; nil when
+	// eliminated, before the start, or ranked by cumulative distance.
+	ProgressMeters *int
 }
