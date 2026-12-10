@@ -17,16 +17,15 @@ import (
 // WODPage returns the rankings of typed WOD wodID of challenge id, as actor
 // may read its leaderboard (the rule is the challenge module's): men,
 // women and scratch, or req.Division alone, each cut as Page cuts a
-// category, with its participants without a result, until
-// the week of the WOD locks (README §5.6, Q-J). A line is a participant with
-// a result that counts, its rank and its points (Value); its result only for
-// a reader who may see the activities (README §2.3, Q15). Until the
-// challenge is over and frozen, the WOD is ranked by the way it counts
-// (liveWOD), its results read at each call: until it is ranked from the kept
-// leaderboard (SC-API-572), one entered since its instant already counts.
-// Once frozen, it is read from the frozen results (thawed.workout), nobody
-// without a result. The page gives the format, the variant
-// and the way the WOD counts. A challenge without a WOD category, a WOD not
+// category, with its participants without a result, until the week of the
+// WOD locks (README §5.6, Q-J). A line is a participant with a result that
+// counts, its rank and its points (Value); its result only for a reader who
+// may see the activities (README §2.3, Q15). Until the challenge is over and
+// frozen, the WOD is ranked by the way it counts (liveWOD), from the
+// leaderboard kept or computed, at its instant, as its week and the overall
+// ranking (README §5.6). Once frozen, it is read from the frozen results
+// (thawed.workout), nobody without a result. The page gives the format, the
+// variant and the way the WOD counts. A challenge without a WOD category, a WOD not
 // of the challenge, or in a week not started, answers 404 not_found; an
 // unknown division, a negative limit or a cursor of another division or
 // ranking, 400 validation_failed. The cursors given carry the WOD.
@@ -71,7 +70,7 @@ func (s *Service) WODPage(ctx context.Context, actor auth.Actor, id, wodID strin
 	}
 	if isFrozen {
 		ranked = frozen.workout(challenge.Categories, wodID)
-	} else if ranked, err = s.liveWOD(ctx, challenge, window, scorers, typed, wodID, counting); err != nil {
+	} else if ranked, err = s.liveWOD(ctx, challenge, window, scorers, wodID); err != nil {
 		return Page{}, err
 	}
 	// Nil for a reader who may not see the results.
@@ -95,16 +94,16 @@ func (s *Service) WODPage(ctx context.Context, actor auth.Actor, id, wodID strin
 	}, nil
 }
 
-// liveWOD ranks typed WOD wodID of challenge, counted by counting, among the
-// participants of the leaderboard kept or computed at window, with who has
-// no result until its week locks. A WOD outside the started weeks answers
-// 404 not_found.
-func (s *Service) liveWOD(ctx context.Context, challenge Challenge, window scoring.Window, scorers []scoring.Scorer, typed TypedWOD, wodID, counting string) (rankedWOD, error) {
+// liveWOD ranks WOD wodID of challenge by the way it counts, from the results
+// and among the participants of the leaderboard kept or computed at window,
+// at its instant, with who has no result until its week locks. A WOD outside
+// the started weeks, or created since that instant, answers 404 not_found.
+func (s *Service) liveWOD(ctx context.Context, challenge Challenge, window scoring.Window, scorers []scoring.Scorer, wodID string) (rankedWOD, error) {
 	live, err := s.live(ctx, challenge, window, scorers)
 	if err != nil {
 		return rankedWOD{}, err
 	}
-	workout := scoring.WOD{Workouts: []scoring.Workout{{ID: wodID, Day: typed.Day, Counting: counting, Results: typed.Results}}}
+	workout := scoring.WOD{Workouts: live.workouts}
 	rankings, results, ok := workout.RankWorkout(live.window, live.participants, wodID)
 	if !ok {
 		return rankedWOD{}, apperr.New(apperr.CodeNotFound, nil)

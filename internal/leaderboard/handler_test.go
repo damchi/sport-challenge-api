@@ -772,10 +772,8 @@ func TestGetWodLeaderboardUnscored(t *testing.T) {
 	repo, challenges := svc.repo.(*fakeRepo), svc.challenges.(*fakeChallenges)
 	// Week 1 is locked; in week 2, ann has a result, bob (women), gone (no
 	// division) and carl (men) none, the one who left is not listed.
-	repo.typed = map[string]TypedWOD{
-		lockedWODID: {Day: repo.workouts[0].Day, Format: "for_time"},
-		wodID:       {Day: repo.workouts[1].Day, Format: "tabata", Variant: "total", Results: []scoring.PartScore{{UserID: ann, Reps: 50}}},
-	}
+	repo.addWOD(lockedWODID, TypedWOD{Day: repo.workouts[0].Day, Format: "for_time"}, nil)
+	repo.addWOD(wodID, TypedWOD{Day: repo.workouts[1].Day, Format: "tabata", Variant: "total"}, []scoring.PartScore{{UserID: ann, Reps: 50}})
 	svc.profiles = fakeProfiles{names: map[string]Name{
 		ann: annName, bob: bobName,
 		gone: {FirstName: pseudo("alice"), LastName: pseudo("Zed")},
@@ -854,13 +852,10 @@ func TestGetWodLeaderboard(t *testing.T) {
 	svc := wodService(t)
 	repo, challenges := svc.repo.(*fakeRepo), svc.challenges.(*fakeChallenges)
 	day := scoring.StartOfDay(2026, 6, 9, toronto(t))
-	repo.typed = map[string]TypedWOD{
-		forTimeID: {Day: day, Format: "for_time", Results: []scoring.PartScore{
-			{UserID: ann, Rx: true, TimeSeconds: 300},
-			{UserID: bob, Reps: 50},
-		}},
-		emomID: {Day: day, Format: "emom", Variant: "max_reps", Results: []scoring.PartScore{{UserID: ann, Rx: true, Reps: 80}}},
-	}
+	repo.addWOD(forTimeID, TypedWOD{Day: day, Format: "for_time"}, []scoring.PartScore{
+		{UserID: ann, Rx: true, TimeSeconds: 300},
+		{UserID: bob, Reps: 50},
+	})
 	const dora = "44444444-4444-4444-8444-444444444443"
 	repo.participants = append(repo.participants, scoring.Participant{UserID: dora, Division: scoring.DivisionWomen})
 	emomResults := []scoring.PartScore{}
@@ -868,7 +863,7 @@ func TestGetWodLeaderboard(t *testing.T) {
 		emomResults = append(emomResults, scoring.PartScore{UserID: userID, Reps: 100 - index})
 	}
 	// Enough results past the podium for two pages.
-	repo.typed[emomID] = TypedWOD{Day: day, Format: "emom", Variant: "max_reps", Results: emomResults}
+	repo.addWOD(emomID, TypedWOD{Day: day, Format: "emom", Variant: "max_reps"}, emomResults)
 	base := "/api/v1/challenges/" + challengeID + "/wods/" + forTimeID + "/leaderboard"
 
 	// An admin, a member, then a reader who is neither (an invited user, or

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -45,16 +46,15 @@ func typedCrossFit(t *testing.T) (Challenge, *fakeRepo, time.Time) {
 	for _, user := range []string{"e", "f", "g"} {
 		repo.participants = append(repo.participants, scoring.Participant{UserID: user, Division: scoring.DivisionMen})
 	}
-	repo.typed = map[string]TypedWOD{
-		"w1": {Day: scoring.StartOfDay(2026, 6, 2, loc), Format: "for_time"},
-		"w2": {Day: scoring.StartOfDay(2026, 6, 9, loc), Format: "for_time", Results: []scoring.PartScore{
-			{UserID: "a", Rx: true, TimeSeconds: 300},
-			{UserID: "b", Rx: true, Reps: 50},
-			{UserID: "e", TimeSeconds: 200},
-			{UserID: "f", TimeSeconds: 400},
-			{UserID: "g", TimeSeconds: 500},
-		}},
-	}
+	repo.workouts = nil
+	repo.addWOD("w1", TypedWOD{Day: scoring.StartOfDay(2026, 6, 2, loc), Format: "for_time"}, nil)
+	repo.addWOD("w2", TypedWOD{Day: scoring.StartOfDay(2026, 6, 9, loc), Format: "for_time"}, []scoring.PartScore{
+		{UserID: "a", Rx: true, TimeSeconds: 300},
+		{UserID: "b", Rx: true, Reps: 50},
+		{UserID: "e", TimeSeconds: 200},
+		{UserID: "f", TimeSeconds: 400},
+		{UserID: "g", TimeSeconds: 500},
+	})
 	return challenge, repo, now
 }
 
@@ -124,6 +124,45 @@ func TestWODPage(t *testing.T) {
 		if len(cat.Entries) != 0 || cat.Unscored == nil || len(cat.Unscored) != 0 {
 			t.Errorf("w1, %s: %+v; want nobody ranked, nobody without a result", cat.Division, cat)
 		}
+	}
+}
+
+// TestWODPageKept: a result entered while the leaderboard is kept does not
+// change the ranking of its WOD before the leaderboard expires, then counts
+// (README §5.6).
+func TestWODPageKept(t *testing.T) {
+	challenge, repo, now := typedCrossFit(t)
+	fake := clock.NewFake(now)
+	svc := NewService(&fakeChallenges{c: challenge}, pseudos, repo, fake, 24*time.Hour)
+	scratch := func() Page {
+		t.Helper()
+		page, err := svc.WODPage(t.Context(), auth.Actor{ID: "a"}, "c1", "w2", PageRequest{Division: scoring.RankingScratch})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return page
+	}
+	kept := scratch()
+	// c enters the fastest time of w2, and w3 is created: new slices, so that
+	// the kept leaderboard does not share them.
+	repo.workouts = slices.Clone(repo.workouts)
+	repo.workouts[1].Results = append(slices.Clone(repo.workouts[1].Results), scoring.PartScore{UserID: "c", Rx: true, TimeSeconds: 100})
+	repo.addWOD("w3", repo.typed["w2"], nil)
+	fake.Set(now.Add(keptFor - time.Nanosecond))
+	if _, err := svc.WODPage(t.Context(), auth.Actor{ID: "a"}, "c1", "w3", PageRequest{}); !isCode(err, apperr.CodeNotFound, "") {
+		t.Errorf("w3 within %s: err = %v, want not_found, not in the kept leaderboard", keptFor, err)
+	}
+	if again := scratch(); !again.ComputedAt.Equal(kept.ComputedAt) || len(again.Categories[0].Unscored) != 1 || again.Categories[0].Unscored[0].UserID != "c" ||
+		wodLines(again.Categories[0].Entries) != wodLines(kept.Categories[0].Entries) {
+		t.Errorf("within %s: computed at %v, %+v; want the ranking kept at %v, c without a result", keptFor, again.ComputedAt, again.Categories[0], kept.ComputedAt)
+	}
+	fake.Set(now.Add(keptFor))
+	if fresh := scratch(); !fresh.ComputedAt.Equal(now.Add(keptFor)) || len(fresh.Categories[0].Unscored) != 0 ||
+		len(fresh.Categories[0].Entries) == 0 || fresh.Categories[0].Entries[0].UserID != "c" {
+		t.Errorf("after %s: computed at %v, %+v; want c first", keptFor, fresh.ComputedAt, fresh.Categories[0])
+	}
+	if _, err := svc.WODPage(t.Context(), auth.Actor{ID: "a"}, "c1", "w3", PageRequest{}); err != nil {
+		t.Errorf("w3 after %s: err = %v, want its ranking", keptFor, err)
 	}
 }
 
