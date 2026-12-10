@@ -313,9 +313,18 @@ func TestAdminPlaces(t *testing.T) {
 	open := Activity{ID: "a2", UserID: author, SportCode: "run", StartedAt: toronto(t, 2026, 6, 10, 7), DurationSeconds: 60}
 	locked := Activity{ID: "a1", UserID: author, SportCode: "run", StartedAt: toronto(t, 2026, 6, 3, 7), DurationSeconds: 60}
 	nowhere := Activity{ID: "a0", UserID: author, SportCode: "run", StartedAt: toronto(t, 2026, 3, 2, 7), DurationSeconds: 60}
-	got, err := adminService(t, &fakeRepository{}, true, c1, c2).AdminPlaces(t.Context(), admin, author, []Activity{open, locked, nowhere})
+	// Set beforehand: Results must reset it, all the challenges asked.
+	everywhere := "c1"
+	repo := &fakeRepository{resultsOf: &everywhere, results: []WODResult{{ActivityID: "a1", ChallengeID: "c2", WODID: "w1", Format: "for_time"}}}
+	got, err := adminService(t, repo, true, c1, c2).AdminPlaces(t.Context(), admin, author, []Activity{open, locked, nowhere})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if repo.resultsOf != nil {
+		t.Errorf("results of challenge %s, want those of every challenge", *repo.resultsOf)
+	}
+	if len(got[0].Results) != 0 || got[0].Results == nil || len(got[1].Results) != 1 || got[1].Results[0].WODID != "w1" {
+		t.Errorf("results %v and %v, want none and those of a1", got[0].Results, got[1].Results)
 	}
 	want := []struct {
 		ids    []string

@@ -4755,7 +4755,7 @@ components:
           description: Pass it as `cursor` for the next page; null on the last page.
     AdminActivity:
       type: object
-      required: [id, sport_code, sport_label, started_at, duration_seconds, distance_meters, elevation_gain_meters, source, speed_mps, pace_seconds_per_km, created_at, contributions, locked, admin_change]
+      required: [id, sport_code, sport_label, started_at, duration_seconds, distance_meters, elevation_gain_meters, source, speed_mps, pace_seconds_per_km, created_at, contributions, locked, wod_results, admin_change]
       additionalProperties: false
       description: An activity as stored, with where it counts now.
       properties:
@@ -4812,6 +4812,14 @@ components:
             in a challenge where it counts, or was already locked when the
             author left a challenge (abandoned or excluded). An admin can
             still change it.
+        wod_results:
+          type: array
+          description: |
+            As `Activity.wod_results` in the lists: the results of typed WODs
+            the activity carries, possibly none, those of a deleted challenge
+            left out.
+          items:
+            $ref: "#/components/schemas/WODResult"
         admin_change:
           type: object
           nullable: true
@@ -6823,9 +6831,9 @@ components:
       type: object
       description: |
         An activity in the list of a challenge: the fields of `Activity`,
-        `contributions` and `locked` read from this challenge only, plus its
-        author.
-      required: [id, sport_code, sport_label, started_at, duration_seconds, distance_meters, elevation_gain_meters, source, speed_mps, pace_seconds_per_km, contributions, locked, user]
+        `contributions`, `locked` and `wod_results` read from this challenge
+        only, plus its author.
+      required: [id, sport_code, sport_label, started_at, duration_seconds, distance_meters, elevation_gain_meters, source, speed_mps, pace_seconds_per_km, contributions, locked, wod_results, user]
       additionalProperties: false
       properties:
         id:
@@ -6876,6 +6884,13 @@ components:
             where it counts, at 7 am, local time of the challenge, on the
             first day of the next week; for an author who abandoned, only
             when the week was already locked when they left.
+        wod_results:
+          type: array
+          description: |
+            The results the activity carries for the WODs of this challenge
+            only, possibly none.
+          items:
+            $ref: "#/components/schemas/WODResult"
         user:
           $ref: "#/components/schemas/LeaderboardUser"
     ChallengeActivityPage:
