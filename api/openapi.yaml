@@ -1766,6 +1766,10 @@ paths:
             second WOD of a challenge that day: one WOD a day in each
             challenge, the local day of the challenge the activity starts on
             (`wod_day_already_entered`).
+            A refusal `wod_part_unavailable` or `wod_other_week` has the
+            code of the first result refused and lists in `params.wods`
+            every `wod_id` refused, for either of these codes, in the order
+            sent, comma-separated; `scores_not_allowed` has no `params`.
           content:
             application/json:
               schema:
@@ -1834,6 +1838,7 @@ paths:
             not be carried by the activity as replaced, as at the creation
             (`scores_not_allowed`, `wod_part_unavailable`, `wod_other_week`,
             `wod_already_entered`, `wod_day_already_entered`).
+            `params.wods` as at the creation.
           content:
             application/json:
               schema:

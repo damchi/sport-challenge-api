@@ -205,15 +205,19 @@ func (s *Service) recordWODs(ctx context.Context, stored Activity, draft Draft, 
 	if !replace && len(draft.Results) == 0 {
 		return nil
 	}
-	return s.wods.RecordResults(ctx, stored.ID, stored.UserID, draft.Results, s.resultsJudge(ctx, stored, challenges))
+	return s.wods.RecordResults(ctx, stored.ID, stored.UserID, draft.Results, s.resultsJudge(ctx, stored, draft.Results, challenges))
 }
 
-// resultsJudge judges the WODs the results of candidate target: ScoresRefusal,
+// resultsJudge judges the WODs results of candidate target: ScoresRefusal,
 // then WODDayRefusal on the WODs its author carries elsewhere, read in the
 // transaction of ctx under the lock of their activities.
-func (s *Service) resultsJudge(ctx context.Context, candidate Activity, challenges []Participation) func(targets []*ScoreTarget) error {
+func (s *Service) resultsJudge(ctx context.Context, candidate Activity, results []Result, challenges []Participation) func(targets []*ScoreTarget) error {
+	wodIDs := make([]string, len(results))
+	for index, result := range results {
+		wodIDs[index] = result.WODID
+	}
 	return func(targets []*ScoreTarget) error {
-		if err := ScoresRefusal(candidate, targets, challenges); err != nil {
+		if err := ScoresRefusal(candidate, wodIDs, targets, challenges); err != nil {
 			return err
 		}
 		carried, err := s.repo.CarriedWODs(ctx, candidate)

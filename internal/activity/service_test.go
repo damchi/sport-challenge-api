@@ -1036,6 +1036,22 @@ func TestRecordResults(t *testing.T) {
 	}
 }
 
+// A change refused for a WOD names it in params.wods, and only it: the other
+// result, of a challenge where the activity counts, is kept out (SC-API-577).
+func TestUpdateResultsNamesRefusedWODs(t *testing.T) {
+	stored := Activity{ID: activityID, UserID: actor, SportCode: "crossfit", StartedAt: toronto(t, 2026, 6, 10, 8), DurationSeconds: 3600, Source: SourceManual}
+	repo := &fakeRepository{stored: map[string]Activity{activityID: stored}}
+	service := newService(t, repo, fakeParticipations{challenges: []Participation{challengeOf(t, "c1")}})
+	service.clock = clock.NewFake(toronto(t, 2026, 6, 10, 9))
+	service.wods = &judgedResults{targets: []ScoreTarget{{ChallengeID: "c1", Day: "2026-06-10"}, {ChallengeID: "c2", Day: "2026-06-10"}}}
+	draft := Draft{SportCode: "crossfit", StartedAt: stored.StartedAt, DurationSeconds: 3600, Results: []Result{{WODID: "w0"}, {WODID: "w1"}}}
+	_, err := service.Update(t.Context(), actor, activityID, draft)
+	var refusal *apperr.Error
+	if !errors.As(err, &refusal) || refusal.Code != apperr.CodeWODPartUnavailable || refusal.Params[apperr.WODsParam] != "w1" {
+		t.Fatalf("error = %v %v, want wod_part_unavailable naming w1", err, refusal)
+	}
+}
+
 // A change replaces the results of an activity, those left out removed,
 // judged on the activity as replaced (README §2.5, Q13): a refusal keeps them.
 func TestUpdateResults(t *testing.T) {
