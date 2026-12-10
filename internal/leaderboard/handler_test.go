@@ -3,7 +3,6 @@ package leaderboard
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -763,113 +762,27 @@ func checkScores(t *testing.T, ranking map[string]any, shown bool) {
 	}
 }
 
-// TestGetWodPartLeaderboard: the rankings of a part, its ties and pages, the
-// scores for the members and the admins alone (Q15), and the refusals.
-func TestGetWodPartLeaderboard(t *testing.T) {
-	const wodID, partID, otherPartID = "55555555-5555-4555-8555-555555555551", "55555555-5555-4555-8555-555555555552", "55555555-5555-4555-8555-555555555553"
-	svc := wodService(t)
-	repo, challenges := svc.repo.(*fakeRepo), svc.challenges.(*fakeChallenges)
-	part := &repo.workouts[0].Parts[0]
-	repo.workouts[0].ID, part.ID = wodID, partID
-	repo.workouts[1].Parts[0].ID = otherPartID
-	repo.settings = map[string]PartSettings{wodID + "/" + partID: {ScoreType: scoring.ScoreTime}}
-	part.Scores[2].TimeSeconds = 200 // a tie with bob
-	part.Scores = append(part.Scores, scoring.PartScore{UserID: "44444444-4444-4444-8444-444444444442", TimeSeconds: 100})
-	base := "/api/v1/challenges/" + challengeID + "/wods/" + wodID + "/parts/" + partID + "/leaderboard"
-	scratch := base + "?division=scratch&limit=1"
-
-	// An admin, a member, then a reader who is neither (an invited user, or
-	// anyone for a public challenge): the same ranks and points, the scores
-	// for the first two. Who is which is the rule of challenge.ReadsActivities.
-	for _, reader := range []struct {
-		name, token string
-		admin, sees bool
-	}{
-		{"admin", adminToken, true, true},
-		{"member", "some.access.token", false, true},
-		{"not a member", "some.access.token", false, false},
-	} {
-		challenges.c.ReadsActivities = reader.sees
-		rec, body := getAs(t, svc, scratch, reader.token)
-		if rec.Code != http.StatusOK || challenges.actor.Admin != reader.admin {
-			t.Fatalf("%s: status %d (%s), actor %+v; want 200", reader.name, rec.Code, rec.Body, challenges.actor)
-		}
-		ranking := body["categories"].([]any)[0].(map[string]any)
-		podium, entries := ranking["podium"].([]any), ranking["entries"].([]any)
-		if len(podium) != 3 || podium[1].(map[string]any)["rank"] != 2.0 || podium[2].(map[string]any)["rank"] != 2.0 || len(entries) != 1 {
-			t.Fatalf("ranking %v, want the tie at rank 2 on the podium, then one line", ranking)
-		}
-		if me := ranking["me"].(map[string]any); me["rank"] != 4.0 || me["value"] != 12.0 || me["provisional_points"] != nil {
-			t.Errorf("my line %v, want rank 4 and 12 points", me)
-		} else if score, _ := me["score"].(map[string]any); reader.sees && (score["time_seconds"] != 300.0 || score["rx"] != true || score["load"] != nil || score["reps"] != nil) {
-			t.Errorf("my score %v, want 300 s, Rx, and nothing else", score)
-		}
-		checkScores(t, ranking, reader.sees)
-		rec, body = get(t, svc, scratch+"&cursor="+ranking["next_cursor"].(string), true)
-		if rec.Code != http.StatusOK || body["categories"].([]any)[0].(map[string]any)["next_cursor"] != nil {
-			t.Errorf("next page: status %d (%s), want the last one", rec.Code, rec.Body)
-		}
-		checkScores(t, body["categories"].([]any)[0].(map[string]any), reader.sees)
-	}
-	if rec, body := get(t, svc, base, false); rec.Code != http.StatusUnauthorized || errorCode(body) != "unauthenticated" {
-		t.Errorf("no token: status %d (%s)", rec.Code, rec.Body)
-	}
-	if _, body := get(t, svc, base, true); len(body["categories"].([]any)) != 3 {
-		t.Errorf("without division: %v, want the three rankings", body)
-	}
-
-	// A member sees no score in the general ranking.
-	challenges.c.ReadsActivities = true
-	_, general := get(t, svc, "/api/v1/challenges/"+challengeID+"/leaderboard?category=wod&division=scratch&limit=1", true)
-	generalScratch := general["categories"].([]any)[0].(map[string]any)
-	checkScores(t, generalScratch, false)
-	cursor := generalScratch["next_cursor"].(string)
-	for _, refusal := range []struct {
-		name, target string
-		status       int
-		code         string
-	}{
-		{"unknown division", base + "?division=kids", http.StatusBadRequest, "validation_failed"},
-		{"limit 0", base + "?limit=0", http.StatusBadRequest, "validation_failed"},
-		{"limit 101", base + "?limit=101", http.StatusBadRequest, "validation_failed"},
-		{"cursor without division", base + "?limit=1&cursor=" + cursor, http.StatusBadRequest, "validation_failed"},
-		{"cursor of the WOD ranking", scratch + "&cursor=" + cursor, http.StatusBadRequest, "validation_failed"},
-		{"WOD id not a UUID", strings.Replace(base, wodID, "nope", 1), http.StatusBadRequest, "validation_failed"},
-		{"part id not a UUID", strings.Replace(base, partID, "nope", 1), http.StatusBadRequest, "validation_failed"},
-		{"part of another WOD", strings.Replace(base, partID, otherPartID, 1), http.StatusNotFound, "not_found"},
-		{"unknown part", strings.Replace(base, partID, wodID, 1), http.StatusNotFound, "not_found"},
-	} {
-		if rec, body := get(t, svc, refusal.target, true); rec.Code != refusal.status || errorCode(body) != refusal.code {
-			t.Errorf("%s: status %d (%s), want %d %s", refusal.name, rec.Code, rec.Body, refusal.status, refusal.code)
-		}
-	}
-	challenges.err = apperr.New(apperr.CodeChallengeNotFound, nil)
-	if rec, body := get(t, svc, base, true); rec.Code != http.StatusNotFound || errorCode(body) != "challenge_not_found" {
-		t.Errorf("hidden challenge: status %d (%s)", rec.Code, rec.Body)
-	}
-}
-
-// TestGetWodPartLeaderboardUnscored: each ranking of a part gives its
-// participants without a score, to every reader, whole whatever the limit, by
-// display name, case and accents ignored (README §2.3); nobody once the week
-// is locked; never in the leaderboard of the challenge.
-func TestGetWodPartLeaderboardUnscored(t *testing.T) {
-	const lockedWODID, lockedPartID = "55555555-5555-4555-8555-555555555551", "55555555-5555-4555-8555-555555555552"
-	const wodID, partID = "55555555-5555-4555-8555-555555555553", "55555555-5555-4555-8555-555555555554"
+// TestGetWodLeaderboardUnscored: each ranking of a WOD gives its
+// participants without a result, to every reader, whole whatever the limit,
+// by display name, case and accents ignored (README §2.3); nobody once the
+// week is locked; never in the leaderboard of the challenge.
+func TestGetWodLeaderboardUnscored(t *testing.T) {
+	const lockedWODID, wodID = "55555555-5555-4555-8555-555555555551", "55555555-5555-4555-8555-555555555553"
 	const carl = "44444444-4444-4444-8444-444444444442"
 	svc := wodService(t)
 	repo, challenges := svc.repo.(*fakeRepo), svc.challenges.(*fakeChallenges)
-	// Week 1 is locked; in week 2, ann has a score, bob (women), gone (no
+	// Week 1 is locked; in week 2, ann has a result, bob (women), gone (no
 	// division) and carl (men) none, the one who left is not listed.
-	repo.workouts[0].ID, repo.workouts[0].Parts[0].ID = lockedWODID, lockedPartID
-	repo.workouts[1].ID, repo.workouts[1].Parts[0].ID = wodID, partID
-	repo.settings = map[string]PartSettings{lockedWODID + "/" + lockedPartID: {ScoreType: scoring.ScoreTime}, wodID + "/" + partID: {ScoreType: scoring.ScoreReps}}
+	repo.typed = map[string]TypedWOD{
+		lockedWODID: {Day: repo.workouts[0].Day, Format: "for_time"},
+		wodID:       {Day: repo.workouts[1].Day, Format: "tabata", Variant: "total", Results: []scoring.PartScore{{UserID: ann, Reps: 50}}},
+	}
 	svc.profiles = fakeProfiles{names: map[string]Name{
 		ann: annName, bob: bobName,
 		gone: {FirstName: pseudo("alice"), LastName: pseudo("Zed")},
 		carl: {Pseudo: pseudo("carl"), FirstName: pseudo("Aaron")}, // the pseudo first
 	}}
-	base := "/api/v1/challenges/" + challengeID + "/wods/" + wodID + "/parts/" + partID + "/leaderboard"
+	base := "/api/v1/challenges/" + challengeID + "/wods/" + wodID + "/leaderboard"
 	unscored := func(ranking map[string]any) []string {
 		t.Helper()
 		users, ok := ranking["unscored"].([]any)
@@ -902,7 +815,7 @@ func TestGetWodPartLeaderboardUnscored(t *testing.T) {
 		t.Errorf("limit 1: unscored %v, want all of %v", got, want["scratch"])
 	}
 
-	locked := "/api/v1/challenges/" + challengeID + "/wods/" + lockedWODID + "/parts/" + lockedPartID + "/leaderboard"
+	locked := "/api/v1/challenges/" + challengeID + "/wods/" + lockedWODID + "/leaderboard"
 	_, body := get(t, svc, locked, true)
 	for _, category := range body["categories"].([]any) {
 		if got := unscored(category.(map[string]any)); len(got) != 0 {
@@ -949,19 +862,31 @@ func TestGetWodLeaderboard(t *testing.T) {
 		}},
 		emomID: {Day: day, Format: "emom", Variant: "max_reps", Results: []scoring.PartScore{{UserID: ann, Rx: true, Reps: 80}}},
 	}
+	const dora = "44444444-4444-4444-8444-444444444443"
+	repo.participants = append(repo.participants, scoring.Participant{UserID: dora, Division: scoring.DivisionWomen})
+	emomResults := []scoring.PartScore{}
+	for index, userID := range []string{ann, bob, gone, "44444444-4444-4444-8444-444444444441", "44444444-4444-4444-8444-444444444442", dora} {
+		emomResults = append(emomResults, scoring.PartScore{UserID: userID, Reps: 100 - index})
+	}
+	// Enough results past the podium for two pages.
+	repo.typed[emomID] = TypedWOD{Day: day, Format: "emom", Variant: "max_reps", Results: emomResults}
 	base := "/api/v1/challenges/" + challengeID + "/wods/" + forTimeID + "/leaderboard"
 
-	// A member, then a reader who is neither a member nor an admin (anyone
-	// for a public challenge): the same ranks and points, the results for the
-	// member alone. Who is which is the rule of challenge.ReadsActivities.
+	// An admin, a member, then a reader who is neither (an invited user, or
+	// anyone for a public challenge): the same ranks and points, the results
+	// for the first two. Who is which is the rule of challenge.ReadsActivities.
 	for _, reader := range []struct {
-		name string
-		sees bool
-	}{{"member", true}, {"not a member", false}} {
+		name, token string
+		admin, sees bool
+	}{
+		{"admin", adminToken, true, true},
+		{"member", "some.access.token", false, true},
+		{"not a member", "some.access.token", false, false},
+	} {
 		challenges.c.ReadsActivities = reader.sees
-		rec, body := get(t, svc, base+"?division=scratch&limit=1", true)
-		if rec.Code != http.StatusOK {
-			t.Fatalf("%s: status %d (%s), want 200", reader.name, rec.Code, rec.Body)
+		rec, body := getAs(t, svc, base+"?division=scratch&limit=1", reader.token)
+		if rec.Code != http.StatusOK || challenges.actor.Admin != reader.admin {
+			t.Fatalf("%s: status %d (%s), actor %+v; want 200", reader.name, rec.Code, rec.Body, challenges.actor)
 		}
 		if wod := body["wod"].(map[string]any); wod["format"] != "for_time" || wod["variant"] != nil || wod["scoring"] != "time" {
 			t.Errorf("%s: wod %v, want for_time, no variant, counted by time", reader.name, wod)
@@ -987,6 +912,27 @@ func TestGetWodLeaderboard(t *testing.T) {
 
 	challenges.c.ReadsActivities = true
 	emom := strings.Replace(base, forTimeID, emomID, 1)
+	// Past the podium, a page of one line, then the last one, both as the
+	// contract has them.
+	_, first := get(t, svc, emom+"?division=scratch&limit=1", true)
+	next, _ := first["categories"].([]any)[0].(map[string]any)["next_cursor"].(string)
+	if next == "" {
+		t.Fatalf("first page %v, want a next cursor", first)
+	}
+	for _, sees := range []bool{true, false} {
+		challenges.c.ReadsActivities = sees
+		rec, body := get(t, svc, emom+"?division=scratch&limit=1&cursor="+next, true)
+		if rec.Code != http.StatusOK || body["categories"].([]any)[0].(map[string]any)["next_cursor"] != nil {
+			t.Fatalf("next page, reads activities %v: status %d (%s), want the last one", sees, rec.Code, rec.Body)
+		}
+		checkScores(t, body["categories"].([]any)[0].(map[string]any), sees)
+	}
+	challenges.c.ReadsActivities = true
+	_, general := get(t, svc, "/api/v1/challenges/"+challengeID+"/leaderboard?category=wod&division=scratch&limit=1", true)
+	generalCursor, _ := general["categories"].([]any)[0].(map[string]any)["next_cursor"].(string)
+	if generalCursor == "" {
+		t.Fatalf("leaderboard of the challenge %v, want a next cursor", general)
+	}
 	if rec, body := get(t, svc, emom, true); rec.Code != http.StatusOK || len(body["categories"].([]any)) != 3 ||
 		!reflect.DeepEqual(body["wod"], map[string]any{"format": "emom", "variant": "max_reps", "scoring": "reps"}) {
 		t.Errorf("emom: status %d (%s), want the three rankings of an emom max reps, counted by reps", rec.Code, rec.Body)
@@ -1007,7 +953,9 @@ func TestGetWodLeaderboard(t *testing.T) {
 	}{
 		{"unknown division", base + "?division=kids", svc, http.StatusBadRequest, "validation_failed"},
 		{"limit 0", base + "?limit=0", svc, http.StatusBadRequest, "validation_failed"},
+		{"limit 101", base + "?limit=101", svc, http.StatusBadRequest, "validation_failed"},
 		{"cursor without division", base + "?limit=1&cursor=abc", svc, http.StatusBadRequest, "validation_failed"},
+		{"cursor of the WOD category", emom + "?division=scratch&limit=1&cursor=" + generalCursor, svc, http.StatusBadRequest, "validation_failed"},
 		{"WOD id not a UUID", strings.Replace(base, forTimeID, "nope", 1), svc, http.StatusBadRequest, "validation_failed"},
 		{"unknown WOD", strings.Replace(base, forTimeID, challengeID, 1), svc, http.StatusNotFound, "not_found"},
 		{"week not started", base, early, http.StatusNotFound, "not_found"},
@@ -1019,44 +967,6 @@ func TestGetWodLeaderboard(t *testing.T) {
 	challenges.err = apperr.New(apperr.CodeChallengeNotFound, nil)
 	if rec, body := get(t, svc, base, true); rec.Code != http.StatusNotFound || errorCode(body) != "challenge_not_found" {
 		t.Errorf("hidden challenge: status %d (%s)", rec.Code, rec.Body)
-	}
-}
-
-// TestGetFrozenWodPartLeaderboard: once the results are frozen, the scores
-// come from them, in the unit of the part, hidden the same way (Q15).
-func TestGetFrozenWodPartLeaderboard(t *testing.T) {
-	const wodID, partID = "55555555-5555-4555-8555-555555555551", "55555555-5555-4555-8555-555555555552"
-	challenge := twoWeeks(t)
-	challenge.Categories = []Category{{Type: CategoryAttendance}, {Type: CategoryWOD}}
-	lines := make([]string, 0, 4)
-	for index, userID := range []string{bob, gone, "44444444-4444-4444-8444-444444444441", ann} {
-		lines = append(lines, fmt.Sprintf(`{"user_id":%q,"rank":%[2]d,"value":10,"wod_weeks":[{"week":1,"points":10,"parts":[`+
-			`{"wod_id":%[3]q,"part_id":%[4]q,"rank":%[2]d,"points":10,"score":{"rx":true,"value":%[5]d}}]}]}`, userID, index+1, wodID, partID, 100000-10000*index))
-	}
-	entries := strings.Join(lines, ",")
-	repo := &fakeRepo{
-		frozenAt: challenge.EndsAt.Add(7 * time.Hour), settings: map[string]PartSettings{wodID + "/" + partID: {ScoreType: scoring.ScoreLoad, LoadUnit: "kg"}},
-		snapshots: map[string]json.RawMessage{
-			CategoryAttendance: json.RawMessage(`{"entries":[]}`),
-			CategoryWOD:        json.RawMessage(`{"rankings":[{"division":"men","entries":[]},{"division":"women","entries":[]},{"division":"scratch","entries":[` + entries + `]}]}`),
-		},
-	}
-	challenges := &fakeChallenges{c: challenge}
-	svc := NewService(challenges, fakeProfiles{}, repo, clock.NewFake(challenge.EndsAt.AddDate(0, 1, 0)), time.Hour)
-	for _, sees := range []bool{true, false} {
-		challenges.c.ReadsActivities = sees
-		rec, body := get(t, svc, "/api/v1/challenges/"+challengeID+"/wods/"+wodID+"/parts/"+partID+"/leaderboard?division=scratch&limit=1", true)
-		if rec.Code != http.StatusOK || repo.calls != 0 {
-			t.Fatalf("status %d (%s), %d activity reads; want 200 from the frozen results", rec.Code, rec.Body, repo.calls)
-		}
-		ranking := body["categories"].([]any)[0].(map[string]any)
-		checkScores(t, ranking, sees)
-		if users, ok := ranking["unscored"].([]any); !ok || len(users) != 0 {
-			t.Errorf("unscored %v, want nobody once frozen", ranking["unscored"])
-		}
-		if score, _ := ranking["me"].(map[string]any)["score"].(map[string]any); sees && (score["load"] != 70.0 || score["rx"] != true || score["time_seconds"] != nil) {
-			t.Errorf("my score %v, want 70 kg, Rx", score)
-		}
 	}
 }
 
