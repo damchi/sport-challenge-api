@@ -1079,7 +1079,7 @@ func TestWODsOfReadsTheResultsThatCount(t *testing.T) {
 	}
 }
 
-func TestTypedWODReadsTheResultsThatCount(t *testing.T) {
+func TestTypedWOD(t *testing.T) {
 	pool := testdb.New(t)
 	gdb, err := db.NewGorm(pool, slog.New(slog.NewJSONHandler(io.Discard, nil)))
 	if err != nil {
@@ -1088,90 +1088,41 @@ func TestTypedWODReadsTheResultsThatCount(t *testing.T) {
 	s := seed{t: t, pool: pool}
 	loc := toronto(t)
 	start := time.Date(2026, 6, 1, 0, 0, 0, 0, loc)
-	end := start.AddDate(0, 0, 14)
-	at := func(day, hour int) time.Time { return time.Date(2026, 6, day, hour, 0, 0, 0, loc) }
-	man, woman, plain, quitter, gone, eraser, early, stranger := s.user("man"), s.user("woman"), s.user("plain"),
-		s.user("quitter"), s.user("gone"), s.user("eraser"), s.user("early"), s.user("stranger")
+	creator := s.user("creator")
 	var crossfit, other string
 	for _, id := range []*string{&crossfit, &other} {
 		if err := pool.QueryRow(t.Context(), `INSERT INTO challenges (title, visibility, timezone, starts_at, ends_at, created_by)
-			VALUES ('C', 'public', 'America/Toronto', $1, $2, $3) RETURNING id`, start, end, man).Scan(id); err != nil {
+			VALUES ('C', 'public', 'America/Toronto', $1, $2, $3) RETURNING id`, start, start.AddDate(0, 0, 14), creator).Scan(id); err != nil {
 			t.Fatal(err)
 		}
 	}
-	s.exec(`INSERT INTO participants (challenge_id, user_id, joined_at) VALUES
-		($1, $2, $3), ($1, $4, $3), ($1, $5, $3), ($1, $6, $3), ($1, $7, $3), ($1, $8, $3)`,
-		crossfit, man, start, woman, plain, gone, eraser, early)
-	s.exec("INSERT INTO participants (challenge_id, user_id, status, joined_at, abandoned_at) VALUES ($1, $2, 'abandoned', $3, $4)",
-		crossfit, quitter, start, at(5, 0))
-	s.exec("INSERT INTO participants (challenge_id, user_id, joined_at) VALUES ($1, $2, $3), ($1, $4, $3)", other, man, start, stranger)
-	typed := func(challengeID string, day int, format string, variant *string, duration, timeCap *int) string {
+	typed := func(challengeID string, day int, format string, variant *string, duration *int) string {
 		var wod string
-		if err := pool.QueryRow(t.Context(), `INSERT INTO wods (challenge_id, day, description, created_by, format, variant, duration_seconds, time_cap_seconds)
-			VALUES ($1, $2, 'WOD', $3, $4, $5, $6, $7) RETURNING id`,
-			challengeID, time.Date(2026, 6, day, 0, 0, 0, 0, time.UTC), man, format, variant, duration, timeCap).Scan(&wod); err != nil {
+		if err := pool.QueryRow(t.Context(), `INSERT INTO wods (challenge_id, day, description, created_by, format, variant, duration_seconds)
+			VALUES ($1, $2, 'WOD', $3, $4, $5, $6) RETURNING id`,
+			challengeID, time.Date(2026, 6, day, 0, 0, 0, 0, time.UTC), creator, format, variant, duration).Scan(&wod); err != nil {
 			t.Fatal(err)
 		}
 		return wod
 	}
-	result := func(user, wod string, started time.Time, seconds, rounds, reps *int, rx bool) {
-		var activity string
-		if err := pool.QueryRow(t.Context(), `INSERT INTO activities (user_id, sport_code, started_at, duration_seconds)
-			VALUES ($1, $2, $3, 3600) RETURNING id`, user, scoring.CrossFitSport, started).Scan(&activity); err != nil {
-			t.Fatal(err)
-		}
-		s.exec(`INSERT INTO wod_results (activity_id, user_id, wod_id, time_seconds, rounds, reps, rx)
-			VALUES ($1, $2, $3, $4, $5, $6, $7)`, activity, user, wod, seconds, rounds, reps, rx)
-	}
-	n := func(v int) *int { return &v }
-	maxReps := "max_reps"
-	forTime := typed(crossfit, 2, "for_time", nil, nil, n(600))
-	amrap := typed(crossfit, 3, "amrap", nil, n(600), nil)
-	emom := typed(crossfit, 4, "emom", &maxReps, n(600), nil)
-	empty := typed(crossfit, 9, "for_time", nil, nil, nil) // no result yet: still found
-	elsewhere := typed(other, 2, "for_time", nil, nil, nil)
-	result(man, forTime, at(2, 7), n(300), nil, nil, true)
-	result(woman, forTime, at(2, 7), nil, nil, n(50), false)                // not finished within the cap
-	result(quitter, forTime, at(2, 9), n(200), nil, nil, true)              // abandoned since: read
-	result(gone, forTime, at(2, 9), n(100), nil, nil, true)                 // deleted account
-	result(eraser, forTime, at(2, 9), n(100), nil, nil, true)               // deleted activity
-	result(early, forTime, start.Add(-time.Second), n(100), nil, nil, true) // before the window
-	result(plain, forTime, end, n(100), nil, nil, true)                     // at the end: out
-	result(stranger, forTime, at(2, 9), n(100), nil, nil, true)             // not a participant here
-	result(plain, amrap, at(3, 7), nil, n(5), n(7), true)
-	result(man, emom, at(4, 7), nil, nil, n(80), false)
-	result(man, elsewhere, at(2, 7), n(250), nil, nil, true)
-	s.exec("UPDATE users SET anonymized_at = now(), pseudo = NULL WHERE id = $1", gone)
-	s.exec("UPDATE activities SET deleted_at = started_at WHERE user_id = $1", eraser)
+	maxReps, tenMinutes := "max_reps", 600
+	forTime := typed(crossfit, 2, "for_time", nil, nil)
+	emom := typed(crossfit, 4, "emom", &maxReps, &tenMinutes)
+	elsewhere := typed(other, 2, "for_time", nil, nil)
 
 	repo := NewRepository(gdb)
-	w := scoring.Window{Start: start.UTC(), End: end.UTC(), Location: loc, Now: end}
-	byUser := func(results ...scoring.PartScore) []scoring.PartScore {
-		slices.SortFunc(results, func(a, b scoring.PartScore) int { return strings.Compare(a.UserID, b.UserID) })
-		return results
-	}
 	for _, tt := range []struct {
 		name, challengeID, wodID string
 		want                     TypedWOD
 		found                    bool
 	}{
-		{"for time", crossfit, forTime, TypedWOD{Day: at(2, 0).UTC(), Format: "for_time", Results: byUser(
-			scoring.PartScore{UserID: man, Rx: true, TimeSeconds: 300},
-			scoring.PartScore{UserID: woman, Reps: 50},
-			scoring.PartScore{UserID: quitter, Rx: true, TimeSeconds: 200},
-		)}, true},
-		{"amrap", crossfit, amrap, TypedWOD{Day: at(3, 0).UTC(), Format: "amrap", Results: []scoring.PartScore{
-			{UserID: plain, Rx: true, Rounds: 5, Reps: 7},
-		}}, true},
-		{"emom max reps", crossfit, emom, TypedWOD{Day: at(4, 0).UTC(), Format: "emom", Variant: maxReps, Results: []scoring.PartScore{
-			{UserID: man, Reps: 80},
-		}}, true},
-		{"without results", crossfit, empty, TypedWOD{Day: at(9, 0).UTC(), Format: "for_time"}, true},
+		{"without variant", crossfit, forTime, TypedWOD{Day: time.Date(2026, 6, 2, 0, 0, 0, 0, loc), Format: "for_time"}, true},
+		{"with variant", crossfit, emom, TypedWOD{Day: time.Date(2026, 6, 4, 0, 0, 0, 0, loc), Format: "emom", Variant: maxReps}, true},
 		{"of another challenge", crossfit, elsewhere, TypedWOD{}, false},
 		{"unknown", crossfit, "00000000-0000-0000-0000-000000000000", TypedWOD{}, false},
 	} {
-		got, found, err := repo.TypedWOD(t.Context(), tt.challengeID, tt.wodID, w)
-		if err != nil || !reflect.DeepEqual(got, tt.want) || found != tt.found {
+		got, found, err := repo.TypedWOD(t.Context(), tt.challengeID, tt.wodID, scoring.Window{Location: loc})
+		if err != nil || !got.Day.Equal(tt.want.Day) || got.Format != tt.want.Format || got.Variant != tt.want.Variant || found != tt.found {
 			t.Errorf("%s: %+v, %v, %v; want %+v, %v", tt.name, got, found, err, tt.want, tt.found)
 		}
 	}

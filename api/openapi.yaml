@@ -2650,7 +2650,10 @@ paths:
         whose answer shows who would lose points. A day in another week
         deletes the results that do not count in its former week,
         and a format, variant, duration or time cap the results that do not
-        count are no longer valid for deletes them. The
+        count are no longer valid for deletes them. Once a result counts
+        (its author ranked in the week of the WOD, README §2.5), another
+        format or variant, even with the same way of counting, or a duration
+        or time cap that makes it invalid answers 422 `wod_scored`. The
         activities stay. An unknown or repeated `id` answers 400
         `validation_failed` on `parts.<i>.id`. Judged again, journal and
         `dry_run` as for `POST …/participants`.
@@ -2694,7 +2697,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
         "422":
-          description: Not a CrossFit challenge (`not_crossfit_challenge`).
+          description: Not a CrossFit challenge (`not_crossfit_challenge`), or the change breaks a result that counts (`wod_scored`).
           content:
             application/json:
               schema:

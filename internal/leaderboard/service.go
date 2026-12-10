@@ -32,8 +32,8 @@ type repository interface {
 	// WODsOf gives the WODs of each challenge with the way each counts and
 	// its results that count.
 	WODsOf(ctx context.Context, scopes []Scope) (map[string][]scoring.Workout, error)
-	// TypedWOD gives WOD wodID of the challenge and its results that count
-	// in window w; false when the challenge has no such WOD.
+	// TypedWOD gives WOD wodID of the challenge with its day in the time zone
+	// of window w, or false when the challenge has no such WOD.
 	TypedWOD(ctx context.Context, challengeID, wodID string, w scoring.Window) (TypedWOD, bool, error)
 	// Snapshots gives the frozen results of the challenge by category type,
 	// and when they were frozen; none until the worker has finalized it.

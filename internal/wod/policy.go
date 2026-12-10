@@ -110,6 +110,7 @@ func countsFrom(w scoring.Window, day string) *time.Time {
 // whether one of its results counts: its author is ranked in the week of the
 // WOD (README §2.5); the rules of its creators judge it before that week
 // locks only, when nobody has left since, so only an active author counts.
+// CountedResults are those results, read for a change only.
 type StoredWOD struct {
 	Day             string
 	Format          *string
@@ -117,6 +118,7 @@ type StoredWOD struct {
 	DurationSeconds *int
 	TimeCapSeconds  *int
 	ResultCounted   bool
+	CountedResults  []ResultDraft `gorm:"-"`
 }
 
 // ChangeRefusal is the rule to change WOD stored, with parts, into
@@ -186,12 +188,34 @@ func matchParts(parts []PartDraft, changes []PartDraft) error {
 // isNew reports whether part is a new one: it has no id.
 func isNew(part PartDraft) bool { return part.ID == "" }
 
-// AdminChangeRefusal is the rule for an admin to change a WOD stored with
-// parts into draft, valid (validateDraft), at any time (README §2.12): a part
-// with an id is that stored part, once (400 validation_failed), one without
-// is new, those left out go.
-func AdminChangeRefusal(parts []PartDraft, draft Draft) error {
-	return matchParts(parts, draft.Parts)
+// AdminChangeRefusal is the rule for an admin to change WOD stored, with
+// parts, into draft, valid (validateDraft), at any time (README §2.12): a
+// part with an id is that stored part, once (400 validation_failed), one
+// without is new, those left out go. Once a result counts, the WOD keeps its
+// type and variant, even with the same way of counting (2026-12-09), and
+// every result that counts stays valid (ValidateResult) for its duration and
+// time cap (422 wod_scored).
+func AdminChangeRefusal(stored StoredWOD, parts []PartDraft, draft Draft) error {
+	if err := matchParts(parts, draft.Parts); err != nil {
+		return err
+	}
+	if len(stored.CountedResults) == 0 {
+		return nil
+	}
+	if !samePtr(draft.Format, stored.Format) || !samePtr(draft.Variant, stored.Variant) {
+		return apperr.New(apperr.CodeWODScored, nil)
+	}
+	changed := WOD{Format: draft.Format, Variant: draft.Variant, DurationSeconds: draft.DurationSeconds, TimeCapSeconds: draft.TimeCapSeconds}
+	for _, result := range stored.CountedResults {
+		invalid, err := invalidResult(changed, result)
+		if err != nil {
+			return err
+		}
+		if invalid {
+			return apperr.New(apperr.CodeWODScored, nil)
+		}
+	}
+	return nil
 }
 
 // samePtr reports whether a and b are both nil or point to equal values.
