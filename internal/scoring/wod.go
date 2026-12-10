@@ -25,8 +25,8 @@ const (
 	DivisionWomen = "women"
 )
 
-// PartScore is the score of a participant on a part of a WOD, every value
-// strictly positive where the score type sets it. Division is that of the
+// PartScore is the result of a participant on a WOD, every value strictly
+// positive where the way it counts sets it. Division is that of the
 // participation, empty without one.
 type PartScore struct {
 	UserID   string
@@ -63,8 +63,7 @@ type PartRankings struct {
 // reps. Equal results share the rank and the points (1, 1, 3), at the edge
 // of the top too. A participant without a result is neither ranked nor
 // scores; without a division, they are in the scratch only (Q16). Any other
-// counting, that of a part score type, ranks the highest Value first, until
-// the parts go (SC-API-568).
+// counting ranks the highest Value first.
 func RankWOD(counting string, results []PartScore) PartRankings {
 	divisions := make(map[string][]PartScore)
 	for _, result := range results {
@@ -143,21 +142,12 @@ type WOD struct {
 // Workout is a WOD published in the challenge: its day, as its first
 // instant, its results that count, at most one per user, those of users who
 // are not participants ignored, and the way they count (Counting, as in
-// RankWOD). Parts, with the scores of each part, no longer count: they go
-// with SC-API-568.
+// RankWOD).
 type Workout struct {
 	ID       string
 	Day      time.Time
-	Parts    []WODPart
 	Counting string
 	Results  []PartScore
-}
-
-// WODPart is a part of a workout and its scores, at most one per user.
-type WODPart struct {
-	ID        string
-	ScoreType string
-	Scores    []PartScore
 }
 
 // WODWeek is what a participant scored in a week in a ranking: the line of

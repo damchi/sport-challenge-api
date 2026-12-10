@@ -257,18 +257,13 @@ func TestWODBreakdown(t *testing.T) {
 	}
 }
 
-// TestWODBreakdownPerWOD: only the result of a WOD counts, whatever its
-// parts and their scores: a WOD is worth 25 points at most in a day (Q-F),
+// TestWODBreakdownPerWOD: a WOD is worth 25 points at most in a day (Q-F),
 // and a week without a WOD ranks everyone at 0.
 func TestWODBreakdownPerWOD(t *testing.T) {
 	w := window(t, "America/Toronto", [3]int{2026, 1, 5}, 2)
 	w.Now = w.WeekLocksAt(2)
 	c := WOD{Workouts: []Workout{{
 		ID: "d7", Day: StartOfDay(2026, 1, 12, w.Location), Counting: ScoreReps, Results: []PartScore{{UserID: "m1", Reps: 10}},
-		Parts: []WODPart{
-			{ID: "p1", ScoreType: ScoreReps, Scores: []PartScore{{UserID: "m1", Reps: 10}}},
-			{ID: "p2", ScoreType: ScoreTime, Scores: []PartScore{{UserID: "m1", TimeSeconds: 60}}},
-		},
 	}}}
 	breakdown := c.Breakdown(w, wodParticipants())
 	if got := wodWeeks(breakdown[DivisionMen]["m1"]); got != "1:0[] 2:25[d7:1:25]" {
