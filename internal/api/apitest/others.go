@@ -136,10 +136,6 @@ func (unimplemented) GetWodLeaderboard(context.Context, api.GetWodLeaderboardReq
 	return nil, errNotImplemented
 }
 
-func (unimplemented) GetWodPartLeaderboard(context.Context, api.GetWodPartLeaderboardRequestObject) (api.GetWodPartLeaderboardResponseObject, error) {
-	return nil, errNotImplemented
-}
-
 func (unimplemented) GetParticipantPoints(context.Context, api.GetParticipantPointsRequestObject) (api.GetParticipantPointsResponseObject, error) {
 	return nil, errNotImplemented
 }

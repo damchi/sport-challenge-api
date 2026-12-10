@@ -1521,11 +1521,14 @@ paths:
       summary: Get the leaderboard of a typed WOD
       description: |
         The three `wod` rankings (`men`, `women`, `scratch`) of a typed WOD, in
-        the form, for the readers and with the errors of the leaderboard of a
-        part (`getWodPartLeaderboard`), ranked by the way the WOD counts
-        (README §2.3, Q-C), which `wod` gives with its format and variant.
-        `value` is the points of the WOD, provisional until its week locks,
-        and `provisional_points` is null. `score` is the result of the line
+        the form, at the instant and for the readers of the leaderboard of the
+        challenge (`getLeaderboard`: `division`, pages, `me`), ranked by the
+        way the WOD counts (README §2.3, Q-C), which `wod` gives with its
+        format and variant. `value` is the points of the WOD, provisional
+        until its week locks, and `provisional_points` is null. A participant
+        without a result is not listed and has a null `me`, but is in
+        `unscored` until the week of the WOD locks; one who left after the
+        week locked keeps their line, `abandoned` false. `score` is the result of the line
         (`time_seconds`, or `reps` when stopped at the time cap; `rounds` and
         `reps`; `reps`; and `rx`), for the members of the challenge and the
         admins; null for the others. `unscored` is given to every reader of
@@ -1583,88 +1586,6 @@ paths:
             A missing, deleted or hidden challenge (`challenge_not_found`); no
             `wod` category, no such WOD in the challenge, or a week not
             started, for everyone (`not_found`).
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "429":
-          $ref: "#/components/responses/RateLimited"
-        "500":
-          $ref: "#/components/responses/InternalError"
-  /api/v1/challenges/{challengeId}/wods/{wodId}/parts/{partId}/leaderboard:
-    get:
-      operationId: getWodPartLeaderboard
-      summary: Get the leaderboard of a part of a WOD
-      description: |
-        The three `wod` rankings (`men`, `women`, `scratch`) of a part, in the
-        form, at the instant and for the readers of the leaderboard of the
-        challenge (`getLeaderboard`: `division`, pages, `me`). `value` is the
-        points of the part, provisional until its week locks, and
-        `provisional_points` is null. A participant without a score is not
-        listed and has a null `me`, but is in `unscored` until the week of the
-        WOD locks; one who left after the week locked keeps their line,
-        `abandoned` false. `score` is the score of the line, for the members
-        of the challenge and the admins; null for the others. `unscored` is
-        given to every reader of the leaderboard.
-      tags: [challenges]
-      parameters:
-        - name: challengeId
-          in: path
-          required: true
-          schema:
-            type: string
-            format: uuid
-        - name: wodId
-          in: path
-          required: true
-          schema:
-            type: string
-            format: uuid
-        - name: partId
-          in: path
-          required: true
-          schema:
-            type: string
-            format: uuid
-        - name: division
-          in: query
-          description: The ranking to answer alone; without, the three. Required with `cursor`, and that of the cursor.
-          schema:
-            type: string
-            enum: [men, women, scratch]
-        - name: limit
-          in: query
-          description: How many lines after the podium; without, every line. Required with `cursor`.
-          schema:
-            type: integer
-            minimum: 1
-            maximum: 100
-        - name: cursor
-          in: query
-          description: The `next_cursor` of the previous page of the ranking, as is.
-          schema:
-            type: string
-            maxLength: 200
-      responses:
-        "200":
-          description: The rankings of the part.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Leaderboard"
-        "400":
-          description: As for the leaderboard of the challenge (`validation_failed`, `cursor_invalid`).
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "404":
-          description: |
-            A missing, deleted or hidden challenge (`challenge_not_found`); no
-            `wod` category, no such part in that WOD of the challenge, or a
-            week not started, for everyone (`not_found`).
           content:
             application/json:
               schema:
@@ -5762,7 +5683,7 @@ components:
             How many participants are ranked in the category, abandoned ones
             and deleted accounts left out: the `ranked_count` of `MyRanking`,
             frozen with the results once the challenge is over. For a week or
-            a part of the WOD, how many participants are ranked in it.
+            a WOD of the `wod` category, how many participants are ranked in it.
         podium:
           type: array
           nullable: true
@@ -5777,14 +5698,14 @@ components:
           description: |
             Without `limit`, every participant but the deleted accounts (those
             of the `division` for the `men` and `women` rankings; those ranked
-            in it for a week or a part of the WOD); with
+            in it for a week or a WOD of the `wod` category); with
             `limit`, a page of the lines after the podium. Ranked ones first,
             best first; abandoned ones last. `value` is in seconds for
             `cumulative_time`, in meters for `cumulative_distance`,
             `elimination` and `cumulative_elevation`, in points acquired for
             `points`, in CrossFit sessions for `attendance` (a CrossFit
             challenge: one mixed ranking, every session counted), in points
-            acquired for `wod` (for a week or a part, its points, provisional
+            acquired for `wod` (for a week or a WOD, its points, provisional
             until the week locks).
           items:
             $ref: "#/components/schemas/LeaderboardEntry"
@@ -5797,7 +5718,7 @@ components:
             The line of the user in the category (abandoned included),
             wherever it is in the ranking; null when they are not a
             participant, not of the `division` of a `wod` ranking, or not
-            ranked in the week or the part.
+            ranked in the week or the WOD.
         next_cursor:
           type: string
           nullable: true
@@ -5805,13 +5726,13 @@ components:
         unscored:
           type: array
           description: |
-            In a ranking of a part of a WOD only (`getWodPartLeaderboard`),
-            absent elsewhere: the participants who have not left and have no
-            score in the part yet, those of the `division` for the `men` and
+            In a ranking of a WOD only (`getWodLeaderboard`), absent
+            elsewhere: the participants who have not left and have no result
+            in the WOD yet, those of the `division` for the `men` and
             `women` rankings, all of them for `scratch` (one without a division
             is in `scratch` alone). Whole on every page, sorted by display name
             (the pseudo, else the first and last names, case and accents
-            ignored); empty once the week of the WOD is locked, when no score
+            ignored); empty once the week of the WOD is locked, when no result
             can be entered any more, and once the results are frozen.
           items:
             $ref: "#/components/schemas/LeaderboardUser"
@@ -5950,14 +5871,14 @@ components:
             started but not locked yet, not counted in `value` nor in the
             rank. Null in the other categories, for a participant who
             abandoned, once every started week is locked, in the frozen
-            results, and in the rankings of a week or a part of the WOD.
+            results, and in the rankings of a week or a WOD of the `wod` category.
         score:
           type: object
           nullable: true
           allOf:
             - $ref: "#/components/schemas/PartScore"
           description: |
-            Only in the leaderboard of a WOD or of a part of one, for the
+            Only in the leaderboard of a WOD, for the
             members of the challenge (participants, abandoned included, and
             creators) and the admins; null for the other readers and in the
             other rankings.
