@@ -32,9 +32,6 @@ type repository interface {
 	// WODsOf gives, in one query, the WODs of each challenge with their
 	// parts and the scores that count.
 	WODsOf(ctx context.Context, scopes []Scope) (map[string][]scoring.Workout, error)
-	// PartSettings gives the settings of part partID of WOD wodID of the
-	// challenge; false when it has no such part.
-	PartSettings(ctx context.Context, challengeID, wodID, partID string) (PartSettings, bool, error)
 	// TypedWOD gives WOD wodID of the challenge and its results that count
 	// in window w; false when the challenge has no such WOD.
 	TypedWOD(ctx context.Context, challengeID, wodID string, w scoring.Window) (TypedWOD, bool, error)

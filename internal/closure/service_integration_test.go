@@ -500,7 +500,6 @@ func TestFinalizeChallengesFromTheDatabase(t *testing.T) {
 			ParticipantsOf(context.Context, []string) (map[string][]scoring.Participant, error)
 			ActivitiesOf(context.Context, []leaderboard.Scope) (map[string][]scoring.Activity, error)
 			WODsOf(context.Context, []leaderboard.Scope) (map[string][]scoring.Workout, error)
-			PartSettings(context.Context, string, string, string) (leaderboard.PartSettings, bool, error)
 			TypedWOD(context.Context, string, string, scoring.Window) (leaderboard.TypedWOD, bool, error)
 			Snapshots(context.Context, string) (map[string]json.RawMessage, time.Time, error)
 			SnapshotsOf(context.Context, []string) (map[string]map[string]json.RawMessage, error)
@@ -854,7 +853,6 @@ func TestChallengeWithPoints(t *testing.T) {
 		ParticipantsOf(context.Context, []string) (map[string][]scoring.Participant, error)
 		ActivitiesOf(context.Context, []leaderboard.Scope) (map[string][]scoring.Activity, error)
 		WODsOf(context.Context, []leaderboard.Scope) (map[string][]scoring.Workout, error)
-		PartSettings(context.Context, string, string, string) (leaderboard.PartSettings, bool, error)
 		TypedWOD(context.Context, string, string, scoring.Window) (leaderboard.TypedWOD, bool, error)
 		Snapshots(context.Context, string) (map[string]json.RawMessage, time.Time, error)
 		SnapshotsOf(context.Context, []string) (map[string]map[string]json.RawMessage, error)
@@ -888,7 +886,6 @@ func TestChallengeWithPoints(t *testing.T) {
 		ParticipantsOf(context.Context, []string) (map[string][]scoring.Participant, error)
 		ActivitiesOf(context.Context, []leaderboard.Scope) (map[string][]scoring.Activity, error)
 		WODsOf(context.Context, []leaderboard.Scope) (map[string][]scoring.Workout, error)
-		PartSettings(context.Context, string, string, string) (leaderboard.PartSettings, bool, error)
 		TypedWOD(context.Context, string, string, scoring.Window) (leaderboard.TypedWOD, bool, error)
 		Snapshots(context.Context, string) (map[string]json.RawMessage, time.Time, error)
 		SnapshotsOf(context.Context, []string) (map[string]map[string]json.RawMessage, error)
@@ -980,7 +977,6 @@ func TestChallengeWithElevation(t *testing.T) {
 		ParticipantsOf(context.Context, []string) (map[string][]scoring.Participant, error)
 		ActivitiesOf(context.Context, []leaderboard.Scope) (map[string][]scoring.Activity, error)
 		WODsOf(context.Context, []leaderboard.Scope) (map[string][]scoring.Workout, error)
-		PartSettings(context.Context, string, string, string) (leaderboard.PartSettings, bool, error)
 		TypedWOD(context.Context, string, string, scoring.Window) (leaderboard.TypedWOD, bool, error)
 		Snapshots(context.Context, string) (map[string]json.RawMessage, time.Time, error)
 		SnapshotsOf(context.Context, []string) (map[string]map[string]json.RawMessage, error)
@@ -1077,21 +1073,10 @@ func TestChallengeWithCrossFit(t *testing.T) {
 		}
 		return wk
 	}
-	partOne := func() leaderboard.Page {
-		t.Helper()
-		p, err := board().PartPage(t.Context(), auth.Actor{ID: w}, id, wod, part, leaderboard.PageRequest{})
-		if err != nil {
-			t.Fatal(err)
-		}
-		return p
-	}
-	computed, computedPart := weekOne(), partOne()
+	computed := weekOne()
 
 	if got, err := service(lock).FinalizeChallenges(t.Context()); err != nil || got != (FinalizeResult{Challenges: 1}) {
 		t.Fatalf("result = %+v, err = %v, want 1 challenge", got, err)
-	}
-	if frozen := partOne(); !frozen.ComputedAt.Equal(lock) || !reflect.DeepEqual(frozen.Categories, computedPart.Categories) {
-		t.Fatalf("part frozen at %s: %+v; want at %s %+v", frozen.ComputedAt, frozen.Categories, lock, computedPart.Categories)
 	}
 	if frozen := weekOne(); !frozen.ComputedAt.Equal(lock) || !reflect.DeepEqual(frozen.Categories, computed.Categories) {
 		t.Fatalf("week 1 frozen at %s: %+v; want at %s %+v", frozen.ComputedAt, frozen.Categories, lock, computed.Categories)

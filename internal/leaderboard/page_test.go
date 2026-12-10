@@ -334,7 +334,6 @@ func TestPageWOD(t *testing.T) {
 		{"an unknown division", PageRequest{Category: CategoryWOD, Division: "kids"}, "division"},
 		{"a cursor of another division", PageRequest{Category: CategoryWOD, Division: scoring.DivisionWomen, Limit: 5, After: menCursor}, "cursor"},
 		{"a cursor of a division, without it", PageRequest{Category: CategoryWOD, Limit: 5, After: menCursor}, "cursor"},
-		{"a cursor of a part", PageRequest{Category: CategoryWOD, Division: scoring.DivisionMen, Limit: 5, After: &Position{Category: CategoryWOD, Division: scoring.DivisionMen, Part: "p1", Offset: 1, Version: "x"}}, "cursor"},
 	} {
 		if _, err := svc.Page(t.Context(), actor, "c1", tt.req); !isCode(err, apperr.CodeValidationFailed, tt.fields) {
 			t.Errorf("%s: err = %v, want validation_failed on %s", tt.name, err, tt.fields)
