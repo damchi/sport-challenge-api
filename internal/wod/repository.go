@@ -12,6 +12,7 @@ import (
 	"gorm.io/gorm/clause"
 
 	"github.com/damchi/sport-challenge-api/internal/challenge"
+	"github.com/damchi/sport-challenge-api/internal/platform/apperr"
 	"github.com/damchi/sport-challenge-api/internal/platform/db"
 	"github.com/damchi/sport-challenge-api/internal/scoring"
 )
@@ -240,8 +241,10 @@ func resultCounted(tx *gorm.DB, challengeID, id string) (bool, error) {
 // left out are deleted with their scores.
 // A score counts for StoredPart.CountedLongestSeconds and CountedStopped when
 // its author is active or left at or after countingFrom; with nil, only an
-// active author counts. When decide tells the WOD changes week, the scores that
-// do not count go, so that none is separated from its session (README §2.5).
+// active author counts. Those that do not count go: when decide tells the WOD
+// changes week, its scores and results, so that none is separated from its
+// session; otherwise, the results w makes invalid (deleteStaleResults,
+// README §2.5).
 // It returns w with the ids of its parts and whether each is Counted. A WOD of
 // another challenge gives errWODNotFound, a day the challenge already has a
 // WOD on errDayTaken.
@@ -302,6 +305,9 @@ func (r *Repository) Update(ctx context.Context, challengeID, id string, countin
 				return fmt.Errorf("delete scores that no longer count: %w", err)
 			}
 		}
+		if err := deleteStaleResults(tx, challengeID, w, movedWeek, countingFrom); err != nil {
+			return err
+		}
 		// The positions are checked once every part has its own.
 		if err := tx.Exec("SET CONSTRAINTS wod_parts_wod_position_key DEFERRED").Error; err != nil {
 			return fmt.Errorf("defer wod part positions: %w", err)
@@ -348,6 +354,60 @@ func (r *Repository) Update(ctx context.Context, challengeID, id string, countin
 		return WOD{}, fmt.Errorf("store wod change: %w", err)
 	}
 	return w, nil
+}
+
+// deleteStaleResults deletes the results of WOD changed, of challenge
+// challengeID, that do not count (countsSince, from countingFrom) and that its
+// change separates from their sessions, moved to another week, or makes
+// invalid for its format, variant, duration and time cap (ValidateResult):
+// a reinstatement does not bring them back (README §2.5). Those that count
+// are refused by the caller beforehand.
+func deleteStaleResults(tx *gorm.DB, challengeID string, changed WOD, movedWeek bool, countingFrom *time.Time) error {
+	var results []struct {
+		UserID      string
+		ResultDraft `gorm:"embedded"`
+	}
+	err := tx.Raw(`SELECT r.user_id, r.time_seconds, r.rounds, r.reps FROM wod_results r WHERE r.wod_id = @id
+		AND NOT EXISTS (SELECT 1 FROM participants pa WHERE pa.challenge_id = @challenge AND pa.user_id = r.user_id AND (`+countsSince+`))`,
+		map[string]any{"id": changed.ID, "challenge": challengeID, "counts_from": countingFrom}).Scan(&results).Error
+	if err != nil {
+		return fmt.Errorf("read results that no longer count: %w", err)
+	}
+	var stale []string
+	for _, result := range results {
+		invalid := movedWeek
+		if !invalid {
+			if invalid, err = invalidResult(changed, result.ResultDraft); err != nil {
+				return err
+			}
+		}
+		if invalid {
+			stale = append(stale, result.UserID)
+		}
+	}
+	if len(stale) == 0 {
+		return nil
+	}
+	err = tx.Exec("DELETE FROM wod_results WHERE wod_id = ? AND user_id = ANY(CAST(? AS uuid[]))", changed.ID, db.UUIDs(stale)).Error
+	if err != nil {
+		return fmt.Errorf("delete results that no longer count: %w", err)
+	}
+	return nil
+}
+
+// invalidResult tells whether ValidateResult rejects result for wod; any
+// other error than validation_failed, a WOD decide should have refused, is
+// returned and undoes the change.
+func invalidResult(wod WOD, result ResultDraft) (bool, error) {
+	err := ValidateResult(wod, result)
+	var appErr *apperr.Error
+	if errors.As(err, &appErr) && appErr.Code == apperr.CodeValidationFailed {
+		return true, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("judge result: %w", err)
+	}
+	return false, nil
 }
 
 // Targets returns the parts of ids a score targets, with their WODs, in

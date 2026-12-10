@@ -757,6 +757,71 @@ func TestResultLocksDeletion(t *testing.T) {
 	}
 }
 
+// A result that no longer counts goes when its creator moves the WOD to another
+// week or makes it invalid for the WOD changed, and stays otherwise; a
+// reinstatement does not bring it back (README §2.5).
+func TestResultsThatNoLongerCount(t *testing.T) {
+	for _, test := range []struct {
+		name string
+		edit func(*Draft)
+		kept bool
+		reps bool // the result is 50 reps at the cap instead of 300 s
+		emom bool // the WOD is an EMOM Death by of 10 min, the result 8 rounds
+	}{
+		{"a duration above its rounds", func(changed *Draft) { changed.DurationSeconds = ptr(480) }, true, false, true},
+		{"a duration below its rounds", func(changed *Draft) { changed.DurationSeconds = ptr(420) }, false, false, true},
+		{"another variant", func(changed *Draft) { changed.Variant = ptr(VariantMaxReps) }, false, false, true},
+		{"a time cap exactly its time", func(changed *Draft) { changed.TimeCapSeconds = ptr(300) }, true, false, false},
+		{"a time cap one second below its time", func(changed *Draft) { changed.TimeCapSeconds = ptr(299) }, false, false, false},
+		{"reps at the cap, cap kept", func(changed *Draft) { changed.TimeCapSeconds = ptr(900) }, true, true, false},
+		{"reps at the cap, cap removed", func(changed *Draft) { changed.TimeCapSeconds = nil }, false, true, false},
+		{"moved within its week", func(changed *Draft) { changed.Day = "2026-03-05" }, true, false, false},
+		{"moved to another week", func(changed *Draft) { changed.Day = "2026-03-10" }, false, false, false},
+		{"another type", func(changed *Draft) {
+			changed.Format, changed.TimeCapSeconds, changed.DurationSeconds = ptr(FormatAMRAP), nil, ptr(600)
+		}, false, false, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			svc, pool, users, ids := setup(t, "crossfit", "crossfit")
+			draft := withoutScoreType("2026-03-04")
+			draft.TimeCapSeconds = ptr(600)
+			if test.emom {
+				draft.Format, draft.Variant, draft.DurationSeconds, draft.TimeCapSeconds = ptr(FormatEMOM), ptr(VariantDeathBy), ptr(600), nil
+			}
+			wod := createDraft(t, svc, users["creator"], ids[0], draft)
+			exec := func(sql string, args ...any) {
+				t.Helper()
+				if _, err := pool.Exec(t.Context(), sql, args...); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var seconds, rounds, reps *int
+			switch {
+			case test.emom:
+				rounds, reps = ptr(8), ptr(0)
+			case test.reps:
+				reps = ptr(50)
+			default:
+				seconds = ptr(300)
+			}
+			exec(`WITH a AS (INSERT INTO activities (user_id, sport_code, started_at, duration_seconds)
+					VALUES ($1, 'crossfit', '2026-03-04 12:00Z', 1800) RETURNING id, user_id)
+				INSERT INTO wod_results (activity_id, user_id, wod_id, time_seconds, rounds, reps, rx) SELECT a.id, a.user_id, $2, $3, $4, $5, true FROM a`, users["participant"], wod.ID, seconds, rounds, reps)
+			exec("UPDATE participants SET status = 'abandoned', abandoned_at = '2026-03-03 11:00Z' WHERE user_id = $1", users["participant"])
+			changed := keeping(draft, wod)
+			test.edit(&changed)
+			if _, err := svc.Update(t.Context(), users["creator"], ids[0], wod.ID, changed); err != nil {
+				t.Fatalf("Update() = %v, want accepted", err)
+			}
+			exec("UPDATE participants SET status = 'active', abandoned_at = NULL WHERE user_id = $1", users["participant"])
+			var results int
+			if err := pool.QueryRow(t.Context(), "SELECT count(*) FROM wod_results WHERE wod_id = $1 AND user_id = $2", wod.ID, users["participant"]).Scan(&results); err != nil || (results == 1) != test.kept {
+				t.Errorf("wod_results = %d, %v, want the result kept: %t, even reinstated", results, err, test.kept)
+			}
+		})
+	}
+}
+
 // countFixture is the WOD of valid() on Wednesday 2026-03-04, in week 1 of
 // the challenge of setup, changed by its creator.
 type countFixture struct {
@@ -1281,6 +1346,44 @@ func TestAdminMoveDeletesScoresThatNoLongerCount(t *testing.T) {
 		if err != nil || day != tt.stored || scores != tt.scores || activities != 2 {
 			t.Errorf("%s: on %s, %d scores, %d activities, %v; want on %s, %d scores, 2 activities", tt.name, day, scores, activities, err, tt.stored, tt.scores)
 		}
+	}
+}
+
+// The admin deletes a result that does not count in the week of the WOD, its
+// author gone before that week locked, as its creator does (README §2.12).
+func TestAdminDeletesResultsThatNoLongerCount(t *testing.T) {
+	for _, test := range []struct {
+		name string
+		edit func(*Draft)
+		kept bool
+	}{
+		{"moved within its week", func(changed *Draft) { changed.Day = "2026-03-05" }, true},
+		{"moved to another week", func(changed *Draft) { changed.Day = "2026-03-11" }, false},
+		{"a time cap below its time", func(changed *Draft) { changed.TimeCapSeconds = ptr(200) }, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			svc, pool, users, ids := setup(t, "crossfit", "crossfit")
+			draft := withoutScoreType("2026-03-04")
+			draft.TimeCapSeconds = ptr(600)
+			wod := createDraft(t, svc, users["creator"], ids[0], draft)
+			if _, err := pool.Exec(t.Context(), `WITH p AS (INSERT INTO participants (challenge_id, user_id, status, joined_at, abandoned_at)
+					VALUES ($1, $2, 'abandoned', '2026-03-01Z', '2026-03-09 10:59Z')),
+				a AS (INSERT INTO activities (user_id, sport_code, started_at, duration_seconds)
+					VALUES ($2, 'crossfit', '2026-03-04 12:00Z', 1800) RETURNING id, user_id)
+				INSERT INTO wod_results (activity_id, user_id, wod_id, time_seconds, rx) SELECT a.id, a.user_id, $3, 300, true FROM a`, ids[0], users["outsider"], wod.ID); err != nil {
+				t.Fatal(err)
+			}
+			svc.clock.(*clock.FakeClock).Set(time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC))
+			changed := keeping(draft, wod)
+			test.edit(&changed)
+			if _, _, err := svc.AdminUpdate(t.Context(), auth.Actor{ID: users["outsider"], Admin: true}, ids[0], wod.ID, changed); err != nil {
+				t.Fatalf("AdminUpdate() = %v, want accepted", err)
+			}
+			var results int
+			if err := pool.QueryRow(t.Context(), "SELECT count(*) FROM wod_results WHERE wod_id = $1", wod.ID).Scan(&results); err != nil || (results == 1) != test.kept {
+				t.Errorf("wod_results = %d, %v, want the result kept: %t", results, err, test.kept)
+			}
+		})
 	}
 }
 

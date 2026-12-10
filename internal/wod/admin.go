@@ -71,7 +71,9 @@ func (s *Service) AdminDelete(ctx context.Context, actor auth.Actor, challengeID
 // AdminUpdate replaces WOD wodID of challenge challengeID with draft as actor,
 // an admin, at any time (README §2.12, Q11), with the checks of AdminCreate,
 // FormatRemovalRefusal and AdminChangeRefusal; moved to another week, the WOD
-// loses the scores that do not count in its former one (README §2.12). It
+// loses the scores and results that do not count in its former one, and
+// changed, the results that do not count and that it makes invalid (README
+// §2.12). It
 // runs in the transaction of admin.Corrections, as AdminDelete does, and gives
 // the fields changed, former and new, for the journal: none for a change
 // without effect.

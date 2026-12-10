@@ -144,7 +144,8 @@ func (s *Service) Delete(ctx context.Context, actorID, challengeID, wodID string
 // then wod_scored and wod_part_scored once a result or a score counts, then 400
 // validation_failed for a new past day) under the same locks as Delete, and
 // one WOD per day (409 wod_day_taken). Moved to another week,
-// the WOD loses the scores that no longer count (README §2.5). The
+// the WOD loses the scores and results that no longer count, and changed, the
+// results that no longer count and that it makes invalid (README §2.5). The
 // rights are checked again once the week lock is held, and the draft judged
 // then, for the reason Create gives. Its week not locked, the WOD is Editable,
 // and a part unless a score of it counts.
