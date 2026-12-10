@@ -242,6 +242,71 @@ func TestAdminResults(t *testing.T) {
 	}
 }
 
+// The journal line of an admin change keeps the WOD results of the activity
+// before and after it, read in its transaction: a replacement of the results
+// alone writes them alone.
+func TestAdminJournalResults(t *testing.T) {
+	june := challengeOf(t, "june")
+	// In week 1 of june, locked on 2026-06-08.
+	when := toronto(t, 2026, 6, 3, 7)
+	current := Activity{ID: "a1", UserID: author, SportCode: "crossfit", StartedAt: when, DurationSeconds: 3600, Source: SourceManual}
+	draft := Draft{SportCode: "crossfit", StartedAt: when, DurationSeconds: 3600, Results: []Result{{WODID: partID, TimeSeconds: ptr(250)}}}
+	before := []WODResult{{ActivityID: "a1", WODID: "w1", Rx: true, TimeSeconds: ptr(300)}}
+	after := []WODResult{{ActivityID: "a1", WODID: "w1", Reps: ptr(40)}}
+	beforeValues := []map[string]any{{"wod_id": "w1", "rx": true, "time_seconds": 300, "rounds": nil, "reps": nil}}
+	afterValues := []map[string]any{{"wod_id": "w1", "rx": false, "time_seconds": nil, "rounds": nil, "reps": 40}}
+	tests := []struct {
+		name         string
+		reads        [][]WODResult
+		write        func(*Service) (AdminWrite, error)
+		old, written map[string]any
+	}{
+		{
+			name: "created", reads: [][]WODResult{after},
+			write: func(service *Service) (AdminWrite, error) {
+				return service.AdminRecord(t.Context(), admin, author, nil, draft)
+			},
+			written: map[string]any{
+				"sport_code": "crossfit", "sport_label": nil, "started_at": "2026-06-03T11:00:00Z", "duration_seconds": 3600,
+				"distance_meters": nil, "elevation_gain_meters": nil, "wod_results": afterValues,
+			},
+		},
+		{
+			name: "results changed alone", reads: [][]WODResult{before, after},
+			write: func(service *Service) (AdminWrite, error) {
+				return service.AdminUpdate(t.Context(), admin, "a1", draft)
+			},
+			old: map[string]any{"wod_results": beforeValues}, written: map[string]any{"wod_results": afterValues},
+		},
+		{
+			name: "deleted", reads: [][]WODResult{before},
+			write: func(service *Service) (AdminWrite, error) {
+				return service.AdminDelete(t.Context(), admin, "a1")
+			},
+			old: map[string]any{
+				"sport_code": "crossfit", "sport_label": nil, "started_at": "2026-06-03T11:00:00Z", "duration_seconds": 3600,
+				"distance_meters": nil, "elevation_gain_meters": nil, "wod_results": beforeValues,
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo := &fakeRepository{stored: map[string]Activity{"a1": current}, reads: tt.reads}
+			write, err := tt.write(adminService(t, repo, true, june))
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := write.Write(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(got.Old, tt.old) || !reflect.DeepEqual(got.New, tt.written) || len(repo.reads) != 0 {
+				t.Fatalf("change old %v, new %v, %d reads left; want old %v, new %v", got.Old, got.New, len(repo.reads), tt.old, tt.written)
+			}
+		})
+	}
+}
+
 func TestAdminUpdateMovedBetweenChallenges(t *testing.T) {
 	june := challengeOf(t, "june")
 	july := participation(t, [3]int{2026, 7, 6}, 2)

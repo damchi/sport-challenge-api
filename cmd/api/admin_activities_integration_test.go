@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"reflect"
 	"slices"
+	"strconv"
 	"testing"
 	"time"
 
@@ -539,9 +540,42 @@ func TestAdminCorrectsWODResults(t *testing.T) {
 		if _, err := fixture.pool.Exec(t.Context(), tt.sql); err != nil {
 			t.Fatal(err)
 		}
-		_, err := svc.activityCorrections.Update(t.Context(), adminActor, activityID, tt.draft, "Résultat corrigé", false)
+		_, err := svc.activityCorrections.Update(t.Context(), adminActor, activityID, tt.draft, "Résultat corrigé : "+tt.name, false)
 		if tt.want == "" && err != nil || tt.want != "" && !errors.Is(err, apperr.New(tt.want, nil)) || stored() != tt.stored {
 			t.Errorf("%s: Update() = %v, stored %d; want %q, %d", tt.name, err, stored(), tt.want, tt.stored)
 		}
+	}
+
+	// The journal keeps the results before and after, those changed alone,
+	// until the deletion of the account erases them (README §2.12).
+	journaled := func(reason string, old, written any) {
+		t.Helper()
+		var equal bool
+		if err := fixture.pool.QueryRow(t.Context(), `SELECT old_value IS NOT DISTINCT FROM CAST($2 AS jsonb) AND new_value IS NOT DISTINCT FROM CAST($3 AS jsonb)
+			FROM admin_actions WHERE reason = $1`, reason, old, written).Scan(&equal); err != nil || !equal {
+			t.Fatalf("journal line %q: %v, want old %v, new %v", reason, err, old, written)
+		}
+	}
+	result := func(seconds int) string {
+		return `[{"wod_id": "` + wodID + `", "rx": true, "time_seconds": ` + strconv.Itoa(seconds) + `, "rounds": null, "reps": null}]`
+	}
+	journaled("Résultat oublié", nil, `{"sport_code": "crossfit", "sport_label": null, "started_at": "2026-06-02T22:00:00Z", "duration_seconds": 3600,
+		"distance_meters": null, "elevation_gain_meters": null, "wod_results": `+result(300)+`}`)
+	journaled("Résultat corrigé : replaced", `{"wod_results": `+result(300)+`}`, `{"wod_results": `+result(250)+`}`)
+	journaled("Résultat corrigé : left out: removed", `{"wod_results": `+result(260)+`}`, `{"wod_results": []}`)
+	// rival as creator too: the deletion of the last creator of a challenge
+	// in progress is refused (README §2.2).
+	if _, err := fixture.pool.Exec(t.Context(), "INSERT INTO challenge_creators (challenge_id, user_id) VALUES ($1, $2)", challengeID, rival); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.users.Delete(t.Context(), fixture.user); err != nil {
+		t.Fatal(err)
+	}
+	journaled("Résultat oublié", nil, `{}`)
+	journaled("Résultat corrigé : replaced", `{}`, `{}`)
+	var kept int
+	if err := fixture.pool.QueryRow(t.Context(), `SELECT count(*) FROM admin_actions WHERE target_id = $1
+		AND (coalesce(old_value, '{}') <> '{}' OR coalesce(new_value, '{}') <> '{}')`, activityID).Scan(&kept); err != nil || kept != 0 {
+		t.Fatalf("%d lines of the activity keep values, %v; want none", kept, err)
 	}
 }

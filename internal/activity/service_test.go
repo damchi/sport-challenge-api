@@ -32,8 +32,10 @@ type fakeRepository struct {
 	// listing serves List; listed records its query.
 	listing []Activity
 	listed  *ListQuery
-	// results serve Results; resultsOf records its challenge.
+	// results serve Results, or each item of reads in turn while any is
+	// left; resultsOf records its challenge.
 	results   []WODResult
+	reads     [][]WODResult
 	resultsOf *string
 	// days serve DayTotals (zeros when nil), bounds records its bounds;
 	// sports and sportsDuration serve SportCounts; weeks serve Weeks,
@@ -106,6 +108,11 @@ func (f *fakeRepository) List(_ context.Context, q ListQuery) ([]Activity, error
 
 func (f *fakeRepository) Results(_ context.Context, _ []string, challengeID *string) ([]WODResult, error) {
 	f.resultsOf = challengeID
+	if len(f.reads) > 0 {
+		read := f.reads[0]
+		f.reads = f.reads[1:]
+		return read, nil
+	}
 	return f.results, nil
 }
 

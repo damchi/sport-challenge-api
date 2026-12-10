@@ -24,8 +24,9 @@ type AdminWrite struct {
 }
 
 // AdminChange is what an admin change of an activity wrote, for the
-// journal: its fields before (Old, nil when created) and after (New, nil
-// when deleted); the changed ones only for a replacement.
+// journal: its fields and WOD results before (Old, nil when created) and
+// after (New, nil when deleted) (journalValues); the changed ones only for a
+// replacement.
 type AdminChange struct {
 	ActivityID string
 	Old        map[string]any
@@ -90,7 +91,11 @@ func (s *Service) AdminRecord(ctx context.Context, actor auth.Actor, userID stri
 			if !created {
 				return AdminChange{}, ErrRecordedBefore
 			}
-			return AdminChange{ActivityID: stored.ID, New: journalFields(stored)}, nil
+			values, err := s.journalValues(ctx, stored)
+			if err != nil {
+				return AdminChange{}, err
+			}
+			return AdminChange{ActivityID: stored.ID, New: values}, nil
 		},
 	}, nil
 }
@@ -113,13 +118,21 @@ func (s *Service) AdminUpdate(ctx context.Context, actor auth.Actor, id string, 
 	return AdminWrite{
 		Touched: Touched(ps, current, a),
 		Write: func(ctx context.Context) (AdminChange, error) {
+			before, err := s.journalValues(ctx, current)
+			if err != nil {
+				return AdminChange{}, err
+			}
 			stored, err := s.repo.Update(ctx, current.UserID, id, a, anyActivity, func(ctx context.Context, stored Activity) error {
 				return s.recordWODs(ctx, stored, draft, ps, true)
 			})
 			if err != nil {
 				return AdminChange{}, storageError(err)
 			}
-			old, changed := changedFields(journalFields(current), journalFields(stored))
+			after, err := s.journalValues(ctx, stored)
+			if err != nil {
+				return AdminChange{}, err
+			}
+			old, changed := changedFields(before, after)
 			return AdminChange{ActivityID: id, Old: old, New: changed}, nil
 		},
 	}, nil
@@ -139,13 +152,17 @@ func (s *Service) AdminDelete(ctx context.Context, actor auth.Actor, id string) 
 	return AdminWrite{
 		Touched: Touched(ps, current),
 		Write: func(ctx context.Context) (AdminChange, error) {
-			err := s.repo.Delete(ctx, current.UserID, id, s.clock.Now(), func(ctx context.Context, _ Activity) error {
+			before, err := s.journalValues(ctx, current)
+			if err != nil {
+				return AdminChange{}, err
+			}
+			err = s.repo.Delete(ctx, current.UserID, id, s.clock.Now(), func(ctx context.Context, _ Activity) error {
 				return s.wods.DeleteResults(ctx, id)
 			})
 			if err != nil {
 				return AdminChange{}, storageError(err)
 			}
-			return AdminChange{ActivityID: id, Old: journalFields(current)}, nil
+			return AdminChange{ActivityID: id, Old: before}, nil
 		},
 	}, nil
 }
@@ -237,6 +254,26 @@ func journalFields(a Activity) map[string]any {
 		"distance_meters":       deref(a.DistanceMeters),
 		"elevation_gain_meters": deref(a.ElevationGainMeters),
 	}
+}
+
+// journalValues are the journal fields of a (journalFields) with its WOD
+// results, as the transaction of ctx reads them (Repository.Results): those
+// of a deleted challenge left out, as the lists leave them out.
+func (s *Service) journalValues(ctx context.Context, a Activity) (map[string]any, error) {
+	results, err := s.repo.Results(ctx, []string{a.ID}, nil)
+	if err != nil {
+		return nil, fmt.Errorf("read results: %w", err)
+	}
+	entered := make([]map[string]any, len(results))
+	for index, result := range results {
+		entered[index] = map[string]any{
+			"wod_id": result.WODID, "rx": result.Rx,
+			"time_seconds": deref(result.TimeSeconds), "rounds": deref(result.Rounds), "reps": deref(result.Reps),
+		}
+	}
+	values := journalFields(a)
+	values["wod_results"] = entered
+	return values, nil
 }
 
 // changedFields keeps the fields of before and after whose values differ.
