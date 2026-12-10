@@ -35,9 +35,10 @@ func TestAdminDeletesAScoredWOD(t *testing.T) {
 	for _, sql := range []string{
 		`INSERT INTO categories (challenge_id, type, position) VALUES ($1, 'attendance', 6), ($1, 'wod', 7)`,
 		`UPDATE challenges SET reference_sport = 'crossfit' WHERE id <> $1`,
+		`UPDATE wods SET format = 'for_time' WHERE challenge_id = $1`,
 		`WITH a AS (INSERT INTO activities (user_id, sport_code, started_at, duration_seconds)
 			SELECT user_id, 'crossfit', '2026-06-02 22:00Z', 3600 FROM participants WHERE challenge_id = $1 RETURNING id, user_id)
-			INSERT INTO wod_scores (activity_id, user_id, wod_part_id, score_type, time_seconds, rx) SELECT a.id, a.user_id, p.id, 'time', 300, true FROM a, wod_parts p WHERE p.position = 1`,
+			INSERT INTO wod_results (activity_id, user_id, wod_id, time_seconds, rx) SELECT a.id, a.user_id, w.id, 300, true FROM a, wods w WHERE w.challenge_id = $1`,
 	} {
 		if _, err := r.pool.Exec(t.Context(), sql, id); err != nil {
 			t.Fatal(err)
@@ -56,7 +57,7 @@ func TestAdminDeletesAScoredWOD(t *testing.T) {
 		name, challenge string
 		dryRun          bool
 		want            apperr.Code
-		stored          string // WODs, scores, activities, journal lines
+		stored          string // WODs, results, activities, journal lines
 	}{
 		{"not a CrossFit challenge", r.challenge([3]int{2026, 6, 1}, 3, "active", false), false, apperr.CodeNotCrossFitChallenge, "1 1 1 0"},
 		{"a wod of another challenge", other, false, apperr.CodeWODNotFound, "1 1 1 0"},
@@ -70,10 +71,10 @@ func TestAdminDeletesAScoredWOD(t *testing.T) {
 			t.Fatalf("%s: Delete() = %+v, %v, want %q", tt.name, previews, err, tt.want)
 		}
 		var stored string
-		if err := r.pool.QueryRow(t.Context(), `SELECT concat_ws(' ', (SELECT count(*) FROM wods WHERE challenge_id = $1), (SELECT count(*) FROM wod_scores),
+		if err := r.pool.QueryRow(t.Context(), `SELECT concat_ws(' ', (SELECT count(*) FROM wods WHERE challenge_id = $1), (SELECT count(*) FROM wod_results),
 			(SELECT count(*) FROM activities), (SELECT count(*) FROM admin_actions WHERE action = 'wod.delete' AND target_type = 'wod' AND target_id = $2
 				AND challenge_ids = ARRAY[$1::uuid] AND new_value IS NULL AND old_value = $3))`, id, wodID, `{"day": "2026-06-02", "title": null, "description": "Fran",
-			"format": null, "variant": null, "duration_seconds": null, "time_cap_seconds": null, "parts": [{"description": "21-15-9", "name": null, "kind": null, "coach_note": null},
+			"format": "for_time", "variant": null, "duration_seconds": null, "time_cap_seconds": null, "parts": [{"description": "21-15-9", "name": null, "kind": null, "coach_note": null},
 			{"description": "Squat", "name": null, "kind": null, "coach_note": null}]}`).Scan(&stored); err != nil || stored != tt.stored {
 			t.Errorf("%s: stored %s, %v, want %s", tt.name, stored, err, tt.stored)
 		}
@@ -143,8 +144,9 @@ func TestAdminAddsAWOD(t *testing.T) {
 
 // TestAdminTypesAScoredWOD: in a finished and frozen challenge (README
 // §2.12, Q11), an admin gives its format to a WOD of the model before typed
-// WODs: its scores by part go with their points, not the attendance; judged
-// again, refrozen, in the journal; a preview and a refusal write nothing.
+// WODs: its scores by part go, which no longer give points (SC-API-566), and
+// the attendance stays; judged again, refrozen, in the journal; a preview and
+// a refusal write nothing.
 func TestAdminTypesAScoredWOD(t *testing.T) {
 	fixture := newRecording(t)
 	logger := slog.New(slog.NewJSONHandler(io.Discard, nil))
@@ -174,13 +176,13 @@ func TestAdminTypesAScoredWOD(t *testing.T) {
 		actor        auth.Actor
 		dryRun       bool
 		want         apperr.Code
-		lost         bool   // its 50 points lost, the attendance kept
+		lost         bool   // 50 points lost, the attendance kept
 		stored       string // format, scores, journal lines: all, the change, those without effect
 	}{
 		{"its creator, not an admin", "Format oublié", auth.Actor{ID: fixture.user}, false, apperr.CodeNotFound, false, "none 2 0 0 0"},
 		{"without a reason", "", adminActor, false, apperr.CodeValidationFailed, false, "none 2 0 0 0"},
-		{"a preview without a reason", "", adminActor, true, "", true, "none 2 0 0 0"},
-		{"the change", "Format oublié", adminActor, false, "", true, "for_time 0 1 1 0"},
+		{"a preview without a reason", "", adminActor, true, "", false, "none 2 0 0 0"},
+		{"the change", "Format oublié", adminActor, false, "", false, "for_time 0 1 1 0"},
 		{"the same again, without effect", "Format oublié", adminActor, false, "", false, "for_time 0 2 1 1"},
 	} {
 		previews, err := svc.wodCorrections.Update(t.Context(), tt.actor, id, wodID, draft, tt.reason, tt.dryRun)

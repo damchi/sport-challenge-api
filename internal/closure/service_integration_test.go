@@ -1024,17 +1024,17 @@ func TestChallengeWithCrossFit(t *testing.T) {
 	start := time.Date(2026, 3, 2, 0, 0, 0, 0, loc)
 	lock := time.Date(2026, 3, 16, 7, 0, 0, 0, loc).UTC() // the last of 2 weeks
 	m, w, n := s.user("m"), s.user("w"), s.user("n")
-	var id, wod, part string
+	var id, wod string
 	s.scan(&id, `INSERT INTO challenges (title, visibility, timezone, reference_sport, starts_at, ends_at, created_by)
 		VALUES ('WOD', 'public', 'America/Toronto', 'crossfit', $1, $2, $3) RETURNING id`, start, start.AddDate(0, 0, 14), m)
 	s.exec(`INSERT INTO categories (challenge_id, type, position) VALUES ($1, 'attendance', 6), ($1, 'wod', 7)`, id)
 	s.exec(`INSERT INTO participants (challenge_id, user_id, division, joined_at) VALUES ($1, $2, 'men', $5), ($1, $3, 'women', $5), ($1, $4, NULL, $5)`, id, m, w, n, start)
-	s.scan(&wod, `INSERT INTO wods (challenge_id, day, description, created_by) VALUES ($1, '2026-03-02', 'Fran', $2) RETURNING id`, id, m)
-	s.scan(&part, `INSERT INTO wod_parts (wod_id, position, description, score_type) VALUES ($1, 1, '21-15-9', 'time') RETURNING id`, wod)
+	s.scan(&wod, `INSERT INTO wods (challenge_id, day, description, created_by, format) VALUES ($1, '2026-03-02', 'Fran', $2, 'for_time') RETURNING id`, id, m)
+	s.exec(`INSERT INTO wod_parts (wod_id, position, description) VALUES ($1, 1, '21-15-9')`, wod)
 	for user, seconds := range map[string]int{m: 300, w: 400, n: 350} {
 		var activity string
 		s.scan(&activity, `INSERT INTO activities (user_id, sport_code, started_at, duration_seconds) VALUES ($1, 'crossfit', $2, 3600) RETURNING id`, user, start.Add(18*time.Hour))
-		s.exec(`INSERT INTO wod_scores (activity_id, user_id, wod_part_id, score_type, time_seconds, rx) VALUES ($1, $2, $3, 'time', $4, true)`, activity, user, part, seconds)
+		s.exec(`INSERT INTO wod_results (activity_id, user_id, wod_id, time_seconds, rx) VALUES ($1, $2, $3, $4, true)`, activity, user, wod, seconds)
 	}
 	s.exec(`INSERT INTO activities (user_id, sport_code, started_at, duration_seconds) VALUES ($1, 'crossfit', $2, 600)`, m, start.AddDate(0, 0, 8))
 
@@ -1088,6 +1088,16 @@ func TestChallengeWithCrossFit(t *testing.T) {
 	}
 	if want := "men:m#1 women:w#1 scratch:m#1 scratch:n#2 scratch:w#3 "; rankings != want {
 		t.Fatalf("WOD rankings %q, want %q", rankings, want)
+	}
+	// The detail of each line, by week and WOD: m first of the men in Fran.
+	var detail []byte
+	s.scan(&detail, `SELECT payload->'rankings'->0->'entries'->0->'wod_weeks' FROM result_snapshot WHERE challenge_id = $1 AND category_type = 'wod'`, id)
+	var weeks []wodWeek
+	if err := json.Unmarshal(detail, &weeks); err != nil || !reflect.DeepEqual(weeks, []wodWeek{
+		{Week: 1, Points: 25, WODs: []wodOfAWeek{{WODID: wod, Rank: 1, Points: 25, Result: &wodResult{Rx: true, TimeSeconds: 300}}}},
+		{Week: 2, Points: 0, WODs: []wodOfAWeek{}},
+	}) {
+		t.Fatalf("frozen detail of m = %s, %v", detail, err)
 	}
 	if got, err := service(lock.Add(time.Hour)).FinalizeChallenges(t.Context()); err != nil || got != (FinalizeResult{}) {
 		t.Fatalf("second run: result = %+v, err = %v, want nothing", got, err)

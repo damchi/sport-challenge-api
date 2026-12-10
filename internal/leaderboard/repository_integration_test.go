@@ -1119,7 +1119,7 @@ func TestWODsOfReadsTheResultsAndScoresThatCount(t *testing.T) {
 		t.Errorf("divisions = %v, want %v", divisions, want)
 	}
 	// A WOD without a format, of the model before typed WODs, has no way to
-	// count nor results until SC-API-566.
+	// count nor results until SC-API-571.
 	s.exec("UPDATE wods SET format = NULL WHERE id = $1", wod1)
 	got, err = repo.WODsOf(t.Context(), []Scope{{ChallengeID: crossfit, Window: w}})
 	if err != nil || got[crossfit][0].Counting != "" || got[crossfit][0].Results != nil {

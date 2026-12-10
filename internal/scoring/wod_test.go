@@ -96,20 +96,23 @@ func TestRankWODDivisions(t *testing.T) {
 }
 
 // wodFixture is a CrossFit challenge of 2 weeks: m1 and m2 men, w1 a woman,
-// n1 without a division; two WODs in week 1, one in week 2, and one the day
-// before the window, which counts nowhere, as the score of a deleted account.
+// n1 without a division; in week 1 a WOD of each way of counting (reps,
+// rounds and reps, for time with m2 stopped at the cap), one in week 2, and
+// one the day before the window, which counts nowhere, as the result of a
+// deleted account.
 func wodFixture(t *testing.T) (Window, WOD, func(int) time.Time) {
 	w := window(t, "America/Toronto", [3]int{2026, 1, 5}, 2)
 	day := func(n int) time.Time { return StartOfDay(2026, 1, 5+n, w.Location) }
-	reps := func(user string, n int) PartScore { return PartScore{UserID: user, Reps: n} }
+	reps := func(user string, count int) PartScore { return PartScore{UserID: user, Reps: count} }
+	roundsReps := func(user string, rounds, count int) PartScore {
+		return PartScore{UserID: user, Rounds: rounds, Reps: count}
+	}
 	return w, WOD{Workouts: []Workout{
-		{ID: "d-1", Day: day(-1), Parts: []WODPart{{ID: "p0", ScoreType: ScoreReps, Scores: []PartScore{reps("n1", 99)}}}},
-		{ID: "d0", Day: day(0), Parts: []WODPart{{ID: "p1", ScoreType: ScoreReps, Scores: []PartScore{reps("m1", 50), reps("m2", 40), reps("w1", 60), reps("n1", 30), reps("gone", 99)}}}},
-		{ID: "d6", Day: day(6), Parts: []WODPart{
-			{ID: "p2", ScoreType: ScoreTime, Scores: []PartScore{{UserID: "m1", TimeSeconds: 300}, {UserID: "w1", TimeSeconds: 200}}},
-			{ID: "p3", ScoreType: ScoreLoad, Scores: []PartScore{{UserID: "m2", Value: 100}}},
-		}},
-		{ID: "d7", Day: day(7), Parts: []WODPart{{ID: "p4", ScoreType: ScoreReps, Scores: []PartScore{reps("m2", 80), reps("m1", 70), reps("w1", 90)}}}},
+		{ID: "d-1", Day: day(-1), Counting: ScoreReps, Results: []PartScore{reps("n1", 99)}},
+		{ID: "d0", Day: day(0), Counting: ScoreReps, Results: []PartScore{reps("m1", 50), reps("m2", 40), reps("w1", 60), reps("n1", 30), reps("gone", 99)}},
+		{ID: "d3", Day: day(3), Counting: ScoreRoundsReps, Results: []PartScore{roundsReps("m1", 4, 20), roundsReps("m2", 5, 10), roundsReps("w1", 5, 10)}},
+		{ID: "d6", Day: day(6), Counting: ScoreTime, Results: []PartScore{{UserID: "m1", TimeSeconds: 300}, {UserID: "w1", TimeSeconds: 200}, {UserID: "m2", Reps: 100}}},
+		{ID: "d7", Day: day(7), Counting: ScoreReps, Results: []PartScore{reps("m2", 80), reps("m1", 70), reps("w1", 90)}},
 	}}, w.WeekLocksAt
 }
 
@@ -146,29 +149,29 @@ func TestWODScore(t *testing.T) {
 		{
 			name: "week 2 started, week 1 not locked yet: everything provisional",
 			now:  lock(1).Add(-time.Second),
-			men:  "m1:1:0+68 m2:1:0+68", women: "w1:1:0+75", scratch: "m1:1:0+51 m2:1:0+58 n1:1:0+12 w1:1:0+75",
+			men:  "m1:1:0+86 m2:1:0+86", women: "w1:1:0+100", scratch: "m1:1:0+66 m2:1:0+73 n1:1:0+12 w1:1:0+100",
 		},
 		{
 			name: "at the lock of week 1: acquired, week 2 provisional",
 			now:  lock(1),
-			men:  "m1:1:50+18 m2:2:43+25", women: "w1:1:50+25", scratch: "w1:1:50+25 m2:2:40+18 m1:3:36+15 n1:4:12+0",
+			men:  "m1:1:68+18 m2:2:61+25", women: "w1:1:75+25", scratch: "w1:1:75+25 m2:2:55+18 m1:3:51+15 n1:4:12+0",
 		},
 		{
 			name: "every week locked: a tie at the general",
 			now:  lock(2),
-			men:  "m1:1:68 m2:1:68", women: "w1:1:75", scratch: "w1:1:75 m2:2:58 m1:3:51 n1:4:12",
+			men:  "m1:1:86 m2:1:86", women: "w1:1:100", scratch: "w1:1:100 m2:2:73 m1:3:66 n1:4:12",
 		},
 		{
 			name:    "abandoned in week 2, still provisional: no provisional points",
 			now:     lock(1).Add(2 * time.Hour),
 			abandon: at(lock(1).Add(time.Hour)),
-			men:     "m1:1:50+25 m2:abandoned", women: "w1:1:50+25", scratch: "w1:1:50+25 m1:2:36+18 n1:3:12+0 m2:abandoned",
+			men:     "m1:1:68+25 m2:abandoned", women: "w1:1:75+25", scratch: "w1:1:75+25 m1:2:51+18 n1:3:12+0 m2:abandoned",
 		},
 		{
 			name:    "abandoned after the lock of week 1: kept in week 1, out of week 2",
 			now:     lock(2),
 			abandon: at(lock(1).Add(time.Hour)),
-			men:     "m1:1:75 m2:abandoned", women: "w1:1:75", scratch: "w1:1:75 m1:2:54 n1:3:12 m2:abandoned",
+			men:     "m1:1:93 m2:abandoned", women: "w1:1:100", scratch: "w1:1:100 m1:2:69 n1:3:12 m2:abandoned",
 		},
 		{
 			name: "before the window: no week started, no points, a tie at the scratch",
@@ -178,13 +181,13 @@ func TestWODScore(t *testing.T) {
 		{
 			name: "after the end, before the lock of the last week: week 2 still provisional",
 			now:  w.End.Add(time.Second),
-			men:  "m1:1:50+18 m2:2:43+25", women: "w1:1:50+25", scratch: "w1:1:50+25 m2:2:40+18 m1:3:36+15 n1:4:12+0",
+			men:  "m1:1:68+18 m2:2:61+25", women: "w1:1:75+25", scratch: "w1:1:75+25 m2:2:55+18 m1:3:51+15 n1:4:12+0",
 		},
 		{
 			name:    "abandoned before the lock of week 1: no points at all",
 			now:     lock(1),
 			abandon: at(lock(1).Add(-time.Hour)),
-			men:     "m1:1:50+25 m2:abandoned", women: "w1:1:50+25", scratch: "w1:1:50+25 m1:2:36+18 n1:3:15+0 m2:abandoned",
+			men:     "m1:1:75+25 m2:abandoned", women: "w1:1:75+25", scratch: "w1:1:75+25 m1:2:54+18 n1:3:15+0 m2:abandoned",
 		},
 	}
 	for _, tt := range tests {
@@ -208,19 +211,19 @@ func TestWODScore(t *testing.T) {
 	}
 }
 
-// wodWeeks writes weeks as "week:points[part:rank:points ...]", "part:-"
-// for a part without a score.
+// wodWeeks writes weeks as "week:points[wod:rank:points ...]", "wod:-" for
+// a WOD without a result.
 func wodWeeks(weeks []WODWeek) string {
 	s := make([]string, len(weeks))
 	for i, wk := range weeks {
-		parts := make([]string, len(wk.Parts))
-		for j, p := range wk.Parts {
-			parts[j] = p.PartID + ":-"
-			if p.Score != nil {
-				parts[j] = fmt.Sprintf("%s:%d:%d", p.PartID, p.Rank, p.Points)
+		wods := make([]string, len(wk.WODs))
+		for j, line := range wk.WODs {
+			wods[j] = line.WODID + ":-"
+			if line.Result != nil {
+				wods[j] = fmt.Sprintf("%s:%d:%d", line.WODID, line.Rank, line.Points)
 			}
 		}
-		s[i] = fmt.Sprintf("%d:%d[%s]", wk.Week, wk.Points, strings.Join(parts, " "))
+		s[i] = fmt.Sprintf("%d:%d[%s]", wk.Week, wk.Points, strings.Join(wods, " "))
 	}
 	return strings.Join(s, " ")
 }
@@ -230,34 +233,56 @@ func TestWODBreakdown(t *testing.T) {
 	w.Now = lock(2)
 	got := c.Breakdown(w, wodParticipants())
 	// m2 leaves an hour after the lock of week 1: kept in week 1, out of
-	// week 2, whose part ranks without them.
+	// week 2, whose WOD ranks without them.
 	left := wodParticipants()
 	left[1].Abandoned, left[1].AbandonedAt = true, at(lock(1).Add(time.Hour))
 	gone := c.Breakdown(w, left)
 	for _, b := range []struct{ name, got, want string }{
-		{"m1 men", wodWeeks(got[DivisionMen]["m1"]), "1:50[p1:1:25 p2:1:25 p3:-] 2:18[p4:2:18]"},
-		{"m1 scratch", wodWeeks(got[RankingScratch]["m1"]), "1:36[p1:2:18 p2:2:18 p3:-] 2:15[p4:3:15]"},
-		{"m2 men", wodWeeks(got[DivisionMen]["m2"]), "1:43[p1:2:18 p2:- p3:1:25] 2:25[p4:1:25]"},
-		{"w1 women", wodWeeks(got[DivisionWomen]["w1"]), "1:50[p1:1:25 p2:1:25 p3:-] 2:25[p4:1:25]"},
-		{"n1 scratch", wodWeeks(got[RankingScratch]["n1"]), "1:12[p1:4:12 p2:- p3:-] 2:0[p4:-]"},
+		{"m1 men", wodWeeks(got[DivisionMen]["m1"]), "1:68[d0:1:25 d3:2:18 d6:1:25] 2:18[d7:2:18]"},
+		{"m1 scratch", wodWeeks(got[RankingScratch]["m1"]), "1:51[d0:2:18 d3:3:15 d6:2:18] 2:15[d7:3:15]"},
+		{"m2 men, stopped at the cap", wodWeeks(got[DivisionMen]["m2"]), "1:61[d0:2:18 d3:1:25 d6:2:18] 2:25[d7:1:25]"},
+		{"w1 women", wodWeeks(got[DivisionWomen]["w1"]), "1:75[d0:1:25 d3:1:25 d6:1:25] 2:25[d7:1:25]"},
+		{"n1 scratch", wodWeeks(got[RankingScratch]["n1"]), "1:12[d0:4:12 d3:- d6:-] 2:0[d7:-]"},
 		{"n1 in no division", fmt.Sprint(len(got[DivisionMen]["n1"]) + len(got[DivisionWomen]["n1"])), "0"},
-		{"m2 men, abandoned", wodWeeks(gone[DivisionMen]["m2"]), "1:43[p1:2:18 p2:- p3:1:25]"},
-		{"m1 men, m2 abandoned", wodWeeks(gone[DivisionMen]["m1"]), "1:50[p1:1:25 p2:1:25 p3:-] 2:25[p4:1:25]"},
-		{"m1 scratch, m2 abandoned", wodWeeks(gone[RankingScratch]["m1"]), "1:36[p1:2:18 p2:2:18 p3:-] 2:18[p4:2:18]"},
+		{"m2 men, abandoned", wodWeeks(gone[DivisionMen]["m2"]), "1:61[d0:2:18 d3:1:25 d6:2:18]"},
+		{"m1 men, m2 abandoned", wodWeeks(gone[DivisionMen]["m1"]), "1:68[d0:1:25 d3:2:18 d6:1:25] 2:25[d7:1:25]"},
+		{"m1 scratch, m2 abandoned", wodWeeks(gone[RankingScratch]["m1"]), "1:51[d0:2:18 d3:3:15 d6:2:18] 2:18[d7:2:18]"},
 	} {
 		if b.got != b.want {
 			t.Errorf("%s = %q, want %q", b.name, b.got, b.want)
 		}
 	}
-	if s := got[RankingScratch]["m1"][0].Parts[0].Score; s == nil || s.Reps != 50 {
-		t.Errorf("m1 score of p1 = %+v, want its 50 reps", s)
+	if result := got[RankingScratch]["m1"][0].WODs[0].Result; result == nil || result.Reps != 50 {
+		t.Errorf("m1 result of d0 = %+v, want its 50 reps", result)
+	}
+}
+
+// TestWODBreakdownPerWOD: only the result of a WOD counts, whatever its
+// parts and their scores: a WOD is worth 25 points at most in a day (Q-F),
+// and a week without a WOD ranks everyone at 0.
+func TestWODBreakdownPerWOD(t *testing.T) {
+	w := window(t, "America/Toronto", [3]int{2026, 1, 5}, 2)
+	w.Now = w.WeekLocksAt(2)
+	c := WOD{Workouts: []Workout{{
+		ID: "d7", Day: StartOfDay(2026, 1, 12, w.Location), Counting: ScoreReps, Results: []PartScore{{UserID: "m1", Reps: 10}},
+		Parts: []WODPart{
+			{ID: "p1", ScoreType: ScoreReps, Scores: []PartScore{{UserID: "m1", Reps: 10}}},
+			{ID: "p2", ScoreType: ScoreTime, Scores: []PartScore{{UserID: "m1", TimeSeconds: 60}}},
+		},
+	}}}
+	breakdown := c.Breakdown(w, wodParticipants())
+	if got := wodWeeks(breakdown[DivisionMen]["m1"]); got != "1:0[] 2:25[d7:1:25]" {
+		t.Errorf("m1 men = %q", got)
+	}
+	if got := wodEntries(c.Score(w, wodParticipants())[DivisionMen]); got != "m1:1:25 m2:2:0" {
+		t.Errorf("men = %q", got)
 	}
 }
 
 func TestWODBreakdownBounds(t *testing.T) {
 	w, c, lock := wodFixture(t)
-	w.Now = StartOfDay(2026, 1, 6, w.Location) // week 2 not started: its part counts nowhere
-	if got := wodWeeks(c.Breakdown(w, wodParticipants())[DivisionMen]["m1"]); got != "1:50[p1:1:25 p2:1:25 p3:-]" {
+	w.Now = StartOfDay(2026, 1, 6, w.Location) // week 2 not started: its WOD counts nowhere
+	if got := wodWeeks(c.Breakdown(w, wodParticipants())[DivisionMen]["m1"]); got != "1:68[d0:1:25 d3:2:18 d6:1:25]" {
 		t.Errorf("before week 2, m1 = %q", got)
 	}
 	w.Now = lock(2)
@@ -265,8 +290,8 @@ func TestWODBreakdownBounds(t *testing.T) {
 		name, want string
 		at         time.Time
 	}{
-		{"abandoned at the lock: kept in the week", "1:43[p1:2:18 p2:- p3:1:25]", lock(1)},
-		{"abandoned just before the lock: out, score ignored", "", lock(1).Add(-time.Nanosecond)},
+		{"abandoned at the lock: kept in the week", "1:61[d0:2:18 d3:1:25 d6:2:18]", lock(1)},
+		{"abandoned just before the lock: out, result ignored", "", lock(1).Add(-time.Nanosecond)},
 	} {
 		ps := wodParticipants()
 		ps[1].Abandoned, ps[1].AbandonedAt = true, at(a.at)
@@ -305,16 +330,16 @@ func TestWODWeek(t *testing.T) {
 		week                int
 		men, women, scratch string
 	}{
-		{"week 1 locked", lock(2), nil, 1, "m1:1:50 m2:2:43", "w1:1:50", "w1:1:50 m2:2:40 m1:3:36 n1:4:12"},
+		{"week 1 locked", lock(2), nil, 1, "m1:1:68 m2:2:61", "w1:1:75", "w1:1:75 m2:2:55 m1:3:51 n1:4:12"},
 		{"week 2, n1 at 0", lock(2), nil, 2, "m2:1:25 m1:2:18", "w1:1:25", "w1:1:25 m2:2:18 m1:3:15 n1:4:0"},
 		{"week 2 at its first instant", StartOfDay(2026, 1, 12, w.Location), nil, 2, "m2:1:25 m1:2:18", "w1:1:25", "w1:1:25 m2:2:18 m1:3:15 n1:4:0"},
-		{"left after the lock of week 1: kept in it", lock(2), at(lock(1).Add(time.Hour)), 1, "m1:1:50 m2:2:43", "w1:1:50", "w1:1:50 m2:2:40 m1:3:36 n1:4:12"},
+		{"left after the lock of week 1: kept in it", lock(2), at(lock(1).Add(time.Hour)), 1, "m1:1:68 m2:2:61", "w1:1:75", "w1:1:75 m2:2:55 m1:3:51 n1:4:12"},
 		{"left after the lock of week 1: out of week 2", lock(2), at(lock(1).Add(time.Hour)), 2, "m1:1:25", "w1:1:25", "w1:1:25 m1:2:18 n1:3:0"},
-		{"left exactly at the lock of week 1: kept in it", lock(2), at(lock(1)), 1, "m1:1:50 m2:2:43", "w1:1:50", "w1:1:50 m2:2:40 m1:3:36 n1:4:12"},
+		{"left exactly at the lock of week 1: kept in it", lock(2), at(lock(1)), 1, "m1:1:68 m2:2:61", "w1:1:75", "w1:1:75 m2:2:55 m1:3:51 n1:4:12"},
 		{"left exactly at the lock of week 1: out of week 2", lock(2), at(lock(1)), 2, "m1:1:25", "w1:1:25", "w1:1:25 m1:2:18 n1:3:0"},
-		{"week 1 listed before its lock, same points", lock(1).Add(-time.Second), nil, 1, "m1:1:50 m2:2:43", "w1:1:50", "w1:1:50 m2:2:40 m1:3:36 n1:4:12"},
+		{"week 1 listed before its lock, same points", lock(1).Add(-time.Second), nil, 1, "m1:1:68 m2:2:61", "w1:1:75", "w1:1:75 m2:2:55 m1:3:51 n1:4:12"},
 		{"last week long after the end of the window", lock(2).Add(90 * 24 * time.Hour), nil, 2, "m2:1:25 m1:2:18", "w1:1:25", "w1:1:25 m2:2:18 m1:3:15 n1:4:0"},
-		{"left before the lock of week 1: out of it", lock(2), at(lock(1).Add(-time.Hour)), 1, "m1:1:50", "w1:1:50", "w1:1:50 m1:2:36 n1:3:15"},
+		{"left before the lock of week 1: out of it", lock(2), at(lock(1).Add(-time.Hour)), 1, "m1:1:75", "w1:1:75", "w1:1:75 m1:2:54 n1:3:15"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			w.Now = tt.now
@@ -362,7 +387,7 @@ func TestWODWeek(t *testing.T) {
 	}
 }
 
-// typedWODFixture adds typed workouts to the WOD of wodFixture: t0 in week
+// typedWODFixture adds two workouts to the WOD of wodFixture: t0 in week
 // 1 by rounds and reps, w1 without a result; t7 in week 2 for time, w1
 // stopped at the cap.
 func typedWODFixture(t *testing.T) (Window, WOD, func(int) time.Time) {
@@ -462,5 +487,37 @@ func TestWODUnscoredWorkout(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestWODBreakdownTenthRankSummedInWeek (README §2.3, « Barème par WOD »):
+// the points of each WOD are summed in the week, a tie at the tenth rank
+// of one WOD keeps its point for both, the eleventh scores 0, and an Rx
+// ahead in one WOD and Scaled in the other is ranked per WOD.
+func TestWODBreakdownTenthRankSummedInWeek(t *testing.T) {
+	w := window(t, "America/Toronto", [3]int{2026, 1, 5}, 1)
+	w.Now = w.WeekLocksAt(1)
+	var participants []Participant
+	var first, second []PartScore
+	for index := 1; index <= 11; index++ {
+		user := fmt.Sprintf("u%02d", index)
+		participants = append(participants, Participant{UserID: user})
+		first = append(first, PartScore{UserID: user, Reps: 100 - min(index, 10)}) // u10 and u11 tie at the tenth rank
+		second = append(second, PartScore{UserID: user, Reps: 100 - index, Rx: index == 11})
+	}
+	c := WOD{Workouts: []Workout{
+		{ID: "a", Day: StartOfDay(2026, 1, 5, w.Location), Counting: ScoreReps, Results: first},
+		{ID: "b", Day: StartOfDay(2026, 1, 11, w.Location), Counting: ScoreReps, Results: second},
+	}}
+	got := c.Breakdown(w, participants)[RankingScratch]
+	for user, want := range map[string]string{
+		"u01": "1:43[a:1:25 b:2:18]",
+		"u09": "1:3[a:9:2 b:10:1]",
+		"u10": "1:1[a:10:1 b:11:0]",
+		"u11": "1:26[a:10:1 b:1:25]",
+	} {
+		if s := wodWeeks(got[user]); s != want {
+			t.Errorf("%s = %q, want %q", user, s, want)
+		}
 	}
 }

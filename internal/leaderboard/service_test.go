@@ -1082,9 +1082,10 @@ func TestStandingsWithoutChallengeInItsWeeks(t *testing.T) {
 func TestStandingsCrossFit(t *testing.T) {
 	c, repo, now := crossFit(t)
 	// A WOD of week 2, not locked at now: provisional points.
-	repo.workouts = append(repo.workouts, scoring.Workout{ID: "w2", Day: scoring.StartOfDay(2026, 6, 9, toronto(t)), Parts: []scoring.WODPart{
-		{ID: "p2", ScoreType: scoring.ScoreReps, Scores: []scoring.PartScore{{UserID: "a", Reps: 10}, {UserID: "b", Reps: 20}, {UserID: "c", Reps: 5}}},
-	}})
+	repo.workouts = append(repo.workouts, scoring.Workout{
+		ID: "w2", Day: scoring.StartOfDay(2026, 6, 9, toronto(t)), Counting: scoring.ScoreReps,
+		Results: []scoring.PartScore{{UserID: "a", Reps: 10}, {UserID: "b", Reps: 20}, {UserID: "c", Reps: 5}},
+	})
 	// e, of the men, has no score: ranked at 0.
 	repo.participants = append(repo.participants, scoring.Participant{UserID: "e", Division: scoring.DivisionMen})
 	running := threeWeeks(t)
@@ -1252,9 +1253,10 @@ func crossFit(t *testing.T) (Challenge, *fakeRepo, time.Time) {
 			{UserID: "c"},
 			{UserID: "d", Division: scoring.DivisionMen, Abandoned: true, AbandonedAt: &left},
 		},
-		workouts: []scoring.Workout{{ID: "w1", Day: scoring.StartOfDay(2026, 6, 2, loc), Parts: []scoring.WODPart{
-			{ID: "p1", ScoreType: scoring.ScoreTime, Scores: []scoring.PartScore{timed("a", 300), timed("b", 200), timed("c", 250), timed("d", 100)}},
-		}}},
+		workouts: []scoring.Workout{{
+			ID: "w1", Day: scoring.StartOfDay(2026, 6, 2, loc), Counting: scoring.ScoreTime,
+			Results: []scoring.PartScore{timed("a", 300), timed("b", 200), timed("c", 250), timed("d", 100)},
+		}},
 	}, time.Date(2026, 6, 10, 12, 0, 0, 0, loc).UTC()
 }
 
@@ -1312,9 +1314,9 @@ func TestFrozenCrossFit(t *testing.T) {
 	c := twoWeeks(t)
 	c.Categories = []Category{{Type: CategoryAttendance}, {Type: CategoryWOD}}
 	line := func(user string, rank, value int) string {
-		// In week 1, the points of part p1 of WOD w1, at its frozen rank.
-		return fmt.Sprintf(`{"user_id":%q,"rank":%d,"value":%d,"wod_weeks":[{"week":1,"points":%[3]d,"parts":[`+
-			`{"wod_id":"w1","part_id":"p1","rank":%[2]d,"points":%[3]d,"score":{"rx":true,"time_seconds":%d}}]}]}`, user, rank, value, 1000-value)
+		// In week 1, the points of WOD w1, at its frozen rank.
+		return fmt.Sprintf(`{"user_id":%q,"rank":%d,"value":%d,"wod_weeks":[{"week":1,"points":%[3]d,"wods":[`+
+			`{"wod_id":"w1","rank":%[2]d,"points":%[3]d,"result":{"rx":true,"time_seconds":%d}}]}]}`, user, rank, value, 1000-value)
 	}
 	snapshots := map[string]json.RawMessage{
 		CategoryAttendance: json.RawMessage(`{"entries":[` + line("gone", 1, 9) + `,` + line("b", 2, 5) + `,` + line("actor", 3, 4) + `]}`),

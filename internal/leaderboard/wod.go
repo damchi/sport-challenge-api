@@ -20,8 +20,8 @@ import (
 // the WOD counts (scoring.WOD.RankWorkout), among the participants of the
 // leaderboard kept or computed, at its instant; its result only for a reader
 // who may see the activities (README §2.3, Q15). The results are read at
-// each call: until the kept leaderboard holds them (SC-API-566), one entered
-// since its instant already counts. The page gives the format, the variant
+// each call: until the WOD is ranked from the kept leaderboard (SC-API-572),
+// one entered since its instant already counts. The page gives the format, the variant
 // and the way the WOD counts. A challenge without a WOD category, a WOD not
 // of the challenge, or in a week not started, answers 404 not_found; an
 // unknown division, a negative limit or a cursor of another division or

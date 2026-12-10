@@ -319,14 +319,14 @@ func (r *Repository) Workouts(ctx context.Context, challengeID string, w scoring
 // WODsOf returns, in two queries, the WODs of each challenge of scopes, by
 // day, each with the way it counts (wod.Scoring), its results that count, at
 // most one per user, and its parts in order with the scores of each part
-// that count: those carried by an activity not deleted, started in the
+// that count, read but no longer counted until SC-API-568 drops them: those
+// carried by an activity not deleted, started in the
 // window of the challenge, of one of its participants, abandoned ones
 // included (the WOD category keeps them in the weeks locked before they
 // left), never of a deleted account. The day of a WOD is its first instant
 // in the time zone of the window (scoring.StartOfDay). A WOD without a
-// format, of the model before typed WODs, has no way to count nor results:
-// its points still come from its parts until SC-API-566, which makes it an
-// error, as in WODPage.
+// format, of the model before typed WODs, has no way to count nor results,
+// so no points: SC-API-571 makes it an error, as in WODPage.
 func (r *Repository) WODsOf(ctx context.Context, scopes []Scope) (map[string][]scoring.Workout, error) {
 	out := make(map[string][]scoring.Workout, len(scopes))
 	if len(scopes) == 0 {

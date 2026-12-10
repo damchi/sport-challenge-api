@@ -563,17 +563,16 @@ func wodService(t *testing.T) *Service {
 	challenge, repo, now := crossFit(t)
 	ids := map[string]string{"a": ann, "b": bob, "c": gone, "d": "44444444-4444-4444-8444-444444444441", "e": "44444444-4444-4444-8444-444444444442"}
 	repo.participants = append(repo.participants, scoring.Participant{UserID: "e", Division: scoring.DivisionMen})
-	repo.workouts = append(repo.workouts, scoring.Workout{ID: "w2", Day: scoring.StartOfDay(2026, 6, 9, toronto(t)), Parts: []scoring.WODPart{
-		{ID: "p2", ScoreType: scoring.ScoreReps, Scores: []scoring.PartScore{{UserID: "a", Reps: 50}}},
-	}})
+	repo.workouts = append(repo.workouts, scoring.Workout{
+		ID: "w2", Day: scoring.StartOfDay(2026, 6, 9, toronto(t)), Counting: scoring.ScoreReps,
+		Results: []scoring.PartScore{{UserID: "a", Reps: 50}},
+	})
 	for index := range repo.participants {
 		repo.participants[index].UserID = ids[repo.participants[index].UserID]
 	}
 	for _, workout := range repo.workouts {
-		for _, part := range workout.Parts {
-			for index := range part.Scores {
-				part.Scores[index].UserID = ids[part.Scores[index].UserID]
-			}
+		for index := range workout.Results {
+			workout.Results[index].UserID = ids[workout.Results[index].UserID]
 		}
 	}
 	return NewService(&fakeChallenges{c: challenge}, fakeProfiles{}, repo, clock.NewFake(now), 24*time.Hour)
