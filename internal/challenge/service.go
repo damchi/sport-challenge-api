@@ -237,7 +237,8 @@ func (s *Service) addRankings(ctx context.Context, actorID string, items []Summa
 		}
 		c := Challenge{
 			ID: it.ID, Timezone: it.Timezone, StartsAt: it.StartsAt, EndsAt: it.EndsAt,
-			EliminationFirstWeekMinMeters: it.EliminationFirstWeekMinMeters, CreatedAt: it.CreatedAt,
+			EliminationFirstWeekMinMeters: it.EliminationFirstWeekMinMeters, EliminationProgressRanking: it.EliminationProgressRanking,
+			CreatedAt: it.CreatedAt,
 		}
 		switch it.Status {
 		case StatusOngoing:

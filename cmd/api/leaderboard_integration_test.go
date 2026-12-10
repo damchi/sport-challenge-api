@@ -428,3 +428,45 @@ func TestElevationGainLeavesTheLeaderboard(t *testing.T) {
 		t.Fatalf("Get() with elevation gain = %+v, want %+v", after, before)
 	}
 }
+
+// TestEliminationRankingRuleOfTheChallenge: in week 2, the survivors of the
+// elimination are ranked by total progress in a challenge with the rule
+// (README §2.3), by cumulative distance in one set as finished before it, in
+// the leaderboard and in the runner's list alike. The runner runs 5 then 6 km
+// (+1 km, 11 km), the climber 1 then 3 km (+2 km, 4 km).
+func TestEliminationRankingRuleOfTheChallenge(t *testing.T) {
+	f := newLeaderboardFixture(t)
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := f.pool.Exec(t.Context(), sql, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var climber string
+	if err := f.pool.QueryRow(t.Context(), "INSERT INTO users (auth_subject, pseudo) VALUES ('climber', 'climber') RETURNING id").Scan(&climber); err != nil {
+		t.Fatal(err)
+	}
+	exec(`INSERT INTO participants (challenge_id, user_id, joined_at) SELECT id, $1, starts_at FROM challenges WHERE id IN ($2, $3)`, climber, f.public, f.private)
+	exec(`INSERT INTO activities (user_id, sport_code, started_at, duration_seconds, distance_meters)
+		VALUES ($1, 'run', $2, 1800, 1000), ($1, 'run', $3, 1800, 3000)`, climber, toronto(t, 2026, 6, 2, 7), toronto(t, 2026, 6, 10, 7))
+	exec(`UPDATE challenges SET elimination_progress_ranking = false WHERE id = $1`, f.private)
+
+	page, err := f.challenges.List(t.Context(), f.runner, challenge.ScopeMine, "", 20, nil)
+	if err != nil || len(page.Items) != 2 {
+		t.Fatalf("List() = %d challenges, err = %v, want the public and the private ones", len(page.Items), err)
+	}
+	for _, it := range page.Items {
+		board, err := f.svc.Get(t.Context(), auth.Actor{ID: f.runner}, it.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := map[string]string{f.public: climber, f.private: f.runner}[it.ID]
+		if first := board.Categories[2].Entries[0]; first.UserID != want || first.Rank != 1 {
+			t.Fatalf("%s: elimination led by %+v, want %s", it.ID, first, want)
+		}
+		wantMine := map[bool]int{true: 1, false: 2}[want == f.runner]
+		if it.MyWeek == nil || it.MyWeek.Rankings[2].Rank != wantMine {
+			t.Fatalf("%s: my week %+v, want rank %d in the elimination", it.ID, it.MyWeek, wantMine)
+		}
+	}
+}
