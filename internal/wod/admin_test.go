@@ -36,6 +36,7 @@ func TestAdminCreate(t *testing.T) {
 		{"an unknown challenge", admin, fakeChallenges{err: apperr.New(apperr.CodeChallengeNotFound, nil)}, nil, func(*Draft) {}, apperr.CodeChallengeNotFound},
 		{"a day taken", admin, fakeChallenges{c: crossFit}, errDayTaken, func(*Draft) {}, apperr.CodeWODDayTaken},
 		{"an invalid wod", admin, fakeChallenges{c: crossFit}, nil, func(draft *Draft) { draft.Parts = nil }, apperr.CodeValidationFailed},
+		{"a wod without a format", admin, fakeChallenges{c: crossFit}, nil, func(draft *Draft) { draft.Format, draft.TimeCapSeconds = nil, nil }, apperr.CodeValidationFailed},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			var created WOD
@@ -57,9 +58,8 @@ func TestAdminCreate(t *testing.T) {
 			}
 			want := map[string]any{
 				"day": "2026-03-10", "title": (*string)(nil), "description": ptr("Fran, then a heavy squat"),
-				"format": (*string)(nil), "variant": (*string)(nil), "duration_seconds": (*int)(nil), "time_cap_seconds": (*int)(nil), "parts": []map[string]any{
-					{"description": "21-15-9", "score_type": "time", "time_cap_seconds": ptr(600), "load_unit": (*string)(nil)},
-					{"description": "Back squat\n5 x 3", "score_type": "load", "time_cap_seconds": (*int)(nil), "load_unit": ptr("kg")},
+				"format": ptr(FormatForTime), "variant": (*string)(nil), "duration_seconds": (*int)(nil), "time_cap_seconds": ptr(600), "parts": []map[string]any{
+					{"description": "21-15-9"}, {"description": "Back squat\n5 x 3"},
 				},
 			}
 			if !reflect.DeepEqual(journal, want) {
@@ -81,11 +81,8 @@ func TestAdminUpdateChangedFields(t *testing.T) {
 	}
 	repo := fakeRepository{day: stored.Day, wods: func() []WOD { return []WOD{stored} }}
 	svc := NewService(fakeChallenges{c: crossFit}, repo, clock.NewFake(week.Now))
-	part := func(unit string) []map[string]any {
-		return []map[string]any{
-			{"description": "21-15-9", "score_type": "time", "time_cap_seconds": ptr(600), "load_unit": (*string)(nil)},
-			{"description": "Back squat\n5 x 3", "score_type": "load", "time_cap_seconds": (*int)(nil), "load_unit": ptr(unit)},
-		}
+	parts := func(squat string) []map[string]any {
+		return []map[string]any{{"description": "21-15-9"}, {"description": squat}}
 	}
 	for _, tt := range []struct {
 		name, wodID     string
@@ -96,7 +93,8 @@ func TestAdminUpdateChangedFields(t *testing.T) {
 		{"without effect", "w1", func(*Draft) {}, map[string]any{}, map[string]any{}, ""},
 		{"the title", "w1", func(d *Draft) { d.Title = ptr("Fran") }, map[string]any{"title": (*string)(nil)}, map[string]any{"title": ptr("Fran")}, ""},
 		{"the description removed (Q-K)", "w1", func(d *Draft) { d.Description = nil }, map[string]any{"description": ptr("Fran, then a heavy squat")}, map[string]any{"description": (*string)(nil)}, ""},
-		{"the unit", "w1", func(d *Draft) { d.Parts[1].LoadUnit = ptr("lbs") }, map[string]any{"parts": part("kg")}, map[string]any{"parts": part("lbs")}, ""},
+		{"a part", "w1", func(d *Draft) { d.Parts[1].Description = "Front squat" }, map[string]any{"parts": parts("Back squat\n5 x 3")}, map[string]any{"parts": parts("Front squat")}, ""},
+		{"without a format: a typed WOD stays typed", "w1", func(d *Draft) { d.Format, d.TimeCapSeconds = nil, nil }, nil, nil, apperr.CodeValidationFailed},
 		{"an unknown wod", "w2", func(*Draft) {}, nil, nil, apperr.CodeWODNotFound},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

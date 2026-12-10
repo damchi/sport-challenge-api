@@ -1,7 +1,5 @@
 package wod
 
-import "database/sql/driver"
-
 // WOD is a row of the wods table, with its parts in order. Day is the local
 // day of the challenge, YYYY-MM-DD.
 type WOD struct {
@@ -10,8 +8,8 @@ type WOD struct {
 	Day         string `gorm:"type:date"`
 	Title       *string
 	Description *string
-	// Format, Variant, DurationSeconds and TimeCapSeconds are nil for a WOD
-	// of the model before typed WODs, its parts with a score type.
+	// Format is nil for a WOD of the model before typed WODs, until it gets
+	// one; Variant, DurationSeconds and TimeCapSeconds are nil without one.
 	Format          *string
 	Variant         *string
 	DurationSeconds *int
@@ -24,18 +22,17 @@ type WOD struct {
 	Editable bool `gorm:"-"`
 }
 
-// Part is a row of the wod_parts table; Position starts at 1.
+// Part is a row of the wod_parts table; Position starts at 1. It only
+// describes exercises of its WOD: its score type, time cap and unit, of the
+// model before typed WODs, are never read, and a change sets them to NULL
+// (Repository.Update).
 type Part struct {
-	ID             string `gorm:"->"`
-	WODID          string `gorm:"column:wod_id"`
-	Position       int
-	Description    string
-	ScoreType      scoreType
-	TimeCapSeconds *int
-	LoadUnit       *string
-	// Editable tells whether its creators may still change its score type,
-	// time cap and unit (ChangeRefusal: its week not locked), set by the
-	// service.
+	ID          string `gorm:"->"`
+	WODID       string `gorm:"column:wod_id"`
+	Position    int
+	Description string
+	// Editable tells whether its creators may still change it (ChangeRefusal:
+	// its week not locked), set by the service.
 	Editable bool `gorm:"-"`
 }
 
@@ -55,18 +52,6 @@ type StoredResult struct {
 	WODID       string `gorm:"column:wod_id"`
 	Rx          bool
 	ResultDraft `gorm:"embedded"`
-}
-
-// scoreType is the score type of a part, "" for a part without one (PartDraft),
-// stored as NULL.
-type scoreType string
-
-// Value writes t, NULL when "".
-func (t scoreType) Value() (driver.Value, error) {
-	if t == "" {
-		return nil, nil
-	}
-	return string(t), nil
 }
 
 // TableName maps WOD to its table: GORM would name it w_o_ds.

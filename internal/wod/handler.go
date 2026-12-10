@@ -95,14 +95,13 @@ func (h *Handler) ListWods(ctx context.Context, req api.ListWodsRequestObject) (
 
 // DraftOf converts a request body to a Draft, not validated yet.
 func DraftOf(body api.WODCreate) Draft {
+	format := string(body.Format)
 	draft := Draft{
 		Day: body.Day.String(), Title: body.Title, Description: body.Description,
-		Format: (*string)(body.Format), Variant: (*string)(body.Variant), DurationSeconds: body.DurationSeconds, TimeCapSeconds: body.TimeCapSeconds,
+		Format: &format, Variant: (*string)(body.Variant), DurationSeconds: body.DurationSeconds, TimeCapSeconds: body.TimeCapSeconds,
 	}
 	for _, part := range body.Parts {
-		draft.Parts = append(draft.Parts, PartDraft{
-			Description: part.Description, ScoreType: string(valueOf(part.ScoreType)), TimeCapSeconds: part.TimeCapSeconds, LoadUnit: (*string)(part.LoadUnit),
-		})
+		draft.Parts = append(draft.Parts, PartDraft{Description: part.Description})
 	}
 	return draft
 }
@@ -115,9 +114,7 @@ func ChangeDraftOf(body api.WODUpdate) Draft {
 		Format: body.Format, Variant: body.Variant, DurationSeconds: body.DurationSeconds, TimeCapSeconds: body.TimeCapSeconds,
 	})
 	for _, part := range body.Parts {
-		changed := PartDraft{
-			Description: part.Description, ScoreType: string(valueOf(part.ScoreType)), TimeCapSeconds: part.TimeCapSeconds, LoadUnit: (*string)(part.LoadUnit),
-		}
+		changed := PartDraft{Description: part.Description}
 		if part.Id != nil {
 			changed.ID = part.Id.String()
 		}
@@ -148,15 +145,7 @@ func toAPI(w WOD) (api.WOD, error) {
 		if err != nil {
 			return api.WOD{}, fmt.Errorf("wod part id %q: %w", p.ID, err)
 		}
-		var typed *api.ScoreType
-		if p.ScoreType != "" {
-			scoreType := api.ScoreType(p.ScoreType)
-			typed = &scoreType
-		}
-		out.Parts = append(out.Parts, api.WODPart{
-			Id: partID, Position: p.Position, Description: p.Description, ScoreType: typed, TimeCapSeconds: p.TimeCapSeconds, LoadUnit: (*api.LoadUnit)(p.LoadUnit),
-			Editable: p.Editable,
-		})
+		out.Parts = append(out.Parts, api.WODPart{Id: partID, Position: p.Position, Description: p.Description, Editable: p.Editable})
 	}
 	return out, nil
 }

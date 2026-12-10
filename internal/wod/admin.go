@@ -69,12 +69,11 @@ func (s *Service) AdminDelete(ctx context.Context, actor auth.Actor, challengeID
 }
 
 // AdminUpdate replaces WOD wodID of challenge challengeID with draft as actor,
-// an admin, at any time (README §2.12, Q11), with the checks of AdminCreate,
-// FormatRemovalRefusal and AdminChangeRefusal; moved to another week, the WOD
-// loses the scores and results that do not count in its former one, and
-// changed, the results that do not count and that it makes invalid (README
-// §2.12). It
-// runs in the transaction of admin.Corrections, as AdminDelete does, and gives
+// an admin, at any time (README §2.12, Q11), with the checks of AdminCreate
+// and AdminChangeRefusal. It loses its scores by part (Repository.Update);
+// moved to another week, the results that do not count in its former one,
+// and changed, the results that do not count and that it makes invalid
+// (README §2.12). It runs in the transaction of admin.Corrections, as AdminDelete does, and gives
 // the fields changed, former and new, for the journal: none for a change
 // without effect.
 func (s *Service) AdminUpdate(ctx context.Context, actor auth.Actor, challengeID, wodID string, draft Draft) (former, updated map[string]any, err error) {
@@ -101,9 +100,6 @@ func (s *Service) AdminUpdate(ctx context.Context, actor auth.Actor, challengeID
 		day := locked.Day
 		if day != stored.Day {
 			return WOD{}, false, fmt.Errorf("wod moved from %s to %s since its read", stored.Day, day)
-		}
-		if err := FormatRemovalRefusal(locked.Format, checked); err != nil {
-			return WOD{}, false, err
 		}
 		if err := AdminChangeRefusal(parts, checked); err != nil {
 			return WOD{}, false, err
@@ -173,14 +169,8 @@ func (s *Service) adminChallenge(ctx context.Context, actor auth.Actor, challeng
 // journalFields are the fields of w the journal keeps, nil when not entered.
 func journalFields(w WOD) map[string]any {
 	parts := make([]map[string]any, len(w.Parts))
-	for i, p := range w.Parts {
-		var typed any // nil without a score type
-		if p.ScoreType != "" {
-			typed = string(p.ScoreType)
-		}
-		parts[i] = map[string]any{
-			"description": p.Description, "score_type": typed, "time_cap_seconds": p.TimeCapSeconds, "load_unit": p.LoadUnit,
-		}
+	for index, part := range w.Parts {
+		parts[index] = map[string]any{"description": part.Description}
 	}
 	return map[string]any{
 		"day": w.Day, "title": w.Title, "description": w.Description, "parts": parts,

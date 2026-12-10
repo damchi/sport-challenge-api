@@ -1386,11 +1386,10 @@ paths:
         in the week of the WOD: an active participant, or one who left at or
         after that week locked), it moves within its week only, keeping its
         results, and keeps its format, variant, duration, time cap and parts
-        (422 `wod_scored`, Q-H). Its title, its descriptions, the order of its
-        parts and their score type, time cap and unit change until its week
-        is locked. Scores entered by part before results go with a new score
-        type, a time cap they do not fit or a day in another week, and stay
-        with a new unit. Results that no longer
+        (422 `wod_scored`, Q-H). Its title, its descriptions and the order of
+        its parts change until its week is locked. Scores entered by part on
+        a WOD of the model before typed WODs go once it gets its format.
+        Results that no longer
         count go with a day in another week, or with a format, variant,
         duration or time cap they are no longer valid for, and stay
         otherwise; a reinstatement does not bring them back. Once its week is
@@ -1403,8 +1402,7 @@ paths:
         the rights (404 `challenge_not_found`, 403 `forbidden`, 422
         `not_crossfit_challenge`), the WOD (404 `wod_not_found`, as for its
         deletion), the body (400 `validation_failed`, 422 `week_locked` for a
-        day of a locked week), a typed WOD sent without `format` (400
-        `validation_failed` on `format`), then the locks (400
+        day of a locked week), then the locks (400
         `validation_failed` for an unknown or repeated part id, 422
         `week_locked`, then, once a result counts, `wod_scored`, then 400
         `validation_failed` for a new past day) and the day (409
@@ -2643,18 +2641,15 @@ paths:
         Admin only (404 `not_found` otherwise). Replaces every field of a WOD
         at any time, scored or in a locked week included (README §2.12): an
         omitted title or description is removed. A part with the `id` of a part of the WOD is
-        that part and keeps its scores, unless its score type changes or a
-        new time cap makes them invalid; one without is new; those left out are removed. The scores
-        of a part removed or of another type are deleted, so a body without
-        any `id` deletes every score of the WOD: preview it with `dry_run`,
-        whose answer shows who would lose points. A day in another week also
-        deletes every score and the results that do not count in its former week,
+        that part; one without is new; those left out are removed. Scores
+        entered by part on a WOD of the model before typed WODs go once it
+        gets its format: preview it with `dry_run`,
+        whose answer shows who would lose points. A day in another week
+        deletes the results that do not count in its former week,
         and a format, variant, duration or time cap the results that do not
         count are no longer valid for deletes them. The
         activities stay. An unknown or repeated `id` answers 400
-        `validation_failed` on `parts.<i>.id`; a typed WOD sent without
-        `format`, 400 `validation_failed` on `format` (a typed WOD stays
-        typed, README §5.4). Judged again, journal and
+        `validation_failed` on `parts.<i>.id`. Judged again, journal and
         `dry_run` as for `POST …/participants`.
       tags: [admin]
       parameters:
@@ -4179,7 +4174,7 @@ components:
           description: As in `ActivityCreate`.
     AdminWODCreate:
       type: object
-      required: [day, parts]
+      required: [day, format, parts]
       additionalProperties: false
       description: |
         A WOD added by an admin: the fields of `WODCreate`, with their bounds
@@ -4223,7 +4218,7 @@ components:
             $ref: "#/components/schemas/WODPartCreate"
     AdminWODUpdate:
       type: object
-      required: [day, parts]
+      required: [day, format, parts]
       additionalProperties: false
       description: A WOD changed by an admin, as `AdminWODCreate`, its parts found by their ids.
       properties:
@@ -4259,7 +4254,7 @@ components:
           description: As in `WODCreate`.
         parts:
           type: array
-          description: Those kept with their `id`; the scores of those left out are deleted.
+          description: Those kept with their `id`, the others removed.
           minItems: 1
           maxItems: 10
           items:
@@ -4273,16 +4268,9 @@ components:
         id:
           type: string
           format: uuid
-          description: The part of the WOD kept, with its scores; absent for a new part.
+          description: The part of the WOD kept; absent for a new part.
         description:
           $ref: "#/components/schemas/WODText"
-        score_type:
-          $ref: "#/components/schemas/ScoreType"
-        time_cap_seconds:
-          type: integer
-          description: As in `WODPartCreate`.
-        load_unit:
-          $ref: "#/components/schemas/LoadUnit"
     AdminReason:
       type: string
       minLength: 1
@@ -5005,7 +4993,7 @@ components:
             sport without distance.
     WODCreate:
       type: object
-      required: [day, parts]
+      required: [day, format, parts]
       additionalProperties: false
       properties:
         day:
@@ -5038,7 +5026,7 @@ components:
             $ref: "#/components/schemas/WODPartCreate"
     WODUpdate:
       type: object
-      required: [day, parts]
+      required: [day, format, parts]
       additionalProperties: false
       description: A WOD changed, as `WODCreate`, its parts found by their ids.
       properties:
@@ -5076,26 +5064,16 @@ components:
       required: [description]
       additionalProperties: false
       description: |
-        A part of a WOD without a `format`, scored by its `score_type`
-        (required there), or a part of a typed WOD, which only describes its
-        exercises (README §2.5, Q-A): its description alone, no score type
-        and no score per part. Each field is checked by the
-        service: an invalid one, or one set on a part without a score type,
-        answers `validation_failed` on `parts.<index>.<field>`.
+        A part of a WOD, which only describes its exercises (README §2.5,
+        Q-A): its description alone, no score per part. An invalid
+        description answers `validation_failed` on `parts.<index>.description`.
       properties:
         description:
           $ref: "#/components/schemas/WODText"
-        score_type:
-          $ref: "#/components/schemas/ScoreType"
-        time_cap_seconds:
-          type: integer
-          description: Optional, 1 to 14400, for a part scored for `time` only.
-        load_unit:
-          $ref: "#/components/schemas/LoadUnit"
     WODFormat:
       type: string
       enum: [amrap, for_time, emom, tabata]
-      description: The format of the WOD, for all of it (README §2.3, Q-A); its parts then only describe the exercises. Absent, a WOD of the model before typed WODs, each part with a `score_type` (README §5.4), until the format becomes required; a typed WOD stays typed (a change without it answers 400 `validation_failed` on `format`).
+      description: The format of the WOD, for all of it (README §2.3, Q-A); its parts only describe the exercises. Required to create or change a WOD (400 `validation_failed` on `format` without it), so a typed WOD stays typed (README §5.4).
     WODVariant:
       type: string
       enum: [max_reps, death_by, cumulative_time, total, lowest_interval]
@@ -5107,13 +5085,6 @@ components:
     WODText:
       type: string
       description: Something visible, 2000 characters at most, no hidden character but line breaks and tabs (checked by the service).
-    ScoreType:
-      type: string
-      enum: [time, rounds_reps, reps, calories, load, height_distance]
-    LoadUnit:
-      type: string
-      enum: [kg, lbs]
-      description: Required for a part scored for `load`, refused otherwise.
     WOD:
       type: object
       required: [id, day, title, description, format, variant, duration_seconds, time_cap_seconds, scoring, parts, editable]
@@ -5135,7 +5106,7 @@ components:
         format:
           type: string
           nullable: true
-          description: Null for a WOD of the model before typed WODs, its parts with a score type.
+          description: Null for a WOD of the model before typed WODs, stored before the format was required.
           allOf:
             - $ref: "#/components/schemas/WODFormat"
         variant:
@@ -5185,7 +5156,7 @@ components:
             $ref: "#/components/schemas/WOD"
     WODPart:
       type: object
-      required: [id, position, description, score_type, time_cap_seconds, load_unit, editable]
+      required: [id, position, description, editable]
       additionalProperties: false
       properties:
         id:
@@ -5196,26 +5167,11 @@ components:
           minimum: 1
         description:
           type: string
-        score_type:
-          type: string
-          nullable: true
-          description: Null for a part that only describes the exercises of the WOD, without a score per part.
-          allOf:
-            - $ref: "#/components/schemas/ScoreType"
-        time_cap_seconds:
-          type: integer
-          nullable: true
-        load_unit:
-          type: string
-          nullable: true
-          allOf:
-            - $ref: "#/components/schemas/LoadUnit"
         editable:
           type: boolean
           description: |
-            Whether its creators may still change its score type, time cap
-            and unit: false once the week of its WOD is locked, as the WOD's
-            `editable` (Q9).
+            Whether its creators may still change it: false once the week of
+            its WOD is locked, as the WOD's `editable` (Q9).
     ChallengeCreate:
       type: object
       required: [title, visibility, timezone, start_date, weeks]
@@ -5928,7 +5884,7 @@ components:
           type: number
           format: double
           nullable: true
-          description: In the `load_unit` of the part; in lbs, the load kept in grams rounded to 0.01 lbs.
+          description: In the unit of the part, kg or lbs, of the model before typed WODs; in lbs, the load kept in grams rounded to 0.01 lbs.
         height_distance_meters:
           type: number
           format: double
