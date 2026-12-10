@@ -17,15 +17,15 @@ import (
 // WODPage returns the rankings of typed WOD wodID of challenge id, as actor
 // may read its leaderboard (the rule is the challenge module's): men,
 // women and scratch, or req.Division alone, each cut as Page cuts a
-// category, with its participants without a result, until
-// the week of the WOD locks (README §5.6, Q-J). A line is a participant with
-// a result that counts, its rank and its points (Value); its result only for
-// a reader who may see the activities (README §2.3, Q15). Until the
-// challenge is over and frozen, the WOD is ranked by the way it counts
-// (liveWOD), from the leaderboard kept or computed, at its instant, as its
-// week and the overall ranking (README §5.6). Once frozen, it is read from the frozen results (thawed.workout), nobody
-// without a result. The page gives the format, the variant
-// and the way the WOD counts. A challenge without a WOD category, a WOD not
+// category, with its participants without a result, until the week of the
+// WOD locks (README §5.6, Q-J). A line is a participant with a result that
+// counts, its rank and its points (Value); its result only for a reader who
+// may see the activities (README §2.3, Q15). Until the challenge is over and
+// frozen, the WOD is ranked by the way it counts (liveWOD), from the
+// leaderboard kept or computed, at its instant, as its week and the overall
+// ranking (README §5.6). Once frozen, it is read from the frozen results
+// (thawed.workout), nobody without a result. The page gives the format, the
+// variant and the way the WOD counts. A challenge without a WOD category, a WOD not
 // of the challenge, or in a week not started, answers 404 not_found; an
 // unknown division, a negative limit or a cursor of another division or
 // ranking, 400 validation_failed. The cursors given carry the WOD.
