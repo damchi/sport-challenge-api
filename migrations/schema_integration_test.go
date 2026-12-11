@@ -386,8 +386,7 @@ func TestConstraints(t *testing.T) {
 }
 
 // TestNotNull checks the columns the service must always set: the join
-// date, without a default (set from platform/clock), and the format of a
-// WOD, since every WOD is typed (000042).
+// date, without a default (set from platform/clock).
 func TestNotNull(t *testing.T) {
 	pool := testdb.New(t)
 	tests := []struct {
@@ -396,7 +395,6 @@ func TestNotNull(t *testing.T) {
 		column string
 	}{
 		{name: "participation without a join date", sql: `INSERT INTO participants (challenge_id, user_id) VALUES ('` + challengeID + `', '` + userID + `')`, column: "joined_at"},
-		{name: "wod without a format", sql: wod + `UPDATE wods SET format = NULL`, column: "format"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -719,38 +717,54 @@ func TestWODDescriptionOptionalDown(t *testing.T) {
 	}
 }
 
-// TestRequireWODFormatRefusesData applies 000042 on a WOD without a format
-// or a score by part: refused, the data and the columns kept.
+// TestRequireWODFormatRefusesData applies 000042 on a WOD without a format:
+// refused, the WOD kept without one.
 func TestRequireWODFormatRefusesData(t *testing.T) {
-	const score = `INSERT INTO wod_parts (id, wod_id, position, description, score_type) VALUES ('` + partID + `', '` + wodID + `', 1, 'Max', 'reps');
-INSERT INTO wod_scores (activity_id, user_id, wod_part_id, score_type, reps, rx) VALUES ('` + activityID + `', '` + userID + `', '` + partID + `', 'reps', 10, true);`
-	tests := []struct {
-		name string
-		data string
-		err  string // in the error of the migration
-	}{
-		{name: "wod without a format", data: wod + `UPDATE wods SET format = NULL;`, err: "a WOD has no format"},
-		{name: "score by part", data: resultFixture + score, err: "a score by part is left"},
+	pool := upTo(t, "000042_require_wod_format.up.sql")
+	if _, err := pool.Exec(t.Context(), fixture+wod+`UPDATE wods SET format = NULL;`); err != nil {
+		t.Fatal(err)
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			pool := upTo(t, "000042_require_wod_format.up.sql")
-			if _, err := pool.Exec(t.Context(), fixture+tt.data); err != nil {
-				t.Fatal(err)
-			}
-			sql, err := os.ReadFile("000042_require_wod_format.up.sql")
-			if err != nil {
-				t.Fatal(err)
-			}
-			if _, err := pool.Exec(t.Context(), string(sql)); err == nil || !strings.Contains(err.Error(), tt.err) {
-				t.Fatalf("migration error %v, want one with %s", err, tt.err)
-			}
-			const kept = `SELECT (SELECT count(*) FROM wods WHERE format IS NULL) + (SELECT count(*) FROM wod_scores)`
-			var rows int
-			if err := pool.QueryRow(t.Context(), kept).Scan(&rows); err != nil || rows != 1 {
-				t.Fatalf("%d WODs without a format or scores kept after the refusal (%v), want 1", rows, err)
-			}
-		})
+	sql, err := os.ReadFile("000042_require_wod_format.up.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(t.Context(), string(sql)); err == nil || !strings.Contains(err.Error(), "a WOD has no format") {
+		t.Fatalf("migration error %v, want one with a WOD has no format", err)
+	}
+	var rows int
+	if err := pool.QueryRow(t.Context(), `SELECT count(*) FROM wods WHERE format IS NULL`).Scan(&rows); err != nil || rows != 1 {
+		t.Fatalf("%d WODs without a format kept after the refusal (%v), want 1", rows, err)
+	}
+}
+
+// TestOldWODModelKeptForMain checks the last schema still takes the writes
+// and the reads of the code of main, which runs while the crossfit delivery
+// deploys (SC-API-582): a WOD without a format, a part with a score type, a
+// score by part, read back with the join of activity.Repository.Scores on
+// main. SC-API-672 drops this model after that deployment, and this test with
+// it.
+func TestOldWODModelKeptForMain(t *testing.T) {
+	pool := testdb.New(t)
+	const writes = `UPDATE wods SET format = NULL;
+INSERT INTO wod_parts (id, wod_id, position, description, score_type, time_cap_seconds, load_unit) VALUES ('` + partID + `', '` + wodID + `', 1, 'Max', 'load', NULL, 'kg');
+INSERT INTO wod_scores (activity_id, user_id, wod_part_id, score_type, load_grams, rx) VALUES ('` + activityID + `', '` + userID + `', '` + partID + `', 'load', 100000, true);`
+	if _, err := pool.Exec(t.Context(), fixture+resultFixture+writes); err != nil {
+		t.Fatalf("writes of main refused: %v", err)
+	}
+	const read = `SELECT s.load_grams, p.load_unit, p.score_type, p.time_cap_seconds IS NULL
+		FROM wod_scores s JOIN wod_parts p ON p.id = s.wod_part_id
+		WHERE s.activity_id = $1`
+	var (
+		loadGrams int
+		loadUnit  string
+		scoreType string
+		noTimeCap bool
+	)
+	if err := pool.QueryRow(t.Context(), read, activityID).Scan(&loadGrams, &loadUnit, &scoreType, &noTimeCap); err != nil {
+		t.Fatalf("read of main failed: %v", err)
+	}
+	if loadGrams != 100000 || loadUnit != "kg" || scoreType != "load" || !noTimeCap {
+		t.Fatalf("read (%d, %s, %s, %t), want (100000, kg, load, true)", loadGrams, loadUnit, scoreType, noTimeCap)
 	}
 }
 
