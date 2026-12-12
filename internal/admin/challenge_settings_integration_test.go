@@ -293,3 +293,47 @@ func TestChallengeCorrectionsUpdateSettingsFromTheDatabase(t *testing.T) {
 		}
 	})
 }
+
+// TestChallengeCorrectionsMoveDayOneBeforeALink: the first day moved
+// earlier than the creation of an invitation link, its preview and the
+// correction succeed; the link, created after the new end of week 1,
+// expires at once (README §2.12, SC-API-588).
+func TestChallengeCorrectionsMoveDayOneBeforeALink(t *testing.T) {
+	r, pool := newRepository(t)
+	gdb := r.db
+	loc, err := time.LoadLocation("America/Toronto")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Monday 2026-03-02 for two weeks; a link created on Thursday the 5th.
+	start := time.Date(2026, 3, 2, 0, 0, 0, 0, loc)
+	ann := insertUser(t, pool, "email|ann", start.AddDate(0, -1, 0), false)
+	id := insertChallengeRow(t, pool, ann, challengeRow{title: "Spring", visibility: "public", startsAt: start.UTC(), weeks: 2, createdAt: start.AddDate(0, 0, -7).UTC()})
+	exec(t, pool, `INSERT INTO categories (challenge_id, type, position, params) VALUES ($1, 'cumulative_time', 1, '{}')`, id)
+	linkCreatedAt := start.AddDate(0, 0, 3).UTC()
+	exec(t, pool, `INSERT INTO invitations (challenge_id, invited_by, token_hash, expires_at, created_at) VALUES ($1, $2, $3, $4, $5)`,
+		id, ann, make([]byte, 32), start.AddDate(0, 0, 7).UTC(), linkCreatedAt)
+
+	now := start.AddDate(0, 0, 4).UTC()
+	clk := clock.NewFake(now)
+	logger := slog.New(slog.NewJSONHandler(io.Discard, nil))
+	challenges := challenge.NewService(challenge.NewRepository(gdb), nil, sport.NewService(sport.NewRepository(gdb)), nil, clk)
+	invitations := invitation.NewService(nil, invitation.NewRepository(gdb), clk)
+	worker := closure.NewService(closure.NewRepository(gdb), leaderboard.NewRepository(gdb), clk, logger)
+	corrections := NewChallengeCorrections(NewCorrections(r, NewJournal(r, clk), worker, noBoards{}), challenges, invitations)
+	// Week 1 now ends on Monday the 2nd, before the link was created.
+	earlier := "2026-02-23"
+	actor := auth.Actor{ID: ann, Admin: true}
+	for _, dryRun := range []bool{true, false} {
+		if _, err := corrections.UpdateSettings(t.Context(), actor, id, challenge.SettingsChanges{StartDate: &earlier}, "Premier jour mal saisi", dryRun); err != nil {
+			t.Fatalf("UpdateSettings(dry run %v) = %v, want it done", dryRun, err)
+		}
+	}
+	var expiresAt time.Time
+	if err := pool.QueryRow(t.Context(), `SELECT expires_at FROM invitations WHERE challenge_id = $1`, id).Scan(&expiresAt); err != nil {
+		t.Fatal(err)
+	}
+	if want := linkCreatedAt.Add(time.Microsecond); !expiresAt.Equal(want) {
+		t.Fatalf("link expires at %s, want %s: at once", expiresAt, want)
+	}
+}

@@ -31,7 +31,7 @@ type repository interface {
 	Link(ctx context.Context, tokenHash []byte, userID string, now time.Time) (string, error)
 	EraseUser(ctx context.Context, userID string) error
 	// Reschedule makes every invitation to challengeID not revoked expire
-	// at expiresAt.
+	// at expiresAt, or at once if created at expiresAt or after.
 	Reschedule(ctx context.Context, challengeID string, expiresAt time.Time) error
 }
 
@@ -85,7 +85,7 @@ func (s *Service) EraseUser(ctx context.Context, userID string) error {
 // Reschedule makes every invitation link to challenge challengeID not
 // revoked expire at expiresAt, the new end of its week 1 after an admin
 // moved its first day or its time zone (README §2.12): a link expired may
-// become valid again. It runs in the transaction of the admin change (ctx
+// become valid again, and one created at that end or after expires at once. It runs in the transaction of the admin change (ctx
 // carries it). It checks no actor: never expose it on a route, only
 // admin.ChallengeCorrections calls it, once the admin is checked.
 func (s *Service) Reschedule(ctx context.Context, challengeID string, expiresAt time.Time) error {
