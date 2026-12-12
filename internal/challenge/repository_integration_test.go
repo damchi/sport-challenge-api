@@ -9,6 +9,7 @@ import (
 	"io"
 	"log/slog"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -316,8 +317,10 @@ func TestCreateRefusalsStoreNothing(t *testing.T) {
 	}
 }
 
-// TestCreateIsAtomic makes the last write of the transaction fail (a
-// category position the schema refuses): nothing may remain.
+// TestCreateIsAtomic makes the last write of the transaction fail (two
+// categories of the same type, which the schema refuses), once the
+// challenge, its creator and its participation are written: nothing may
+// remain.
 func TestCreateIsAtomic(t *testing.T) {
 	pool := testdb.New(t)
 	gdb, err := db.NewGorm(pool, slog.New(slog.NewJSONHandler(io.Discard, nil)))
@@ -330,12 +333,12 @@ func TestCreateIsAtomic(t *testing.T) {
 	}
 
 	_, err = NewRepository(gdb).Create(t.Context(), Challenge{
-		Title: "Atomic", Visibility: VisibilityPublic, Timezone: "UTC",
+		Title: "Atomic", Visibility: VisibilityPublic, Timezone: "UTC", ReferenceSport: "run",
 		StartsAt: now, EndsAt: now.AddDate(0, 0, 14), CreatedBy: userID,
-		Categories: []Category{{Type: CategoryCumulativeTime, Position: 4}},
+		Categories: []Category{{Type: CategoryCumulativeTime, Position: 1}, {Type: CategoryCumulativeTime, Position: 2}},
 	}, now)
-	if err == nil {
-		t.Fatal("Create() succeeded with an invalid category")
+	if err == nil || !strings.Contains(err.Error(), "insert categories") {
+		t.Fatalf("Create() = %v, want the insert of the categories to fail", err)
 	}
 	for _, table := range []string{"challenges", "challenge_creators", "participants", "categories"} {
 		if n := count(t, pool, "SELECT count(*) FROM "+table); n != 0 {
