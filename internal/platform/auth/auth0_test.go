@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
-	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -203,13 +202,12 @@ func TestVerifyCancelledContextIsNotAnInvalidToken(t *testing.T) {
 	}
 }
 
-// TestVerifyExposesOnlyTheExpectedClaims: subject, e-mail (only from the
-// namespaced claim of the Auth0 Action, never a plain "email"), expiration
-// and scopes.
+// TestVerifyExposesOnlyTheExpectedClaims: subject and e-mail (only from the
+// namespaced claim of the Auth0 Action, never a plain "email").
 func TestVerifyExposesOnlyTheExpectedClaims(t *testing.T) {
 	key := newSigningKey(t, "key-1")
 	v := newTestVerifier(t, newJWKSServer(t, key), time.Minute)
-	exp := time.Now().Add(10 * time.Minute).Truncate(time.Second)
+	exp := time.Now().Add(10 * time.Minute)
 
 	tests := []struct {
 		name      string
@@ -228,8 +226,8 @@ func TestVerifyExposesOnlyTheExpectedClaims(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			want := Claims{Subject: "email|123", Email: tt.wantEmail, ExpiresAt: exp, Scopes: []string{"openid", "profile", "email"}}
-			if got.Subject != want.Subject || got.Email != want.Email || !got.ExpiresAt.Equal(want.ExpiresAt) || !slices.Equal(got.Scopes, want.Scopes) {
+			want := Claims{Subject: "email|123", Email: tt.wantEmail}
+			if got.Subject != want.Subject || got.Email != want.Email {
 				t.Fatalf("Verify() = %+v, want %+v", got, want)
 			}
 		})

@@ -5,7 +5,6 @@ package auth
 import (
 	"context"
 	"errors"
-	"time"
 )
 
 // Errors returned by Verify, wrapping the underlying cause. Any other error
@@ -24,9 +23,7 @@ type Claims struct {
 	Subject string
 	// Email is the user's e-mail, set by the provider in a custom claim;
 	// empty when the token has none. Personal data: never log it.
-	Email     string
-	ExpiresAt time.Time
-	Scopes    []string
+	Email string
 	// Admin is true when the token carries the "admin" permission (README
 	// §2.12). It is a fact about the token, not a decision: only the
 	// policies of the services grant or refuse an action with it.
