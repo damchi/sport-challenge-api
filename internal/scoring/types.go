@@ -15,10 +15,11 @@ type Activity struct {
 	ElevationMeters *int
 	// For the points category, an Activity is a group of sessions of a
 	// participant, week and sport, as the repository sums them (a single
-	// session in tests), StartedAt an instant of its week (its first
-	// session). LongestSeconds and LongestMeters are its longest
-	// session by duration and by distance (nil without distance); Sessions
-	// counts those lasting at least the category's minimum. Zero outside
+	// session in tests), StartedAt an instant of its week (the start of
+	// the week, as the repository gives it). LongestSeconds and
+	// LongestMeters are its longest session by duration and by distance (nil
+	// without distance); Sessions counts those lasting at least the
+	// category's minimum. Zero outside
 	// the points category, except Sessions: in the attendance category, it
 	// counts every session of the group, without minimum.
 	LongestSeconds int
@@ -91,4 +92,8 @@ type Progress struct {
 	MinimumMeters  *int
 	DistanceMeters int
 	WeekEndsAt     time.Time
+	// ProgressMeters is the total progress that ranks a survivor
+	// (Elimination.ProgressRanking), the final one after the end; nil when
+	// eliminated, before the start, or ranked by cumulative distance.
+	ProgressMeters *int
 }

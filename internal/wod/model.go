@@ -1,5 +1,7 @@
 package wod
 
+import "time"
+
 // WOD is a row of the wods table, with its parts in order. Day is the local
 // day of the challenge, YYYY-MM-DD.
 type WOD struct {
@@ -20,6 +22,18 @@ type WOD struct {
 	// Editable tells whether its creators may still change it (ChangeRefusal:
 	// its week not locked), set by the service.
 	Editable bool `gorm:"-"`
+	// Authors are those of its results, read by Repository.List.
+	Authors ResultAuthors `gorm:"-"`
+	// HasCountingResult tells whether one of its results counts
+	// (countingResult), set by the service.
+	HasCountingResult bool `gorm:"-"`
+}
+
+// ResultAuthors sums up the authors of the results of a WOD: whether one is
+// an active participant, and when the last of the others left, nil for none.
+type ResultAuthors struct {
+	Active     bool
+	LastLeftAt *time.Time
 }
 
 // Part is a row of the wod_parts table; Position starts at 1. It only

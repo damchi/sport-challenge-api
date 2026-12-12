@@ -34,9 +34,12 @@ func (r *Repository) AwaitActivityWrites(ctx context.Context) error {
 // over or not, with an elimination category, that still have a week to
 // close before the last one (which is left to the finalization of the
 // challenge), with the weeks they closed, read in a second query for all of
-// them. A window holds a whole number of weeks; rounding the number of
-// weeks absorbs a time change. Only the closures of the weeks before the
-// last one count: the finalization may have closed the last week while an
+// them. A window holds a whole number of weeks from local midnight to local
+// midnight: its weeks are its local days over 7, so a time change counts no
+// hour (never 7 × 24 h). A time zone PostgreSQL does not know lists the
+// challenge anyway: its transaction reports the error, as before, and the
+// others are still closed. Only the closures of the weeks before the last
+// one count: the finalization may have closed the last week while an
 // earlier one is still open. The service reads each one again under the
 // lock of the weeks.
 func (r *Repository) ClosableChallenges(ctx context.Context, now time.Time) ([]Listed, error) {
@@ -50,11 +53,14 @@ func (r *Repository) ClosableChallenges(ctx context.Context, now time.Time) ([]L
 	err := conn.Raw(
 		`SELECT c.id, c.timezone, c.starts_at, c.ends_at
 		FROM challenges c
+		CROSS JOIN LATERAL (SELECT CASE WHEN c.timezone IN (SELECT name FROM pg_timezone_names)
+			THEN (CAST(c.ends_at AT TIME ZONE c.timezone AS date) - CAST(c.starts_at AT TIME ZONE c.timezone AS date)) / 7
+			END AS total) weeks
 		WHERE c.deleted_at IS NULL AND c.starts_at <= @now
 			AND EXISTS (SELECT 1 FROM categories cat WHERE cat.challenge_id = c.id AND cat.type = 'elimination')
-			AND (SELECT count(*) FROM week_closure wc WHERE wc.challenge_id = c.id
-					AND wc.week_number < round(extract(epoch FROM c.ends_at - c.starts_at) / 604800))
-				< round(extract(epoch FROM c.ends_at - c.starts_at) / 604800) - 1
+			AND (weeks.total IS NULL
+				OR (SELECT count(*) FROM week_closure wc WHERE wc.challenge_id = c.id AND wc.week_number < weeks.total)
+					< weeks.total - 1)
 		ORDER BY c.starts_at, c.id`,
 		map[string]any{"now": now},
 	).Scan(&rows).Error
@@ -236,6 +242,7 @@ func (r *Repository) readChallenges(ctx context.Context, where string, args map[
 		Sport             string
 		StepMeters        int
 		FirstWeekMin      int
+		ProgressRanking   bool
 		CreatedAt         time.Time
 		Criteria          string
 		Podium            int
@@ -245,7 +252,7 @@ func (r *Repository) readChallenges(ctx context.Context, where string, args map[
 		`SELECT c.id, c.timezone, c.starts_at, c.ends_at, cat.id AS category_id, cat.type,
 			COALESCE(cat.params->>'sport', '') AS sport,
 			COALESCE((cat.params->>'step_meters')::int, 0) AS step_meters,
-			c.elimination_first_week_min_meters AS first_week_min, c.created_at,
+			c.elimination_first_week_min_meters AS first_week_min, c.elimination_progress_ranking AS progress_ranking, c.created_at,
 			COALESCE(cat.params->>'criteria', '[]') AS criteria,
 			COALESCE((cat.params->>'podium')::int, 0) AS podium,
 			COALESCE((cat.params->>'min_session_seconds')::int, 0) AS min_session_seconds
@@ -265,8 +272,8 @@ func (r *Repository) readChallenges(ctx context.Context, where string, args map[
 		}
 		cat := Category{
 			ID: row.CategoryID, Type: row.Type, Sport: row.Sport, StepMeters: row.StepMeters, FirstWeekMinMeters: row.FirstWeekMin,
-			ChallengeCreatedAt: row.CreatedAt.UTC(),
-			Podium:             row.Podium, MinSessionSeconds: row.MinSessionSeconds,
+			ProgressRanking: row.ProgressRanking, ChallengeCreatedAt: row.CreatedAt.UTC(),
+			Podium: row.Podium, MinSessionSeconds: row.MinSessionSeconds,
 		}
 		if err := json.Unmarshal([]byte(row.Criteria), &cat.Criteria); err != nil {
 			return nil, fmt.Errorf("read criteria of category %s: %w", row.CategoryID, err)

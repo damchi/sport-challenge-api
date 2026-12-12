@@ -172,8 +172,8 @@ func TestGetLeaderboardAnswersEveryCategory(t *testing.T) {
 
 	elimination := categories[2].(map[string]any)["entries"].([]any)
 	annLine := elimination[0].(map[string]any)["elimination"].(map[string]any)
-	if annLine["status"] != "in_progress" || annLine["minimum_meters"] != 7000.0 || annLine["distance_meters"] != 4000.0 || annLine["eliminated_week"] != nil || annLine["week_ends_at"] == nil {
-		t.Fatalf("ann's progress %v, want in progress, 4000 of 7000 m, no elimination", annLine)
+	if annLine["status"] != "in_progress" || annLine["minimum_meters"] != 7000.0 || annLine["distance_meters"] != 4000.0 || annLine["eliminated_week"] != nil || annLine["week_ends_at"] == nil || annLine["progress_meters"] != nil {
+		t.Fatalf("ann's progress %v, want in progress, 4000 of 7000 m, no elimination, no total progress (cumulative distance)", annLine)
 	}
 }
 
@@ -565,7 +565,7 @@ func wodService(t *testing.T) *Service {
 	repo.participants = append(repo.participants, scoring.Participant{UserID: "e", Division: scoring.DivisionMen})
 	repo.workouts = append(repo.workouts, scoring.Workout{
 		ID: "w2", Day: scoring.StartOfDay(2026, 6, 9, toronto(t)), Counting: scoring.ScoreReps,
-		Results: []scoring.PartScore{{UserID: "a", Reps: 50}},
+		Results: []scoring.WODResult{{UserID: "a", Reps: 50}},
 	})
 	for index := range repo.participants {
 		repo.participants[index].UserID = ids[repo.participants[index].UserID]
@@ -773,7 +773,7 @@ func TestGetWodLeaderboardUnscored(t *testing.T) {
 	// Week 1 is locked; in week 2, ann has a result, bob (women), gone (no
 	// division) and carl (men) none, the one who left is not listed.
 	repo.addWOD(lockedWODID, TypedWOD{Day: repo.workouts[0].Day, Format: "for_time"}, nil)
-	repo.addWOD(wodID, TypedWOD{Day: repo.workouts[1].Day, Format: "tabata", Variant: "total"}, []scoring.PartScore{{UserID: ann, Reps: 50}})
+	repo.addWOD(wodID, TypedWOD{Day: repo.workouts[1].Day, Format: "tabata", Variant: "total"}, []scoring.WODResult{{UserID: ann, Reps: 50}})
 	svc.profiles = fakeProfiles{names: map[string]Name{
 		ann: annName, bob: bobName,
 		gone: {FirstName: pseudo("alice"), LastName: pseudo("Zed")},
@@ -852,15 +852,15 @@ func TestGetWodLeaderboard(t *testing.T) {
 	svc := wodService(t)
 	repo, challenges := svc.repo.(*fakeRepo), svc.challenges.(*fakeChallenges)
 	day := scoring.StartOfDay(2026, 6, 9, toronto(t))
-	repo.addWOD(forTimeID, TypedWOD{Day: day, Format: "for_time"}, []scoring.PartScore{
+	repo.addWOD(forTimeID, TypedWOD{Day: day, Format: "for_time"}, []scoring.WODResult{
 		{UserID: ann, Rx: true, TimeSeconds: 300},
 		{UserID: bob, Reps: 50},
 	})
 	const dora = "44444444-4444-4444-8444-444444444443"
 	repo.participants = append(repo.participants, scoring.Participant{UserID: dora, Division: scoring.DivisionWomen})
-	emomResults := []scoring.PartScore{}
+	emomResults := []scoring.WODResult{}
 	for index, userID := range []string{ann, bob, gone, "44444444-4444-4444-8444-444444444441", "44444444-4444-4444-8444-444444444442", dora} {
-		emomResults = append(emomResults, scoring.PartScore{UserID: userID, Reps: 100 - index})
+		emomResults = append(emomResults, scoring.WODResult{UserID: userID, Reps: 100 - index})
 	}
 	// Enough results past the podium for two pages.
 	repo.addWOD(emomID, TypedWOD{Day: day, Format: "emom", Variant: "max_reps"}, emomResults)
@@ -1014,4 +1014,19 @@ func TestGetParticipantPoints(t *testing.T) {
 			t.Fatalf("status %d (%s), want 404 not_found", rec.Code, rec.Body)
 		}
 	})
+}
+
+// TestGetLeaderboardGivesTheTotalProgress: in week 2 of a challenge ranked by
+// total progress, ann (5 then 4 km) is 1 km under her base week, bob (5 km
+// then none) 5 km (SC-API-558).
+func TestGetLeaderboardGivesTheTotalProgress(t *testing.T) {
+	c := twoWeeks(t)
+	c.Categories[2].ProgressRanking = true
+	_, body := get(t, handlerService(t, &fakeChallenges{c: c}), "/api/v1/challenges/"+challengeID+"/leaderboard", true)
+	entries := body["categories"].([]any)[2].(map[string]any)["entries"].([]any)
+	for index, want := range []float64{-1000, -5000} {
+		if got := entries[index].(map[string]any)["elimination"].(map[string]any)["progress_meters"]; got != want {
+			t.Errorf("entry %d: progress_meters = %v, want %v", index, got, want)
+		}
+	}
 }

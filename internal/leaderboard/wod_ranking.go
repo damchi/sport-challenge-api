@@ -33,10 +33,10 @@ func divisionsOf(req PageRequest) ([]string, error) {
 // WOD: the lines of rankings, their points as Value, with names, and with
 // settings each score of scores as entered (none without); then the
 // participants of unscored in it, by name.
-func rankedPages(divisions []string, rankings scoring.PartRankings, scores map[string]scoring.PartScore, unscored map[string][]string,
-	names map[string]Name, settings *PartSettings, actorID string, req PageRequest,
+func rankedPages(divisions []string, rankings scoring.WODRankings, scores map[string]scoring.WODResult, unscored map[string][]string,
+	names map[string]Name, settings *WODSettings, actorID string, req PageRequest,
 ) ([]CategoryPage, error) {
-	byDivision := map[string][]scoring.PartLine{scoring.DivisionMen: rankings.Men, scoring.DivisionWomen: rankings.Women, scoring.RankingScratch: rankings.Scratch}
+	byDivision := map[string][]scoring.WODLine{scoring.DivisionMen: rankings.Men, scoring.DivisionWomen: rankings.Women, scoring.RankingScratch: rankings.Scratch}
 	pages := make([]CategoryPage, len(divisions))
 	for index, division := range divisions {
 		lines := byDivision[division]
@@ -98,7 +98,7 @@ func folded(name string) string {
 
 // entered gives score as it was entered in a WOD with settings p: a 0 is a
 // value for rounds and reps alone.
-func (p PartSettings) entered(score scoring.PartScore) *Score {
+func (p WODSettings) entered(score scoring.WODResult) *Score {
 	out := &Score{Rx: score.Rx}
 	switch p.ScoreType {
 	case scoring.ScoreTime:

@@ -117,7 +117,8 @@ func TestAdminMemberChangeAndAccountDeletionInParallel(t *testing.T) {
 	invitations = invitation.NewService(invitationChallenges{challenges}, invitation.NewRepository(gdb), clk)
 	leaderboards := leaderboard.NewService(leaderboardChallenges{challenges}, leaderboardProfiles{users}, leaderboard.NewRepository(gdb), clk, 24*time.Hour)
 	adminRepo := admin.NewRepository(gdb)
-	recompute := &pausedRecompute{inner: closure.NewService(closure.NewRepository(gdb), leaderboard.NewRepository(gdb), clk, logger)}
+	closures := closure.NewService(closure.NewRepository(gdb), leaderboard.NewRepository(gdb), clk, logger)
+	recompute := &pausedRecompute{inner: closures}
 	corrections := admin.NewCorrections(adminRepo, admin.NewJournal(adminRepo, clk), recompute, leaderboards)
 	members := admin.NewMemberCorrections(corrections, challenges)
 	settings := admin.NewChallengeCorrections(corrections, challenges, invitations)
@@ -152,6 +153,10 @@ func TestAdminMemberChangeAndAccountDeletionInParallel(t *testing.T) {
 			u, start.Add(30*time.Hour))
 	}
 	adminActor := auth.Actor{ID: alice, Admin: true}
+	// Frozen before any subtest, so that each one runs alone too.
+	if _, err := closures.FinalizeChallenges(t.Context()); err != nil {
+		t.Fatal(err)
+	}
 
 	// run runs the change and the deletion, each in its goroutine, and
 	// returns their errors once both are over.
@@ -246,15 +251,17 @@ func TestAdminMemberChangeAndAccountDeletionInParallel(t *testing.T) {
 		return n > 0
 	}
 
-	// Each kind of change runs twice, once in each order.
+	// Each kind of change runs twice, once in each order; prepare, if set,
+	// runs before the second, so that it changes something when run alone.
 	changes := []struct {
-		name string
-		run  [2]func() error
+		name    string
+		run     [2]func() error
+		prepare func() error
 	}{
 		{"settings", [2]func() error{
 			func() error { return updateTitle(settings, adminActor, id, "Printemps") },
-			func() error { return updateTitle(settings, adminActor, id, "Spring") },
-		}},
+			func() error { return updateTitle(settings, adminActor, id, "Primavera") },
+		}, nil},
 		{"member", [2]func() error{
 			func() error {
 				_, err := members.ExcludeParticipant(context.Background(), adminActor, id, target, "Tricherie", false)
@@ -264,12 +271,16 @@ func TestAdminMemberChangeAndAccountDeletionInParallel(t *testing.T) {
 				_, err := members.ReinstateParticipant(context.Background(), adminActor, id, target, "Erreur", false)
 				return err
 			},
+		}, func() error {
+			// Excluded already when the first order ran: no change. Not in a
+			// goroutine: the context of the test lasts as long as it.
+			_, err := members.ExcludeParticipant(t.Context(), adminActor, id, target, "Tricherie", false)
+			return err
 		}},
 	}
 	for i, change := range changes {
 		t.Run("the deletion of another participant locks first: the "+change.name+" change waits for it", func(t *testing.T) {
 			other := []string{third, fifth}[i]
-			// The results were frozen by the change of the second account.
 			if !ranked(t, other) {
 				t.Fatal("the account is not in the frozen results")
 			}
@@ -296,6 +307,11 @@ func TestAdminMemberChangeAndAccountDeletionInParallel(t *testing.T) {
 
 		t.Run("the "+change.name+" change locks first: the deletion of another participant waits for it", func(t *testing.T) {
 			other := []string{fourth, sixth}[i]
+			if change.prepare != nil {
+				if err := change.prepare(); err != nil {
+					t.Fatal(err)
+				}
+			}
 			locked := make(chan struct{})
 			recompute.before = func() {
 				close(locked)

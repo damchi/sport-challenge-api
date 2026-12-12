@@ -82,6 +82,29 @@ const storedDay = "2026-03-04"
 // storedSession is the start of a session on storedDay, at noon in Toronto.
 var storedSession = time.Date(2026, 3, 4, 17, 0, 0, 0, time.UTC)
 
+// A result counts when its author is active, or left at or after the lock of
+// the week of its WOD (README §2.5, Q-H).
+func TestCountingResult(t *testing.T) {
+	lock1 := window(t, time.Time{}).WeekLocksAt(1)
+	for _, tt := range []struct {
+		name    string
+		day     string
+		authors ResultAuthors
+		want    bool
+	}{
+		{"without a result", storedDay, ResultAuthors{}, false},
+		{"an active author", storedDay, ResultAuthors{Active: true}, true},
+		{"an author who left before the lock", storedDay, ResultAuthors{LastLeftAt: ptr(lock1.Add(-time.Second))}, false},
+		{"an author who left at the lock", storedDay, ResultAuthors{LastLeftAt: ptr(lock1)}, true},
+		{"an author who left after the lock", storedDay, ResultAuthors{LastLeftAt: ptr(lock1.Add(time.Hour))}, true},
+		{"a day out of the challenge, an author who left", "2026-04-01", ResultAuthors{LastLeftAt: ptr(lock1)}, false},
+	} {
+		if got := countingResult(window(t, lock1), tt.day, tt.authors); got != tt.want {
+			t.Errorf("%s: countingResult() = %t, want %t", tt.name, got, tt.want)
+		}
+	}
+}
+
 func TestDeleteRefusal(t *testing.T) {
 	lock1 := window(t, time.Time{}).WeekLocksAt(1)
 	for _, tt := range []struct {

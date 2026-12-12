@@ -531,14 +531,19 @@ func (s *Service) pageResults(ctx context.Context, rows []Activity, resultsOf *s
 		return nil, fmt.Errorf("read results: %w", err)
 	}
 	for _, result := range results {
-		variant := ""
-		if result.Variant != nil {
-			variant = *result.Variant
-		}
-		result.Scoring = s.wods.Scoring(result.Format, variant)
+		result.Scoring = s.scoringOf(result)
 		byActivity[result.ActivityID] = append(byActivity[result.ActivityID], result)
 	}
 	return byActivity, nil
+}
+
+// scoringOf is the way the WOD of result counts (WODs.Scoring).
+func (s *Service) scoringOf(result WODResult) string {
+	variant := ""
+	if result.Variant != nil {
+		variant = *result.Variant
+	}
+	return s.wods.Scoring(result.Format, variant)
 }
 
 // validate checks draft against the catalogue at the instant of the clock

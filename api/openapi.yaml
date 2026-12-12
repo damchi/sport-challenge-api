@@ -809,7 +809,10 @@ paths:
         equal ones still sharing a rank.
 
         In the `elimination` category, `elimination` gives the live situation: the
-        survivors first by distance, then the eliminated, the last
+        survivors first, by total progress over their base week
+        (`progress_meters`) then by distance, or by distance alone in a
+        challenge whose `elimination_ranking` is `cumulative_distance`
+        (finished before the rule); then the eliminated, the last
         eliminated first. `status` is `reached` once the distance of the
         week reaches the minimum, else `at_risk` when the end of the week is
         at most the configured threshold (24 h by default) away, else
@@ -3491,8 +3494,10 @@ components:
       required: true
       description: |
         IANA time zone the weeks and days are cut in (that of the activity
-        entry: the one the challenges in progress share, else the device's).
-        An unknown zone gives `validation_failed` on `tz`.
+        entry: the one the challenges in progress share, else the device's),
+        as `Area/Location` (`Europe/Paris`) or `UTC`. An unknown zone, or a
+        name without `/` other than `UTC` (an abbreviation such as `CET`),
+        gives `validation_failed` on `tz`.
       schema:
         type: string
         minLength: 1
@@ -4937,7 +4942,22 @@ components:
       type: object
       required: [id, admin, created_at, action, target_type, target_id, challenge_ids, old_value, new_value, reason]
       additionalProperties: false
-      description: An admin change, as the journal keeps it.
+      description: |
+        An admin change, as the journal keeps it.
+
+        For a line whose `target_type` is `activity`, `old_value` and
+        `new_value` hold the fields of the activity, those changed only for a
+        change: `sport_code`, `started_at`, `duration_seconds`, and
+        `sport_label`, `distance_meters`, `elevation_gain_meters` (each null
+        when not entered), and `wod_results`, the results of typed WODs it
+        carries, those of a deleted challenge left out. Each result is
+        `{wod_id, scoring, variant, rx, time_seconds, rounds, reps}`, as in
+        `WODResult` (`variant` null for a format without one, a value null
+        when not entered): `scoring` and `variant` are those of its WOD when
+        the line was written, kept even if the WOD changes type or is
+        deleted afterwards. Lines written before keep their results without
+        `scoring` nor `variant`. When the account of the activity is
+        deleted, both values are emptied (`{}`); a null one stays null.
       properties:
         id:
           type: string
@@ -5262,7 +5282,7 @@ components:
       description: Something visible, 2000 characters at most, no hidden character but line breaks and tabs (checked by the service).
     WOD:
       type: object
-      required: [id, day, title, description, format, variant, duration_seconds, time_cap_seconds, scoring, parts, editable]
+      required: [id, day, title, description, format, variant, duration_seconds, time_cap_seconds, scoring, parts, editable, has_counting_result]
       additionalProperties: false
       properties:
         id:
@@ -5314,7 +5334,19 @@ components:
 
             It does not cover what a result of it that counts freezes before
             that lock: its deletion, its week, its format, variant, duration
-            and time cap, and the list of its parts (422 `wod_scored`).
+            and time cap, and the list of its parts (422 `wod_scored`):
+            `has_counting_result` does.
+        has_counting_result:
+          type: boolean
+          description: |
+            Whether one of its results counts, the same for every reader: its
+            author is ranked in the week of the WOD, an active participant or
+            one who left at or after the lock of that week (README §2.5, Q-H).
+            Before that lock, its creators may then no longer delete it, move
+            it to another week, nor change its format, variant, duration, time
+            cap or the list of its parts (422 `wod_scored`); false again once
+            none of its results counts any more. Always false for a WOD just
+            created.
     WODList:
       type: object
       required: [wods]
@@ -5507,7 +5539,7 @@ components:
           description: Minimum duration of a session counted by `session_count`, in minutes.
     Challenge:
       type: object
-      required: [id, title, description, visibility, members_can_invite, timezone, reference_sport, starts_at, ends_at, elimination_first_week_minimum_meters, categories]
+      required: [id, title, description, visibility, members_can_invite, timezone, reference_sport, starts_at, ends_at, elimination_first_week_minimum_meters, elimination_ranking, categories]
       additionalProperties: false
       properties:
         id:
@@ -5548,6 +5580,15 @@ components:
             (or at its creation, for a challenge created on its first day);
             one who joined after it is not judged in week 1. It is set even
             without the elimination category, which an admin may add later.
+        elimination_ranking:
+          type: string
+          enum: [total_progress, cumulative_distance]
+          description: |
+            How the survivors of the elimination are ranked, frozen on the
+            challenge: `total_progress` (`EliminationProgress.progress_meters`,
+            then the distance), or `cumulative_distance` for a challenge
+            finished before that rule. It is set even without the elimination
+            category, which an admin may add later.
         categories:
           type: array
           description: The categories of the challenge, in their order.
@@ -6117,7 +6158,7 @@ components:
             of the pseudo, or of the first and last names without one.
     EliminationProgress:
       type: object
-      required: [status, eliminated_week, minimum_meters, distance_meters, week_ends_at]
+      required: [status, eliminated_week, minimum_meters, distance_meters, week_ends_at, progress_meters]
       additionalProperties: false
       properties:
         status:
@@ -6144,6 +6185,18 @@ components:
           format: date-time
           nullable: true
           description: The end of the current week; null when eliminated or outside the weeks.
+        progress_meters:
+          type: integer
+          nullable: true
+          description: |
+            The total progress that ranks a survivor (README §2.3): the sum,
+            over each week after their base week (week 1, or the week they
+            joined in) up to the current one, of its distance minus the
+            distance of the base week. 0 during the base week; negative when
+            the weeks after it are below it (at the start of a week, it counts
+            0 − base until the first run). After the end of the challenge, the
+            final score. Null when eliminated, before the start, and in a
+            challenge whose `elimination_ranking` is `cumulative_distance`.
     ChallengeSummary:
       type: object
       required: [id, title, visibility, timezone, reference_sport, starts_at, ends_at, participant_count, my_role, my_status, status, current_week, week_ends_at, week_count, my_week, best_result]
@@ -6309,7 +6362,7 @@ components:
             other categories and once every started week is locked.
     ChallengeDetail:
       type: object
-      required: [id, title, description, visibility, members_can_invite, timezone, reference_sport, starts_at, ends_at, elimination_first_week_minimum_meters, categories, has_overall, participant_count, my_role, my_status, status, can_join, registration_deadline, current_week, week_ends_at, week_count, weeks]
+      required: [id, title, description, visibility, members_can_invite, timezone, reference_sport, starts_at, ends_at, elimination_first_week_minimum_meters, elimination_ranking, categories, has_overall, participant_count, my_role, my_status, status, can_join, registration_deadline, current_week, week_ends_at, week_count, weeks]
       additionalProperties: false
       properties:
         id:
@@ -6341,6 +6394,10 @@ components:
           minimum: 1
           nullable: true
           description: As `Challenge.elimination_first_week_minimum_meters`.
+        elimination_ranking:
+          type: string
+          enum: [total_progress, cumulative_distance]
+          description: As `Challenge.elimination_ranking`.
         categories:
           type: array
           description: The categories of the challenge, in their order.

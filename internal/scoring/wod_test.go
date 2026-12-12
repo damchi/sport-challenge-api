@@ -7,8 +7,8 @@ import (
 	"time"
 )
 
-// partLines writes lines as "user:rank:points", space separated.
-func partLines(lines []PartLine) string {
+// wodLines writes lines as "user:rank:points", space separated.
+func wodLines(lines []WODLine) string {
 	s := make([]string, len(lines))
 	for i, l := range lines {
 		s[i] = fmt.Sprintf("%s:%d:%d", l.UserID, l.Rank, l.Points)
@@ -17,33 +17,35 @@ func partLines(lines []PartLine) string {
 }
 
 func TestRankWOD(t *testing.T) {
-	rx := func(result PartScore) PartScore { result.Rx = true; return result }
+	rx := func(result WODResult) WODResult { result.Rx = true; return result }
 	tests := []struct {
 		name, counting string
-		results        []PartScore
+		results        []WODResult
 		want           string
 	}{
-		{"time: the fastest first", ScoreTime, []PartScore{{UserID: "a", TimeSeconds: 600}, {UserID: "b", TimeSeconds: 540}, {UserID: "c", TimeSeconds: 720}}, "b:1:25 a:2:18 c:3:15"},
-		{"time: a tie shares the rank and the points (1, 1, 3)", ScoreTime, []PartScore{{UserID: "c", TimeSeconds: 400}, {UserID: "b", TimeSeconds: 300}, {UserID: "a", TimeSeconds: 300}}, "a:1:25 b:1:25 c:3:15"},
-		{"time: not finished at the cap, behind all who finished, by the most reps", ScoreTime, []PartScore{{UserID: "a", Reps: 80}, {UserID: "b", TimeSeconds: 1200}, {UserID: "c", Reps: 95}, {UserID: "d", TimeSeconds: 700}, {UserID: "e", Reps: 80}}, "d:1:25 b:2:18 c:3:15 a:4:12 e:4:12"},
-		{"time: not finished with 0 reps is still ranked, last", ScoreTime, []PartScore{{UserID: "a"}, {UserID: "b", Reps: 1}}, "b:1:25 a:2:18"},
-		{"time: an Rx slower is ahead of a Scaled faster", ScoreTime, []PartScore{{UserID: "a", TimeSeconds: 300}, rx(PartScore{UserID: "b", TimeSeconds: 500})}, "b:1:25 a:2:18"},
-		{"time: an Rx not finished is ahead of a Scaled who finished", ScoreTime, []PartScore{{UserID: "a", TimeSeconds: 300}, rx(PartScore{UserID: "b", Reps: 1})}, "b:1:25 a:2:18"},
-		{"rounds and reps: 6 rounds ahead of 5 + 25", ScoreRoundsReps, []PartScore{{UserID: "a", Rounds: 5, Reps: 25}, {UserID: "b", Rounds: 6}}, "b:1:25 a:2:18"},
-		{"rounds and reps: the most rounds, then the most reps, a tie (1, 1, 3)", ScoreRoundsReps, []PartScore{{UserID: "a", Rounds: 5, Reps: 20}, {UserID: "b", Rounds: 5, Reps: 21}, {UserID: "c", Rounds: 5, Reps: 20}, {UserID: "d", Rounds: 4, Reps: 99}}, "b:1:25 a:2:18 c:2:18 d:4:12"},
-		{"rounds and reps: an Rx with fewer rounds is ahead of a Scaled", ScoreRoundsReps, []PartScore{{UserID: "a", Rounds: 9}, rx(PartScore{UserID: "b", Rounds: 3})}, "b:1:25 a:2:18"},
-		{"reps: the most first, a tie (1, 1, 3)", ScoreReps, []PartScore{{UserID: "a", Reps: 50}, {UserID: "b", Reps: 60}, {UserID: "c", Reps: 60}}, "b:1:25 c:1:25 a:3:15"},
-		{"reps: an Rx with fewer reps is ahead of a Scaled", ScoreReps, []PartScore{{UserID: "a", Reps: 90}, rx(PartScore{UserID: "b", Reps: 40})}, "b:1:25 a:2:18"},
-		{"reps: the same reps Rx and Scaled is no tie", ScoreReps, []PartScore{{UserID: "a", Reps: 50}, rx(PartScore{UserID: "b", Reps: 50})}, "b:1:25 a:2:18"},
-		{"time: Rx unfinished by reps, behind Rx finished, ahead of Scaled finished", ScoreTime, []PartScore{{UserID: "a", TimeSeconds: 100}, rx(PartScore{UserID: "b", Reps: 70}), rx(PartScore{UserID: "c", TimeSeconds: 900}), rx(PartScore{UserID: "d", Reps: 80})}, "c:1:25 d:2:18 b:3:15 a:4:12"},
-		{"Rx tie: the next rank is 3, the first Scaled", ScoreReps, []PartScore{rx(PartScore{UserID: "a", Reps: 10}), rx(PartScore{UserID: "b", Reps: 10}), {UserID: "c", Reps: 99}}, "a:1:25 b:1:25 c:3:15"},
-		{"rounds and reps: zero rounds ranked by reps", ScoreRoundsReps, []PartScore{{UserID: "a", Reps: 5}, {UserID: "b", Reps: 9}}, "b:1:25 a:2:18"},
+		{"time: the fastest first", ScoreTime, []WODResult{{UserID: "a", TimeSeconds: 600}, {UserID: "b", TimeSeconds: 540}, {UserID: "c", TimeSeconds: 720}}, "b:1:25 a:2:18 c:3:15"},
+		{"time: a tie shares the rank and the points (1, 1, 3)", ScoreTime, []WODResult{{UserID: "c", TimeSeconds: 400}, {UserID: "b", TimeSeconds: 300}, {UserID: "a", TimeSeconds: 300}}, "a:1:25 b:1:25 c:3:15"},
+		{"time: not finished at the cap, behind all who finished, by the most reps", ScoreTime, []WODResult{{UserID: "a", Reps: 80}, {UserID: "b", TimeSeconds: 1200}, {UserID: "c", Reps: 95}, {UserID: "d", TimeSeconds: 700}, {UserID: "e", Reps: 80}}, "d:1:25 b:2:18 c:3:15 a:4:12 e:4:12"},
+		{"time: not finished with 0 reps is still ranked, last", ScoreTime, []WODResult{{UserID: "a"}, {UserID: "b", Reps: 1}}, "b:1:25 a:2:18"},
+		{"time: an Rx slower is ahead of a Scaled faster", ScoreTime, []WODResult{{UserID: "a", TimeSeconds: 300}, rx(WODResult{UserID: "b", TimeSeconds: 500})}, "b:1:25 a:2:18"},
+		{"time: an Rx not finished is ahead of a Scaled who finished", ScoreTime, []WODResult{{UserID: "a", TimeSeconds: 300}, rx(WODResult{UserID: "b", Reps: 1})}, "b:1:25 a:2:18"},
+		{"rounds and reps: 6 rounds ahead of 5 + 25", ScoreRoundsReps, []WODResult{{UserID: "a", Rounds: 5, Reps: 25}, {UserID: "b", Rounds: 6}}, "b:1:25 a:2:18"},
+		{"rounds and reps: the most rounds, then the most reps, a tie (1, 1, 3)", ScoreRoundsReps, []WODResult{{UserID: "a", Rounds: 5, Reps: 20}, {UserID: "b", Rounds: 5, Reps: 21}, {UserID: "c", Rounds: 5, Reps: 20}, {UserID: "d", Rounds: 4, Reps: 99}}, "b:1:25 a:2:18 c:2:18 d:4:12"},
+		{"rounds and reps: an Rx with fewer rounds is ahead of a Scaled", ScoreRoundsReps, []WODResult{{UserID: "a", Rounds: 9}, rx(WODResult{UserID: "b", Rounds: 3})}, "b:1:25 a:2:18"},
+		{"reps: the most first, a tie (1, 1, 3)", ScoreReps, []WODResult{{UserID: "a", Reps: 50}, {UserID: "b", Reps: 60}, {UserID: "c", Reps: 60}}, "b:1:25 c:1:25 a:3:15"},
+		{"reps: an Rx with fewer reps is ahead of a Scaled", ScoreReps, []WODResult{{UserID: "a", Reps: 90}, rx(WODResult{UserID: "b", Reps: 40})}, "b:1:25 a:2:18"},
+		{"reps: the same reps Rx and Scaled is no tie", ScoreReps, []WODResult{{UserID: "a", Reps: 50}, rx(WODResult{UserID: "b", Reps: 50})}, "b:1:25 a:2:18"},
+		{"time: Rx unfinished by reps, behind Rx finished, ahead of Scaled finished", ScoreTime, []WODResult{{UserID: "a", TimeSeconds: 100}, rx(WODResult{UserID: "b", Reps: 70}), rx(WODResult{UserID: "c", TimeSeconds: 900}), rx(WODResult{UserID: "d", Reps: 80})}, "c:1:25 d:2:18 b:3:15 a:4:12"},
+		{"Rx tie: the next rank is 3, the first Scaled", ScoreReps, []WODResult{rx(WODResult{UserID: "a", Reps: 10}), rx(WODResult{UserID: "b", Reps: 10}), {UserID: "c", Reps: 99}}, "a:1:25 b:1:25 c:3:15"},
+		{"rounds and reps: zero rounds ranked by reps", ScoreRoundsReps, []WODResult{{UserID: "a", Reps: 5}, {UserID: "b", Reps: 9}}, "b:1:25 a:2:18"},
+		{"rounds and reps: 0 rounds and 0 reps is still ranked, last", ScoreRoundsReps, []WODResult{{UserID: "a"}, {UserID: "b", Reps: 1}}, "b:1:25 a:2:18"},
+		{"reps: 0 reps is still ranked, last", ScoreReps, []WODResult{{UserID: "a"}, {UserID: "b", Reps: 1}}, "b:1:25 a:2:18"},
 		{"without a result, nobody is ranked", ScoreReps, nil, ""},
-		{"an unknown counting: Rx only, never the reps", "calories", []PartScore{{UserID: "a", Reps: 90}, rx(PartScore{UserID: "b", Reps: 10}), rx(PartScore{UserID: "c", Reps: 40})}, "b:1:25 c:1:25 a:3:15"},
+		{"an unknown counting: Rx only, never the reps", "calories", []WODResult{{UserID: "a", Reps: 90}, rx(WODResult{UserID: "b", Reps: 10}), rx(WODResult{UserID: "c", Reps: 40})}, "b:1:25 c:1:25 a:3:15"},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			if got := partLines(RankWOD(test.counting, test.results).Scratch); got != test.want {
+			if got := wodLines(RankWOD(test.counting, test.results).Scratch); got != test.want {
 				t.Errorf("Scratch = %q, want %q", got, test.want)
 			}
 		})
@@ -51,22 +53,22 @@ func TestRankWOD(t *testing.T) {
 }
 
 func TestRankWODTopTen(t *testing.T) {
-	results := make([]PartScore, 11)
+	results := make([]WODResult, 11)
 	for index := range results {
-		results[index] = PartScore{UserID: fmt.Sprintf("u%02d", index+1), Rounds: 20 - index}
+		results[index] = WODResult{UserID: fmt.Sprintf("u%02d", index+1), Rounds: 20 - index}
 	}
 	top := "u01:1:25 u02:2:18 u03:3:15 u04:4:12 u05:5:10 u06:6:8 u07:7:6 u08:8:4 u09:9:2 u10:10:1"
-	if got := partLines(RankWOD(ScoreRoundsReps, results).Scratch); got != top+" u11:11:0" {
+	if got := wodLines(RankWOD(ScoreRoundsReps, results).Scratch); got != top+" u11:11:0" {
 		t.Errorf("eleven participants = %q, want the top 10 from 25 to 1 point", got)
 	}
 	results[10].Rounds = results[9].Rounds
-	if got := partLines(RankWOD(ScoreRoundsReps, results).Scratch); got != top+" u11:10:1" {
+	if got := wodLines(RankWOD(ScoreRoundsReps, results).Scratch); got != top+" u11:10:1" {
 		t.Errorf("a tie at the tenth rank = %q, want both tenth with the point", got)
 	}
 }
 
 func TestRankWODKeepsInput(t *testing.T) {
-	results := []PartScore{{UserID: "a", Reps: 1}, {UserID: "b", Reps: 3}, {UserID: "c", Reps: 2}}
+	results := []WODResult{{UserID: "a", Reps: 1}, {UserID: "b", Reps: 3}, {UserID: "c", Reps: 2}}
 	RankWOD(ScoreReps, results)
 	for index, wantUser := range []string{"a", "b", "c"} {
 		if results[index].UserID != wantUser {
@@ -76,16 +78,16 @@ func TestRankWODKeepsInput(t *testing.T) {
 }
 
 func TestRankWODDivisions(t *testing.T) {
-	got := RankWOD(ScoreTime, []PartScore{
+	got := RankWOD(ScoreTime, []WODResult{
 		{UserID: "m1", Division: DivisionMen, TimeSeconds: 300},
 		{UserID: "w1", Division: DivisionWomen, TimeSeconds: 300},
 		{UserID: "n1", TimeSeconds: 400},
 		{UserID: "m2", Division: DivisionMen, Reps: 60},
 	})
 	for _, ranking := range []struct{ name, got, want string }{
-		{"Men", partLines(got.Men), "m1:1:25 m2:2:18"},
-		{"Women", partLines(got.Women), "w1:1:25"},
-		{"Scratch, without a division too", partLines(got.Scratch), "m1:1:25 w1:1:25 n1:3:15 m2:4:12"},
+		{"Men", wodLines(got.Men), "m1:1:25 m2:2:18"},
+		{"Women", wodLines(got.Women), "w1:1:25"},
+		{"Scratch, without a division too", wodLines(got.Scratch), "m1:1:25 w1:1:25 n1:3:15 m2:4:12"},
 	} {
 		if ranking.got != ranking.want {
 			t.Errorf("%s = %q, want %q", ranking.name, ranking.got, ranking.want)
@@ -101,16 +103,16 @@ func TestRankWODDivisions(t *testing.T) {
 func wodFixture(t *testing.T) (Window, WOD, func(int) time.Time) {
 	w := window(t, "America/Toronto", [3]int{2026, 1, 5}, 2)
 	day := func(n int) time.Time { return StartOfDay(2026, 1, 5+n, w.Location) }
-	reps := func(user string, count int) PartScore { return PartScore{UserID: user, Reps: count} }
-	roundsReps := func(user string, rounds, count int) PartScore {
-		return PartScore{UserID: user, Rounds: rounds, Reps: count}
+	reps := func(user string, count int) WODResult { return WODResult{UserID: user, Reps: count} }
+	roundsReps := func(user string, rounds, count int) WODResult {
+		return WODResult{UserID: user, Rounds: rounds, Reps: count}
 	}
 	return w, WOD{Workouts: []Workout{
-		{ID: "d-1", Day: day(-1), Counting: ScoreReps, Results: []PartScore{reps("n1", 99)}},
-		{ID: "d0", Day: day(0), Counting: ScoreReps, Results: []PartScore{reps("m1", 50), reps("m2", 40), reps("w1", 60), reps("n1", 30), reps("gone", 99)}},
-		{ID: "d3", Day: day(3), Counting: ScoreRoundsReps, Results: []PartScore{roundsReps("m1", 4, 20), roundsReps("m2", 5, 10), roundsReps("w1", 5, 10)}},
-		{ID: "d6", Day: day(6), Counting: ScoreTime, Results: []PartScore{{UserID: "m1", TimeSeconds: 300}, {UserID: "w1", TimeSeconds: 200}, {UserID: "m2", Reps: 100}}},
-		{ID: "d7", Day: day(7), Counting: ScoreReps, Results: []PartScore{reps("m2", 80), reps("m1", 70), reps("w1", 90)}},
+		{ID: "d-1", Day: day(-1), Counting: ScoreReps, Results: []WODResult{reps("n1", 99)}},
+		{ID: "d0", Day: day(0), Counting: ScoreReps, Results: []WODResult{reps("m1", 50), reps("m2", 40), reps("w1", 60), reps("n1", 30), reps("gone", 99)}},
+		{ID: "d3", Day: day(3), Counting: ScoreRoundsReps, Results: []WODResult{roundsReps("m1", 4, 20), roundsReps("m2", 5, 10), roundsReps("w1", 5, 10)}},
+		{ID: "d6", Day: day(6), Counting: ScoreTime, Results: []WODResult{{UserID: "m1", TimeSeconds: 300}, {UserID: "w1", TimeSeconds: 200}, {UserID: "m2", Reps: 100}}},
+		{ID: "d7", Day: day(7), Counting: ScoreReps, Results: []WODResult{reps("m2", 80), reps("m1", 70), reps("w1", 90)}},
 	}}, w.WeekLocksAt
 }
 
@@ -261,7 +263,7 @@ func TestWODBreakdownPerWOD(t *testing.T) {
 	w := window(t, "America/Toronto", [3]int{2026, 1, 5}, 2)
 	w.Now = w.WeekLocksAt(2)
 	c := WOD{Workouts: []Workout{{
-		ID: "d7", Day: StartOfDay(2026, 1, 12, w.Location), Counting: ScoreReps, Results: []PartScore{{UserID: "m1", Reps: 10}},
+		ID: "d7", Day: StartOfDay(2026, 1, 12, w.Location), Counting: ScoreReps, Results: []WODResult{{UserID: "m1", Reps: 10}},
 	}}}
 	breakdown := c.Breakdown(w, wodParticipants())
 	if got := wodWeeks(breakdown[DivisionMen]["m1"]); got != "1:0[] 2:25[d7:1:25]" {
@@ -385,12 +387,12 @@ func TestWODWeek(t *testing.T) {
 // stopped at the cap.
 func typedWODFixture(t *testing.T) (Window, WOD, func(int) time.Time) {
 	w, c, lock := wodFixture(t)
-	roundsReps := func(user string, rounds, reps int) PartScore {
-		return PartScore{UserID: user, Rx: true, Rounds: rounds, Reps: reps}
+	roundsReps := func(user string, rounds, reps int) WODResult {
+		return WODResult{UserID: user, Rx: true, Rounds: rounds, Reps: reps}
 	}
 	c.Workouts = append(c.Workouts,
-		Workout{ID: "t0", Day: StartOfDay(2026, 1, 5, w.Location), Counting: ScoreRoundsReps, Results: []PartScore{roundsReps("m1", 5, 10), roundsReps("m2", 5, 12), roundsReps("n1", 6, 0), roundsReps("gone", 9, 0)}},
-		Workout{ID: "t7", Day: StartOfDay(2026, 1, 12, w.Location), Counting: ScoreTime, Results: []PartScore{{UserID: "m1", TimeSeconds: 300}, {UserID: "m2", TimeSeconds: 200}, {UserID: "w1", Reps: 50}}},
+		Workout{ID: "t0", Day: StartOfDay(2026, 1, 5, w.Location), Counting: ScoreRoundsReps, Results: []WODResult{roundsReps("m1", 5, 10), roundsReps("m2", 5, 12), roundsReps("n1", 6, 0), roundsReps("gone", 9, 0)}},
+		Workout{ID: "t7", Day: StartOfDay(2026, 1, 12, w.Location), Counting: ScoreTime, Results: []WODResult{{UserID: "m1", TimeSeconds: 300}, {UserID: "m2", TimeSeconds: 200}, {UserID: "w1", Reps: 50}}},
 	)
 	return w, c, lock
 }
@@ -418,9 +420,9 @@ func TestWODRankWorkout(t *testing.T) {
 			}
 			got, results, ok := c.RankWorkout(w, participants, tt.wodID)
 			for _, r := range []struct{ name, got, want string }{
-				{"men", partLines(got.Men), tt.men},
-				{"women", partLines(got.Women), tt.women},
-				{"scratch", partLines(got.Scratch), tt.scratch},
+				{"men", wodLines(got.Men), tt.men},
+				{"women", wodLines(got.Women), tt.women},
+				{"scratch", wodLines(got.Scratch), tt.scratch},
 			} {
 				if r.got != r.want {
 					t.Errorf("%s = %q, want %q", r.name, r.got, r.want)
@@ -491,12 +493,12 @@ func TestWODBreakdownTenthRankSummedInWeek(t *testing.T) {
 	w := window(t, "America/Toronto", [3]int{2026, 1, 5}, 1)
 	w.Now = w.WeekLocksAt(1)
 	var participants []Participant
-	var first, second []PartScore
+	var first, second []WODResult
 	for index := 1; index <= 11; index++ {
 		user := fmt.Sprintf("u%02d", index)
 		participants = append(participants, Participant{UserID: user})
-		first = append(first, PartScore{UserID: user, Reps: 100 - min(index, 10)}) // u10 and u11 tie at the tenth rank
-		second = append(second, PartScore{UserID: user, Reps: 100 - index, Rx: index == 11})
+		first = append(first, WODResult{UserID: user, Reps: 100 - min(index, 10)}) // u10 and u11 tie at the tenth rank
+		second = append(second, WODResult{UserID: user, Reps: 100 - index, Rx: index == 11})
 	}
 	c := WOD{Workouts: []Workout{
 		{ID: "a", Day: StartOfDay(2026, 1, 5, w.Location), Counting: ScoreReps, Results: first},
@@ -525,8 +527,8 @@ func TestWODNovember(t *testing.T) {
 		t.Fatalf("Sunday 2026-11-01 is in week %d, want 1", got)
 	}
 	c := WOD{Workouts: []Workout{
-		{ID: "sunday", Day: sunday, Counting: ScoreReps, Results: []PartScore{{UserID: "m1", Reps: 50}, {UserID: "m2", Reps: 40}}},
-		{ID: "monday", Day: nextSecond, Counting: ScoreReps, Results: []PartScore{{UserID: "m1", Reps: 10}, {UserID: "m2", Reps: 20}}},
+		{ID: "sunday", Day: sunday, Counting: ScoreReps, Results: []WODResult{{UserID: "m1", Reps: 50}, {UserID: "m2", Reps: 40}}},
+		{ID: "monday", Day: nextSecond, Counting: ScoreReps, Results: []WODResult{{UserID: "m1", Reps: 10}, {UserID: "m2", Reps: 20}}},
 	}}
 	men := []Participant{{UserID: "m1", Division: DivisionMen}, {UserID: "m2", Division: DivisionMen}}
 	lockOfWeek1 := time.Date(2026, 11, 2, 7, 0, 0, 0, w.Location)

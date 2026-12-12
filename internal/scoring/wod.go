@@ -19,30 +19,30 @@ const (
 	DivisionWomen = "women"
 )
 
-// PartScore is the result of a participant on a WOD, every value strictly
-// positive where the way it counts sets it. Division is that of the
-// participation, empty without one.
-type PartScore struct {
+// WODResult is the result of a participant on a WOD, with the values its
+// way of counting sets: rounds and reps may be 0 (README §2.5). Division is
+// that of the participation, empty without one.
+type WODResult struct {
 	UserID   string
 	Division string
 	Rx       bool
-	// TimeSeconds is 0 for a part for time stopped at the cap.
+	// TimeSeconds is 0 for a WOD for time not finished (stopped at the cap).
 	TimeSeconds int
 	Rounds      int
 	// Reps of a WOD for reps or rounds and reps, or done at the cap.
 	Reps int
 }
 
-// PartLine is the line of a participant in a ranking of a part.
-type PartLine struct {
+// WODLine is the line of a participant in a ranking of a WOD.
+type WODLine struct {
 	UserID       string
 	Rank, Points int
 }
 
-// PartRankings are the three rankings of a part, each with its own points:
+// WODRankings are the three rankings of a WOD, each with its own points:
 // the men, the women, and the scratch, where everyone is.
-type PartRankings struct {
-	Men, Women, Scratch []PartLine
+type WODRankings struct {
+	Men, Women, Scratch []WODLine
 }
 
 // RankWOD ranks the results of a typed WOD by the way it counts, counting
@@ -56,22 +56,22 @@ type PartRankings struct {
 // of the top too. A participant without a result is neither ranked nor
 // scores; without a division, they are in the scratch only (Q16). Any other
 // counting compares Rx only.
-func RankWOD(counting string, results []PartScore) PartRankings {
-	divisions := make(map[string][]PartScore)
+func RankWOD(counting string, results []WODResult) WODRankings {
+	divisions := make(map[string][]WODResult)
 	for _, result := range results {
 		divisions[result.Division] = append(divisions[result.Division], result)
 	}
-	return PartRankings{
-		Men:     rankPart(counting, divisions[DivisionMen]),
-		Women:   rankPart(counting, divisions[DivisionWomen]),
-		Scratch: rankPart(counting, results),
+	return WODRankings{
+		Men:     rankResults(counting, divisions[DivisionMen]),
+		Women:   rankResults(counting, divisions[DivisionWomen]),
+		Scratch: rankResults(counting, results),
 	}
 }
 
-// partKey orders scores, the higher the better, field by field.
-type partKey [3]int
+// resultKey orders results, the higher the better, field by field.
+type resultKey [3]int
 
-func keyOf(scoreType string, s PartScore) partKey {
+func keyOf(scoreType string, s WODResult) resultKey {
 	rx := 0
 	if s.Rx {
 		rx = 1
@@ -79,22 +79,22 @@ func keyOf(scoreType string, s PartScore) partKey {
 	switch scoreType {
 	case ScoreTime:
 		if s.TimeSeconds > 0 {
-			return partKey{rx, 1, -s.TimeSeconds}
+			return resultKey{rx, 1, -s.TimeSeconds}
 		}
-		return partKey{rx, 0, s.Reps}
+		return resultKey{rx, 0, s.Reps}
 	case ScoreRoundsReps:
-		return partKey{rx, s.Rounds, s.Reps}
+		return resultKey{rx, s.Rounds, s.Reps}
 	case ScoreReps:
-		return partKey{rx, s.Reps}
+		return resultKey{rx, s.Reps}
 	}
 	// No other counting is a case of the product (its callers refuse one):
 	// nothing but Rx is compared, rather than another way's values.
-	return partKey{rx}
+	return resultKey{rx}
 }
 
-func rankPart(scoreType string, scores []PartScore) []PartLine {
+func rankResults(scoreType string, scores []WODResult) []WODLine {
 	type keyed struct {
-		key    partKey
+		key    resultKey
 		userID string
 	}
 	ks := make([]keyed, len(scores))
@@ -110,9 +110,9 @@ func rankPart(scoreType string, scores []PartScore) []PartLine {
 		return cmp.Compare(a.userID, b.userID)
 	})
 	scale := pointsScale(10)
-	lines := make([]PartLine, len(ks))
+	lines := make([]WODLine, len(ks))
 	for i, k := range ks {
-		lines[i] = PartLine{UserID: k.userID, Rank: i + 1}
+		lines[i] = WODLine{UserID: k.userID, Rank: i + 1}
 		if i > 0 && k.key == ks[i-1].key {
 			lines[i].Rank = lines[i-1].Rank
 		}
@@ -141,7 +141,7 @@ type Workout struct {
 	ID       string
 	Day      time.Time
 	Counting string
-	Results  []PartScore
+	Results  []WODResult
 }
 
 // WODWeek is what a participant scored in a week in a ranking: the line of
@@ -159,7 +159,7 @@ type WODWeek struct {
 type WODPoints struct {
 	WODID        string
 	Rank, Points int
-	Result       *PartScore
+	Result       *WODResult
 }
 
 // Score ranks the participants in each ranking (DivisionMen, DivisionWomen,
@@ -237,7 +237,7 @@ func (c WOD) Breakdown(w Window, participants []Participant) map[string]map[stri
 				resultOf[result.UserID] = index
 			}
 			ranked := RankWOD(workout.Counting, results)
-			for ranking, lines := range [...][]PartLine{ranked.Men, ranked.Women, ranked.Scratch} {
+			for ranking, lines := range [...][]WODLine{ranked.Men, ranked.Women, ranked.Scratch} {
 				for _, line := range lines {
 					weeks := out[rankings[ranking]][line.UserID] // week n is the last, appended above
 					wk := &weeks[len(weeks)-1]
@@ -282,10 +282,10 @@ func (c WOD) Week(w Window, participants []Participant, n int) (map[string][]Ent
 // scratch, with the result of each user ranked (README §2.3, Q-J). It
 // reports false for an unknown WOD, and for a WOD outside the window or in a
 // week not started at Now, which ranks nobody yet.
-func (c WOD) RankWorkout(w Window, participants []Participant, wodID string) (PartRankings, map[string]PartScore, bool) {
+func (c WOD) RankWorkout(w Window, participants []Participant, wodID string) (WODRankings, map[string]WODResult, bool) {
 	workout, week, ok := c.startedWorkout(w, wodID)
 	if !ok {
-		return PartRankings{}, nil, false
+		return WODRankings{}, nil, false
 	}
 	rankings, byUser := rankInWeek(w, week, participants, workout.Counting, workout.Results)
 	return rankings, byUser, true
@@ -293,13 +293,13 @@ func (c WOD) RankWorkout(w Window, participants []Participant, wodID string) (Pa
 
 // rankInWeek ranks by RankWOD the results of the participants ranked in
 // week, each with their division, and gives them by user.
-func rankInWeek(w Window, week int, participants []Participant, counting string, results []PartScore) (PartRankings, map[string]PartScore) {
+func rankInWeek(w Window, week int, participants []Participant, counting string, results []WODResult) (WODRankings, map[string]WODResult) {
 	division := make(map[string]string, len(participants))
 	for _, i := range rankedIn(w, week, participants, nil) {
 		division[participants[i].UserID] = participants[i].Division
 	}
 	scores := counted(results, division)
-	byUser := make(map[string]PartScore, len(scores))
+	byUser := make(map[string]WODResult, len(scores))
 	for _, s := range scores {
 		byUser[s.UserID] = s
 	}
@@ -322,7 +322,7 @@ func (c WOD) UnscoredWorkout(w Window, participants []Participant, wodID string)
 
 // unscored gives, by ranking, the participants who have not left and have
 // no score in scores, until week n locks; nil from its lock.
-func unscored(w Window, n int, participants []Participant, scores []PartScore) map[string][]string {
+func unscored(w Window, n int, participants []Participant, scores []WODResult) map[string][]string {
 	if !w.Now.Before(w.WeekLocksAt(n)) {
 		return nil
 	}
@@ -359,8 +359,8 @@ func (c WOD) startedWorkout(w Window, wodID string) (Workout, int, bool) {
 
 // counted keeps the results whose user is in division (the participants
 // ranked in their week), each with their division.
-func counted(results []PartScore, division map[string]string) []PartScore {
-	scores := make([]PartScore, 0, len(results))
+func counted(results []WODResult, division map[string]string) []WODResult {
+	scores := make([]WODResult, 0, len(results))
 	for _, s := range results {
 		if d, ok := division[s.UserID]; ok {
 			s.Division = d

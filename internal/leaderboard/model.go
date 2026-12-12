@@ -41,10 +41,13 @@ type Category struct {
 	// Sport and StepMeters are the elimination settings, and
 	// FirstWeekMinMeters the minimum of its week 1 frozen on the challenge,
 	// 0 when week 1 is not judged, and ChallengeCreatedAt when the challenge
-	// was created (who joined by then was there at its start).
+	// was created (who joined by then was there at its start);
+	// ProgressRanking ranks the survivors by total progress, frozen on the
+	// challenge.
 	Sport              string
 	StepMeters         int
 	FirstWeekMinMeters int
+	ProgressRanking    bool
 	ChallengeCreatedAt time.Time
 	// Criteria, Podium and MinSessionSeconds are the points settings.
 	Criteria          []string
@@ -82,9 +85,9 @@ type TypedWOD struct {
 	Variant string
 }
 
-// PartSettings is what the results of a WOD are given back with: the way it
+// WODSettings is what the results of a WOD are given back with: the way it
 // counts.
-type PartSettings struct {
+type WODSettings struct {
 	ScoreType string
 }
 

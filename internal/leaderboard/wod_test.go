@@ -48,7 +48,7 @@ func typedCrossFit(t *testing.T) (Challenge, *fakeRepo, time.Time) {
 	}
 	repo.workouts = nil
 	repo.addWOD("w1", TypedWOD{Day: scoring.StartOfDay(2026, 6, 2, loc), Format: "for_time"}, nil)
-	repo.addWOD("w2", TypedWOD{Day: scoring.StartOfDay(2026, 6, 9, loc), Format: "for_time"}, []scoring.PartScore{
+	repo.addWOD("w2", TypedWOD{Day: scoring.StartOfDay(2026, 6, 9, loc), Format: "for_time"}, []scoring.WODResult{
 		{UserID: "a", Rx: true, TimeSeconds: 300},
 		{UserID: "b", Rx: true, Reps: 50},
 		{UserID: "e", TimeSeconds: 200},
@@ -146,7 +146,7 @@ func TestWODPageKept(t *testing.T) {
 	// c enters the fastest time of w2, and w3 is created: new slices, so that
 	// the kept leaderboard does not share them.
 	repo.workouts = slices.Clone(repo.workouts)
-	repo.workouts[1].Results = append(slices.Clone(repo.workouts[1].Results), scoring.PartScore{UserID: "c", Rx: true, TimeSeconds: 100})
+	repo.workouts[1].Results = append(slices.Clone(repo.workouts[1].Results), scoring.WODResult{UserID: "c", Rx: true, TimeSeconds: 100})
 	repo.addWOD("w3", repo.typed["w2"], nil)
 	fake.Set(now.Add(keptFor - time.Nanosecond))
 	if _, err := svc.WODPage(t.Context(), auth.Actor{ID: "a"}, "c1", "w3", PageRequest{}); !isCode(err, apperr.CodeNotFound, "") {
