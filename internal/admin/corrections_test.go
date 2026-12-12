@@ -21,6 +21,7 @@ type correctionLog struct {
 	eliminations map[string][][]EliminationRow
 	recomputeErr error
 	lockErr      error
+	stateErr     error
 }
 
 func (l *correctionLog) add(step string) { l.steps = append(l.steps, step) }
@@ -50,6 +51,9 @@ func (l *correctionLog) LockParticipants(_ context.Context, ids []string) error 
 
 func (l *correctionLog) State(_ context.Context, id string) (ChallengeState, error) {
 	l.add("state " + id)
+	if l.stateErr != nil {
+		return ChallengeState{}, l.stateErr
+	}
 	reads := l.eliminations[id]
 	if len(reads) == 0 {
 		return ChallengeState{}, nil

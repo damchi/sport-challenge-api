@@ -215,4 +215,17 @@ func TestChallengeCorrectionsDeleteAndRestoreFromTheDatabase(t *testing.T) {
 			t.Fatalf("journal %d lines, want nothing written", got.Actions)
 		}
 	})
+
+	t.Run("a challenge that does not exist is not found", func(t *testing.T) {
+		const unknownID = "00000000-0000-0000-0000-00000000dead"
+		before := read().Actions
+		for _, dryRun := range []bool{true, false} {
+			if _, err := correctionsAt(restoreAt).Restore(t.Context(), actor, unknownID, nil, "Supprimé par erreur", dryRun); !isNotFound(err) {
+				t.Fatalf("restore an unknown challenge (dry run %t): %v, want challenge_not_found", dryRun, err)
+			}
+		}
+		if got := read(); got.Actions != before {
+			t.Fatalf("journal %d lines, want %d: nothing written", got.Actions, before)
+		}
+	})
 }

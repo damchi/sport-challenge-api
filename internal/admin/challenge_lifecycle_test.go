@@ -112,6 +112,7 @@ func TestChallengeCorrectionsDeleteAndRestoreRefusals(t *testing.T) {
 		actor     auth.Actor
 		reason    string
 		err       error
+		stateErr  error
 		wantCode  apperr.Code
 		wantSteps []string
 	}{
@@ -123,10 +124,14 @@ func TestChallengeCorrectionsDeleteAndRestoreRefusals(t *testing.T) {
 			name: "restore, not deleted", run: (*ChallengeCorrections).restoreNamingNone, actor: admin, reason: "Doublon", err: missing, wantCode: apperr.CodeChallengeNotFound,
 			wantSteps: []string{"lock", "lock participants " + challengeID, "state " + challengeID, "restore " + challengeID},
 		},
+		{
+			name: "restore, no such challenge", run: (*ChallengeCorrections).restoreNamingNone, actor: admin, reason: "Doublon", stateErr: errChallengeNotFound, wantCode: apperr.CodeChallengeNotFound,
+			wantSteps: []string{"lock", "lock participants " + challengeID, "state " + challengeID},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			log := &correctionLog{}
+			log := &correctionLog{stateErr: tt.stateErr}
 			corrections, journal := newCorrections(log)
 			settings := &fakeSettings{log: log, err: tt.err}
 			s := NewChallengeCorrections(corrections, settings, settings)
