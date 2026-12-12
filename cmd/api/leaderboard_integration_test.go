@@ -57,7 +57,7 @@ func newLeaderboardFixture(t *testing.T) leaderboardFixture {
 	f.runner, f.stranger, f.quitter = insertUser(t, pool, "runner", pseudoProfile), insertUser(t, pool, "stranger", pseudoProfile), insertUser(t, pool, "quitter", pseudoProfile)
 
 	start := toronto(t, 2026, 6, 1, 0)
-	end := start.AddDate(0, 0, 21)
+	end := weeksAfter(t, start, 3)
 	insertChallenge := func(visibility string, deleted bool) string {
 		var deletedAt *time.Time
 		if deleted {
@@ -245,7 +245,7 @@ func TestRankedCountIsMyRankingCount(t *testing.T) {
 	start := toronto(t, 2026, 5, 25, 0)
 	var id string
 	if err := f.pool.QueryRow(t.Context(), `INSERT INTO challenges (title, visibility, timezone, starts_at, ends_at, created_by)
-		VALUES ('Summer', 'public', 'America/Toronto', $1, $2, $3) RETURNING id`, start, start.AddDate(0, 0, 28), f.runner).Scan(&id); err != nil {
+		VALUES ('Summer', 'public', 'America/Toronto', $1, $2, $3) RETURNING id`, start, weeksAfter(t, start, 4), f.runner).Scan(&id); err != nil {
 		t.Fatal(err)
 	}
 	for _, c := range []struct{ typ, params string }{
@@ -315,7 +315,7 @@ func TestBestResultIsTheFrozenLeaderboard(t *testing.T) {
 
 	// Three weeks from 2026-04-06, locked long before recordNow.
 	start := toronto(t, 2026, 4, 6, 0)
-	end := start.AddDate(0, 0, 21)
+	end := weeksAfter(t, start, 3)
 	var id string
 	if err := f.pool.QueryRow(t.Context(), `INSERT INTO challenges (title, visibility, timezone, starts_at, ends_at, created_by)
 		VALUES ('April', 'public', 'America/Toronto', $1, $2, $3) RETURNING id`, start, end, f.runner).Scan(&id); err != nil {

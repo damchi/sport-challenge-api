@@ -68,7 +68,7 @@ func TestInvitationValidityAgreesAcrossModules(t *testing.T) {
 			var id string
 			if err := pool.QueryRow(t.Context(), `INSERT INTO challenges (title, visibility, members_can_invite, timezone, starts_at, ends_at, created_by)
 				VALUES ('Spring', 'private', $1, 'America/Toronto', $2, $3, $4) RETURNING id`,
-				tt.membersCanInvite, start, start.AddDate(0, 0, 21), owner).Scan(&id); err != nil {
+				tt.membersCanInvite, start, weeksAfter(t, start, 3), owner).Scan(&id); err != nil {
 				t.Fatal(err)
 			}
 			exec(t, pool, "INSERT INTO challenge_creators (challenge_id, user_id) VALUES ($1, $2)", id, owner)
@@ -113,7 +113,7 @@ func TestAcceptInvitation(t *testing.T) {
 	}
 	// A private challenge in its week 1.
 	start := toronto(t, 2026, 6, 1, 0)
-	deadline := start.AddDate(0, 0, 7)
+	deadline := weeksAfter(t, start, 1)
 	clk := clock.NewFake(start.Add(24 * time.Hour))
 	svc := wire(gdb, clk, logger, deletedAtAuth0{}, 24*time.Hour, buildinfo.Get())
 	challenges, invitations := svc.challenges, svc.invitations
@@ -130,7 +130,7 @@ func TestAcceptInvitation(t *testing.T) {
 	owner, guest, stranger, quitter, late := insertUser(t, pool, "owner", memberProfile), insertUser(t, pool, "guest", memberProfile), insertUser(t, pool, "stranger", memberProfile), insertUser(t, pool, "quitter", memberProfile), insertUser(t, pool, "late", memberProfile)
 	var id string
 	if err := pool.QueryRow(t.Context(), `INSERT INTO challenges (title, visibility, members_can_invite, timezone, starts_at, ends_at, created_by)
-		VALUES ('Spring', 'private', false, 'America/Toronto', $1, $2, $3) RETURNING id`, start, start.AddDate(0, 0, 21), owner).Scan(&id); err != nil {
+		VALUES ('Spring', 'private', false, 'America/Toronto', $1, $2, $3) RETURNING id`, start, weeksAfter(t, start, 3), owner).Scan(&id); err != nil {
 		t.Fatal(err)
 	}
 	exec(t, pool, "INSERT INTO challenge_creators (challenge_id, user_id) VALUES ($1, $2)", id, owner)
@@ -150,7 +150,7 @@ func TestAcceptInvitation(t *testing.T) {
 		t.Fatalf("before opening the link: error = %v, want challenge_not_found", err)
 	}
 	preview, err := invitations.Preview(t.Context(), guest, token)
-	if want := (invitation.Challenge{ID: id, Title: "Spring", StartsAt: start, EndsAt: start.AddDate(0, 0, 21)}); err != nil ||
+	if want := (invitation.Challenge{ID: id, Title: "Spring", StartsAt: start, EndsAt: weeksAfter(t, start, 3)}); err != nil ||
 		preview.ID != want.ID || preview.Title != want.Title || !preview.StartsAt.Equal(want.StartsAt) || !preview.EndsAt.Equal(want.EndsAt) {
 		t.Fatalf("Preview() = %+v, %v, want %+v", preview, err, want)
 	}
