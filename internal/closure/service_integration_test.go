@@ -1192,3 +1192,50 @@ func TestClosableChallengesGiveTheirClosedWeeks(t *testing.T) {
 		}
 	}
 }
+
+// TestClosableChallengesCountLocalWeeks: the weeks of a window are counted
+// in its local days, across the November time change too (its week 2 lasts
+// 169 h): one with its weeks 1 to 3 of 4 closed is no longer listed, one
+// with 2 still is. A time zone PostgreSQL does not know lists the challenge,
+// so that its transaction reports it, without failing the others.
+func TestClosableChallengesCountLocalWeeks(t *testing.T) {
+	pool := testdb.New(t)
+	gdb, err := db.NewGorm(pool, slog.New(slog.NewJSONHandler(io.Discard, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := seed{t: t, pool: pool}
+	creator := s.user("creator")
+	loc, err := time.LoadLocation("America/Toronto")
+	if err != nil {
+		t.Fatal(err)
+	}
+	start, end := time.Date(2026, 10, 26, 0, 0, 0, 0, loc), time.Date(2026, 11, 23, 0, 0, 0, 0, loc)
+	newChallenge := func(closed int) string {
+		id, _ := s.challenge(creator, start, false)
+		s.exec(`UPDATE challenges SET ends_at = $2 WHERE id = $1`, id, end)
+		for week := 1; week <= closed; week++ {
+			s.exec(`INSERT INTO week_closure (challenge_id, week_number, closed_at) VALUES ($1, $2, $3)`, id, week, end)
+		}
+		return id
+	}
+	newChallenge(3)
+	stillOpen := newChallenge(2)
+	unknownZone := newChallenge(3)
+	s.exec(`UPDATE challenges SET timezone = 'Mars/Olympus_Mons' WHERE id = $1`, unknownZone)
+
+	got, err := NewRepository(gdb).ClosableChallenges(t.Context(), end.AddDate(0, 0, 1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids []string
+	for _, listed := range got {
+		ids = append(ids, listed.ID)
+	}
+	slices.Sort(ids)
+	want := []string{stillOpen, unknownZone}
+	slices.Sort(want)
+	if !slices.Equal(ids, want) {
+		t.Fatalf("listed %v, want %v", ids, want)
+	}
+}
