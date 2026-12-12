@@ -105,6 +105,27 @@ func (f fakeRepository) List(_ context.Context, _, before string) ([]WOD, error)
 	return out, f.err
 }
 
+// ByID returns the WOD of f.wods of id wodID.
+func (f fakeRepository) ByID(ctx context.Context, challengeID, wodID string) (WOD, bool, error) {
+	wods, err := f.List(ctx, challengeID, "")
+	for _, wod := range wods {
+		if wod.ID == wodID {
+			return wod, true, err
+		}
+	}
+	return WOD{}, false, err
+}
+
+// Days returns the days of f.wods.
+func (f fakeRepository) Days(ctx context.Context, challengeID string) ([]string, error) {
+	wods, err := f.List(ctx, challengeID, "")
+	days := make([]string, len(wods))
+	for index, wod := range wods {
+		days[index] = wod.Day
+	}
+	return days, err
+}
+
 func (f fakeRepository) Create(ctx context.Context, build func(context.Context) (WOD, error)) (WOD, error) {
 	w, err := build(ctx)
 	if err != nil {
