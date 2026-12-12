@@ -135,7 +135,6 @@ const (
 // tokenClaims are the claims read from an Auth0 access token.
 type tokenClaims struct {
 	jwt.RegisteredClaims
-	Scope string `json:"scope"`
 	// GrantTypes, Email and Permissions are read by UnmarshalJSON on their
 	// exact claim names.
 	GrantTypes  []string `json:"-"`
@@ -214,10 +213,8 @@ func (v *Auth0Verifier) Verify(ctx context.Context, rawToken string) (Claims, er
 		return Claims{}, fmt.Errorf("%w: machine-to-machine token", ErrInvalidToken)
 	}
 	return Claims{
-		Subject:   c.Subject,
-		Email:     c.Email,
-		ExpiresAt: c.ExpiresAt.Time,
-		Scopes:    strings.Fields(c.Scope),
-		Admin:     slices.Contains(c.Permissions, adminPermission),
+		Subject: c.Subject,
+		Email:   c.Email,
+		Admin:   slices.Contains(c.Permissions, adminPermission),
 	}, nil
 }
