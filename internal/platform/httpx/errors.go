@@ -22,10 +22,10 @@ type errorBody struct {
 	RequestID string            `json:"request_id,omitempty"`
 }
 
-// statusClientClosedRequest is the status of a request whose client left
+// StatusClientClosedRequest is the status of a request whose client left
 // before its answer (nginx's 499): logged by LoggerMiddleware at INFO, never
 // counted as an error.
-const statusClientClosedRequest = 499
+const StatusClientClosedRequest = 499
 
 // RespondError is the only place that turns an error into a response, in the
 // single format of the API: {"error": {"code", "message", "params",
@@ -43,7 +43,7 @@ func RespondError(c *gin.Context, logger *slog.Logger, err error) {
 		if c.Writer.Written() {
 			c.Abort()
 		} else {
-			c.AbortWithStatus(statusClientClosedRequest)
+			c.AbortWithStatus(StatusClientClosedRequest)
 		}
 		return
 	}

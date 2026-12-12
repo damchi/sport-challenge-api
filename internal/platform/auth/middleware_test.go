@@ -165,7 +165,7 @@ func TestAuthenticateStopsWhenTheClientIsGone(t *testing.T) {
 	if got.subject != "" || strings.Contains(got.logs, "unavailable") {
 		t.Fatalf("got %+v, want the request aborted without an error log", got)
 	}
-	if got.status != statusClientClosedRequest || !strings.Contains(got.logs, `"status":499`) {
+	if got.status != httpx.StatusClientClosedRequest || !strings.Contains(got.logs, `"status":499`) {
 		t.Fatalf("status = %d, logs = %s: want 499 in the response and the request log", got.status, got.logs)
 	}
 }

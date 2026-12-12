@@ -353,7 +353,7 @@ func TestRespondErrorClientGone(t *testing.T) {
 		wantStatus int
 		wantError  bool
 	}{
-		{name: "client gone", err: cancelled, clientGone: true, wantStatus: statusClientClosedRequest},
+		{name: "client gone", err: cancelled, clientGone: true, wantStatus: StatusClientClosedRequest},
 		{name: "cancelled by the server", err: cancelled, wantStatus: http.StatusInternalServerError, wantError: true},
 		{
 			name: "timed out", err: fmt.Errorf("list challenges: %w", context.DeadlineExceeded), timedOut: true,
