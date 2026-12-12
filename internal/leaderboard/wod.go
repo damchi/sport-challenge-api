@@ -74,9 +74,9 @@ func (s *Service) WODPage(ctx context.Context, actor auth.Actor, id, wodID strin
 		return Page{}, err
 	}
 	// Nil for a reader who may not see the results.
-	var settings *PartSettings
+	var settings *WODSettings
 	if challenge.ReadsActivities {
-		settings = &PartSettings{ScoreType: counting}
+		settings = &WODSettings{ScoreType: counting}
 	}
 	categories, err := rankedPages(divisions, ranked.rankings, ranked.results, ranked.unscored, ranked.names, settings, actor.ID, req)
 	if err != nil {
@@ -115,7 +115,7 @@ func (s *Service) liveWOD(ctx context.Context, challenge Challenge, window scori
 // rankedWOD is a typed WOD ranked: its three rankings, the result of each
 // participant ranked, who has none by ranking, the names, and the instant.
 type rankedWOD struct {
-	rankings scoring.PartRankings
+	rankings scoring.WODRankings
 	results  map[string]scoring.WODResult
 	unscored map[string][]string
 	names    map[string]Name
@@ -129,9 +129,9 @@ type rankedWOD struct {
 // unchanged. Nobody is without a result: every week is locked.
 func (f thawed) workout(categories []Category, wodID string) rankedWOD {
 	ranked := rankedWOD{results: make(map[string]scoring.WODResult), names: f.names, at: f.at}
-	byDivision := make(map[string][]scoring.PartLine)
+	byDivision := make(map[string][]scoring.WODLine)
 	for _, division := range f.wod(categories) {
-		var lines []scoring.PartLine
+		var lines []scoring.WODLine
 		for _, entry := range division.Entries {
 			if f.deleted[entry.UserID] {
 				continue
@@ -141,13 +141,13 @@ func (f thawed) workout(categories []Category, wodID string) rankedWOD {
 					if line.WODID != wodID || line.Result == nil || line.Rank < 1 {
 						continue
 					}
-					lines = append(lines, scoring.PartLine{UserID: entry.UserID, Rank: line.Rank, Points: line.Points})
+					lines = append(lines, scoring.WODLine{UserID: entry.UserID, Rank: line.Rank, Points: line.Points})
 					result := line.Result
 					ranked.results[entry.UserID] = scoring.WODResult{UserID: entry.UserID, Rx: result.Rx, TimeSeconds: result.TimeSeconds, Rounds: result.Rounds, Reps: result.Reps}
 				}
 			}
 		}
-		slices.SortFunc(lines, func(first, second scoring.PartLine) int {
+		slices.SortFunc(lines, func(first, second scoring.WODLine) int {
 			return cmp.Or(cmp.Compare(first.Rank, second.Rank), strings.Compare(first.UserID, second.UserID))
 		})
 		var frozenRank, rank int
@@ -159,6 +159,6 @@ func (f thawed) workout(categories []Category, wodID string) rankedWOD {
 		}
 		byDivision[division.Division] = lines
 	}
-	ranked.rankings = scoring.PartRankings{Men: byDivision[scoring.DivisionMen], Women: byDivision[scoring.DivisionWomen], Scratch: byDivision[scoring.RankingScratch]}
+	ranked.rankings = scoring.WODRankings{Men: byDivision[scoring.DivisionMen], Women: byDivision[scoring.DivisionWomen], Scratch: byDivision[scoring.RankingScratch]}
 	return ranked
 }
