@@ -2,7 +2,7 @@
 
 Tickets de développement du backend, rédigés comme des tickets Jira. Ils servent de feuille de route détaillée dans Claude Code : **un ticket = un commit** (deux au maximum si une migration et son code se séparent proprement).
 
-Sources de vérité : `README.md` (règles et architecture) et `CLAUDE.md` (conventions). En cas de contradiction, le README gagne ; signale-la à l'utilisateur.
+Sources de vérité : `README.md` (règles et architecture) et `CLAUDE.md` (conventions et façon de travailler : git, pull requests). En cas de contradiction, le README gagne pour les règles et l'architecture, `CLAUDE.md` pour la façon de travailler ; signale-la à l'utilisateur.
 
 > **Note (2026-11-16, SC-API-100)** : Terraform et le staging ont été retirés. La production est configurée à la main dans la console GCP et décrite dans `docs/deploiement.md`. Les tickets fermés qui parlent de Terraform (069, 070) ou du staging (073) sont gardés tels quels comme historique.
 
