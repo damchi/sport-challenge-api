@@ -21,12 +21,21 @@ import (
 // buckets are not swept on every request when they refill in a few seconds.
 const minBucketIdle = time.Minute
 
+// bucketCap bounds the buckets in memory, a few hundred bytes each: beyond
+// it, the new keys share one bucket until a sweep makes room, so that a
+// client cycling through addresses cannot make the table grow without end.
+// During such a flood, a client without a bucket of its own (new, or idle
+// for longer than the sweep) shares that bucket with the flood: refused
+// rather than an instance out of memory.
+const bucketCap = 100_000
+
 // RateLimiter holds one token bucket per key (an IP address, a user), in the
 // memory of the instance: each Cloud Run instance counts on its own. A bucket
 // starts full with burst tokens and gets rps tokens back per second.
 //
 // A bucket unused for the time it takes to refill is full again: dropping it
-// loses nothing, and the memory follows the keys seen recently.
+// loses nothing, and the memory follows the keys seen recently, up to
+// maxBuckets.
 type RateLimiter struct {
 	limit rate.Limit
 	burst int
@@ -35,9 +44,14 @@ type RateLimiter struct {
 	// interval between two sweeps.
 	idle time.Duration
 
-	mu      sync.Mutex
-	buckets map[string]*bucket
-	swept   time.Time
+	// maxBuckets is the most keys with a bucket of their own; the others
+	// share overflow.
+	maxBuckets int
+
+	mu       sync.Mutex
+	buckets  map[string]*bucket
+	overflow *bucket
+	swept    time.Time
 }
 
 type bucket struct {
@@ -51,12 +65,14 @@ type bucket struct {
 func NewRateLimiter(rps float64, burst int, clk clock.Clock) *RateLimiter {
 	refill := time.Duration(float64(burst) / rps * float64(time.Second))
 	return &RateLimiter{
-		limit:   rate.Limit(rps),
-		burst:   burst,
-		clock:   clk,
-		idle:    max(refill, minBucketIdle),
-		buckets: make(map[string]*bucket),
-		swept:   clk.Now(),
+		limit:      rate.Limit(rps),
+		burst:      burst,
+		clock:      clk,
+		idle:       max(refill, minBucketIdle),
+		maxBuckets: bucketCap,
+		buckets:    make(map[string]*bucket),
+		overflow:   &bucket{limiter: rate.NewLimiter(rate.Limit(rps), burst)},
+		swept:      clk.Now(),
 	}
 }
 
@@ -78,8 +94,12 @@ func (l *RateLimiter) allow(key string) (bool, time.Duration) {
 
 	b := l.buckets[key]
 	if b == nil {
-		b = &bucket{limiter: rate.NewLimiter(l.limit, l.burst)}
-		l.buckets[key] = b
+		if len(l.buckets) >= l.maxBuckets {
+			b = l.overflow
+		} else {
+			b = &bucket{limiter: rate.NewLimiter(l.limit, l.burst)}
+			l.buckets[key] = b
+		}
 	}
 	b.seen = now
 	reservation := b.limiter.ReserveN(now, 1)

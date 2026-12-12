@@ -231,6 +231,39 @@ func TestRateLimiterDropsIdleBuckets(t *testing.T) {
 	}
 }
 
+// TestRateLimiterCapsTheBuckets: beyond maxBuckets, the new keys share one
+// bucket, and the table never grows; the keys already there keep theirs,
+// and a sweep makes room again.
+func TestRateLimiterCapsTheBuckets(t *testing.T) {
+	clk := newFakeClock()
+	limiter := NewRateLimiter(1, 1, clk)
+	limiter.maxBuckets = 2
+	limiter.allow("a")
+	limiter.allow("b")
+	if ok, _ := limiter.allow("c"); !ok {
+		t.Fatal("first key beyond the cap refused: it gets the shared bucket")
+	}
+	if ok, _ := limiter.allow("d"); ok {
+		t.Fatal("second key beyond the cap allowed: it shares the bucket of c")
+	}
+	if len(limiter.buckets) != 2 {
+		t.Fatalf("%d buckets, want the cap of 2", len(limiter.buckets))
+	}
+	// A token back for every bucket: d empties the shared one, a still has
+	// its own.
+	clk.Advance(time.Second)
+	limiter.allow("d")
+	if ok, _ := limiter.allow("a"); !ok || limiter.buckets["a"] == nil {
+		t.Fatal("a key under the cap lost its own bucket")
+	}
+	// Once a and b are idle and swept, a new key gets its own bucket again.
+	clk.Advance(minBucketIdle)
+	limiter.allow("e")
+	if _, own := limiter.buckets["e"]; !own || len(limiter.buckets) != 1 {
+		t.Fatalf("buckets after the sweep: %d, e has its own: %v", len(limiter.buckets), own)
+	}
+}
+
 // TestRateLimiterKeepsSlowBuckets: a bucket that takes longer than
 // minBucketIdle to refill is kept until it is full, so sweeping never gives
 // tokens back early.
