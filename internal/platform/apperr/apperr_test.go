@@ -76,9 +76,25 @@ func TestInvalidFields(t *testing.T) {
 }
 
 func TestNewUnknownCodeIsInternal(t *testing.T) {
-	e := New("no_such_code", nil)
-	if e.Code != CodeInternal || e.Status != http.StatusInternalServerError {
-		t.Fatalf("New(unknown) = %+v, want internal_error", e)
+	cause := errors.New("connection refused")
+	tests := []struct {
+		name        string
+		cause       error
+		wantMessage string
+	}{
+		{name: "without a cause", wantMessage: `internal_error: unknown error code "no_such_code"`},
+		{name: "with a cause", cause: cause, wantMessage: `internal_error: unknown error code "no_such_code": connection refused`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			e := New("no_such_code", tt.cause)
+			if e.Code != CodeInternal || e.Status != http.StatusInternalServerError || e.Error() != tt.wantMessage {
+				t.Fatalf("New(unknown) = %+v (%q), want internal_error %q", e, e.Error(), tt.wantMessage)
+			}
+			if tt.cause != nil && !errors.Is(e, tt.cause) {
+				t.Fatal("the cause is not chained")
+			}
+		})
 	}
 }
 
