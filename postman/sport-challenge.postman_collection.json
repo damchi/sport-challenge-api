@@ -299,8 +299,10 @@
           "event": [{"listen": "test", "script": {"exec": ["pm.test('200, the session, not the deleted run', () => { pm.response.to.have.status(200); const items = pm.response.json().items; pm.expect(items.map(x => x.id)).to.include(pm.collectionVariables.get('activityId')); pm.expect(items.map(x => x.id)).to.not.include(pm.collectionVariables.get('runActivityId')); pm.expect(items.find(item => item.id === pm.collectionVariables.get('activityId'))).to.not.have.property('scores'); pm.expect(items.find(item => item.id === pm.collectionVariables.get('activityId')).wod_results, 'no WOD').to.eql([]); });"]}}]},
         {"name": "GET /me/activities/summary", "request": {"method": "GET", "url": "{{baseUrl}}/api/v1/me/activities/summary?tz=UTC"},
           "event": [{"listen": "test", "script": {"exec": ["pm.test('200, the totals', () => { pm.response.to.have.status(200); const b = pm.response.json(); pm.expect(b.total).to.be.at.least(1); pm.expect(b.sports.find(x => x.sport_code === 'crossfit').count).to.be.at.least(1); pm.expect(b.challenge_count).to.be.at.least(1); });"]}}]},
-        {"name": "GET /me/activities/weeks", "request": {"method": "GET", "url": "{{baseUrl}}/api/v1/me/activities/weeks?tz=UTC&limit=1"},
-          "event": [{"listen": "test", "script": {"exec": ["pm.test('200, the current week first', () => { pm.response.to.have.status(200); const b = pm.response.json(); pm.expect(b.items.length).to.eql(1); pm.expect(b.items[0].sessions).to.be.at.least(1); pm.expect(b).to.have.property('next_cursor'); });"]}}]}
+        {"name": "GET /me/activities/weeks", "request": {"method": "GET", "url": "{{baseUrl}}/api/v1/me/activities/weeks?tz=America/Toronto&limit=1"},
+          "event": [{"listen": "test", "script": {"exec": ["pm.test('200, the current week first, in an IANA zone', () => { pm.response.to.have.status(200); const b = pm.response.json(); pm.expect(b.items.length).to.eql(1); pm.expect(b.items[0].sessions).to.be.at.least(1); pm.expect(b).to.have.property('next_cursor'); });"]}}]},
+        {"name": "GET /me/activities/weeks?tz=CET: 400", "request": {"method": "GET", "url": "{{baseUrl}}/api/v1/me/activities/weeks?tz=CET"},
+          "event": [{"listen": "test", "script": {"exec": ["pm.test('400 validation_failed on tz: an abbreviation is not an IANA zone', () => { pm.response.to.have.status(400); const e = pm.response.json().error; pm.expect(e.code).to.eql('validation_failed'); pm.expect(e.params.fields).to.eql('tz'); });"]}}]}
       ]
     },
     {
