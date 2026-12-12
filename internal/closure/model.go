@@ -26,6 +26,18 @@ type Challenge struct {
 	CreatedAt          time.Time
 }
 
+// Listed is a challenge as close-weeks lists it, before any lock: its window
+// and the weeks it has closed, enough to skip one with no week to close
+// without opening its transaction.
+type Listed struct {
+	ID       string
+	Timezone string
+	StartsAt time.Time
+	EndsAt   time.Time
+	// Closed holds the numbers of its weeks closed, in order.
+	Closed []int
+}
+
 // Result counts what a run of the task did, for the log.
 type Result struct {
 	// Challenges is the number of challenges that had weeks to close.

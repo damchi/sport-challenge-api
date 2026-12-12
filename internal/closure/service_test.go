@@ -92,13 +92,13 @@ func newFakeRepo(cs ...Challenge) *fakeRepo {
 	return &fakeRepo{challenges: cs, closed: map[string][]int{}, recorded: map[string][]scoring.Eliminated{}, closedAt: map[string]time.Time{}, snapshots: map[string][]Snapshot{}}
 }
 
-func (f *fakeRepo) ClosableChallenges(context.Context, time.Time) ([]string, error) {
+func (f *fakeRepo) ClosableChallenges(context.Context, time.Time) ([]Listed, error) {
 	f.loads++
-	ids := make([]string, len(f.challenges))
-	for i, c := range f.challenges {
-		ids[i] = c.ID
+	listed := make([]Listed, len(f.challenges))
+	for index, c := range f.challenges {
+		listed[index] = Listed{ID: c.ID, Timezone: c.Timezone, StartsAt: c.StartsAt, EndsAt: c.EndsAt, Closed: f.closed[c.ID]}
 	}
-	return ids, nil
+	return listed, nil
 }
 
 func (f *fakeRepo) ClosedWeeks(_ context.Context, id string) ([]int, error) {
@@ -220,6 +220,37 @@ func TestCloseWeeks(t *testing.T) {
 	}
 	wantWeek2 := scoring.Eliminated{UserID: "a", Week: 2, DistanceMeters: 6999, MinimumMeters: 7000}
 	wantWeek3 := scoring.Eliminated{UserID: "c", Week: 3, DistanceMeters: 8999, MinimumMeters: 9000}
+
+	t.Run("no transaction without a week to close", func(t *testing.T) {
+		tests := []struct {
+			name   string
+			at     time.Time
+			closed []int
+		}{
+			{name: "before the lock of week 1", at: locked(1).Add(-time.Second)},
+			{name: "the weeks locked already closed", at: locked(2), closed: []int{1, 2}},
+			{name: "the last week locked, left to the finalization", at: locked(4), closed: []int{1, 2, 3}},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				repo, data := newFakeRepo(c), &fakeData{participants: participants, activities: activities}
+				repo.closed["c1"] = tt.closed
+				got, err := run(t, repo, data, tt.at)
+				if err != nil || got != (Result{}) || len(repo.steps) != 0 {
+					t.Fatalf("result %+v, err %v, steps %v, want nothing done and no transaction", got, err, repo.steps)
+				}
+			})
+		}
+	})
+
+	t.Run("a time zone not read still opens its transaction, to report it", func(t *testing.T) {
+		unreadable := c
+		unreadable.Timezone = "Mars/Olympus_Mons"
+		repo := newFakeRepo(unreadable)
+		if _, err := run(t, repo, &fakeData{}, locked(2)); err == nil || !reflect.DeepEqual(repo.steps, []string{"shared"}) {
+			t.Fatalf("err %v, steps %v, want the error of the time zone, under the shared lock", err, repo.steps)
+		}
+	})
 
 	t.Run("the eliminations not written are not counted", func(t *testing.T) {
 		repo, data := newFakeRepo(c), &fakeData{participants: participants, activities: activities}

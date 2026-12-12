@@ -198,7 +198,7 @@ func TestWorkerRunsEachChallengeUnderTheSharedWeekLock(t *testing.T) {
 	t.Run("close-weeks of a challenge deleted since the listing", func(t *testing.T) {
 		repo := newFakeRepo()
 		repo.challenges = nil
-		listed := listedOnly{fakeRepo: repo, listed: []string{c.ID}}
+		listed := listedOnly{fakeRepo: repo, listed: []Listed{{ID: c.ID, Timezone: c.Timezone, StartsAt: c.StartsAt, EndsAt: c.EndsAt}}}
 		got, err := NewService(listed, &fakeData{}, clock.NewFake(w.WeekLocksAt(2)), discard()).CloseWeeks(t.Context())
 		if err != nil || got != (Result{}) || len(repo.closed["c1"]) != 0 {
 			t.Fatalf("result %+v, err %v, closed %v, want nothing closed", got, err, repo.closed["c1"])
@@ -232,11 +232,11 @@ func TestWorkerRunsEachChallengeUnderTheSharedWeekLock(t *testing.T) {
 // read again under the lock, they are those of fakeRepo.
 type listedOnly struct {
 	*fakeRepo
-	listed []string
+	listed []Listed
 	ended  []string
 }
 
-func (l listedOnly) ClosableChallenges(context.Context, time.Time) ([]string, error) {
+func (l listedOnly) ClosableChallenges(context.Context, time.Time) ([]Listed, error) {
 	return l.listed, nil
 }
 
