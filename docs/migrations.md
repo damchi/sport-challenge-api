@@ -81,7 +81,7 @@ Le comportement actuel : à la suppression d'un compte, dans la même transactio
 
 D'autres commentaires de migrations appliquées décrivent des règles changées depuis. Ils ne se modifient pas non plus ; voici ce qui les remplace :
 
-- **Coefficients de distance** (« suggested factor », « frozen copy of the factors » : `000003_create_sports`, `000004_create_challenges`, `000013_add_challenge_reference_sport`, `000020_add_crossfit_hyrox_paragliding`) : retirés par `000034_drop_distance_factors`. Une activité compte sa distance réelle, 1 km = 1 km (README §2.4) ; ni le catalogue ni les défis ne portent de coefficient.
+- **Coefficients de distance** (« a suggested factor » et « frozen copy of the factors », `000003_create_sports` ; « the distance factors of cumulative_distance », `000004_create_challenges` ; « the distances of the cumulative distance category are brought back to it », `000013_add_challenge_reference_sport` ; « froze their factors », `000020_add_crossfit_hyrox_paragliding`) : retirés par `000034_drop_distance_factors`. Une activité compte sa distance réelle, 1 km = 1 km (README §2.4) ; ni le catalogue ni les défis ne portent de coefficient.
 - **« never week 1 »** pour l'élimination (`000007_create_week_closure_and_elimination`) : depuis `000033_add_elimination_first_week_minimum`, la semaine 1 est jugée avec un minimum de 1 km dans les défis créés ensuite (minimum figé sur le défi, 0 quand elle n'est pas jugée ; README §2.3).
 - **« display only »** pour le dénivelé (`000015_add_activity_elevation_gain`) : la catégorie D+ cumulé (`000017_allow_elevation_category`) le compte (README §2.3).
 
