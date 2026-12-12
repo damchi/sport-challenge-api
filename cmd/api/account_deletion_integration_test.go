@@ -73,15 +73,9 @@ func newErasureFixture(t *testing.T) erasureFixture {
 		return leaderboard.NewService(leaderboardChallenges{f.svc.challenges}, leaderboardProfiles{f.users}, leaderboard.NewRepository(gdb), clk, 24*time.Hour)
 	}
 
-	insertUser := func(subject string) string {
-		var id string
-		if err := pool.QueryRow(t.Context(), "INSERT INTO users (auth_subject, pseudo, first_name, last_name, email) VALUES ($1, $1, 'Test', 'User', $1 || '@example.com') RETURNING id", subject).Scan(&id); err != nil {
-			t.Fatal(err)
-		}
-		return id
-	}
-	f.gone, f.alice, f.bob = insertUser("gone"), insertUser("alice"), insertUser("bob")
-	f.carol, f.dave, f.erin = insertUser("carol"), insertUser("dave"), insertUser("erin")
+	fullProfile := userProfile{pseudo: true, email: true}
+	f.gone, f.alice, f.bob = insertUser(t, pool, "gone", fullProfile), insertUser(t, pool, "alice", fullProfile), insertUser(t, pool, "bob", fullProfile)
+	f.carol, f.dave, f.erin = insertUser(t, pool, "carol", fullProfile), insertUser(t, pool, "dave", fullProfile), insertUser(t, pool, "erin", fullProfile)
 
 	insertChallenge := func(visibility string, start time.Time, createdBy string, creators ...string) string {
 		var id string

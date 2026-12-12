@@ -50,21 +50,8 @@ func TestAdminActivityCorrections(t *testing.T) {
 	adminRepo := admin.NewRepository(gdb)
 	worker := closure.NewService(closure.NewRepository(gdb), leaderboard.NewRepository(gdb), clk, logger)
 
-	exec := func(sql string, args ...any) {
-		t.Helper()
-		if _, err := pool.Exec(t.Context(), sql, args...); err != nil {
-			t.Fatal(err)
-		}
-	}
-	insertUser := func(subject string) string {
-		t.Helper()
-		var id string
-		if err := pool.QueryRow(t.Context(), "INSERT INTO users (auth_subject, first_name, last_name, pseudo, division) VALUES ($1, 'Test', 'User', $1, 'women') RETURNING id", subject).Scan(&id); err != nil {
-			t.Fatal(err)
-		}
-		return id
-	}
-	ann, bob, dan := insertUser("ann"), insertUser("bob"), insertUser("dan")
+	memberProfile := userProfile{pseudo: true, division: "women"}
+	ann, bob, dan := insertUser(t, pool, "ann", memberProfile), insertUser(t, pool, "bob", memberProfile), insertUser(t, pool, "dan", memberProfile)
 	// insertChallenge creates a challenge of weeks weeks from start, its
 	// categories those of categories (SQL values of $1), ann and bob its
 	// participants.
@@ -75,10 +62,10 @@ func TestAdminActivityCorrections(t *testing.T) {
 			VALUES ($1, 'private', 'America/Toronto', $2, $3, $4) RETURNING id`, title, start, start.AddDate(0, 0, 7*weeks), ann).Scan(&id); err != nil {
 			t.Fatal(err)
 		}
-		exec(`INSERT INTO categories (challenge_id, type, position, params) VALUES `+categories, id)
-		exec(`INSERT INTO challenge_creators (challenge_id, user_id) VALUES ($1, $2)`, id, ann)
+		exec(t, pool, `INSERT INTO categories (challenge_id, type, position, params) VALUES `+categories, id)
+		exec(t, pool, `INSERT INTO challenge_creators (challenge_id, user_id) VALUES ($1, $2)`, id, ann)
 		for _, u := range []string{ann, bob} {
-			exec(`INSERT INTO participants (challenge_id, user_id, joined_at) VALUES ($1, $2, $3)`, id, u, start)
+			exec(t, pool, `INSERT INTO participants (challenge_id, user_id, joined_at) VALUES ($1, $2, $3)`, id, u, start)
 		}
 		return id
 	}
@@ -410,7 +397,7 @@ func TestAdminActivityCorrections(t *testing.T) {
 
 	t.Run("left once its week was locked: still judged again", func(t *testing.T) {
 		// bob leaves spring after week 1 locked: it still judges him there.
-		exec(`UPDATE participants SET status = 'abandoned', abandoned_at = $3 WHERE challenge_id = $1 AND user_id = $2`,
+		exec(t, pool, `UPDATE participants SET status = 'abandoned', abandoned_at = $3 WHERE challenge_id = $1 AND user_id = $2`,
 			spring, bob, toronto(t, 2026, 4, 16, 12))
 		previews, err := corrections.Update(t.Context(), adminActor, bobWeek1, run(toronto(t, 2026, 4, 7, 10), 5500), "Distance corrigée", false)
 		if err != nil {

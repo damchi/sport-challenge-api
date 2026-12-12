@@ -43,21 +43,8 @@ func TestAdminAccountCorrections(t *testing.T) {
 	svc := wire(gdb, clk, logger, deletedAtAuth0{}, 24*time.Hour, buildinfo.Get())
 	users, accounts := svc.users, svc.accountCorrections
 
-	exec := func(sql string, args ...any) {
-		t.Helper()
-		if _, err := pool.Exec(t.Context(), sql, args...); err != nil {
-			t.Fatal(err)
-		}
-	}
-	insertUser := func(subject string) string {
-		var id string
-		if err := pool.QueryRow(t.Context(), `INSERT INTO users (auth_subject, pseudo, first_name, last_name, email)
-			VALUES ($1, $1, 'Test', 'User', $1 || '@example.com') RETURNING id`, subject).Scan(&id); err != nil {
-			t.Fatal(err)
-		}
-		return id
-	}
-	eve, bob, carl, dana := insertUser("eve"), insertUser("bob"), insertUser("carl"), insertUser("dana")
+	fullProfile := userProfile{pseudo: true, email: true}
+	eve, bob, carl, dana := insertUser(t, pool, "eve", fullProfile), insertUser(t, pool, "bob", fullProfile), insertUser(t, pool, "carl", fullProfile), insertUser(t, pool, "dana", fullProfile)
 	adminActor := auth.Actor{ID: eve, Admin: true}
 	// Bob is the only creator of a challenge in progress, in which he
 	// participates.
@@ -67,13 +54,13 @@ func TestAdminAccountCorrections(t *testing.T) {
 		VALUES ('Solo', 'public', 'America/Toronto', $1, $2, $3) RETURNING id`, start, start.AddDate(0, 0, 14), bob).Scan(&solo); err != nil {
 		t.Fatal(err)
 	}
-	exec(`INSERT INTO categories (challenge_id, type, position, params) VALUES ($1, 'cumulative_time', 1, '{}')`, solo)
-	exec(`INSERT INTO challenge_creators (challenge_id, user_id) VALUES ($1, $2)`, solo, bob)
-	exec(`INSERT INTO participants (challenge_id, user_id, joined_at) VALUES ($1, $2, $3)`, solo, bob, start)
+	exec(t, pool, `INSERT INTO categories (challenge_id, type, position, params) VALUES ($1, 'cumulative_time', 1, '{}')`, solo)
+	exec(t, pool, `INSERT INTO challenge_creators (challenge_id, user_id) VALUES ($1, $2)`, solo, bob)
+	exec(t, pool, `INSERT INTO participants (challenge_id, user_id, joined_at) VALUES ($1, $2, $3)`, solo, bob, start)
 	// Lines of the journal written before: bob as a participant (a profile
 	// value among the others), and carl's and dana's names.
 	insertAction := func(target, targetType, oldValue, newValue string) {
-		exec(`INSERT INTO admin_actions (admin_id, created_at, action, target_type, target_id, old_value, new_value, reason)
+		exec(t, pool, `INSERT INTO admin_actions (admin_id, created_at, action, target_type, target_id, old_value, new_value, reason)
 			VALUES ($1, $2, 'test.action', $3, $4, $5::jsonb, $6::jsonb, 'Earlier change')`, eve, recordNow.Add(-time.Hour), targetType, target, oldValue, newValue)
 	}
 	insertAction(bob, admin.TargetParticipant, `{"status": "abandoned", "email": "bob@example.com", "division": "men"}`, `{"status": "active"}`)
@@ -195,7 +182,7 @@ func TestAdminAccountCorrections(t *testing.T) {
 	if n := len(lines(bob)); n != 5 {
 		t.Fatalf("%d journal lines of bob, want 5: nothing written by the refusal", n)
 	}
-	exec(`INSERT INTO challenge_creators (challenge_id, user_id) VALUES ($1, $2)`, solo, eve)
+	exec(t, pool, `INSERT INTO challenge_creators (challenge_id, user_id) VALUES ($1, $2)`, solo, eve)
 
 	if err := accounts.Delete(ctx, adminActor, bob, "Asked by the owner"); err != nil {
 		t.Fatal(err)

@@ -385,6 +385,45 @@ func wantLocked(t *testing.T, err error) {
 	}
 }
 
+// userProfile is what insertUser sets beyond the subject and the names
+// (Test User): the subject as pseudo, subject@example.com as e-mail, and a
+// division. Unset fields are stored as NULL.
+type userProfile struct {
+	pseudo, email bool
+	division      string
+}
+
+// insertUser inserts a user of subject, named Test User, with profile, and
+// returns its id.
+func insertUser(t *testing.T, pool *pgxpool.Pool, subject string, profile userProfile) string {
+	t.Helper()
+	var pseudo, email, division *string
+	if profile.pseudo {
+		pseudo = &subject
+	}
+	if profile.email {
+		address := subject + "@example.com"
+		email = &address
+	}
+	if profile.division != "" {
+		division = &profile.division
+	}
+	var id string
+	if err := pool.QueryRow(t.Context(), `INSERT INTO users (auth_subject, pseudo, first_name, last_name, email, division)
+		VALUES ($1, $2, 'Test', 'User', $3, $4) RETURNING id`, subject, pseudo, email, division).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+// exec runs sql with args on pool, t failing on an error.
+func exec(t *testing.T, pool *pgxpool.Pool, sql string, args ...any) {
+	t.Helper()
+	if _, err := pool.Exec(t.Context(), sql, args...); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // newUser inserts a user with a complete profile.
 func (r recording) newUser(pseudo string) string {
 	r.t.Helper()
