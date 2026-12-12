@@ -48,9 +48,11 @@ type Result struct {
 	Eliminations int
 }
 
-// EndedChallenge is a challenge that is over, not deleted and without a
-// result snapshot yet, with the settings of its categories frozen at creation.
-type EndedChallenge struct {
+// ChallengeWithCategories is a challenge not deleted, whatever its status,
+// with the settings of its categories frozen at creation. The closure reads
+// it under the lock of the weeks (Repository.Challenge): to close weeks, to
+// freeze results and to recompute.
+type ChallengeWithCategories struct {
 	ID         string
 	Timezone   string
 	StartsAt   time.Time

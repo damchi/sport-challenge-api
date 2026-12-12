@@ -20,7 +20,7 @@ func TestRecompute(t *testing.T) {
 		t.Fatal(err)
 	}
 	start := time.Date(2026, 3, 2, 0, 0, 0, 0, loc)
-	c := EndedChallenge{
+	c := ChallengeWithCategories{
 		ID: "c1", Timezone: "America/Toronto", StartsAt: start.UTC(), EndsAt: start.AddDate(0, 0, 28).UTC(),
 		Categories: []Category{
 			{ID: "cat1", Type: categoryCumulativeTime},
@@ -58,7 +58,7 @@ func TestRecompute(t *testing.T) {
 
 	t.Run("a challenge in progress: its locked weeks judged again", func(t *testing.T) {
 		repo := newFakeRepo()
-		repo.ended = []EndedChallenge{c}
+		repo.ended = []ChallengeWithCategories{c}
 		stale(repo)
 		if err := recompute(t, repo, locked(2)); err != nil {
 			t.Fatal(err)
@@ -82,7 +82,7 @@ func TestRecompute(t *testing.T) {
 
 	t.Run("a challenge whose last week is locked: its results frozen again", func(t *testing.T) {
 		repo := newFakeRepo()
-		repo.ended = []EndedChallenge{c}
+		repo.ended = []ChallengeWithCategories{c}
 		stale(repo)
 		if err := recompute(t, repo, locked(4)); err != nil {
 			t.Fatal(err)
@@ -103,7 +103,7 @@ func TestRecompute(t *testing.T) {
 
 	t.Run("a challenge over whose last week is not locked yet: no snapshot", func(t *testing.T) {
 		repo := newFakeRepo()
-		repo.ended = []EndedChallenge{c}
+		repo.ended = []ChallengeWithCategories{c}
 		stale(repo)
 		if err := recompute(t, repo, locked(4).Add(-time.Second)); err != nil {
 			t.Fatal(err)
@@ -115,7 +115,7 @@ func TestRecompute(t *testing.T) {
 
 	t.Run("a challenge not started: everything cleared, nothing judged", func(t *testing.T) {
 		repo := newFakeRepo()
-		repo.ended = []EndedChallenge{c}
+		repo.ended = []ChallengeWithCategories{c}
 		stale(repo)
 		if err := recompute(t, repo, c.StartsAt.Add(-time.Hour)); err != nil {
 			t.Fatal(err)
@@ -127,7 +127,7 @@ func TestRecompute(t *testing.T) {
 
 	t.Run("a challenge without elimination: no week closed before the last one", func(t *testing.T) {
 		repo := newFakeRepo()
-		repo.ended = []EndedChallenge{{ID: "c1", Timezone: c.Timezone, StartsAt: c.StartsAt, EndsAt: c.EndsAt, Categories: c.Categories[:1]}}
+		repo.ended = []ChallengeWithCategories{{ID: "c1", Timezone: c.Timezone, StartsAt: c.StartsAt, EndsAt: c.EndsAt, Categories: c.Categories[:1]}}
 		if err := recompute(t, repo, locked(4)); err != nil {
 			t.Fatal(err)
 		}
@@ -149,7 +149,7 @@ func TestRecompute(t *testing.T) {
 
 	t.Run("the week lock refused: nothing done", func(t *testing.T) {
 		repo := newFakeRepo()
-		repo.ended = []EndedChallenge{c}
+		repo.ended = []ChallengeWithCategories{c}
 		stale(repo)
 		repo.lockErr = errors.New("outside a transaction")
 		if err := recompute(t, repo, locked(2)); !errors.Is(err, repo.lockErr) {
@@ -162,7 +162,7 @@ func TestRecompute(t *testing.T) {
 
 	t.Run("an account ranked deleted since: ranked again", func(t *testing.T) {
 		repo := newFakeRepo()
-		repo.ended = []EndedChallenge{c}
+		repo.ended = []ChallengeWithCategories{c}
 		repo.deletedSince = 1
 		if err := recompute(t, repo, locked(4)); err != nil {
 			t.Fatal(err)
@@ -207,7 +207,7 @@ func TestWorkerRunsEachChallengeUnderTheSharedWeekLock(t *testing.T) {
 
 	t.Run("finalize-challenges", func(t *testing.T) {
 		repo := newFakeRepo()
-		repo.ended = []EndedChallenge{{ID: "c1", Timezone: c.Timezone, StartsAt: c.StartsAt, EndsAt: c.EndsAt, Categories: []Category{{ID: "cat1", Type: categoryCumulativeTime}}}}
+		repo.ended = []ChallengeWithCategories{{ID: "c1", Timezone: c.Timezone, StartsAt: c.StartsAt, EndsAt: c.EndsAt, Categories: []Category{{ID: "cat1", Type: categoryCumulativeTime}}}}
 		if _, err := NewService(repo, &fakeData{}, clock.NewFake(w.WeekLocksAt(4)), discard()).FinalizeChallenges(t.Context()); err != nil {
 			t.Fatal(err)
 		}
@@ -218,8 +218,8 @@ func TestWorkerRunsEachChallengeUnderTheSharedWeekLock(t *testing.T) {
 
 	t.Run("finalize-challenges of a challenge extended since the listing", func(t *testing.T) {
 		repo := newFakeRepo()
-		extended := EndedChallenge{ID: "c1", Timezone: c.Timezone, StartsAt: c.StartsAt, EndsAt: c.EndsAt.AddDate(0, 0, 7), Categories: []Category{{ID: "cat1", Type: categoryCumulativeTime}}}
-		repo.ended = []EndedChallenge{extended}
+		extended := ChallengeWithCategories{ID: "c1", Timezone: c.Timezone, StartsAt: c.StartsAt, EndsAt: c.EndsAt.AddDate(0, 0, 7), Categories: []Category{{ID: "cat1", Type: categoryCumulativeTime}}}
+		repo.ended = []ChallengeWithCategories{extended}
 		listed := listedOnly{fakeRepo: repo, ended: []string{extended.ID}}
 		got, err := NewService(listed, &fakeData{}, clock.NewFake(w.WeekLocksAt(4)), discard()).FinalizeChallenges(t.Context())
 		if err != nil || got != (FinalizeResult{}) || len(repo.snapshots["c1"]) != 0 {

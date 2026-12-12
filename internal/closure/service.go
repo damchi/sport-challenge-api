@@ -47,7 +47,7 @@ type repository interface {
 	SaveSnapshots(ctx context.Context, challengeID string, createdAt time.Time, snapshots []Snapshot, last LastWeek) (bool, error)
 	// Challenge reads a challenge not deleted with its categories, whatever
 	// its status; false when there is none.
-	Challenge(ctx context.Context, id string) (EndedChallenge, bool, error)
+	Challenge(ctx context.Context, id string) (ChallengeWithCategories, bool, error)
 	// WithWeeksShared runs fn in a transaction holding the week lock shared.
 	WithWeeksShared(ctx context.Context, fn func(ctx context.Context) error) error
 	// LockWeeks takes the week lock alone in the transaction ctx carries.
@@ -243,17 +243,17 @@ func (s *Service) closeChallenge(ctx context.Context, c Challenge, now time.Time
 // reread reads challenge id again under the week lock: a recompute may have
 // changed it since it was listed (its settings, its dates) or deleted it
 // (false).
-func (s *Service) reread(ctx context.Context, id string) (EndedChallenge, bool, error) {
+func (s *Service) reread(ctx context.Context, id string) (ChallengeWithCategories, bool, error) {
 	c, ok, err := s.repo.Challenge(ctx, id)
 	if err != nil {
-		return EndedChallenge{}, false, fmt.Errorf("read challenge again: %w", err)
+		return ChallengeWithCategories{}, false, fmt.Errorf("read challenge again: %w", err)
 	}
 	return c, ok, nil
 }
 
 // closableOf is c as close-weeks judges it, with its elimination category;
 // false without one: only the elimination category is judged week by week.
-func closableOf(c EndedChallenge) (Challenge, bool) {
+func closableOf(c ChallengeWithCategories) (Challenge, bool) {
 	for _, cat := range c.Categories {
 		if cat.Type == categoryElimination {
 			return Challenge{
@@ -403,7 +403,7 @@ func (s *Service) FinalizeChallenges(ctx context.Context) (FinalizeResult, error
 // until then leaves them, and in the points category the next ones take its
 // places and its points (README §2.2). So a deletion between the ranking and
 // the writing has the challenge ranked again.
-func (s *Service) finalizeChallenge(ctx context.Context, c EndedChallenge, now time.Time) (bool, error) {
+func (s *Service) finalizeChallenge(ctx context.Context, c ChallengeWithCategories, now time.Time) (bool, error) {
 	loc, err := time.LoadLocation(c.Timezone)
 	if err != nil {
 		return false, fmt.Errorf("challenge time zone %q: %w", c.Timezone, err)
@@ -423,7 +423,7 @@ func (s *Service) finalizeChallenge(ctx context.Context, c EndedChallenge, now t
 
 // freeze ranks every category of challenge c in window w and records the
 // snapshots, with the closure of its last week.
-func (s *Service) freeze(ctx context.Context, c EndedChallenge, w scoring.Window) (bool, error) {
+func (s *Service) freeze(ctx context.Context, c ChallengeWithCategories, w scoring.Window) (bool, error) {
 	last := LastWeek{Number: w.Weeks()}
 	participants, err := s.data.Participants(ctx, c.ID)
 	if err != nil {
