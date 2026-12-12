@@ -128,7 +128,7 @@ func TestAdminMemberChangeAndAccountDeletionInParallel(t *testing.T) {
 	target, third, fourth, fifth, sixth := insertUser(t, pool, "target", userProfile{}), insertUser(t, pool, "third", userProfile{}), insertUser(t, pool, "fourth", userProfile{}), insertUser(t, pool, "fifth", userProfile{}), insertUser(t, pool, "sixth", userProfile{})
 	var id string
 	if err := pool.QueryRow(t.Context(), `INSERT INTO challenges (title, visibility, timezone, starts_at, ends_at, created_by)
-		VALUES ('Spring', 'public', 'America/Toronto', $1, $2, $3) RETURNING id`, start, start.AddDate(0, 0, 14), alice).Scan(&id); err != nil {
+		VALUES ('Spring', 'public', 'America/Toronto', $1, $2, $3) RETURNING id`, start, weeksAfter(t, start, 2), alice).Scan(&id); err != nil {
 		t.Fatal(err)
 	}
 	exec(t, pool, `INSERT INTO categories (challenge_id, type, position, params) VALUES ($1, 'cumulative_time', 1, '{}'),

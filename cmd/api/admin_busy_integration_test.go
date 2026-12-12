@@ -48,7 +48,7 @@ func TestAdminChangeAnswersBusyBeforeTheRequestDeadline(t *testing.T) {
 	}
 	start := toronto(t, 2026, 5, 4, 0)
 	if err := pool.QueryRow(t.Context(), `INSERT INTO challenges (title, visibility, timezone, starts_at, ends_at, created_by)
-		VALUES ('Spring', 'public', 'America/Toronto', $1, $2, $3) RETURNING id`, start, start.AddDate(0, 0, 14), alice).Scan(&id); err != nil {
+		VALUES ('Spring', 'public', 'America/Toronto', $1, $2, $3) RETURNING id`, start, weeksAfter(t, start, 2), alice).Scan(&id); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := pool.Exec(t.Context(), `INSERT INTO categories (challenge_id, type, position, params) VALUES ($1, 'cumulative_time', 1, '{}')`, id); err != nil {
