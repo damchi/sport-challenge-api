@@ -85,9 +85,9 @@ type TypedWOD struct {
 	Variant string
 }
 
-// PartSettings is what the results of a WOD are given back with: the way it
+// WODSettings is what the results of a WOD are given back with: the way it
 // counts.
-type PartSettings struct {
+type WODSettings struct {
 	ScoreType string
 }
 

@@ -1,30 +1,15 @@
 package leaderboard
 
 import (
-	"fmt"
 	"reflect"
-	"strings"
 	"testing"
 
 	"github.com/damchi/sport-challenge-api/internal/scoring"
 )
 
-// partLines writes lines as "user:rank:points:seconds", "-" for a hidden score.
-func partLines(lines []Ranked) string {
-	s := make([]string, len(lines))
-	for i, l := range lines {
-		score := "-"
-		if l.Score != nil {
-			score = fmt.Sprint(*l.Score.TimeSeconds)
-		}
-		s[i] = fmt.Sprintf("%s:%d:%d:%s", l.UserID, l.Rank, l.Value, score)
-	}
-	return strings.Join(s, " ")
-}
-
-// TestPartSettingsEntered: a result is given back as it was entered, the
+// TestWODSettingsEntered: a result is given back as it was entered, the
 // values the way its WOD counts does not take null (README §2.3, Q-C).
-func TestPartSettingsEntered(t *testing.T) {
+func TestWODSettingsEntered(t *testing.T) {
 	number := func(value int) *int { return &value }
 	for _, tt := range []struct {
 		name, scoreType string
@@ -37,7 +22,7 @@ func TestPartSettingsEntered(t *testing.T) {
 		{"reps before a full round", scoring.ScoreRoundsReps, scoring.WODResult{Reps: 7}, Score{Rounds: number(0), Reps: number(7)}},
 		{"reps", scoring.ScoreReps, scoring.WODResult{Reps: 30}, Score{Reps: number(30)}},
 	} {
-		settings := PartSettings{ScoreType: tt.scoreType}
+		settings := WODSettings{ScoreType: tt.scoreType}
 		if got := settings.entered(tt.score); !reflect.DeepEqual(*got, tt.want) {
 			t.Errorf("%s: %+v, want %+v", tt.name, *got, tt.want)
 		}

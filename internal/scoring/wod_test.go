@@ -7,8 +7,8 @@ import (
 	"time"
 )
 
-// partLines writes lines as "user:rank:points", space separated.
-func partLines(lines []PartLine) string {
+// wodLines writes lines as "user:rank:points", space separated.
+func wodLines(lines []WODLine) string {
 	s := make([]string, len(lines))
 	for i, l := range lines {
 		s[i] = fmt.Sprintf("%s:%d:%d", l.UserID, l.Rank, l.Points)
@@ -45,7 +45,7 @@ func TestRankWOD(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			if got := partLines(RankWOD(test.counting, test.results).Scratch); got != test.want {
+			if got := wodLines(RankWOD(test.counting, test.results).Scratch); got != test.want {
 				t.Errorf("Scratch = %q, want %q", got, test.want)
 			}
 		})
@@ -58,11 +58,11 @@ func TestRankWODTopTen(t *testing.T) {
 		results[index] = WODResult{UserID: fmt.Sprintf("u%02d", index+1), Rounds: 20 - index}
 	}
 	top := "u01:1:25 u02:2:18 u03:3:15 u04:4:12 u05:5:10 u06:6:8 u07:7:6 u08:8:4 u09:9:2 u10:10:1"
-	if got := partLines(RankWOD(ScoreRoundsReps, results).Scratch); got != top+" u11:11:0" {
+	if got := wodLines(RankWOD(ScoreRoundsReps, results).Scratch); got != top+" u11:11:0" {
 		t.Errorf("eleven participants = %q, want the top 10 from 25 to 1 point", got)
 	}
 	results[10].Rounds = results[9].Rounds
-	if got := partLines(RankWOD(ScoreRoundsReps, results).Scratch); got != top+" u11:10:1" {
+	if got := wodLines(RankWOD(ScoreRoundsReps, results).Scratch); got != top+" u11:10:1" {
 		t.Errorf("a tie at the tenth rank = %q, want both tenth with the point", got)
 	}
 }
@@ -85,9 +85,9 @@ func TestRankWODDivisions(t *testing.T) {
 		{UserID: "m2", Division: DivisionMen, Reps: 60},
 	})
 	for _, ranking := range []struct{ name, got, want string }{
-		{"Men", partLines(got.Men), "m1:1:25 m2:2:18"},
-		{"Women", partLines(got.Women), "w1:1:25"},
-		{"Scratch, without a division too", partLines(got.Scratch), "m1:1:25 w1:1:25 n1:3:15 m2:4:12"},
+		{"Men", wodLines(got.Men), "m1:1:25 m2:2:18"},
+		{"Women", wodLines(got.Women), "w1:1:25"},
+		{"Scratch, without a division too", wodLines(got.Scratch), "m1:1:25 w1:1:25 n1:3:15 m2:4:12"},
 	} {
 		if ranking.got != ranking.want {
 			t.Errorf("%s = %q, want %q", ranking.name, ranking.got, ranking.want)
@@ -420,9 +420,9 @@ func TestWODRankWorkout(t *testing.T) {
 			}
 			got, results, ok := c.RankWorkout(w, participants, tt.wodID)
 			for _, r := range []struct{ name, got, want string }{
-				{"men", partLines(got.Men), tt.men},
-				{"women", partLines(got.Women), tt.women},
-				{"scratch", partLines(got.Scratch), tt.scratch},
+				{"men", wodLines(got.Men), tt.men},
+				{"women", wodLines(got.Women), tt.women},
+				{"scratch", wodLines(got.Scratch), tt.scratch},
 			} {
 				if r.got != r.want {
 					t.Errorf("%s = %q, want %q", r.name, r.got, r.want)

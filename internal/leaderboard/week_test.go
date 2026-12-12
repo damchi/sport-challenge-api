@@ -44,7 +44,7 @@ func TestWeekPage(t *testing.T) {
 			t.Fatalf("%s: week %+v, %d rankings", tt.name, got.Week, len(got.Categories))
 		}
 		for i, cat := range got.Categories {
-			line := cat.Division + " " + partLines(cat.Entries)
+			line := cat.Division + " " + wodLines(cat.Entries)
 			if len(cat.Entries) > 0 && cat.Entries[0].Abandoned { // d left after the lock of week 1: unmarked
 				t.Errorf("%s: ranking %d marks %s abandoned", tt.name, i, cat.Entries[0].UserID)
 			}
@@ -59,11 +59,11 @@ func TestWeekPage(t *testing.T) {
 
 	// Pages: the cursor carries the week.
 	first, err := svc.Page(t.Context(), auth.Actor{ID: "a"}, "c1", PageRequest{Category: CategoryWOD, Division: scoring.RankingScratch, Week: 1, Limit: 1})
-	if err != nil || len(first.Categories) != 1 || partLines(first.Categories[0].Entries) != "a:4:12:-" || first.Categories[0].Next == nil || first.Categories[0].Next.Week != 1 {
+	if err != nil || len(first.Categories) != 1 || wodLines(first.Categories[0].Entries) != "a:4:12:-" || first.Categories[0].Next == nil || first.Categories[0].Next.Week != 1 {
 		t.Fatalf("first page %+v, %v", first, err)
 	}
 	next, err := svc.Page(t.Context(), auth.Actor{ID: "a"}, "c1", PageRequest{Category: CategoryWOD, Division: scoring.RankingScratch, Week: 1, Limit: 1, After: first.Categories[0].Next})
-	if err != nil || partLines(next.Categories[0].Entries) != "e:5:0:-" || next.Categories[0].Next != nil {
+	if err != nil || wodLines(next.Categories[0].Entries) != "e:5:0:-" || next.Categories[0].Next != nil {
 		t.Fatalf("next page %+v, %v", next, err)
 	}
 	if general, err := svc.Page(t.Context(), auth.Actor{ID: "a"}, "c1", PageRequest{}); err != nil || general.Week != nil {
