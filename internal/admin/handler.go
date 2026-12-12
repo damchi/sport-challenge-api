@@ -80,9 +80,9 @@ type activityUpdater interface {
 
 // accountUpdater changes any account as an admin (AccountCorrections).
 type accountUpdater interface {
-	UpdateProfile(ctx context.Context, actor auth.Actor, id string, changes user.ProfileChanges, reason string) error
-	Block(ctx context.Context, actor auth.Actor, id, reason string) error
-	Unblock(ctx context.Context, actor auth.Actor, id, reason string) error
+	UpdateProfile(ctx context.Context, actor auth.Actor, id string, changes user.ProfileChanges, reason string) (UserRow, error)
+	Block(ctx context.Context, actor auth.Actor, id, reason string) (UserRow, error)
+	Unblock(ctx context.Context, actor auth.Actor, id, reason string) (UserRow, error)
 	Delete(ctx context.Context, actor auth.Actor, id, reason string) error
 }
 
@@ -818,7 +818,11 @@ func (h *Handler) GetAdminUser(ctx context.Context, req api.GetAdminUserRequestO
 	if !ok {
 		return nil, apperr.New(apperr.CodeUnauthenticated, nil)
 	}
-	out, err := h.adminUser(ctx, actor, req.UserId.String())
+	account, err := h.service.User(ctx, actor, req.UserId.String())
+	if err != nil {
+		return nil, err
+	}
+	out, err := toAdminUser(account)
 	if err != nil {
 		return nil, err
 	}
@@ -852,11 +856,11 @@ func (h *Handler) UpdateAdminUser(ctx context.Context, req api.UpdateAdminUserRe
 			changes.Pseudo = &pseudo
 		}
 	}
-	id := req.UserId.String()
-	if err := h.accounts.UpdateProfile(ctx, actor, id, changes, b.Reason); err != nil {
+	account, err := h.accounts.UpdateProfile(ctx, actor, req.UserId.String(), changes, b.Reason)
+	if err != nil {
 		return nil, err
 	}
-	out, err := h.adminUser(ctx, actor, id)
+	out, err := toAdminUser(account)
 	if err != nil {
 		return nil, err
 	}
@@ -885,7 +889,7 @@ func (h *Handler) UnblockAdminUser(ctx context.Context, req api.UnblockAdminUser
 // userID as the actor of ctx, with the reason of body, and answers the
 // account after it. Without a body, the request is refused as one without
 // its reason, once the permission is checked (Corrections.Run).
-func (h *Handler) accountChange(ctx context.Context, change func(ctx context.Context, actor auth.Actor, id, reason string) error,
+func (h *Handler) accountChange(ctx context.Context, change func(ctx context.Context, actor auth.Actor, id, reason string) (UserRow, error),
 	userID uuid.UUID, body *api.AdminAccountReason,
 ) (api.AdminUser, error) {
 	actor, ok := auth.ActorFrom(ctx)
@@ -895,11 +899,11 @@ func (h *Handler) accountChange(ctx context.Context, change func(ctx context.Con
 	if body == nil {
 		body = &api.AdminAccountReason{}
 	}
-	id := userID.String()
-	if err := change(ctx, actor, id, body.Reason); err != nil {
+	account, err := change(ctx, actor, userID.String(), body.Reason)
+	if err != nil {
 		return api.AdminUser{}, err
 	}
-	return h.adminUser(ctx, actor, id)
+	return toAdminUser(account)
 }
 
 // DeleteAdminUser deletes any account, as DELETE /me would.
@@ -916,15 +920,6 @@ func (h *Handler) DeleteAdminUser(ctx context.Context, req api.DeleteAdminUserRe
 		return nil, err
 	}
 	return api.DeleteAdminUser204Response{}, nil
-}
-
-// adminUser reads account id once changed, in its contract form.
-func (h *Handler) adminUser(ctx context.Context, actor auth.Actor, id string) (api.AdminUser, error) {
-	u, err := h.service.User(ctx, actor, id)
-	if err != nil {
-		return api.AdminUser{}, err
-	}
-	return toAdminUser(u)
 }
 
 // ListAdminUserChallenges answers a page of the challenges of an account.

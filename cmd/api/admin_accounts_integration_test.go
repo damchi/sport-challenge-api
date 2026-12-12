@@ -129,8 +129,13 @@ func TestAdminAccountCorrections(t *testing.T) {
 	// The profile, with the rules of PATCH /me.
 	clk.Set(recordNow.Add(time.Minute))
 	robert, women := "Robert", "women"
-	if err := accounts.UpdateProfile(ctx, adminActor, bob, user.ProfileChanges{FirstName: &robert, RemovePseudo: true, Division: &women}, "Typo in the name"); err != nil {
+	// The account comes back as its transaction reads it, once changed.
+	account, err := accounts.UpdateProfile(ctx, adminActor, bob, user.ProfileChanges{FirstName: &robert, RemovePseudo: true, Division: &women}, "Typo in the name")
+	if err != nil {
 		t.Fatal(err)
+	}
+	if account.ID != bob || account.FirstName == nil || *account.FirstName != robert || account.Pseudo != nil {
+		t.Fatalf("account %+v, want bob as changed", account)
 	}
 	got := lines(bob)
 	if len(got) != 2 || got[1].Action != admin.ActionUserUpdate ||
@@ -141,7 +146,7 @@ func TestAdminAccountCorrections(t *testing.T) {
 
 	// Blocked: his next login is refused; unblocked: served again.
 	clk.Set(recordNow.Add(2 * time.Minute))
-	if err := accounts.Block(ctx, adminActor, bob, "Spam"); err != nil {
+	if _, err := accounts.Block(ctx, adminActor, bob, "Spam"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := users.GetOrCreateBySubject(t.Context(), "bob", "", ""); !errors.Is(err, apperr.New(apperr.CodeAccountBlocked, nil)) {
@@ -159,14 +164,14 @@ func TestAdminAccountCorrections(t *testing.T) {
 	}
 	// Blocked already: blocked since the first time, an empty line.
 	clk.Set(recordNow.Add(150 * time.Second))
-	if err := accounts.Block(ctx, adminActor, bob, "Spam again"); err != nil {
+	if _, err := accounts.Block(ctx, adminActor, bob, "Spam again"); err != nil {
 		t.Fatal(err)
 	}
-	if err := accounts.Block(ctx, adminActor, eve, "Spam"); !errors.Is(err, apperr.New(apperr.CodeForbidden, nil)) {
+	if _, err := accounts.Block(ctx, adminActor, eve, "Spam"); !errors.Is(err, apperr.New(apperr.CodeForbidden, nil)) {
 		t.Fatalf("self block: %v, want forbidden", err)
 	}
 	clk.Set(recordNow.Add(3 * time.Minute))
-	if err := accounts.Unblock(ctx, adminActor, bob, "Blocked by mistake"); err != nil {
+	if _, err := accounts.Unblock(ctx, adminActor, bob, "Blocked by mistake"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := users.GetOrCreateBySubject(t.Context(), "bob", "", ""); err != nil {
@@ -232,7 +237,7 @@ func TestAdminAccountCorrections(t *testing.T) {
 	}
 
 	// Blocked, dana deletes her account by DELETE /me, at Auth0 too.
-	if err := accounts.Block(t.Context(), adminActor, dana, "Spam"); err != nil {
+	if _, err := accounts.Block(t.Context(), adminActor, dana, "Spam"); err != nil {
 		t.Fatal(err)
 	}
 	if id, err := resolve(t.Context(), auth.Claims{Subject: "dana"}, "DELETE /api/v1/me"); err != nil || id != dana {
