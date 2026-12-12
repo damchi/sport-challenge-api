@@ -135,7 +135,7 @@ func toAPI(w WOD) (api.WOD, error) {
 		return api.WOD{}, fmt.Errorf("wod day %q: %w", w.Day, err)
 	}
 	out := api.WOD{
-		Id: id, Day: openapi_types.Date{Time: day}, Title: w.Title, Description: w.Description, Parts: []api.WODPart{}, Editable: w.Editable,
+		Id: id, Day: openapi_types.Date{Time: day}, Title: w.Title, Description: w.Description, Parts: []api.WODPart{}, Editable: w.Editable, HasCountingResult: w.HasCountingResult,
 		Format: api.WODFormat(w.Format), Variant: (*api.WODVariant)(w.Variant), DurationSeconds: w.DurationSeconds, TimeCapSeconds: w.TimeCapSeconds,
 		Scoring: api.WODScoring(Scoring(w.Format, valueOf(w.Variant))),
 	}

@@ -104,6 +104,18 @@ func countsFrom(w scoring.Window, day string) *time.Time {
 	return &locksAt
 }
 
+// countingResult tells whether a result of the WOD of day, by authors,
+// counts in the challenge of window w: its author is active, or left at or
+// after the lock of the week of day (countsFrom), as countsSince judges it.
+// Before that lock, nobody who left counts: it is StoredWOD.ResultCounted.
+func countingResult(w scoring.Window, day string, authors ResultAuthors) bool {
+	if authors.Active {
+		return true
+	}
+	from := countsFrom(w, day)
+	return from != nil && authors.LastLeftAt != nil && !authors.LastLeftAt.Before(*from)
+}
+
 // StoredWOD is a WOD as stored, read for a change or a deletion of it
 // (Repository.Update, Repository.Delete, which reads its day and ResultCounted only):
 // its day, its format, its variant, duration and time cap, nil for none, and

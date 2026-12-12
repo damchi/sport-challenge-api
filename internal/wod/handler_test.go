@@ -204,7 +204,7 @@ func TestCreateWod(t *testing.T) {
 	running.ReferenceSport = "run"
 	creator := challenge.Membership{Creator: true, Participant: challenge.ParticipantActive}
 	const valid = `{"day": "2026-06-17", "title": "Fran", "description": "21-15-9", "format": "for_time", "time_cap_seconds": 600, "parts": [{"description": "Thrusters, pull-ups"}, {"description": "Max deadlift"}]}`
-	const created = `{"day":"2026-06-17","description":"21-15-9","duration_seconds":null,"editable":true,"format":"for_time","id":"c4ca4238-a0b9-4382-8dcc-509a6f75849b","parts":[{"coach_note":null,"description":"Thrusters, pull-ups","editable":true,"id":"c81e728d-9d4c-4f63-ae5b-0c0b6b9b6c00","kind":null,"name":null,"position":1},{"coach_note":null,"description":"Max deadlift","editable":true,"id":"c81e728d-9d4c-4f63-ae5b-0c0b6b9b6c01","kind":null,"name":null,"position":2}],"scoring":"time","time_cap_seconds":600,"title":%s,"variant":null}`
+	const created = `{"day":"2026-06-17","description":"21-15-9","duration_seconds":null,"editable":true,"format":"for_time","has_counting_result":false,"id":"c4ca4238-a0b9-4382-8dcc-509a6f75849b","parts":[{"coach_note":null,"description":"Thrusters, pull-ups","editable":true,"id":"c81e728d-9d4c-4f63-ae5b-0c0b6b9b6c00","kind":null,"name":null,"position":1},{"coach_note":null,"description":"Max deadlift","editable":true,"id":"c81e728d-9d4c-4f63-ae5b-0c0b6b9b6c01","kind":null,"name":null,"position":2}],"scoring":"time","time_cap_seconds":600,"title":%s,"variant":null}`
 	tests := []struct {
 		name          string
 		challenges    fakeChallenges
@@ -217,8 +217,8 @@ func TestCreateWod(t *testing.T) {
 		wantFields    string // those of validation_failed, when given
 	}{
 		{name: "a creator", challenges: fakeChallenges{c: crossFit, m: creator}, body: valid, wantStatus: http.StatusCreated, wantBody: fmt.Sprintf(created, `"Fran"`)},
-		{name: "an emom death by, its scoring given", challenges: fakeChallenges{c: crossFit, m: creator}, body: `{"day": "2026-06-17", "description": "Death by pull-ups", "format": "emom", "variant": "death_by", "duration_seconds": 720, "parts": [{"description": "Pull-ups"}]}`, wantStatus: http.StatusCreated, wantBody: `{"day":"2026-06-17","description":"Death by pull-ups","duration_seconds":720,"editable":true,"format":"emom","id":"c4ca4238-a0b9-4382-8dcc-509a6f75849b","parts":[{"coach_note":null,"description":"Pull-ups","editable":true,"id":"c81e728d-9d4c-4f63-ae5b-0c0b6b9b6c00","kind":null,"name":null,"position":1}],"scoring":"rounds_reps","time_cap_seconds":null,"title":null,"variant":"death_by"}`},
-		{name: "a tabata without a variant: total", challenges: fakeChallenges{c: crossFit, m: creator}, body: `{"day": "2026-06-17", "description": "Tabata air squats", "format": "tabata", "parts": [{"description": "Air squats"}]}`, wantStatus: http.StatusCreated, wantBody: `{"day":"2026-06-17","description":"Tabata air squats","duration_seconds":null,"editable":true,"format":"tabata","id":"c4ca4238-a0b9-4382-8dcc-509a6f75849b","parts":[{"coach_note":null,"description":"Air squats","editable":true,"id":"c81e728d-9d4c-4f63-ae5b-0c0b6b9b6c00","kind":null,"name":null,"position":1}],"scoring":"reps","time_cap_seconds":null,"title":null,"variant":"total"}`},
+		{name: "an emom death by, its scoring given", challenges: fakeChallenges{c: crossFit, m: creator}, body: `{"day": "2026-06-17", "description": "Death by pull-ups", "format": "emom", "variant": "death_by", "duration_seconds": 720, "parts": [{"description": "Pull-ups"}]}`, wantStatus: http.StatusCreated, wantBody: `{"day":"2026-06-17","description":"Death by pull-ups","duration_seconds":720,"editable":true,"format":"emom","has_counting_result":false,"id":"c4ca4238-a0b9-4382-8dcc-509a6f75849b","parts":[{"coach_note":null,"description":"Pull-ups","editable":true,"id":"c81e728d-9d4c-4f63-ae5b-0c0b6b9b6c00","kind":null,"name":null,"position":1}],"scoring":"rounds_reps","time_cap_seconds":null,"title":null,"variant":"death_by"}`},
+		{name: "a tabata without a variant: total", challenges: fakeChallenges{c: crossFit, m: creator}, body: `{"day": "2026-06-17", "description": "Tabata air squats", "format": "tabata", "parts": [{"description": "Air squats"}]}`, wantStatus: http.StatusCreated, wantBody: `{"day":"2026-06-17","description":"Tabata air squats","duration_seconds":null,"editable":true,"format":"tabata","has_counting_result":false,"id":"c4ca4238-a0b9-4382-8dcc-509a6f75849b","parts":[{"coach_note":null,"description":"Air squats","editable":true,"id":"c81e728d-9d4c-4f63-ae5b-0c0b6b9b6c00","kind":null,"name":null,"position":1}],"scoring":"reps","time_cap_seconds":null,"title":null,"variant":"total"}`},
 		{name: "an emom without a variant", challenges: fakeChallenges{c: crossFit, m: creator}, body: `{"day": "2026-06-17", "description": "Death by pull-ups", "format": "emom", "duration_seconds": 720, "parts": [{"description": "Pull-ups"}]}`, wantStatus: http.StatusBadRequest, wantErrorCode: apperr.CodeValidationFailed},
 		{name: "no title", challenges: fakeChallenges{c: crossFit, m: creator}, body: strings.Replace(valid, `"title": "Fran", `, "", 1), wantStatus: http.StatusCreated, wantBody: fmt.Sprintf(created, "null")},
 		{name: "no description (Q-K)", challenges: fakeChallenges{c: crossFit, m: creator}, body: strings.Replace(valid, `"description": "21-15-9", `, "", 1), wantStatus: http.StatusCreated, wantBody: strings.Replace(fmt.Sprintf(created, `"Fran"`), `"description":"21-15-9"`, `"description":null`, 1)},
@@ -284,12 +284,14 @@ func TestListWods(t *testing.T) {
 			}
 			return w
 		}
-		return []WOD{wod("a", "2026-06-09", 1), wod("d", "2026-06-10", 1), wod("b", "2026-06-16", 2), wod("c", "2026-06-23", 1)}
+		counted := wod("b", "2026-06-16", 2)
+		counted.Authors.Active = true
+		return []WOD{wod("a", "2026-06-09", 1), wod("d", "2026-06-10", 1), counted, wod("c", "2026-06-23", 1)}
 	}
 	repo := fakeRepository{wods: program}
-	// Each WOD as its day, whether it is editable, then whether each of its
-	// parts is.
-	const all = "2026-06-09:false|false 2026-06-10:false|false 2026-06-16:true|true,true 2026-06-23:true|true"
+	// Each WOD as its day, whether it is editable, whether each of its parts
+	// is, then whether one of its results counts.
+	const all = "2026-06-09:false|false|false 2026-06-10:false|false|false 2026-06-16:true|true,true|true 2026-06-23:true|true|false"
 	tests := []struct {
 		name          string
 		challenges    fakeChallenges
@@ -301,9 +303,9 @@ func TestListWods(t *testing.T) {
 		want          string
 	}{
 		{name: "a creator sees the next weeks", challenges: fakeChallenges{c: crossFit, m: challenge.Membership{Creator: true}}, repo: repo, wantStatus: http.StatusOK, want: all},
-		{name: "the past week not locked yet, before 7 am", challenges: fakeChallenges{c: crossFit, m: challenge.Membership{Creator: true}}, repo: repo, now: beforeLock, wantStatus: http.StatusOK, want: "2026-06-09:true|true 2026-06-10:true|true 2026-06-16:true|true,true 2026-06-23:true|true"},
+		{name: "the past week not locked yet, before 7 am", challenges: fakeChallenges{c: crossFit, m: challenge.Membership{Creator: true}}, repo: repo, now: beforeLock, wantStatus: http.StatusOK, want: "2026-06-09:true|true|false 2026-06-10:true|true|false 2026-06-16:true|true,true|true 2026-06-23:true|true|false"},
 		{name: "the past week locked at 7 am", challenges: fakeChallenges{c: crossFit, m: challenge.Membership{Creator: true}}, repo: repo, now: atLock, wantStatus: http.StatusOK, want: all},
-		{name: "a participant: not the next weeks", challenges: fakeChallenges{c: crossFit, m: challenge.Membership{Participant: challenge.ParticipantActive}}, repo: repo, wantStatus: http.StatusOK, want: "2026-06-09:false|false 2026-06-10:false|false 2026-06-16:true|true,true"},
+		{name: "a participant: not the next weeks", challenges: fakeChallenges{c: crossFit, m: challenge.Membership{Participant: challenge.ParticipantActive}}, repo: repo, wantStatus: http.StatusOK, want: "2026-06-09:false|false|false 2026-06-10:false|false|false 2026-06-16:true|true,true|true"},
 		{name: "not a crossfit challenge", challenges: fakeChallenges{c: running, m: challenge.Membership{Creator: true}}, repo: repo, wantStatus: http.StatusOK},
 		{name: "no wod", challenges: fakeChallenges{c: crossFit, m: challenge.Membership{Creator: true}}, wantStatus: http.StatusOK},
 		{name: "an invited user", challenges: fakeChallenges{c: crossFit, m: challenge.Membership{Invited: true}}, repo: repo, wantStatus: http.StatusNotFound, wantErrorCode: apperr.CodeNotFound},
@@ -328,9 +330,10 @@ func TestListWods(t *testing.T) {
 			}
 			var out struct {
 				Wods []struct {
-					Day      string
-					Editable bool
-					Parts    []struct{ Editable bool }
+					Day               string
+					Editable          bool
+					Parts             []struct{ Editable bool }
+					HasCountingResult bool `json:"has_counting_result"`
 				}
 			}
 			if err := json.Unmarshal([]byte(body), &out); err != nil || out.Wods == nil {
@@ -342,7 +345,7 @@ func TestListWods(t *testing.T) {
 				for _, p := range w.Parts {
 					parts = append(parts, fmt.Sprint(p.Editable))
 				}
-				got = append(got, fmt.Sprintf("%s:%t|%s", w.Day, w.Editable, strings.Join(parts, ",")))
+				got = append(got, fmt.Sprintf("%s:%t|%s|%t", w.Day, w.Editable, strings.Join(parts, ","), w.HasCountingResult))
 			}
 			if strings.Join(got, " ") != tt.want {
 				t.Errorf("got %q, want %q", strings.Join(got, " "), tt.want)
@@ -433,7 +436,9 @@ func TestUpdateWod(t *testing.T) {
 		deadlift  = `{"id": "c81e728d-9d4c-4f63-ae5b-0c0b6b9b6c01", "description": "Max deadlift"}`
 		valid     = `{"day": "2026-06-17", "title": "Fran", "description": "21-15-9", "format": "for_time", "time_cap_seconds": 600, "parts": [` + thrusters + `, ` + deadlift + `]}`
 	)
-	const updated = `{"day":"2026-06-17","description":"21-15-9","duration_seconds":null,"editable":true,"format":"for_time","id":"c4ca4238-a0b9-4382-8dcc-509a6f75849b","parts":[{"coach_note":null,"description":"Thrusters","editable":true,"id":"c81e728d-9d4c-4f63-ae5b-0c0b6b9b6c00","kind":null,"name":null,"position":1},{"coach_note":null,"description":"Max deadlift","editable":true,"id":"c81e728d-9d4c-4f63-ae5b-0c0b6b9b6c01","kind":null,"name":null,"position":2}],"scoring":"time","time_cap_seconds":600,"title":"Fran","variant":null}`
+	const updated = `{"day":"2026-06-17","description":"21-15-9","duration_seconds":null,"editable":true,"format":"for_time","has_counting_result":false,"id":"c4ca4238-a0b9-4382-8dcc-509a6f75849b","parts":[{"coach_note":null,"description":"Thrusters","editable":true,"id":"c81e728d-9d4c-4f63-ae5b-0c0b6b9b6c00","kind":null,"name":null,"position":1},{"coach_note":null,"description":"Max deadlift","editable":true,"id":"c81e728d-9d4c-4f63-ae5b-0c0b6b9b6c01","kind":null,"name":null,"position":2}],"scoring":"time","time_cap_seconds":600,"title":"Fran","variant":null}`
+	// The same, one of its results counting.
+	counted := strings.Replace(updated, `"has_counting_result":false`, `"has_counting_result":true`, 1)
 	tests := []struct {
 		name          string
 		challenges    fakeChallenges
@@ -445,8 +450,8 @@ func TestUpdateWod(t *testing.T) {
 		wantFields    string // those of validation_failed, when given
 	}{
 		{name: "no result counted", challenges: creator, repo: free, body: valid, wantStatus: http.StatusOK, wantBody: updated},
-		{name: "a result counted: its parts still editable", challenges: creator, repo: scored, body: valid, wantStatus: http.StatusOK, wantBody: updated},
-		{name: "a result counted: the parts reordered", challenges: creator, repo: scored, body: strings.Replace(valid, thrusters+`, `+deadlift, deadlift+`, `+thrusters, 1), wantStatus: http.StatusOK, wantBody: `{"day":"2026-06-17","description":"21-15-9","duration_seconds":null,"editable":true,"format":"for_time","id":"c4ca4238-a0b9-4382-8dcc-509a6f75849b","parts":[{"coach_note":null,"description":"Max deadlift","editable":true,"id":"c81e728d-9d4c-4f63-ae5b-0c0b6b9b6c01","kind":null,"name":null,"position":1},{"coach_note":null,"description":"Thrusters","editable":true,"id":"c81e728d-9d4c-4f63-ae5b-0c0b6b9b6c00","kind":null,"name":null,"position":2}],"scoring":"time","time_cap_seconds":600,"title":"Fran","variant":null}`},
+		{name: "a result counted: its parts still editable", challenges: creator, repo: scored, body: valid, wantStatus: http.StatusOK, wantBody: counted},
+		{name: "a result counted: the parts reordered", challenges: creator, repo: scored, body: strings.Replace(valid, thrusters+`, `+deadlift, deadlift+`, `+thrusters, 1), wantStatus: http.StatusOK, wantBody: `{"day":"2026-06-17","description":"21-15-9","duration_seconds":null,"editable":true,"format":"for_time","has_counting_result":true,"id":"c4ca4238-a0b9-4382-8dcc-509a6f75849b","parts":[{"coach_note":null,"description":"Max deadlift","editable":true,"id":"c81e728d-9d4c-4f63-ae5b-0c0b6b9b6c01","kind":null,"name":null,"position":1},{"coach_note":null,"description":"Thrusters","editable":true,"id":"c81e728d-9d4c-4f63-ae5b-0c0b6b9b6c00","kind":null,"name":null,"position":2}],"scoring":"time","time_cap_seconds":600,"title":"Fran","variant":null}`},
 		{name: "without a format, refused by the contract", challenges: creator, repo: free, body: strings.Replace(valid, `"format": "for_time", "time_cap_seconds": 600, `, "", 1), wantStatus: http.StatusBadRequest, wantErrorCode: apperr.CodeValidationFailed, wantFields: "format"},
 		{name: "a null format, refused by the contract", challenges: creator, repo: free, body: strings.Replace(valid, `"format": "for_time"`, `"format": null`, 1), wantStatus: http.StatusBadRequest, wantErrorCode: apperr.CodeValidationFailed, wantFields: "format"},
 		{name: "an empty format, refused by the contract", challenges: creator, repo: free, body: strings.Replace(valid, `"format": "for_time"`, `"format": ""`, 1), wantStatus: http.StatusBadRequest, wantErrorCode: apperr.CodeValidationFailed, wantFields: "format"},
@@ -470,7 +475,7 @@ func TestUpdateWod(t *testing.T) {
 		{name: "week locked", challenges: creator, repo: fakeRepository{day: "2026-06-10"}, body: valid, wantStatus: http.StatusUnprocessableEntity, wantErrorCode: apperr.CodeWeekLocked},
 		{name: "moved into a locked week", challenges: creator, repo: free, body: strings.Replace(valid, "2026-06-17", "2026-06-10", 1), wantStatus: http.StatusUnprocessableEntity, wantErrorCode: apperr.CodeWeekLocked},
 		{name: "moved to a past day of the week in progress", challenges: creator, repo: free, body: strings.Replace(valid, "2026-06-17", "2026-06-16", 1), wantStatus: http.StatusBadRequest, wantErrorCode: apperr.CodeValidationFailed},
-		{name: "a wod a result of which counts, moved within its week", challenges: creator, repo: scored, body: strings.Replace(valid, "2026-06-17", "2026-06-18", 1), wantStatus: http.StatusOK, wantBody: strings.Replace(updated, "2026-06-17", "2026-06-18", 1)},
+		{name: "a wod a result of which counts, moved within its week", challenges: creator, repo: scored, body: strings.Replace(valid, "2026-06-17", "2026-06-18", 1), wantStatus: http.StatusOK, wantBody: strings.Replace(counted, "2026-06-17", "2026-06-18", 1)},
 		{name: "a result counted: another time cap", challenges: creator, repo: scored, body: strings.Replace(valid, `"time_cap_seconds": 600`, `"time_cap_seconds": 900`, 1), wantStatus: http.StatusUnprocessableEntity, wantErrorCode: apperr.CodeWODScored},
 		{name: "storage error", challenges: creator, repo: fakeRepository{err: errors.New("connection reset")}, body: valid, wantStatus: http.StatusInternalServerError, wantErrorCode: apperr.CodeInternal},
 		{name: "not authenticated", body: valid, wantStatus: http.StatusUnauthorized, wantErrorCode: apperr.CodeUnauthenticated},

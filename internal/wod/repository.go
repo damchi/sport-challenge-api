@@ -35,6 +35,8 @@ var errWODNotFound = errors.New("wod not found")
 // countsSince tells whether the score s of participation pa counts
 // (Repository.Update): its author is active, or left at or after @counts_from;
 // with @counts_from NULL, it is NULL for one who left, which counts as false.
+// countingResult is the same rule for the WOD list, in Go, on the authors
+// list reads: both change together.
 const countsSince = `pa.status = 'active' OR pa.abandoned_at >= CAST(@counts_from AS timestamptz)`
 
 // Repository stores the WODs.
@@ -124,7 +126,7 @@ func (r *Repository) Days(ctx context.Context, challengeID string) ([]string, er
 }
 
 // list returns the WODs of challenge challengeID that filter keeps, by day,
-// each with its parts in order, in one query.
+// each with its parts in order and the authors of its results, in one query.
 func (r *Repository) list(ctx context.Context, challengeID string, filter func(q *gorm.DB) *gorm.DB) ([]WOD, error) {
 	var rows []struct {
 		ID, Day, Format                 string
@@ -133,11 +135,18 @@ func (r *Repository) list(ctx context.Context, challengeID string, filter func(q
 		PartID, PartDescription         string
 		Position                        int
 		Name, Kind, CoachNote           *string
+		Active                          bool
+		LastLeftAt                      *time.Time
 	}
 	q := db.Conn(ctx, r.db).Table("wods w").
 		Select(`w.id, to_char(w.day, 'YYYY-MM-DD') AS day, w.title, w.description,
 			w.format, w.variant, w.duration_seconds, w.time_cap_seconds,
-			p.id AS part_id, p.position, p.description AS part_description, p.name, p.kind, p.coach_note`).
+			p.id AS part_id, p.position, p.description AS part_description, p.name, p.kind, p.coach_note,
+			authors.active, authors.last_left_at`).
+		// An aggregate gives one row, with or without a result.
+		Joins(`CROSS JOIN LATERAL (SELECT COALESCE(bool_or(pa.status = 'active'), false) AS active, max(pa.abandoned_at) AS last_left_at
+			FROM wod_results r JOIN participants pa ON pa.challenge_id = w.challenge_id AND pa.user_id = r.user_id
+			WHERE r.wod_id = w.id) authors`).
 		Joins("JOIN wod_parts p ON p.wod_id = w.id").
 		Where("w.challenge_id = ?", challengeID)
 	if err := filter(q).Order("w.day, p.position").Scan(&rows).Error; err != nil {
@@ -149,6 +158,7 @@ func (r *Repository) list(ctx context.Context, challengeID string, filter func(q
 			wods = append(wods, WOD{
 				ID: row.ID, ChallengeID: challengeID, Day: row.Day, Title: row.Title, Description: row.Description,
 				Format: row.Format, Variant: row.Variant, DurationSeconds: row.DurationSeconds, TimeCapSeconds: row.TimeCapSeconds,
+				Authors: ResultAuthors{Active: row.Active, LastLeftAt: row.LastLeftAt},
 			})
 		}
 		w := &wods[len(wods)-1]
