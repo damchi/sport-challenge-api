@@ -116,12 +116,17 @@ func TestJournalRecordRefuses(t *testing.T) {
 		name       string
 		entry      Entry
 		validation bool
+		// wantError is in the error of a refusal that is not a validation.
+		wantError string
 	}{
 		{name: "reason too short", entry: Entry{Reason: "ab"}, validation: true},
 		{name: "reason too long", entry: Entry{Reason: strings.Repeat("a", 501)}, validation: true},
-		{name: "challenge id that is not one", entry: Entry{AdminID: annID, TargetID: challengeID, Reason: "abc", ChallengeIDs: []string{"nope"}}},
-		{name: "admin id that is not one", entry: Entry{AdminID: "nope", TargetID: challengeID, Reason: "abc"}},
-		{name: "target id that is not one", entry: Entry{AdminID: annID, TargetID: "nope", Reason: "abc"}},
+		{
+			name: "challenge id that is not one", wantError: "challenge id",
+			entry: Entry{AdminID: annID, TargetType: TargetChallenge, TargetID: challengeID, Reason: "abc", ChallengeIDs: []string{"nope"}},
+		},
+		{name: "admin id that is not one", entry: Entry{AdminID: "nope", TargetType: TargetChallenge, TargetID: challengeID, Reason: "abc"}, wantError: "admin id"},
+		{name: "target id that is not one", entry: Entry{AdminID: annID, TargetType: TargetChallenge, TargetID: "nope", Reason: "abc"}, wantError: "target id"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -132,6 +137,9 @@ func TestJournalRecordRefuses(t *testing.T) {
 			}
 			if got := errors.Is(err, apperr.New(apperr.CodeValidationFailed, nil)); got != tt.validation {
 				t.Fatalf("error %v: validation_failed = %v, want %v", err, got, tt.validation)
+			}
+			if !strings.Contains(err.Error(), tt.wantError) {
+				t.Fatalf("error %v, want one about the %s", err, tt.wantError)
 			}
 			if len(store.records) != 0 {
 				t.Fatalf("wrote %+v", store.records)
