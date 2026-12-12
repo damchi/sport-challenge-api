@@ -70,11 +70,14 @@ type Service struct {
 	atRisk time.Duration
 	// rankings keeps the rankings computed by this instance a short while.
 	rankings *rankings
+	// zones keeps the time zones of the challenges once loaded, for this
+	// service (the API builds one).
+	zones *clock.Zones
 }
 
 // NewService returns a Service.
 func NewService(challenges Challenges, profiles Profiles, repo repository, c clock.Clock, atRisk time.Duration) *Service {
-	return &Service{challenges: challenges, profiles: profiles, repo: repo, clock: c, atRisk: atRisk, rankings: newRankings()}
+	return &Service{challenges: challenges, profiles: profiles, repo: repo, clock: c, atRisk: atRisk, rankings: newRankings(), zones: clock.NewZones()}
 }
 
 // Get returns the ranking of every category of challenge id, in position
@@ -325,7 +328,7 @@ func rankedCount(entries []scoring.Entry) int {
 // prepare returns the window of challenge c at now and the scorer of each of
 // its categories.
 func (s *Service) prepare(c Challenge, now time.Time) (scoring.Window, []scoring.Scorer, error) {
-	loc, err := time.LoadLocation(c.Timezone)
+	loc, err := s.zones.Load(c.Timezone)
 	if err != nil {
 		return scoring.Window{}, nil, fmt.Errorf("challenge time zone %q: %w", c.Timezone, err)
 	}
