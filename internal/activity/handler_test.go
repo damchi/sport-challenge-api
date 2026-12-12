@@ -810,6 +810,17 @@ func TestListsShowResults(t *testing.T) {
 	}
 }
 
+// TestToChallengeActivityWithoutResults: an activity of the feed whose
+// results were not read still carries the list of the contract, empty.
+func TestToChallengeActivityWithoutResults(t *testing.T) {
+	run := storedRun(t)
+	run.UserID = participant
+	got, err := toChallengeActivity(Authored{Recorded: Recorded{Activity: run}})
+	if err != nil || got.WodResults == nil || len(got.WodResults) != 0 {
+		t.Fatalf("toChallengeActivity() = %+v, %v; want an empty list of results", got.WodResults, err)
+	}
+}
+
 func TestListChallengeActivitiesRefusals(t *testing.T) {
 	tests := []struct {
 		name     string

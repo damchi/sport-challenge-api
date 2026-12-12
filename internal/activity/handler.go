@@ -420,9 +420,10 @@ func toChallengeActivity(it Authored) (api.ChallengeActivity, error) {
 	if err != nil {
 		return api.ChallengeActivity{}, fmt.Errorf("author id: %w", err)
 	}
-	results, err := ToWODResults(it.Results)
-	if err != nil {
-		return api.ChallengeActivity{}, fmt.Errorf("wod results: %w", err)
+	// Converted by toAPI; the feed always carries the list, empty for none.
+	results := []api.WODResult{}
+	if a.WodResults != nil {
+		results = *a.WodResults
 	}
 	return api.ChallengeActivity{
 		Id:                  a.Id,
