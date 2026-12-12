@@ -118,7 +118,7 @@ func testHandlers() server {
 			admin.NewChallengeCorrections(admin.NewCorrections(nil, nil, nil, nil), nil, nil),
 			admin.NewMemberCorrections(admin.NewCorrections(nil, nil, nil, nil), nil),
 			admin.NewActivityCorrections(admin.NewCorrections(nil, nil, nil, nil), nil),
-			admin.NewAccountCorrections(admin.NewCorrections(nil, nil, nil, nil), nil),
+			admin.NewAccountCorrections(admin.NewCorrections(nil, nil, nil, nil), nil, nil),
 			admin.NewWODCorrections(admin.NewCorrections(nil, nil, nil, nil), nil)),
 	}
 }
