@@ -1194,10 +1194,12 @@ func TestClosableChallengesGiveTheirClosedWeeks(t *testing.T) {
 }
 
 // TestClosableChallengesCountLocalWeeks: the weeks of a window are counted
-// in its local days, across the November time change too (its week 2 lasts
-// 169 h): one with its weeks 1 to 3 of 4 closed is no longer listed, one
-// with 2 still is. A time zone PostgreSQL does not know lists the challenge,
-// so that its transaction reports it, without failing the others.
+// in its local days, a time change included (November: a week of 169 h;
+// March: 167 h; UTC: none). Each window has 4 weeks, as scoring.Window
+// counts them: with its weeks 1 to 3 closed it is no longer listed, with 2
+// it still is, so a count of 3 or 5 would fail. A time zone PostgreSQL
+// does not know lists the challenge, so that its transaction reports it,
+// without failing the others.
 func TestClosableChallengesCountLocalWeeks(t *testing.T) {
 	pool := testdb.New(t)
 	gdb, err := db.NewGorm(pool, slog.New(slog.NewJSONHandler(io.Discard, nil)))
@@ -1206,25 +1208,39 @@ func TestClosableChallengesCountLocalWeeks(t *testing.T) {
 	}
 	s := seed{t: t, pool: pool}
 	creator := s.user("creator")
-	loc, err := time.LoadLocation("America/Toronto")
+	toronto, err := time.LoadLocation("America/Toronto")
 	if err != nil {
 		t.Fatal(err)
 	}
-	start, end := time.Date(2026, 10, 26, 0, 0, 0, 0, loc), time.Date(2026, 11, 23, 0, 0, 0, 0, loc)
-	newChallenge := func(closed int) string {
+	windows := []struct {
+		zone       string
+		start, end time.Time
+	}{
+		{"America/Toronto", time.Date(2026, 10, 26, 0, 0, 0, 0, toronto), time.Date(2026, 11, 23, 0, 0, 0, 0, toronto)},
+		{"America/Toronto", time.Date(2027, 3, 1, 0, 0, 0, 0, toronto), time.Date(2027, 3, 29, 0, 0, 0, 0, toronto)},
+		{"UTC", time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC), time.Date(2026, 6, 29, 0, 0, 0, 0, time.UTC)},
+	}
+	newChallenge := func(zone string, start, end time.Time, closed int) string {
 		id, _ := s.challenge(creator, start, false)
-		s.exec(`UPDATE challenges SET ends_at = $2 WHERE id = $1`, id, end)
+		s.exec(`UPDATE challenges SET timezone = $2, ends_at = $3 WHERE id = $1`, id, zone, end)
 		for week := 1; week <= closed; week++ {
 			s.exec(`INSERT INTO week_closure (challenge_id, week_number, closed_at) VALUES ($1, $2, $3)`, id, week, end)
 		}
 		return id
 	}
-	newChallenge(3)
-	stillOpen := newChallenge(2)
-	unknownZone := newChallenge(3)
-	s.exec(`UPDATE challenges SET timezone = 'Mars/Olympus_Mons' WHERE id = $1`, unknownZone)
+	var want []string
+	for _, window := range windows {
+		if weeks := (scoring.Window{Start: window.start, End: window.end, Location: window.start.Location()}).Weeks(); weeks != 4 {
+			t.Fatalf("window from %v: %d weeks for scoring.Window, want 4", window.start, weeks)
+		}
+		newChallenge(window.zone, window.start, window.end, 3)
+		want = append(want, newChallenge(window.zone, window.start, window.end, 2))
+	}
+	november := windows[0]
+	unknownZone := newChallenge("Mars/Olympus_Mons", november.start, november.end, 3)
+	want = append(want, unknownZone)
 
-	got, err := NewRepository(gdb).ClosableChallenges(t.Context(), end.AddDate(0, 0, 1))
+	got, err := NewRepository(gdb).ClosableChallenges(t.Context(), time.Date(2027, 4, 1, 0, 0, 0, 0, time.UTC))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1233,7 +1249,6 @@ func TestClosableChallengesCountLocalWeeks(t *testing.T) {
 		ids = append(ids, listed.ID)
 	}
 	slices.Sort(ids)
-	want := []string{stillOpen, unknownZone}
 	slices.Sort(want)
 	if !slices.Equal(ids, want) {
 		t.Fatalf("listed %v, want %v", ids, want)
