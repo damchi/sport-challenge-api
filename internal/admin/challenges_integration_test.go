@@ -337,3 +337,32 @@ func TestReadChallengeNotFound(t *testing.T) {
 		t.Fatalf("Challenge() = %v, want errChallengeNotFound", err)
 	}
 }
+
+// TestChallengeDetailListsEveryInvitation: the detail lists every link of
+// the challenge, more than the 10 lines of its journal, the most recent
+// first: no limit (README §2.12, SC-API-615).
+func TestChallengeDetailListsEveryInvitation(t *testing.T) {
+	r, pool := newRepository(t)
+	start := time.Date(2026, 3, 2, 5, 0, 0, 0, time.UTC)
+	ann := insertUser(t, pool, "email|ann", start.AddDate(0, -1, 0), false)
+	id := insertChallengeRow(t, pool, ann, challengeRow{title: "Défi", visibility: "public", startsAt: start, weeks: 2, createdAt: start})
+	const links = 15
+	for index := range links {
+		hash := make([]byte, 32)
+		hash[0] = byte(index + 1)
+		exec(t, pool, `INSERT INTO invitations (challenge_id, invited_by, token_hash, expires_at, created_at) VALUES ($1, $2, $3, $4, $5)`,
+			id, ann, hash, start.AddDate(0, 0, 7), start.Add(time.Duration(index)*time.Minute))
+	}
+	got, err := r.Challenge(t.Context(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Invitations) != links {
+		t.Fatalf("%d invitations, want the %d", len(got.Invitations), links)
+	}
+	for index := 1; index < links; index++ {
+		if got.Invitations[index].CreatedAt.After(got.Invitations[index-1].CreatedAt) {
+			t.Fatalf("invitation %d created after the one before it, want the most recent first", index)
+		}
+	}
+}

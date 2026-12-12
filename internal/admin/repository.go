@@ -248,7 +248,7 @@ func (r *Repository) Challenge(ctx context.Context, id string) (ChallengeData, e
 			return err
 		}
 		out.RecentActions = recent
-		// Every link, without a limit (contract, decision of 2026-12-12). The
+		// Every link, without a limit (README §2.12, SC-API-615). The
 		// rule of the invitation links (module invitation, linkQuery).
 		if err := tx.Raw(`SELECT i.id, u.id AS invited_by_id, u.pseudo AS invited_by_pseudo,
 			u.first_name AS invited_by_first_name, u.last_name AS invited_by_last_name,
