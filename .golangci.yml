@@ -44,10 +44,8 @@ linters:
             - $gostd
   exclusions:
     rules:
-      # The clock itself, and the request duration of the request log.
+      # The clock itself; the request log marks its two lines with nolint.
       - path: internal/platform/clock/clock\.go
-        linters: [forbidigo]
-      - path: internal/platform/httpx/logger\.go
         linters: [forbidigo]
       - path: _test\.go
         linters: [forbidigo, noctx]
