@@ -102,10 +102,14 @@ func TestAdminAccountCorrections(t *testing.T) {
 				t.Fatal(err)
 			}
 			if oldValue != nil {
-				_ = json.Unmarshal(oldValue, &l.OldValue)
+				if err := json.Unmarshal(oldValue, &l.OldValue); err != nil {
+					t.Fatalf("old value %s: %v", oldValue, err)
+				}
 			}
 			if newValue != nil {
-				_ = json.Unmarshal(newValue, &l.Values)
+				if err := json.Unmarshal(newValue, &l.Values); err != nil {
+					t.Fatalf("new value %s: %v", newValue, err)
+				}
 			}
 			out = append(out, l)
 		}

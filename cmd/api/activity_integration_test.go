@@ -264,6 +264,9 @@ func TestRunAcrossTheEndOfAWeek(t *testing.T) {
 			}
 			users = append(users, u)
 		}
+		if err := rows.Err(); err != nil {
+			t.Fatal(err)
+		}
 		return users
 	}
 
