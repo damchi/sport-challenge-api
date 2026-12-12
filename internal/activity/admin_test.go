@@ -71,7 +71,8 @@ func TestAdminRecord(t *testing.T) {
 func TestAdminRecordRefused(t *testing.T) {
 	long := run(toronto(t, 2026, 6, 10, 7))
 	long.DurationSeconds = maxDurationSeconds + 1
-	yoga := Draft{SportCode: "yoga", StartedAt: toronto(t, 2026, 6, 10, 7), DurationSeconds: 600, DistanceMeters: new(int)}
+	// A valid distance, so that only the rule of the sport refuses it.
+	yoga := Draft{SportCode: "yoga", StartedAt: toronto(t, 2026, 6, 10, 7), DurationSeconds: 600, DistanceMeters: ptr(5000)}
 	tests := []struct {
 		name     string
 		actor    auth.Actor
@@ -84,7 +85,7 @@ func TestAdminRecordRefused(t *testing.T) {
 		{name: "not an admin", actor: auth.Actor{ID: actor}, draft: run(toronto(t, 2026, 6, 10, 7)), complete: true, code: apperr.CodeNotFound},
 		{name: "not an admin, a deleted account: no hint it is deleted", actor: auth.Actor{ID: actor}, draft: run(toronto(t, 2026, 6, 10, 7)), lockErr: errAccountDeleted, code: apperr.CodeNotFound},
 		{name: "invalid duration: validation unchanged", actor: admin, draft: long, complete: true, code: apperr.CodeValidationFailed},
-		{name: "distance for a sport that takes none", actor: admin, draft: yoga, complete: true, code: apperr.CodeValidationFailed},
+		{name: "distance for a sport that takes none", actor: admin, draft: yoga, complete: true, code: apperr.CodeDistanceNotAllowed},
 		{name: "in the future", actor: admin, draft: run(recordNow.Add(time.Hour)), complete: true, code: apperr.CodeValidationFailed},
 		{name: "unknown or deleted account", actor: admin, draft: run(toronto(t, 2026, 6, 10, 7)), complete: true, lockErr: errAccountDeleted, code: apperr.CodeUserNotFound},
 		{name: "profile incomplete", actor: admin, draft: run(toronto(t, 2026, 6, 10, 7)), code: apperr.CodeProfileIncomplete},
@@ -175,6 +176,8 @@ func TestAdminUpdate(t *testing.T) {
 			changed: map[string]any{"started_at": "2026-05-20T11:00:00Z"},
 		},
 		{name: "nothing changed", draft: run(locked), touched: []string{"june"}, old: map[string]any{}, changed: map[string]any{}},
+		// Below the microsecond the database keeps: no change of the start.
+		{name: "the same start, to the nanosecond", draft: run(locked.Add(500 * time.Nanosecond)), touched: []string{"june"}, old: map[string]any{}, changed: map[string]any{}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

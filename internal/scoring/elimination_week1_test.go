@@ -323,3 +323,54 @@ func TestEliminationProgressFirstWeek(t *testing.T) {
 		})
 	}
 }
+
+// TestEliminationsFirstWeekNovember: week 1 lasts 169 h across the November
+// time change. Its last second counts in it, the next second in week 2, and
+// it is judged at 7:00 local on Monday 2026-11-02, never before.
+func TestEliminationsFirstWeekNovember(t *testing.T) {
+	period, lastSecond, nextSecond := novemberWindow(t, 2)
+	run := func(user string, at time.Time, distance int) Activity {
+		return Activity{UserID: user, SportCode: "run", StartedAt: at, DurationSeconds: 1800, DistanceMeters: meters(distance)}
+	}
+	// a runs the minimum on the last second of week 1, b on the next second
+	// (week 2), c one meter short on the last second.
+	participants := []Participant{{UserID: "a"}, {UserID: "b"}, {UserID: "c"}}
+	activities := []Activity{
+		run("a", lastSecond, firstWeekMinimum),
+		run("b", nextSecond, firstWeekMinimum),
+		run("c", lastSecond, firstWeekMinimum-1),
+	}
+	lockOfWeek1 := time.Date(2026, 11, 2, 7, 0, 0, 0, period.Location)
+	tests := []struct {
+		name string
+		now  time.Time
+		want []Eliminated
+	}{
+		{
+			name: "november: week 1 judged at its lock, 7:00 local on Monday",
+			now:  lockOfWeek1,
+			want: []Eliminated{
+				{UserID: "b", Week: 1, DistanceMeters: 0, MinimumMeters: firstWeekMinimum},
+				{UserID: "c", Week: 1, DistanceMeters: firstWeekMinimum - 1, MinimumMeters: firstWeekMinimum},
+			},
+		},
+		{
+			name: "november: nobody is eliminated one second before the lock",
+			now:  lockOfWeek1.Add(-time.Second),
+		},
+		{
+			name: "november: nobody is eliminated at the end of the week, before the lock",
+			now:  nextSecond,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			period := period
+			period.Now = tt.now
+			scorer := Elimination{Sport: "run", StepMeters: firstWeekStep, FirstWeekMinMeters: firstWeekMinimum}
+			if got := scorer.Eliminations(period, participants, activities); !reflect.DeepEqual(got, tt.want) {
+				t.Fatalf("Eliminations() = %+v, want %+v", got, tt.want)
+			}
+		})
+	}
+}

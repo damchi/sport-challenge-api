@@ -11,7 +11,6 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/gin-gonic/gin"
 
@@ -31,7 +30,7 @@ func (f *fakeVerifier) Verify(_ context.Context, raw string) (Claims, error) {
 	if raw != goodToken {
 		return Claims{}, f.err
 	}
-	return Claims{Subject: "email|123", Email: "marie@example.com", ExpiresAt: time.Now().Add(time.Hour), Scopes: []string{"openid"}}, nil
+	return Claims{Subject: "email|123", Email: "marie@example.com"}, nil
 }
 
 type result struct {
@@ -165,7 +164,7 @@ func TestAuthenticateStopsWhenTheClientIsGone(t *testing.T) {
 	if got.subject != "" || strings.Contains(got.logs, "unavailable") {
 		t.Fatalf("got %+v, want the request aborted without an error log", got)
 	}
-	if got.status != statusClientClosedRequest || !strings.Contains(got.logs, `"status":499`) {
+	if got.status != httpx.StatusClientClosedRequest || !strings.Contains(got.logs, `"status":499`) {
 		t.Fatalf("status = %d, logs = %s: want 499 in the response and the request log", got.status, got.logs)
 	}
 }

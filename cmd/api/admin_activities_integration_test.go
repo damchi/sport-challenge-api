@@ -83,7 +83,7 @@ func TestAdminActivityCorrections(t *testing.T) {
 	}
 	// spring and april share their weeks; may comes after them.
 	spring := insertChallenge("Spring", toronto(t, 2026, 4, 6, 0), 2, `($1, 'cumulative_time', 1, '{}'),
-		($1, 'cumulative_distance', 2, '{"factors": {"run": 1}}'), ($1, 'elimination', 3, '{"sport": "run", "step_meters": 2000}')`)
+		($1, 'cumulative_distance', 2, '{}'), ($1, 'elimination', 3, '{"sport": "run", "step_meters": 2000}')`)
 	april := insertChallenge("April", toronto(t, 2026, 4, 6, 0), 3, `($1, 'cumulative_time', 1, '{}'),
 		($1, 'points', 2, '{"criteria": ["longest_duration"], "podium": 5, "min_session_seconds": 1200}')`)
 	may := insertChallenge("May", toronto(t, 2026, 5, 4, 0), 2, `($1, 'cumulative_time', 1, '{}')`)
@@ -124,6 +124,9 @@ func TestAdminActivityCorrections(t *testing.T) {
 				t.Fatal(err)
 			}
 			out = append(out, id)
+		}
+		if err := rows.Err(); err != nil {
+			t.Fatal(err)
 		}
 		return out
 	}

@@ -1,9 +1,12 @@
 package httpx
 
 import (
+	"bytes"
 	"context"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -225,9 +228,65 @@ func TestRateLimiterDropsIdleBuckets(t *testing.T) {
 	}
 	// Dropped once full again: the key gets its whole burst.
 	for i := range 2 {
-		if ok, _ := l.allow("a"); !ok {
+		if ok, _, _ := l.allow("a"); !ok {
 			t.Fatalf("request %d of a dropped key refused", i+1)
 		}
+	}
+}
+
+// TestRateLimiterCapsTheBuckets: beyond maxBuckets, the new keys share one
+// bucket, and the table never grows; the keys already there keep theirs,
+// and a sweep makes room again.
+func TestRateLimiterCapsTheBuckets(t *testing.T) {
+	clk := newFakeClock()
+	limiter := NewRateLimiter(1, 1, clk)
+	limiter.maxBuckets = 2
+	limiter.allow("a")
+	limiter.allow("b")
+	if ok, _, _ := limiter.allow("c"); !ok {
+		t.Fatal("first key beyond the cap refused: it gets the shared bucket")
+	}
+	if ok, _, _ := limiter.allow("d"); ok {
+		t.Fatal("second key beyond the cap allowed: it shares the bucket of c")
+	}
+	if len(limiter.buckets) != 2 {
+		t.Fatalf("%d buckets, want the cap of 2", len(limiter.buckets))
+	}
+	// A token back for every bucket: d empties the shared one, a still has
+	// its own.
+	clk.Advance(time.Second)
+	limiter.allow("d")
+	if ok, _, _ := limiter.allow("a"); !ok || limiter.buckets["a"] == nil {
+		t.Fatal("a key under the cap lost its own bucket")
+	}
+	// Once a and b are idle and swept, a new key gets its own bucket again.
+	clk.Advance(minBucketIdle)
+	limiter.allow("e")
+	if _, own := limiter.buckets["e"]; !own || len(limiter.buckets) != 1 {
+		t.Fatalf("buckets after the sweep: %d, e has its own: %v", len(limiter.buckets), own)
+	}
+}
+
+// TestRateLimitIPWarnsWhenFull: the first address beyond the cap is warned
+// about once per sweep, without the address; the next one shares its bucket
+// and gets 429.
+func TestRateLimitIPWarnsWhenFull(t *testing.T) {
+	limiter := NewRateLimiter(1, 1, newFakeClock())
+	limiter.maxBuckets = 1
+	var logs bytes.Buffer
+	router := NewRouter(discard())
+	router.Use(RateLimitIP(limiter, slog.New(slog.NewJSONHandler(&logs, nil))))
+	router.GET("/items", func(c *gin.Context) { c.Status(http.StatusNoContent) })
+	for _, address := range []string{"192.0.2.1:1", "192.0.2.2:1"} {
+		if rec := get(router, address); rec.Code != http.StatusNoContent {
+			t.Fatalf("%s got %d, want 204", address, rec.Code)
+		}
+	}
+	if rec := get(router, "192.0.2.3:1"); rec.Code != http.StatusTooManyRequests {
+		t.Fatalf("second address beyond the cap got %d, want 429", rec.Code)
+	}
+	if lines := logLines(t, &logs); len(lines) != 1 || lines[0]["level"] != "WARN" || strings.Contains(logs.String(), "192.0.2") {
+		t.Fatalf("logs %s, want one warning without the address", logs.String())
 	}
 }
 
@@ -241,7 +300,7 @@ func TestRateLimiterKeepsSlowBuckets(t *testing.T) {
 	l.allow("a")
 	clk.Advance(minBucketIdle + time.Second)
 	l.allow("b")
-	if ok, _ := l.allow("a"); ok {
+	if ok, _, _ := l.allow("a"); ok {
 		t.Fatal("request allowed before the bucket refilled")
 	}
 }

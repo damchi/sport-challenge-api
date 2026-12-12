@@ -71,11 +71,12 @@ func (r *Repository) ClosedWeeks(ctx context.Context, challengeID string) ([]int
 }
 
 // CloseWeek records the closure of a week and its eliminations in one
-// transaction. The closure goes first: a run that closed the week at the
-// same time wins, and this one records nothing (false).
-func (r *Repository) CloseWeek(ctx context.Context, c Challenge, week int, closedAt time.Time, eliminated []scoring.Eliminated) (bool, error) {
-	var recorded bool
-	err := db.WithTx(ctx, r.db, func(tx *gorm.DB) error {
+// transaction, and returns how many elimination rows it wrote. The closure
+// goes first: a run that closed the week at the same time wins, and this one
+// records nothing (false). The accounts to eliminate are then locked
+// (lockAccountsQuery) before their rows are written, as SaveSnapshots does.
+func (r *Repository) CloseWeek(ctx context.Context, c Challenge, week int, closedAt time.Time, eliminated []scoring.Eliminated) (recorded bool, written int, err error) {
+	err = db.WithTx(ctx, r.db, func(tx *gorm.DB) error {
 		res := tx.Exec(
 			`INSERT INTO week_closure (challenge_id, week_number, closed_at) VALUES (@id, @week, @closed_at)
 			ON CONFLICT (challenge_id, week_number) DO NOTHING`,
@@ -87,22 +88,54 @@ func (r *Repository) CloseWeek(ctx context.Context, c Challenge, week int, close
 		if res.RowsAffected == 0 {
 			return nil
 		}
-		if err := insertEliminations(tx, c.ID, c.CategoryID, eliminated); err != nil {
+		if err := lockAccounts(tx, eliminated); err != nil {
 			return err
 		}
-		recorded = true
+		inserted, insertErr := insertEliminations(tx, c.ID, c.CategoryID, eliminated)
+		if insertErr != nil {
+			return insertErr
+		}
+		recorded, written = true, inserted
 		return nil
 	})
-	return recorded, err
+	return recorded, written, err
+}
+
+// lockAccountsQuery takes FOR SHARE, in the order of their ids, the users
+// @ids whose account is not deleted: an account deletion, which locks its
+// user row first, either commits before, its participation then gone (no
+// row written for it), or waits for the eliminations to be written, then
+// erases them. A recompute has locked them already (Corrections.Run), but
+// for one who joined since: then, as an account deletion and a run of the
+// worker can, the two may wait for each other, and PostgreSQL ends one.
+const lockAccountsQuery = `SELECT id FROM users WHERE id = ANY(CAST(@ids AS uuid[])) AND anonymized_at IS NULL
+ORDER BY id FOR SHARE`
+
+// lockAccounts locks the accounts of eliminated (lockAccountsQuery).
+func lockAccounts(tx *gorm.DB, eliminated []scoring.Eliminated) error {
+	if len(eliminated) == 0 {
+		return nil
+	}
+	ids := make(db.UUIDs, len(eliminated))
+	for index, elimination := range eliminated {
+		ids[index] = elimination.UserID
+	}
+	// The lock is the point, not the rows read.
+	if err := tx.Exec(lockAccountsQuery, map[string]any{"ids": ids}).Error; err != nil {
+		return fmt.Errorf("lock eliminated accounts: %w", err)
+	}
+	return nil
 }
 
 // insertEliminations records the eliminations of a week in category
-// categoryID. A participant is eliminated once: an existing row is the
-// earlier judgement. A participation erased since the judgement (account
-// deleted) gets none.
-func insertEliminations(tx *gorm.DB, challengeID, categoryID string, eliminated []scoring.Eliminated) error {
+// categoryID, and returns how many rows it wrote. A participant is
+// eliminated once: an existing row is the earlier judgement. A participation
+// erased since the judgement (an account deleted before its user was
+// locked) gets none.
+func insertEliminations(tx *gorm.DB, challengeID, categoryID string, eliminated []scoring.Eliminated) (int, error) {
+	inserted := 0
 	for _, e := range eliminated {
-		if err := tx.Exec(
+		res := tx.Exec(
 			`INSERT INTO elimination (challenge_id, category_id, user_id, week_number, distance_meters, required_meters)
 			SELECT @challenge, @category, @user, @week, @distance, @minimum
 			WHERE EXISTS (SELECT 1 FROM participants WHERE challenge_id = @challenge AND user_id = @user)
@@ -111,11 +144,13 @@ func insertEliminations(tx *gorm.DB, challengeID, categoryID string, eliminated 
 				"challenge": challengeID, "category": categoryID, "user": e.UserID,
 				"week": e.Week, "distance": e.DistanceMeters, "minimum": e.MinimumMeters,
 			},
-		).Error; err != nil {
-			return fmt.Errorf("insert elimination: %w", err)
+		)
+		if res.Error != nil {
+			return inserted, fmt.Errorf("insert elimination: %w", res.Error)
 		}
+		inserted += int(res.RowsAffected)
 	}
-	return nil
+	return inserted, nil
 }
 
 // EndedChallenges lists the ids of the challenges not deleted, with a
@@ -302,7 +337,7 @@ func (r *Repository) SaveSnapshots(ctx context.Context, challengeID string, crea
 		).Error; err != nil {
 			return fmt.Errorf("insert last week closure: %w", err)
 		}
-		if err := insertEliminations(tx, challengeID, last.CategoryID, last.Eliminated); err != nil {
+		if _, err := insertEliminations(tx, challengeID, last.CategoryID, last.Eliminated); err != nil {
 			return err
 		}
 		recorded = true

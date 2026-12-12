@@ -493,3 +493,31 @@ func TestWeekOfMatchesTheBounds(t *testing.T) {
 		})
 	}
 }
+
+// novemberWindow is a challenge of weeks weeks from Monday 2026-10-26 in
+// Toronto. The clocks go back on Sunday 2026-11-01, so week 1 lasts 169 h,
+// not 168 h. lastSecond is the last second of week 1 (Sunday 2026-11-01
+// 23:59:59 local) and nextSecond the first of week 2 (Monday 2026-11-02
+// 00:00:00 local), both written in local time. It fails unless week 1 ends
+// at nextSecond and locks at 7:00 local the same day: a week counted as
+// 7 × 24 h would end an hour early and lock the day before.
+func novemberWindow(t *testing.T, weeks int) (period Window, lastSecond, nextSecond time.Time) {
+	t.Helper()
+	period = window(t, "America/Toronto", [3]int{2026, 10, 26}, weeks)
+	lastSecond = time.Date(2026, 11, 1, 23, 59, 59, 0, period.Location)
+	nextSecond = time.Date(2026, 11, 2, 0, 0, 0, 0, period.Location)
+	if got := lastSecond.Add(time.Second); !got.Equal(nextSecond) {
+		t.Fatalf("the second after %s is %s, want %s", lastSecond, got, nextSecond)
+	}
+	start, end := period.WeekBounds(1)
+	if got := end.Sub(start); got != 169*time.Hour {
+		t.Fatalf("week 1 lasts %v, want 169h0m0s", got)
+	}
+	if !end.Equal(nextSecond) {
+		t.Fatalf("week 1 ends at %s, want %s", end.In(period.Location), nextSecond)
+	}
+	if lock, want := period.WeekLocksAt(1), time.Date(2026, 11, 2, 7, 0, 0, 0, period.Location); !lock.Equal(want) {
+		t.Fatalf("week 1 locks at %s, want %s", lock.In(period.Location), want)
+	}
+	return period, lastSecond, nextSecond
+}

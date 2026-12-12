@@ -315,6 +315,25 @@ func TestServiceRecordNormalizes(t *testing.T) {
 	}
 }
 
+// TestServiceRecordTruncatesTheStart: the start is kept to the microsecond,
+// as the database stores it, so that the answer shows what the lists show.
+func TestServiceRecordTruncatesTheStart(t *testing.T) {
+	start := toronto(t, 2026, 6, 10, 7)
+	for name, fraction := range map[string]time.Duration{"7 decimals": 123456700, "9 decimals": 123456789} {
+		t.Run(name, func(t *testing.T) {
+			repo := &fakeRepository{}
+			got, err := newService(t, repo, fakeParticipations{}).Record(t.Context(), actor, nil, run(start.Add(fraction)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := start.Add(fraction.Truncate(time.Microsecond))
+			if !got.StartedAt.Equal(want) || !repo.recorded.StartedAt.Equal(want) {
+				t.Fatalf("answered %s, recorded %s, want %s", got.StartedAt, repo.recorded.StartedAt, want)
+			}
+		})
+	}
+}
+
 func TestServiceRecordWeekLocked(t *testing.T) {
 	c1 := challengeOf(t, "c1")
 	finished := participation(t, [3]int{2026, 4, 27}, 2)

@@ -45,6 +45,26 @@ func benchChallenge(b *testing.B) (Window, []Participant, []Activity) {
 // cumulative time does not and is the reference.
 func BenchmarkScore5000(b *testing.B) {
 	w, participants, activities := benchChallenge(b)
+	benchScorers(b, w, participants, activities)
+}
+
+// BenchmarkScore5000Abandoned is BenchmarkScore5000 where half of the
+// participants left halfway: each week checks when they left against its
+// lock (RankedAfterLeaving), which must not cost more than the scoring.
+func BenchmarkScore5000Abandoned(b *testing.B) {
+	w, participants, activities := benchChallenge(b)
+	leftAt := w.Start.AddDate(0, 0, 7*26)
+	for index := range participants {
+		if index%2 == 0 {
+			participants[index].Abandoned, participants[index].AbandonedAt = true, &leftAt
+		}
+	}
+	benchScorers(b, w, participants, activities)
+}
+
+// benchScorers measures each scorer of a large challenge on one read.
+func benchScorers(b *testing.B, w Window, participants []Participant, activities []Activity) {
+	b.Helper()
 	scorers := []struct {
 		name   string
 		scorer Scorer

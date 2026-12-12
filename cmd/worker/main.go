@@ -105,7 +105,7 @@ func run(args []string) error {
 	runs := workerrun.NewService(workerrun.NewRepository(gdb), clk, logger)
 	// Only the replay of the user module is used: no participations to
 	// abandon.
-	management := auth.NewAuth0Management(cfg.Auth0MgmtDomain, cfg.Auth0MgmtClientID, cfg.Auth0MgmtClientSecret)
+	management := auth.NewAuth0Management(cfg.Auth0MgmtDomain, cfg.Auth0MgmtClientID, cfg.Auth0MgmtClientSecret, clk)
 	deps := taskDeps{
 		closure:   service,
 		deletions: user.NewService(user.NewRepository(gdb), nil, nil, management, clk, logger),

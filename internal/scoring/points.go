@@ -292,8 +292,13 @@ func pointsScale(podium int) []int {
 // week n: the active ones, and those who left once the week was locked,
 // ranked as active for it.
 func rankedIn(w Window, n int, participants []Participant, ranked []int) []int {
+	// The lock of the week once, not once per participant who left.
+	var locksAt time.Time
+	if n > 0 {
+		locksAt = w.WeekLocksAt(n)
+	}
 	for i, p := range participants {
-		if !p.Abandoned || RankedAfterLeaving(w, n, p.AbandonedAt) {
+		if !p.Abandoned || (n > 0 && leftWhenLocked(p.AbandonedAt, locksAt)) {
 			ranked = append(ranked, i)
 		}
 	}
@@ -303,10 +308,15 @@ func rankedIn(w Window, n int, participants []Participant, ranked []int) []int {
 // RankedAfterLeaving reports whether a participant who left at leftAt is
 // still ranked in week of window (README §2.5): they left when the week
 // locked (Window.WeekLocksAt) or later, and are ranked as active in it.
-// False without a departure, and in week 0 (out of the window). The only
-// place of the rule.
+// False without a departure, and in week 0 (out of the window).
 func RankedAfterLeaving(window Window, week int, leftAt *time.Time) bool {
-	return week > 0 && leftAt != nil && !leftAt.Before(window.WeekLocksAt(week))
+	return week > 0 && leftWhenLocked(leftAt, window.WeekLocksAt(week))
+}
+
+// leftWhenLocked is the rule of RankedAfterLeaving, given the lock of the
+// week, locksAt: the only place of the rule.
+func leftWhenLocked(leftAt *time.Time, locksAt time.Time) bool {
+	return leftAt != nil && !leftAt.Before(locksAt)
 }
 
 // startedWeeks is how many weeks have started at Now: 0 before the

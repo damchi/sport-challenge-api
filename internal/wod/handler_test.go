@@ -105,6 +105,27 @@ func (f fakeRepository) List(_ context.Context, _, before string) ([]WOD, error)
 	return out, f.err
 }
 
+// ByID returns the WOD of f.wods of id wodID.
+func (f fakeRepository) ByID(ctx context.Context, challengeID, wodID string) (WOD, bool, error) {
+	wods, err := f.List(ctx, challengeID, "")
+	for _, wod := range wods {
+		if wod.ID == wodID {
+			return wod, true, err
+		}
+	}
+	return WOD{}, false, err
+}
+
+// Days returns the days of f.wods.
+func (f fakeRepository) Days(ctx context.Context, challengeID string) ([]string, error) {
+	wods, err := f.List(ctx, challengeID, "")
+	days := make([]string, len(wods))
+	for index, wod := range wods {
+		days[index] = wod.Day
+	}
+	return days, err
+}
+
 func (f fakeRepository) Create(ctx context.Context, build func(context.Context) (WOD, error)) (WOD, error) {
 	w, err := build(ctx)
 	if err != nil {
@@ -210,7 +231,7 @@ func TestCreateWod(t *testing.T) {
 		{name: "a part with a time cap, refused by the contract", challenges: fakeChallenges{c: crossFit, m: creator}, body: strings.Replace(valid, `"Max deadlift"`, `"Max deadlift", "time_cap_seconds": 600`, 1), wantStatus: http.StatusBadRequest, wantErrorCode: apperr.CodeValidationFailed},
 		{name: "a part with a unit, refused by the contract", challenges: fakeChallenges{c: crossFit, m: creator}, body: strings.Replace(valid, `"Max deadlift"`, `"Max deadlift", "load_unit": "kg"`, 1), wantStatus: http.StatusBadRequest, wantErrorCode: apperr.CodeValidationFailed},
 		{name: "a field of a part dropped (fixed duration), refused by the contract", challenges: fakeChallenges{c: crossFit, m: creator}, body: strings.Replace(valid, `"Max deadlift"`, `"Max deadlift", "fixed_duration_seconds": 600`, 1), wantStatus: http.StatusBadRequest, wantErrorCode: apperr.CodeValidationFailed},
-		{name: "a part with an id, for an admin change only", challenges: fakeChallenges{c: crossFit, m: creator}, body: strings.Replace(valid, `"Max deadlift"`, `"Max deadlift", "id": "`+challengeID+`"`, 1), wantStatus: http.StatusBadRequest, wantErrorCode: apperr.CodeValidationFailed},
+		{name: "a part with an id at its creation, refused by the contract", challenges: fakeChallenges{c: crossFit, m: creator}, body: strings.Replace(valid, `"Max deadlift"`, `"Max deadlift", "id": "`+challengeID+`"`, 1), wantStatus: http.StatusBadRequest, wantErrorCode: apperr.CodeValidationFailed},
 		{name: "a creator who abandoned", challenges: fakeChallenges{c: crossFit, m: challenge.Membership{Creator: true, Participant: challenge.ParticipantAbandoned}}, body: valid, wantStatus: http.StatusCreated, wantBody: fmt.Sprintf(created, `"Fran"`)},
 		{name: "an outsider of a private challenge", challenges: fakeChallenges{c: crossFit}, body: valid, wantStatus: http.StatusNotFound, wantErrorCode: apperr.CodeChallengeNotFound},
 		{name: "storage error", challenges: fakeChallenges{c: crossFit, m: creator}, repo: fakeRepository{err: errors.New("connection reset")}, body: valid, wantStatus: http.StatusInternalServerError, wantErrorCode: apperr.CodeInternal},

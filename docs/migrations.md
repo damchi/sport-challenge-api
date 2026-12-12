@@ -38,6 +38,10 @@ L'ancien code tourne encore pendant le job de migration et jusqu'à la bascule d
 
 Le retour à la révision précédente (« Retour arrière », 1) reste possible après le premier déploiement, tant que le code de `crossfit` n'a créé ni WOD sans description ni partie sans type de score : le code d'avant lit ces colonnes sans accepter de valeur vide.
 
+## Migration interrompue
+
+Cloud Run arrête un job par SIGTERM : `migrate` laisse finir la migration en cours, puis sort en **code non nul** avec `migrations interrupted by a signal at version N`, et le pipeline s'arrête. La base n'est pas `dirty` : relancer `migrate up` applique la suite (après un `down <n>`, recompter ce qui reste à annuler depuis la version `N`). Un arrêt pendant la dernière migration sort aussi en erreur ; une nouvelle exécution n'a alors rien à appliquer. Si Cloud Run tue le job avant la fin de la migration en cours, la base reste `dirty` : voir ci-dessous.
+
 ## Migration « sale » (`dirty`)
 
 Une migration qui échoue en route laisse la base marquée `dirty` : `up` et `down` refusent alors de s'exécuter (`database is dirty at version N`). **Rien n'est forcé automatiquement.**
@@ -76,6 +80,14 @@ Du plus sûr au plus risqué :
 Les commentaires des migrations `000004` à `000009` décrivent l'état d'avant SC-API-117, où les lignes d'un compte supprimé restaient en base : « results stay when a user is anonymized » (`000004`, `000007`), « the deleted account's row stays, anonymized, so that results are not changed » (`000005`), « an anonymized account keeps its activities » (`000006`), « an account anonymized later shows under a neutral name » (`000008`), « an account is anonymized, never removed » (`000009`). Ces migrations sont appliquées : elles ne se modifient pas.
 
 Le comportement actuel : à la suppression d'un compte, dans la même transaction, la ligne de `users` est anonymisée et reste (notamment pour `created_by` des challenges créés par le compte), et toutes les autres lignes du compte sont **effacées**, challenges terminés compris : activités, participations, éliminations, rôles de créateur, invitations créées (avec leurs liens), liens aux invitations des autres, et entrées des résultats figés (`result_snapshot`, l'ordre des autres est gardé et les rangs sont recalculés à la lecture). L'absence de cascade reste voulue : l'effacement est fait par le code, module par module, jamais par la base.
+
+## Autres en-têtes périmés
+
+D'autres commentaires de migrations appliquées décrivent des règles changées depuis. Ils ne se modifient pas non plus ; voici ce qui les remplace :
+
+- **Coefficients de distance** (« a suggested factor » et « frozen copy of the factors », `000003_create_sports` ; « the distance factors of cumulative_distance », `000004_create_challenges` ; « the distances of the cumulative distance category are brought back to it », `000013_add_challenge_reference_sport` ; « froze their factors », `000020_add_crossfit_hyrox_paragliding`) : retirés par `000034_drop_distance_factors`. Une activité compte sa distance réelle, 1 km = 1 km (README §2.4) ; ni le catalogue ni les défis ne portent de coefficient.
+- **« never week 1 »** pour l'élimination (`000007_create_week_closure_and_elimination`) : depuis `000033_add_elimination_first_week_minimum`, la semaine 1 est jugée avec un minimum de 1 km dans les défis créés ensuite (minimum figé sur le défi, 0 quand elle n'est pas jugée ; README §2.3).
+- **« display only »** pour le dénivelé (`000015_add_activity_elevation_gain`) : la catégorie D+ cumulé (`000017_allow_elevation_category`) le compte (README §2.3).
 
 ## Limite connue
 

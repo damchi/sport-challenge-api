@@ -19,6 +19,8 @@ import (
 type repository interface {
 	Create(ctx context.Context, build func(ctx context.Context) (WOD, error)) (WOD, error)
 	List(ctx context.Context, challengeID, before string) ([]WOD, error)
+	ByID(ctx context.Context, challengeID, wodID string) (WOD, bool, error)
+	Days(ctx context.Context, challengeID string) ([]string, error)
 	Sessions(ctx context.Context, challengeID string) ([]challenge.WODSession, error)
 	Delete(ctx context.Context, challengeID, id string, authorize func(ctx context.Context) error, decide func(stored StoredWOD) error) error
 	Update(ctx context.Context, challengeID, id string, countingFrom *time.Time, authorize func(ctx context.Context) error, decide func(stored StoredWOD, parts []PartDraft) (changed WOD, movedWeek bool, err error)) (WOD, error)
@@ -224,13 +226,9 @@ func (s *Service) List(ctx context.Context, actor auth.Actor, challengeID string
 // challengeID, in the transaction ctx carries. It checks no rule: the admin
 // settings of the challenge (challenge.Service.AdminUpdate) do.
 func (s *Service) Days(ctx context.Context, challengeID string) ([]string, error) {
-	wods, err := s.repo.List(ctx, challengeID, "")
+	days, err := s.repo.Days(ctx, challengeID)
 	if err != nil {
 		return nil, fmt.Errorf("wod days: %w", err)
-	}
-	days := make([]string, len(wods))
-	for i, wod := range wods {
-		days[i] = wod.Day
 	}
 	return days, nil
 }

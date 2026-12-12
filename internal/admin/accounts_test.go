@@ -27,6 +27,13 @@ type fakeAccounts struct {
 	err    error
 	// completed records the deletions completed at Auth0.
 	completed []user.Deletion
+	readErr   error
+}
+
+// User reads the account once changed, in the transaction (accountReader).
+func (f *fakeAccounts) User(_ context.Context, id string) (UserRow, error) {
+	f.log.add("read " + id)
+	return UserRow{ID: id}, f.readErr
 }
 
 func (f *fakeAccounts) answer(what string, actor auth.Actor, id string) (user.AccountChange, error) {
@@ -61,42 +68,46 @@ func (f *fakeAccounts) CompleteDeletion(_ context.Context, d user.Deletion) {
 	f.completed = append(f.completed, d)
 }
 
-// accountRun is one of the changes of AccountCorrections, on bob.
-type accountRun func(s *AccountCorrections, ctx context.Context, actor auth.Actor, reason string) error
+// accountRun is one of the changes of AccountCorrections, on bob, and the
+// account it returns (none for a deletion).
+type accountRun func(s *AccountCorrections, ctx context.Context, actor auth.Actor, reason string) (UserRow, error)
 
 var (
-	updateBob accountRun = func(s *AccountCorrections, ctx context.Context, actor auth.Actor, reason string) error {
+	updateBob accountRun = func(s *AccountCorrections, ctx context.Context, actor auth.Actor, reason string) (UserRow, error) {
 		return s.UpdateProfile(ctx, actor, bobID, user.ProfileChanges{FirstName: ptr("Robert")}, reason)
 	}
-	blockBob accountRun = func(s *AccountCorrections, ctx context.Context, actor auth.Actor, reason string) error {
+	blockBob accountRun = func(s *AccountCorrections, ctx context.Context, actor auth.Actor, reason string) (UserRow, error) {
 		return s.Block(ctx, actor, bobID, reason)
 	}
-	unblockBob accountRun = func(s *AccountCorrections, ctx context.Context, actor auth.Actor, reason string) error {
+	unblockBob accountRun = func(s *AccountCorrections, ctx context.Context, actor auth.Actor, reason string) (UserRow, error) {
 		return s.Unblock(ctx, actor, bobID, reason)
 	}
-	deleteBob accountRun = func(s *AccountCorrections, ctx context.Context, actor auth.Actor, reason string) error {
-		return s.Delete(ctx, actor, bobID, reason)
+	deleteBob accountRun = func(s *AccountCorrections, ctx context.Context, actor auth.Actor, reason string) (UserRow, error) {
+		return UserRow{}, s.Delete(ctx, actor, bobID, reason)
 	}
 )
 
-// TestAccountCorrections: each change of an account runs under the week
-// lock with its journal line (the account as target, no challenge), and
-// ranks, recomputes and previews nothing; the identity of a deleted account
+// TestAccountCorrections: each change of an account runs in its own
+// transaction, without the week lock (step "tx", README §2.12), with its
+// journal line (the account as target, no challenge), and
+// ranks, recomputes and previews nothing; a change that keeps the account
+// returns it as read in its transaction; the identity of a deleted account
 // goes at Auth0 after the commit only.
 func TestAccountCorrections(t *testing.T) {
 	at := time.Date(2026, 11, 24, 15, 0, 0, 0, time.UTC)
 	change := user.AccountChange{Old: map[string]any{"first_name": "Bob"}, New: map[string]any{"first_name": "Robert"}}
 	tests := []struct {
-		name       string
-		run        accountRun
-		wantSteps  []string
-		wantAction string
-		wantOld    map[string]any
-		wantNew    map[string]any
+		name        string
+		run         accountRun
+		wantSteps   []string
+		wantAction  string
+		wantOld     map[string]any
+		wantNew     map[string]any
+		wantAccount UserRow
 	}{
-		{name: "update", run: updateBob, wantSteps: []string{"tx", "update Robert " + bobID, "journal"}, wantAction: ActionUserUpdate, wantOld: change.Old, wantNew: change.New},
-		{name: "block", run: blockBob, wantSteps: []string{"tx", "block " + bobID, "journal"}, wantAction: ActionUserBlock, wantOld: change.Old, wantNew: change.New},
-		{name: "unblock", run: unblockBob, wantSteps: []string{"tx", "unblock " + bobID, "journal"}, wantAction: ActionUserUnblock, wantOld: change.Old, wantNew: change.New},
+		{name: "update", run: updateBob, wantSteps: []string{"tx", "update Robert " + bobID, "read " + bobID, "journal"}, wantAction: ActionUserUpdate, wantOld: change.Old, wantNew: change.New, wantAccount: UserRow{ID: bobID}},
+		{name: "block", run: blockBob, wantSteps: []string{"tx", "block " + bobID, "read " + bobID, "journal"}, wantAction: ActionUserBlock, wantOld: change.Old, wantNew: change.New, wantAccount: UserRow{ID: bobID}},
+		{name: "unblock", run: unblockBob, wantSteps: []string{"tx", "unblock " + bobID, "read " + bobID, "journal"}, wantAction: ActionUserUnblock, wantOld: change.Old, wantNew: change.New, wantAccount: UserRow{ID: bobID}},
 		{
 			name: "delete", run: deleteBob, wantSteps: []string{"tx", "delete " + bobID, "journal", "auth0"}, wantAction: ActionUserDelete,
 			wantOld: map[string]any{"deleted_at": nil}, wantNew: map[string]any{"deleted_at": at},
@@ -107,8 +118,12 @@ func TestAccountCorrections(t *testing.T) {
 			log := &correctionLog{}
 			corrections, journal := newCorrections(log)
 			accounts := &fakeAccounts{log: log, change: change, at: at}
-			if err := tt.run(NewAccountCorrections(corrections, accounts), t.Context(), admin, "Demande du titulaire"); err != nil {
+			account, err := tt.run(NewAccountCorrections(corrections, accounts, accounts), t.Context(), admin, "Demande du titulaire")
+			if err != nil {
 				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(account, tt.wantAccount) {
+				t.Fatalf("account %+v, want %+v", account, tt.wantAccount)
 			}
 			if !reflect.DeepEqual(log.steps, tt.wantSteps) || log.rolledBack {
 				t.Fatalf("steps %v (rolled back %v), want %v", log.steps, log.rolledBack, tt.wantSteps)
@@ -136,6 +151,7 @@ func TestAccountCorrectionsRefusals(t *testing.T) {
 		actor     auth.Actor
 		reason    string
 		err       error
+		readErr   error
 		wantCode  apperr.Code
 		wantSteps []string
 	}{
@@ -147,6 +163,11 @@ func TestAccountCorrectionsRefusals(t *testing.T) {
 			name: "block, refused", run: blockBob, actor: admin, reason: "Demande", err: apperr.New(apperr.CodeForbidden, nil),
 			wantCode: apperr.CodeForbidden, wantSteps: []string{"tx", "block " + bobID},
 		},
+		// The account read in the transaction fails: the change is rolled back.
+		{
+			name: "update, the read fails", run: updateBob, actor: admin, reason: "Demande", readErr: errUserNotFound,
+			wantCode: apperr.CodeUserNotFound, wantSteps: []string{"tx", "update Robert " + bobID, "read " + bobID},
+		},
 		{
 			name: "delete, last creator", run: deleteBob, actor: admin, reason: "Demande", err: lastCreator,
 			wantCode: apperr.CodeLastCreator, wantSteps: []string{"tx", "delete " + bobID},
@@ -156,8 +177,8 @@ func TestAccountCorrectionsRefusals(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			log := &correctionLog{}
 			corrections, journal := newCorrections(log)
-			accounts := &fakeAccounts{log: log, err: tt.err}
-			err := tt.run(NewAccountCorrections(corrections, accounts), t.Context(), tt.actor, tt.reason)
+			accounts := &fakeAccounts{log: log, err: tt.err, readErr: tt.readErr}
+			_, err := tt.run(NewAccountCorrections(corrections, accounts, accounts), t.Context(), tt.actor, tt.reason)
 			if !errors.Is(err, apperr.New(tt.wantCode, nil)) {
 				t.Fatalf("error = %v, want %s", err, tt.wantCode)
 			}
@@ -168,9 +189,10 @@ func TestAccountCorrectionsRefusals(t *testing.T) {
 	}
 }
 
-// fakeAccountUpdater records what the handler asked.
+// fakeAccountUpdater records what the handler asked; a change returns account.
 type fakeAccountUpdater struct {
-	asked string
+	asked   string
+	account UserRow
 }
 
 func (f *fakeAccountUpdater) ask(what string, actor auth.Actor, id, reason string) error {
@@ -181,7 +203,15 @@ func (f *fakeAccountUpdater) ask(what string, actor auth.Actor, id, reason strin
 	return nil
 }
 
-func (f *fakeAccountUpdater) UpdateProfile(_ context.Context, actor auth.Actor, id string, c user.ProfileChanges, reason string) error {
+// change is ask for a change that keeps the account.
+func (f *fakeAccountUpdater) change(what string, actor auth.Actor, id, reason string) (UserRow, error) {
+	if err := f.ask(what, actor, id, reason); err != nil {
+		return UserRow{}, err
+	}
+	return f.account, nil
+}
+
+func (f *fakeAccountUpdater) UpdateProfile(_ context.Context, actor auth.Actor, id string, c user.ProfileChanges, reason string) (UserRow, error) {
 	var fields []string
 	if c.RemovePseudo {
 		fields = append(fields, "pseudo=null")
@@ -198,15 +228,15 @@ func (f *fakeAccountUpdater) UpdateProfile(_ context.Context, actor auth.Actor, 
 	if c.Division != nil {
 		fields = append(fields, "division="+*c.Division)
 	}
-	return f.ask("update "+strings.Join(fields, ","), actor, id, reason)
+	return f.change("update "+strings.Join(fields, ","), actor, id, reason)
 }
 
-func (f *fakeAccountUpdater) Block(_ context.Context, actor auth.Actor, id, reason string) error {
-	return f.ask("block", actor, id, reason)
+func (f *fakeAccountUpdater) Block(_ context.Context, actor auth.Actor, id, reason string) (UserRow, error) {
+	return f.change("block", actor, id, reason)
 }
 
-func (f *fakeAccountUpdater) Unblock(_ context.Context, actor auth.Actor, id, reason string) error {
-	return f.ask("unblock", actor, id, reason)
+func (f *fakeAccountUpdater) Unblock(_ context.Context, actor auth.Actor, id, reason string) (UserRow, error) {
+	return f.change("unblock", actor, id, reason)
 }
 
 func (f *fakeAccountUpdater) Delete(_ context.Context, actor auth.Actor, id, reason string) error {
@@ -247,16 +277,17 @@ func TestAdminUserChanges(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			accounts := &fakeAccountUpdater{}
-			repo := &fakeRepo{user: UserRow{ID: bobID, State: UserBlocked, CreatedAt: statsAt, Division: ptr("women")}}
+			accounts := &fakeAccountUpdater{account: UserRow{ID: bobID, State: UserBlocked, CreatedAt: statsAt, Division: ptr("women")}}
+			// A read after the change would fail: the answer is the account
+			// the change returns, read in its transaction.
+			repo := &fakeRepo{userErr: errors.New("connection reset")}
 			h := NewHandler(NewService(repo, nil, clock.NewFake(statsAt), buildinfo.Info{}), nil, nil, nil, accounts, nil)
 			rec, got := serveWith(t, h, adminToken, tt.method, tt.path, tt.body, io.Discard)
 			if rec.Code != tt.wantStatus || accounts.asked != tt.wantAsked {
 				t.Fatalf("got %d %v, asked %q, want %d and %q", rec.Code, got, accounts.asked, tt.wantStatus, tt.wantAsked)
 			}
-			// The account is answered as read after the change.
-			if tt.wantStatus == http.StatusOK && (got["id"] != bobID || got["state"] != "blocked" || got["division"] != "women" || repo.id != bobID) {
-				t.Fatalf("body %v, read %q, want the account read after the change", got, repo.id)
+			if tt.wantStatus == http.StatusOK && (got["id"] != bobID || got["state"] != "blocked" || got["division"] != "women" || repo.calls != 0) {
+				t.Fatalf("body %v, %d reads, want the account the change returns and no read after it", got, repo.calls)
 			}
 		})
 		t.Run(tt.name+", without the permission", func(t *testing.T) {

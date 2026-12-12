@@ -27,14 +27,14 @@ Pour obtenir un jeton : se connecter au frontend local avec le compte, ouvrir le
 
 ## Lancer
 
-- L'API limite chaque utilisateur à 2 requêtes par seconde (rafale de 10) : sans délai, une exécution d'affilée reçoit des 429 `rate_limited`. Mettre un délai de 600 ms entre les requêtes : **Delay** dans le Runner, `--delay-request 600` avec newman.
+- L'API limite les écritures de chaque utilisateur (toute méthode sauf `GET`, `HEAD` et `OPTIONS`) à 2 requêtes par seconde (rafale de 10) : sans délai, une exécution d'affilée reçoit des 429 `rate_limited`. Mettre un délai de 600 ms entre les requêtes : **Delay** dans le Runner, `--delay-request 600` avec newman.
 - Dans Postman : **Run collection** (Runner), dossiers dans l'ordre. Les requêtes s'enchaînent : une création range l'identifiant renvoyé dans une variable de collection, réutilisée ensuite.
 - Ou en ligne de commande avec newman, sans rien installer dans le dépôt. Les jetons vont dans une copie de l'environnement ignorée par git (`postman/*.local.postman_environment.json`), jamais sur la ligne de commande (historique du shell, `ps`) :
 
   ```sh
   cp postman/local.postman_environment.json postman/mine.local.postman_environment.json
   # y coller les jetons, puis :
-  npx newman run postman/sport-challenge.postman_collection.json -e postman/mine.local.postman_environment.json --delay-request 600
+  npx newman@6.2.3 run postman/sport-challenge.postman_collection.json -e postman/mine.local.postman_environment.json --delay-request 600
   ```
 
   Pour noter le résultat dans une pull request, n'en coller que le résumé (le tableau final). `--verbose`, `--export-environment`, `--export-collection` et les rapports HTML ou JSON écrivent l'en-tête `Authorization`, les jetons ou le corps des requêtes (dont le jeton d'invitation).

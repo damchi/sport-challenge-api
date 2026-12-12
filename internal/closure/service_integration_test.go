@@ -252,7 +252,7 @@ func TestCloseWeeksFromTheDatabase(t *testing.T) {
 		repo := NewRepository(gdb)
 		c := Challenge{ID: challengeID, CategoryID: categoryID}
 		// A negative distance breaks a check of the elimination.
-		_, err := repo.CloseWeek(t.Context(), c, 4, weekEnd(3), []scoring.Eliminated{{UserID: b, Week: 4, DistanceMeters: -1, MinimumMeters: 2}})
+		_, _, err := repo.CloseWeek(t.Context(), c, 4, weekEnd(3), []scoring.Eliminated{{UserID: b, Week: 4, DistanceMeters: -1, MinimumMeters: 2}})
 		if err == nil {
 			t.Fatal("error = nil, want the check of the distance")
 		}
@@ -1122,5 +1122,36 @@ func TestChallengeWithCrossFit(t *testing.T) {
 	}
 	if again, rerankings := frozen(); !reflect.DeepEqual(again, attendance) || rerankings != rankings {
 		t.Fatalf("recomputed %+v %q, want the results frozen by the worker", again, rerankings)
+	}
+}
+
+// TestCloseWeekCountsTheEliminationsWritten: CloseWeek counts the rows it
+// writes, not the participants judged: none for a participant without a
+// participation (erased since the judgement), and none again on a run that
+// finds the week closed.
+func TestCloseWeekCountsTheEliminationsWritten(t *testing.T) {
+	pool := testdb.New(t)
+	gdb, err := db.NewGorm(pool, slog.New(slog.NewJSONHandler(io.Discard, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := seed{t: t, pool: pool}
+	creator, kept, gone := s.user("creator"), s.user("kept"), s.user("gone")
+	start := time.Date(2026, 5, 4, 4, 0, 0, 0, time.UTC)
+	challengeID, categoryID := s.challenge(creator, start, false)
+	// gone has no participation any more: their account was erased after
+	// the judgement.
+	s.exec(`INSERT INTO participants (challenge_id, user_id, joined_at) VALUES ($1, $2, $3)`, challengeID, kept, start)
+	c := Challenge{ID: challengeID, CategoryID: categoryID}
+	eliminated := []scoring.Eliminated{{UserID: kept, Week: 1, DistanceMeters: 1, MinimumMeters: 2}, {UserID: gone, Week: 1, DistanceMeters: 1, MinimumMeters: 2}}
+	repo := NewRepository(gdb)
+
+	recorded, written, err := repo.CloseWeek(t.Context(), c, 1, start.AddDate(0, 0, 8), eliminated)
+	if err != nil || !recorded || written != 1 {
+		t.Fatalf("CloseWeek() = %v, %d, %v, want recorded with 1 elimination written", recorded, written, err)
+	}
+	recorded, written, err = repo.CloseWeek(t.Context(), c, 1, start.AddDate(0, 0, 9), eliminated)
+	if err != nil || recorded || written != 0 {
+		t.Fatalf("CloseWeek() again = %v, %d, %v, want nothing recorded nor written", recorded, written, err)
 	}
 }

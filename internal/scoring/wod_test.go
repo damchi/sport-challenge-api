@@ -514,3 +514,55 @@ func TestWODBreakdownTenthRankSummedInWeek(t *testing.T) {
 		}
 	}
 }
+
+// TestWODNovember: week 1 lasts 169 h across the November time change. A
+// WOD on Sunday 2026-11-01 is in week 1, one on Monday 2026-11-02 in week 2,
+// and week 1 is judged at 7:00 local on Monday, never before.
+func TestWODNovember(t *testing.T) {
+	w, _, nextSecond := novemberWindow(t, 2)
+	sunday := StartOfDay(2026, 11, 1, w.Location)
+	if got := w.WeekOf(sunday); got != 1 {
+		t.Fatalf("Sunday 2026-11-01 is in week %d, want 1", got)
+	}
+	c := WOD{Workouts: []Workout{
+		{ID: "sunday", Day: sunday, Counting: ScoreReps, Results: []PartScore{{UserID: "m1", Reps: 50}, {UserID: "m2", Reps: 40}}},
+		{ID: "monday", Day: nextSecond, Counting: ScoreReps, Results: []PartScore{{UserID: "m1", Reps: 10}, {UserID: "m2", Reps: 20}}},
+	}}
+	men := []Participant{{UserID: "m1", Division: DivisionMen}, {UserID: "m2", Division: DivisionMen}}
+	lockOfWeek1 := time.Date(2026, 11, 2, 7, 0, 0, 0, w.Location)
+	lockOfWeek2 := time.Date(2026, 11, 9, 7, 0, 0, 0, w.Location)
+
+	t.Run("november: each WOD scores in its own week", func(t *testing.T) {
+		w.Now = lockOfWeek2
+		for _, week := range []struct {
+			number int
+			want   string
+		}{{1, "m1:1:25 m2:2:18"}, {2, "m2:1:25 m1:2:18"}} {
+			got, ok := c.Week(w, men, week.number)
+			if !ok {
+				t.Fatalf("week %d not found", week.number)
+			}
+			if ranked := wodEntries(got[DivisionMen]); ranked != week.want {
+				t.Errorf("week %d = %q, want %q", week.number, ranked, week.want)
+			}
+		}
+	})
+	for _, tt := range []struct {
+		name, workout string
+		now           time.Time
+		want          string
+	}{
+		{"november: the Sunday WOD is unscored one second before the lock of week 1", "sunday", lockOfWeek1.Add(-time.Second), "m1 m2"},
+		{"november: the Sunday WOD is scored at 7:00 local on Monday", "sunday", lockOfWeek1, ""},
+		{"november: the Monday WOD is still unscored when week 1 locks", "monday", lockOfWeek1, "m1 m2"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			noResults := WOD{Workouts: []Workout{{ID: tt.workout, Day: map[string]time.Time{"sunday": sunday, "monday": nextSecond}[tt.workout], Counting: ScoreReps}}}
+			w.Now = tt.now
+			got := noResults.UnscoredWorkout(w, men, tt.workout)
+			if users := strings.Join(got[RankingScratch], " "); users != tt.want {
+				t.Errorf("unscored = %q, want %q", users, tt.want)
+			}
+		})
+	}
+}

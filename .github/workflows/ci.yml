@@ -16,7 +16,7 @@ concurrency:
 jobs:
   # Documentation-only changes (docs/, Markdown, .claude/) skip the four jobs
   # below: a skipped job counts as passed for the required checks of main, and
-  # the Actions minutes of this private repository go to the code. They are
+  # the runners of this public repository go to the code. They are
   # skipped only when this job succeeded and said code=false: if it fails or
   # says nothing, they run (a failed dependency would otherwise skip them, and
   # a skipped job passes).
@@ -82,7 +82,7 @@ jobs:
         run: make lint
 
       # Fails on a known vulnerability that the code reaches; one published
-      # after a merge breaks the next run, which then upgrades the module.
+      # after a merge is found by the daily run of vuln.yml.
       - name: Vulnerabilities
         run: make vuln
 
@@ -113,7 +113,7 @@ jobs:
     timeout-minutes: 10
     services:
       postgres:
-        image: postgres:16-alpine
+        image: postgres:16-alpine@sha256:38fc304aa5b136f221507ef048367b45c83eb46f171b72bb944de128966a79d6
         env:
           POSTGRES_USER: sport
           POSTGRES_PASSWORD: sport
@@ -171,7 +171,7 @@ jobs:
     timeout-minutes: 15
     services:
       postgres:
-        image: postgres:16-alpine
+        image: postgres:16-alpine@sha256:38fc304aa5b136f221507ef048367b45c83eb46f171b72bb944de128966a79d6
         env:
           POSTGRES_USER: sport
           POSTGRES_PASSWORD: sport
@@ -208,7 +208,7 @@ jobs:
     # The API starts against a database (its /health is read below).
     services:
       postgres:
-        image: postgres:16-alpine
+        image: postgres:16-alpine@sha256:38fc304aa5b136f221507ef048367b45c83eb46f171b72bb944de128966a79d6
         env:
           POSTGRES_USER: sport
           POSTGRES_PASSWORD: sport

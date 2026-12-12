@@ -100,6 +100,7 @@ func TestValidate(t *testing.T) {
 		{name: "right-to-left override in the title", draft: with(func(d *Draft) { d.Title = "Spring \u202enur" }), wantFields: "title"},
 		{name: "zero width space in the title", draft: with(func(d *Draft) { d.Title = "Spring\u200brun" }), wantFields: "title"},
 		{name: "title of joiners only", draft: with(func(d *Draft) { d.Title = "\u200d\u200d\u200d\u200d" }), wantFields: "title"},
+		{name: "title of two letters and a hangul filler", draft: with(func(d *Draft) { d.Title = "Ru\u3164" }), wantFields: "title"},
 		{name: "title of 2 letters and marks", draft: with(func(d *Draft) { d.Title = "ab\u200e\u200f" }), wantFields: "title"},
 		{name: "line separator in the title", draft: with(func(d *Draft) { d.Title = "Spring\u2028run" }), wantFields: "title"},
 		{name: "separators in the description", draft: with(func(d *Draft) { s := "Line 1\u2028Line 2\u2029"; d.Description = &s })},

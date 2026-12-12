@@ -79,7 +79,7 @@ func wire(gdb *gorm.DB, clk clock.Clock, logger *slog.Logger, identities user.Id
 	s.challengeCorrections = admin.NewChallengeCorrections(corrections, s.challenges, s.invitations)
 	s.memberCorrections = admin.NewMemberCorrections(corrections, s.challenges)
 	s.activityCorrections = admin.NewActivityCorrections(corrections, s.activities)
-	s.accountCorrections = admin.NewAccountCorrections(corrections, s.users)
+	s.accountCorrections = admin.NewAccountCorrections(corrections, s.users, adminRepo)
 	s.wodCorrections = admin.NewWODCorrections(corrections, s.wods)
 	s.admin = admin.NewService(adminRepo, s.activities, clk, build)
 	return s

@@ -9,13 +9,50 @@ linters:
   default: none
   enable:
     - bodyclose
+    - depguard
     - errcheck
+    - errorlint
+    - forbidigo
     - gosec
     - govet
     - ineffassign
+    - noctx
     - revive
+    - rowserrcheck
+    - sqlclosecheck
     - staticcheck
     - unused
+  settings:
+    # The non-negotiable rules of CLAUDE.md that a linter can check.
+    forbidigo:
+      analyze-types: true
+      forbid:
+        - pattern: ^time\.(Now|Since|Until)$
+          msg: the business code reads the time from the injected clock (platform/clock), CLAUDE.md
+        - pattern: ^panic$
+          msg: no panic outside main, CLAUDE.md
+        - pattern: \.AutoMigrate$
+          msg: the schema comes from the migrations only, never AutoMigrate, CLAUDE.md
+    depguard:
+      rules:
+        # internal/scoring is pure Go: the standard library only.
+        scoring:
+          list-mode: strict
+          files:
+            - "**/internal/scoring/**"
+          allow:
+            - $gostd
+  exclusions:
+    rules:
+      # The clock itself; the request log marks its two lines with nolint.
+      - path: internal/platform/clock/clock\.go
+        linters: [forbidigo]
+      - path: _test\.go
+        linters: [forbidigo, noctx]
+      # A panic stays allowed in main.
+      - path: cmd/.+/main\.go
+        linters: [forbidigo]
+        text: panic
 
 formatters:
   enable:

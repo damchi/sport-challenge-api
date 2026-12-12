@@ -265,8 +265,8 @@ func TestCreateRace(t *testing.T) {
 	}
 }
 
-// The WODs of a challenge, by day, the next weeks shown to its creators only,
-// a scored part no longer editable (Q8, Q9).
+// The WODs of a challenge, by day, the next weeks shown to its creators only
+// (Q8).
 func TestList(t *testing.T) {
 	svc, _, users, ids := setup(t, "crossfit", "crossfit", "crossfit")
 	for _, w := range []struct{ challenge, day string }{{ids[0], "2026-03-04"}, {ids[0], "2026-03-10"}, {ids[0], "2026-03-02"}, {ids[1], "2026-03-03"}} {
@@ -370,7 +370,8 @@ func TestDelete(t *testing.T) {
 	if wods, parts := counts(t, pool); wods != 3 || parts != 6 {
 		t.Fatalf("stored %d wods, %d parts after the refusals, want 3 and 6", wods, parts)
 	}
-	// Its result gone, a WOD is deleted again (Q10), its parts with it.
+	// Its result gone, a WOD is deleted again (the lock by WOD, Q-H), its
+	// parts with it.
 	if _, err := pool.Exec(t.Context(), "DELETE FROM wod_results"); err != nil {
 		t.Fatal(err)
 	}
@@ -454,7 +455,7 @@ func TestUpdate(t *testing.T) {
 		t.Errorf("Update() in a deleted challenge = %v, want challenge_not_found", err)
 	}
 	// A result counting, the descriptions of the parts change, not their list
-	// (Q9); a WOD without a result changes entirely.
+	// (the lock by WOD, Q-H); a WOD without a result changes entirely.
 	got, err := svc.Update(t.Context(), users["creator"], ids[0], scored.ID, draft(scored, "2026-03-05", func(changed *Draft) {
 		changed.Parts[0].Description, changed.Parts[1].Description = "Fran", "Max reps"
 	}))
@@ -1388,4 +1389,38 @@ func newActivity(ctx context.Context, t *testing.T, gdb *gorm.DB, userID string)
 		t.Fatal(err)
 	}
 	return activity
+}
+
+// TestByIDAndDays: a WOD is read by its id in its challenge only, with its
+// parts in order, and the days of the WODs of a challenge come without
+// their parts.
+func TestByIDAndDays(t *testing.T) {
+	svc, _, users, ids := setup(t, "crossfit", "crossfit", "crossfit")
+	first := create(t, svc, users["creator"], ids[0], "2026-03-04")
+	create(t, svc, users["creator"], ids[0], "2026-03-02")
+	other := create(t, svc, users["creator"], ids[1], "2026-03-03")
+	repo := svc.repo
+
+	got, found, err := repo.ByID(t.Context(), ids[0], first.ID)
+	if err != nil || !found || got.ID != first.ID || got.Day != "2026-03-04" || len(got.Parts) != len(first.Parts) {
+		t.Fatalf("ByID(present) = %+v, %v, %v, want the WOD of 2026-03-04 with its parts", got, found, err)
+	}
+	for index, part := range got.Parts {
+		if part.Position != index+1 || part.WODID != first.ID {
+			t.Errorf("part %+v out of order", part)
+		}
+	}
+	for name, wodID := range map[string]string{"absent": "1b2c3d4e-0000-4000-8000-000000000000", "of another challenge": other.ID} {
+		if _, found, err := repo.ByID(t.Context(), ids[0], wodID); err != nil || found {
+			t.Errorf("ByID(%s) = %v, %v, want not found", name, found, err)
+		}
+	}
+
+	days, err := repo.Days(t.Context(), ids[0])
+	if err != nil || strings.Join(days, " ") != "2026-03-02 2026-03-04" {
+		t.Fatalf("Days() = %v, %v, want the two days in order", days, err)
+	}
+	if days, err := repo.Days(t.Context(), ids[2]); err != nil || len(days) != 0 {
+		t.Fatalf("Days() of a challenge without WOD = %v, %v, want none", days, err)
+	}
 }

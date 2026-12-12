@@ -41,6 +41,23 @@ func TestNewIsCloudLoggingCompatible(t *testing.T) {
 	}
 }
 
+// TestNewKeepsUserAttributesNamedLikeBuiltIns: an attribute named time or
+// level whose value is not an instant or a level is the caller's: kept as
+// it is, never turned into the built-in field (nor a panic).
+func TestNewKeepsUserAttributesNamedLikeBuiltIns(t *testing.T) {
+	var out bytes.Buffer
+	New(&out, slog.LevelDebug, "api").Info("hello", "time", "12:00", "level", "high")
+	line := out.String()
+	for _, want := range []string{`"time":"12:00"`, `"level":"high"`, `"severity":"INFO"`, `"message":"hello"`} {
+		if !strings.Contains(line, want) {
+			t.Fatalf("line = %s, want %s", line, want)
+		}
+	}
+	if strings.Count(line, `"severity"`) != 1 {
+		t.Fatalf("line = %s, want one severity", line)
+	}
+}
+
 func TestNewFiltersBelowLevel(t *testing.T) {
 	var out bytes.Buffer
 	New(&out, slog.LevelWarn, "api").Info("hidden")

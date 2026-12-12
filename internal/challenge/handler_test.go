@@ -788,30 +788,17 @@ func TestGetChallengeHasOverall(t *testing.T) {
 	}
 }
 
-// TestToDetailHasOverall checks the rule of the leaderboard
-// (scoring.HasOverall): no overall ranking in a CrossFit challenge. Its
-// categories are not in the contract of this branch yet, hence no request.
-func TestToDetailHasOverall(t *testing.T) {
-	tests := []struct {
-		name       string
-		categories []Category
-		want       bool
-	}{
-		{name: "cumulative time", categories: []Category{{Type: CategoryCumulativeTime, Position: 1}}, want: true},
-		{name: "CrossFit", categories: []Category{{Type: scoring.CategoryAttendance, Position: 1}, {Type: scoring.CategoryWOD, Position: 2}}, want: false},
-	}
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			challenge := stored(VisibilityPublic)
-			challenge.Categories = test.categories
-			out, err := toDetail(Detail{Challenge: *challenge})
-			if err != nil {
-				t.Fatal(err)
-			}
-			if out.HasOverall != test.want {
-				t.Errorf("has_overall = %v, want %v", out.HasOverall, test.want)
-			}
-		})
+// TestGetCrossFitChallengeHasNoOverall: no overall ranking in a CrossFit
+// challenge (scoring.HasOverall), answered by the route, its response
+// checked against the contract.
+func TestGetCrossFitChallengeHasNoOverall(t *testing.T) {
+	repo := &fakeRepository{challenge: stored(VisibilityPublic)}
+	repo.challenge.ReferenceSport = "crossfit"
+	repo.challenge.Categories = []Category{{Type: scoring.CategoryAttendance, Position: 6}, {Type: scoring.CategoryWOD, Position: 7}}
+	svc := NewService(repo, fakeProfiles{}, fakeCatalogue{}, fakeStandings{}, clock.NewFake(time.Date(2026, 3, 5, 12, 0, 0, 0, time.UTC)))
+	rec, out := serve(t, svc, http.MethodGet, "/api/v1/challenges/11111111-1111-1111-1111-111111111111", "")
+	if rec.Code != http.StatusOK || out["has_overall"] != false {
+		t.Fatalf("got %d, has_overall %v, want 200 and false", rec.Code, out["has_overall"])
 	}
 }
 

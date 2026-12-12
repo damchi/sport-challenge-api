@@ -29,6 +29,79 @@ paths:
         "204": {description: ok}
 `
 
+// usersContract has one operation, POST /users/{id} with a body whose
+// user_id is a uuid.
+const usersContract = `
+openapi: 3.0.3
+info: {title: test, version: "1"}
+paths:
+  /users/{id}:
+    post:
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties: {user_id: {type: string, format: uuid}}
+      responses:
+        "204": {description: ok}
+`
+
+// TestRequestValidatorUUID: a uuid in its canonical form only, in the path
+// as in the body; any other answers validation_failed with its field.
+func TestRequestValidatorUUID(t *testing.T) {
+	doc, err := openapi3.NewLoader().LoadFromData([]byte(usersContract))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const valid = "8a1f2b3c-4d5e-4f60-8a71-92b3c4d5e6f7"
+	tests := []struct {
+		name       string
+		id, userID string
+		wantFields string
+	}{
+		{name: "valid", id: valid, userID: valid},
+		{name: "upper case", id: strings.ToUpper(valid), userID: strings.ToUpper(valid)},
+		{name: "body, not a uuid", id: valid, userID: "x", wantFields: "user_id"},
+		{name: "body, empty", id: valid, userID: "", wantFields: "user_id"},
+		{name: "body, without dashes", id: valid, userID: strings.ReplaceAll(valid, "-", ""), wantFields: "user_id"},
+		{name: "body, in braces", id: valid, userID: "{" + valid + "}", wantFields: "user_id"},
+		{name: "body, as a urn", id: valid, userID: "urn:uuid:" + valid, wantFields: "user_id"},
+		{name: "body, then a new line", id: valid, userID: valid + `\n`, wantFields: "user_id"},
+		{name: "path, not a uuid", id: "x", userID: valid, wantFields: "id"},
+		{name: "path, without dashes", id: strings.ReplaceAll(valid, "-", ""), userID: valid, wantFields: "id"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			validate, err := RequestValidator(doc, discard(), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			router := gin.New()
+			router.POST("/users/:id", validate, func(c *gin.Context) { c.Status(http.StatusNoContent) })
+			req := httptest.NewRequest(http.MethodPost, "/users/"+tt.id, strings.NewReader(`{"user_id": "`+tt.userID+`"}`))
+			req.Header.Set("Content-Type", "application/json")
+			rec := serve(router, req)
+			if tt.wantFields == "" {
+				if rec.Code != http.StatusNoContent {
+					t.Fatalf("got %d %s, want 204", rec.Code, rec.Body)
+				}
+				return
+			}
+			got := decodeError(t, rec)
+			if rec.Code != http.StatusBadRequest || got.Code != apperr.CodeValidationFailed || got.Params["fields"] != tt.wantFields {
+				t.Fatalf("got %d %s fields %q, want 400 validation_failed fields %q", rec.Code, got.Code, got.Params["fields"], tt.wantFields)
+			}
+			if tt.userID != "" && tt.userID != valid && strings.Contains(rec.Body.String(), tt.userID) {
+				t.Fatalf("response echoes the value: %s", rec.Body)
+			}
+		})
+	}
+}
+
 // TestRequestValidatorGate: an invalid request answers its validation error,
 // with its fields, unless the gate refuses it first; then nothing about what
 // was invalid is sent back. A valid request is never stopped by the gate.

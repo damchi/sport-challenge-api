@@ -2,7 +2,7 @@
 
 Tickets de développement du backend, rédigés comme des tickets Jira. Ils servent de feuille de route détaillée dans Claude Code : **un ticket = un commit** (deux au maximum si une migration et son code se séparent proprement).
 
-Sources de vérité : `README.md` (règles et architecture) et `CLAUDE.md` (conventions). En cas de contradiction, le README gagne ; signale-la à l'utilisateur.
+Sources de vérité : `README.md` (règles et architecture) et `CLAUDE.md` (conventions et façon de travailler : git, pull requests). En cas de contradiction, le README gagne pour les règles et l'architecture, `CLAUDE.md` pour la façon de travailler ; signale-la à l'utilisateur.
 
 > **Note (2026-11-16, SC-API-100)** : Terraform et le staging ont été retirés. La production est configurée à la main dans la console GCP et décrite dans `docs/deploiement.md`. Les tickets fermés qui parlent de Terraform (069, 070) ou du staging (073) sont gardés tels quels comme historique.
 
@@ -71,7 +71,7 @@ Chaque code est ajouté à `apperr` par le premier ticket qui le renvoie.
 
 | # | Décision | Tickets |
 |---|---|---|
-| D1 ✅ | Une activité est saisie **une seule fois** pour tous les challenges de l'utilisateur ; elle compte dans chaque challenge où il est participant actif et dont la fenêtre la contient. Elle est non modifiable dès que sa semaine est terminée dans **l'un** d'eux. Une activité hors de toute fenêtre est acceptée. Voir `docs/adr/0001-activity-scope.md` | 040, 043, 044, 045 |
+| D1 ✅ | Une activité est saisie **une seule fois** pour tous les challenges de l'utilisateur ; elle compte dans chaque challenge où il est participant actif et dont la fenêtre la contient. ~~Elle est non modifiable dès que sa semaine est terminée dans **l'un** d'eux.~~ Remplacé le 2026-11-20 (SC-API-121) : elle est non modifiable dès que sa semaine est **verrouillée** dans l'un d'eux, à 7 h, heure locale, le premier jour de la semaine suivante (README §2.5). Une activité hors de toute fenêtre est acceptée. Voir `docs/adr/0001-activity-scope.md` | 040, 043, 044, 045 |
 | D2 ✅ | Tout challenge a **toujours les 3 catégories** ; le créateur règle seulement l'incrément X. **Remplacée par D10** (2026-11-20) | 027, 029 |
 | D3 ✅ | ~~Durée = nombre **entier de semaines, de 2 à 52**~~ remplacé le 2026-12-01 (SC-API-296, SC-API-299) : nombre entier de semaines, **de 1 à 52**, l'élimination à partir de 2 semaines quand la semaine 1 du défi n'est pas jugée (SC-API-447, README §2.1) | 027 |
 | D4 ✅ | Statut de la catégorie 3 : « objectif atteint » ; « à risque » s'il reste 24 h ou moins ; « en cours » avant | 053 |
@@ -79,13 +79,13 @@ Chaque code est ajouté à `apperr` par le premier ticket qui le renvoie.
 | D6 ✅ | Un utilisateur peut **saisir un sport à la main** s'il n'est pas proposé (sport « autre » avec libellé libre) | 024, 041, 042 |
 | D7 ✅ | La suppression de compte supprime aussi l'utilisateur **chez Auth0** | 015, 039, 057 |
 | D8 ✅ | Distance d'un badge : **réelle**, sans coefficient | 060 |
-| D10 ✅ | **Catégories à la carte** (2026-11-20) : temps cumulé toujours ; distance cumulée, élimination et Points au choix ; sport de référence choisi à la création (course par défaut), coefficients suggérés `min(1, f / f_référence)`. Règles au README §2.1 à §2.4. Tickets dans GitHub : SC-API-131 à 136 (#250 à #255) ; jusqu'à leur livraison, le code et le contrat ont encore les 3 catégories de D2 | SC-API-131 à 136 |
+| D10 ✅ | **Catégories à la carte** (2026-11-20) : temps cumulé toujours ; distance cumulée, élimination et Points au choix ; sport de référence choisi à la création (course par défaut), ~~coefficients suggérés `min(1, f / f_référence)`~~ (coefficients retirés le 2026-12-09, SC-API-524 : 1 km = 1 km, README §2.4 ; migration 000034). Règles au README §2.1 à §2.4. Tickets dans GitHub : SC-API-131 à 136 (#250 à #255) ; jusqu'à leur livraison, le code et le contrat ont encore les 3 catégories de D2 | SC-API-131 à 136 |
 
 ### À confirmer
 
 | # | Point | Proposition utilisée dans le backlog | Tickets |
 |---|---|---|---|
-| D9 ✅ | Un sport saisi à la main compte-t-il pour la **distance** ? | Oui **si une distance est saisie**, sinon non : pour `other`, la distance est **facultative** ; il compte toujours pour le temps (catégorie 1) ; avec distance, il compte pour la catégorie 2 avec le coefficient du challenge (suggéré ×1). Les coefficients sont des **suggestions** que le créateur ajuste à la création (0,1 à 2), puis figés | 024, 029, 042, 050 |
+| D9 ✅ | Un sport saisi à la main compte-t-il pour la **distance** ? | Oui **si une distance est saisie**, sinon non : pour `other`, la distance est **facultative** ; il compte toujours pour le temps (catégorie 1) ; avec distance, il compte pour la catégorie 2 ~~avec le coefficient du challenge (suggéré ×1). Les coefficients sont des **suggestions** que le créateur ajuste à la création (0,1 à 2), puis figés~~ pour sa distance réelle (coefficients retirés le 2026-12-09, SC-API-524 : 1 km = 1 km, README §2.4) | 024, 029, 042, 050 |
 
 ## Tickets fusionnés (anciens tickets de préparation)
 

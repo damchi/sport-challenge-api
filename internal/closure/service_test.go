@@ -37,6 +37,9 @@ type fakeRepo struct {
 	// deletedSince is how many SaveSnapshots fail as if an account ranked
 	// had been deleted since the ranking.
 	deletedSince int
+	// unwritten is how many eliminations of each closure CloseWeek does not
+	// write, as for participations erased since the judgement.
+	unwritten int
 	// steps logs, in order, the week locks taken, the transactions run and
 	// the results cleared; lockErr is the error of LockWeeks.
 	steps   []string
@@ -105,16 +108,16 @@ func (f *fakeRepo) ClosedWeeks(_ context.Context, id string) ([]int, error) {
 	return f.closed[id], nil
 }
 
-func (f *fakeRepo) CloseWeek(_ context.Context, c Challenge, week int, at time.Time, eliminated []scoring.Eliminated) (bool, error) {
+func (f *fakeRepo) CloseWeek(_ context.Context, c Challenge, week int, at time.Time, eliminated []scoring.Eliminated) (bool, int, error) {
 	for _, n := range f.closed[c.ID] {
 		if n == week {
-			return false, nil
+			return false, 0, nil
 		}
 	}
 	f.closed[c.ID] = append(f.closed[c.ID], week)
 	f.recorded[c.ID] = append(f.recorded[c.ID], eliminated...)
 	f.closedAt[fmt.Sprintf("%s/%d", c.ID, week)] = at
-	return true, nil
+	return true, max(len(eliminated)-f.unwritten, 0), nil
 }
 
 // EndedChallenges and SaveSnapshots keep the snapshots in memory, as the
@@ -217,6 +220,18 @@ func TestCloseWeeks(t *testing.T) {
 	}
 	wantWeek2 := scoring.Eliminated{UserID: "a", Week: 2, DistanceMeters: 6999, MinimumMeters: 7000}
 	wantWeek3 := scoring.Eliminated{UserID: "c", Week: 3, DistanceMeters: 8999, MinimumMeters: 9000}
+
+	t.Run("the eliminations not written are not counted", func(t *testing.T) {
+		repo, data := newFakeRepo(c), &fakeData{participants: participants, activities: activities}
+		repo.unwritten = 1
+		got, err := run(t, repo, data, locked(2))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := (Result{Challenges: 1, Weeks: 2, Eliminations: 0}); got != want {
+			t.Fatalf("result = %+v, want %+v", got, want)
+		}
+	})
 
 	t.Run("the lock of a week closes it", func(t *testing.T) {
 		repo, data := newFakeRepo(c), &fakeData{participants: participants, activities: activities}

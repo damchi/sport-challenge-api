@@ -4513,7 +4513,8 @@ components:
           type: string
           enum: [active, expired, revoked, cancelled]
           description: |
-            `revoked` once a creator revoked it, else `expired` once
+            `revoked` once revoked (`revoked_at`; no route revokes a link
+            yet), else `expired` once
             `expires_at` is past, else `cancelled` when its author may no
             longer invite (no longer a creator, nor an active participant of
             a challenge whose members may invite: README §5.7), else `active`.
@@ -5240,7 +5241,7 @@ components:
           type: boolean
           description: |
             Whether its creators may still change it: false once the week of
-            its WOD is locked, as the WOD's `editable` (Q9).
+            its WOD is locked, as the WOD's `editable` (the lock by WOD, Q-H).
     ChallengeCreate:
       type: object
       required: [title, visibility, timezone, start_date, weeks]
@@ -5291,10 +5292,8 @@ components:
           minimum: 1
           maximum: 52
           description: |
-            Duration in whole weeks, 1 to 52. In a challenge whose week 1
-            is not judged (started before week 1 was judged), an elimination needs
-            2 weeks at least (`validation_failed` on
-            `categories.elimination`).
+            Duration in whole weeks, 1 to 52. Week 1 of a challenge created
+            now is judged, so an elimination fits a challenge of one week.
         categories:
           $ref: "#/components/schemas/CategoriesCreate"
         reference_sport:
@@ -5722,8 +5721,11 @@ components:
       properties:
         category:
           type: string
-          enum: [cumulative_time, cumulative_distance, elimination, points, cumulative_elevation, attendance]
-          description: The category of the podium the medal comes from (a `type` of `CategoryRanking`).
+          enum: [cumulative_time, cumulative_distance, elimination, points, cumulative_elevation]
+          description: |
+            The category of the podium the medal comes from (a `type` of
+            `CategoryRanking`); never `attendance` nor `wod`: a CrossFit
+            challenge has no overall ranking.
         place:
           type: string
           enum: [gold, silver, bronze]

@@ -80,9 +80,9 @@ type activityUpdater interface {
 
 // accountUpdater changes any account as an admin (AccountCorrections).
 type accountUpdater interface {
-	UpdateProfile(ctx context.Context, actor auth.Actor, id string, changes user.ProfileChanges, reason string) error
-	Block(ctx context.Context, actor auth.Actor, id, reason string) error
-	Unblock(ctx context.Context, actor auth.Actor, id, reason string) error
+	UpdateProfile(ctx context.Context, actor auth.Actor, id string, changes user.ProfileChanges, reason string) (UserRow, error)
+	Block(ctx context.Context, actor auth.Actor, id, reason string) (UserRow, error)
+	Unblock(ctx context.Context, actor auth.Actor, id, reason string) (UserRow, error)
 	Delete(ctx context.Context, actor auth.Actor, id, reason string) error
 }
 
@@ -110,7 +110,7 @@ func (h *Handler) CreateAdminActivity(ctx context.Context, req api.CreateAdminAc
 	}
 	// The contract requires the body: an empty one is refused there, and
 	// here as one without its reason, once the permission is checked.
-	b := activityBody(req.Body)
+	b := bodyOrEmpty(req.Body)
 	previews, err := h.activities.Record(ctx, actor, req.UserId.String(), req.Params.IdempotencyKey, activityDraft(b), b.Reason, isDryRun(b.DryRun))
 	if err != nil {
 		return nil, err
@@ -129,7 +129,7 @@ func (h *Handler) UpdateAdminActivity(ctx context.Context, req api.UpdateAdminAc
 	if !ok {
 		return nil, apperr.New(apperr.CodeUnauthenticated, nil)
 	}
-	b := activityBody(req.Body)
+	b := bodyOrEmpty(req.Body)
 	previews, err := h.activities.Update(ctx, actor, req.ActivityId.String(), activityDraft(b), b.Reason, isDryRun(b.DryRun))
 	if err != nil {
 		return nil, err
@@ -148,7 +148,7 @@ func (h *Handler) DeleteAdminActivity(ctx context.Context, req api.DeleteAdminAc
 	if !ok {
 		return nil, apperr.New(apperr.CodeUnauthenticated, nil)
 	}
-	b := reasonBody(req.Body)
+	b := bodyOrEmpty(req.Body)
 	previews, err := h.activities.Delete(ctx, actor, req.ActivityId.String(), b.Reason, isDryRun(b.DryRun))
 	if err != nil {
 		return nil, err
@@ -160,22 +160,14 @@ func (h *Handler) DeleteAdminActivity(ctx context.Context, req api.DeleteAdminAc
 	return api.DeleteAdminActivity200JSONResponse(out), nil
 }
 
-// reasonBody is b, or an empty body for none: the request is then refused
-// as one without its reason, once the permission is checked
-// (Corrections.Run).
-func reasonBody(b *api.AdminCorrectionReason) *api.AdminCorrectionReason {
-	if b == nil {
-		return &api.AdminCorrectionReason{}
+// bodyOrEmpty is body, or an empty body for none, so that its fields are
+// read without a nil check: the service then refuses the missing fields
+// (the reason first), once the permission is checked.
+func bodyOrEmpty[Body any](body *Body) *Body {
+	if body == nil {
+		return new(Body)
 	}
-	return b
-}
-
-// activityBody is b, or an empty body for none.
-func activityBody(b *api.AdminActivityWrite) *api.AdminActivityWrite {
-	if b == nil {
-		return &api.AdminActivityWrite{}
-	}
-	return b
+	return body
 }
 
 // activityDraft is the activity b carries, as an entry.
@@ -200,10 +192,7 @@ func isDryRun(dryRun *bool) bool {
 // previews it with dry_run.
 func (h *Handler) AddAdminParticipant(ctx context.Context, req api.AddAdminParticipantRequestObject) (api.AddAdminParticipantResponseObject, error) {
 	// The contract requires the body: an empty one is refused there.
-	b := req.Body
-	if b == nil {
-		b = &api.AdminParticipantAdd{}
-	}
+	b := bodyOrEmpty(req.Body)
 	out, err := targetCorrection(ctx, h.members.AddParticipant, req.ChallengeId, b.UserId, &api.AdminCorrectionReason{Reason: b.Reason, DryRun: b.DryRun})
 	if err != nil {
 		return nil, err
@@ -254,10 +243,7 @@ func (h *Handler) RemoveAdminCreator(ctx context.Context, req api.RemoveAdminCre
 // CrossFit challenge, or previews it with dry_run.
 func (h *Handler) SetAdminParticipantDivision(ctx context.Context, req api.SetAdminParticipantDivisionRequestObject) (api.SetAdminParticipantDivisionResponseObject, error) {
 	// The contract requires the body: an empty one is refused there.
-	body := req.Body
-	if body == nil {
-		body = &api.AdminParticipantDivision{}
-	}
+	body := bodyOrEmpty(req.Body)
 	change := func(ctx context.Context, actor auth.Actor, id, userID, reason string, dryRun bool) ([]ChallengePreview, error) {
 		return h.members.SetDivision(ctx, actor, id, userID, string(body.Division), reason, dryRun)
 	}
@@ -277,10 +263,7 @@ func (h *Handler) CreateAdminWod(ctx context.Context, req api.CreateAdminWodRequ
 	}
 	// The contract requires the body: an empty one is refused there, and
 	// here as one without its reason, once the permission is checked.
-	body := req.Body
-	if body == nil {
-		body = &api.AdminWODCreate{}
-	}
+	body := bodyOrEmpty(req.Body)
 	draft := wod.DraftOf(api.WODCreate{
 		Day: body.Day, Title: body.Title, Description: body.Description, Parts: body.Parts,
 		Format: body.Format, Variant: body.Variant, DurationSeconds: body.DurationSeconds, TimeCapSeconds: body.TimeCapSeconds,
@@ -305,10 +288,7 @@ func (h *Handler) UpdateAdminWod(ctx context.Context, req api.UpdateAdminWodRequ
 		return nil, apperr.New(apperr.CodeUnauthenticated, nil)
 	}
 	// Without a body: as CreateAdminWod.
-	body := req.Body
-	if body == nil {
-		body = &api.AdminWODUpdate{}
-	}
+	body := bodyOrEmpty(req.Body)
 	draft := wod.ChangeDraftOf(api.WODUpdate{
 		Day: body.Day, Title: body.Title, Description: body.Description, Parts: body.Parts,
 		Format: body.Format, Variant: body.Variant, DurationSeconds: body.DurationSeconds, TimeCapSeconds: body.TimeCapSeconds,
@@ -347,7 +327,7 @@ func targetCorrection(ctx context.Context, change func(ctx context.Context, acto
 	if !ok {
 		return api.AdminCorrection{}, apperr.New(apperr.CodeUnauthenticated, nil)
 	}
-	body = reasonBody(body)
+	body = bodyOrEmpty(body)
 	dryRun := isDryRun(body.DryRun)
 	previews, err := change(ctx, actor, challengeID.String(), targetID.String(), body.Reason, dryRun)
 	if err != nil {
@@ -365,10 +345,7 @@ func (h *Handler) UpdateAdminChallenge(ctx context.Context, req api.UpdateAdminC
 	}
 	// Without a body, the request is refused as one without its reason,
 	// once the permission is checked (ChallengeCorrections).
-	b := req.Body
-	if b == nil {
-		b = &api.AdminChallengeUpdate{}
-	}
+	b := bodyOrEmpty(req.Body)
 	changes := challenge.SettingsChanges{
 		Title: b.Title, Description: b.Description, MembersCanInvite: b.MembersCanInvite,
 		Timezone: b.Timezone, Weeks: b.Weeks, ReferenceSport: b.ReferenceSport,
@@ -385,7 +362,7 @@ func (h *Handler) UpdateAdminChallenge(ctx context.Context, req api.UpdateAdminC
 		choice := challenge.CategoryChoiceOf(*b.Categories)
 		changes.Categories = &choice
 	}
-	dryRun := b.DryRun != nil && *b.DryRun
+	dryRun := isDryRun(b.DryRun)
 	previews, err := h.settings.UpdateSettings(ctx, actor, req.ChallengeId.String(), changes, b.Reason, dryRun)
 	if err != nil {
 		return nil, err
@@ -404,7 +381,7 @@ func (h *Handler) DeleteAdminChallenge(ctx context.Context, req api.DeleteAdminC
 	if !ok {
 		return nil, apperr.New(apperr.CodeUnauthenticated, nil)
 	}
-	b := reasonBody(req.Body)
+	b := bodyOrEmpty(req.Body)
 	previews, err := h.settings.Delete(ctx, actor, req.ChallengeId.String(), b.Reason, isDryRun(b.DryRun))
 	if err != nil {
 		return nil, err
@@ -423,10 +400,7 @@ func (h *Handler) RestoreAdminChallenge(ctx context.Context, req api.RestoreAdmi
 	if !ok {
 		return nil, apperr.New(apperr.CodeUnauthenticated, nil)
 	}
-	b := req.Body
-	if b == nil {
-		b = &api.RestoreAdminChallengeJSONRequestBody{}
-	}
+	b := bodyOrEmpty(req.Body)
 	var creatorID *string
 	if b.CreatorUserId != nil {
 		id := b.CreatorUserId.String()
@@ -818,7 +792,11 @@ func (h *Handler) GetAdminUser(ctx context.Context, req api.GetAdminUserRequestO
 	if !ok {
 		return nil, apperr.New(apperr.CodeUnauthenticated, nil)
 	}
-	out, err := h.adminUser(ctx, actor, req.UserId.String())
+	account, err := h.service.User(ctx, actor, req.UserId.String())
+	if err != nil {
+		return nil, err
+	}
+	out, err := toAdminUser(account)
 	if err != nil {
 		return nil, err
 	}
@@ -835,10 +813,7 @@ func (h *Handler) UpdateAdminUser(ctx context.Context, req api.UpdateAdminUserRe
 	// The contract requires the body: without one, the request is refused
 	// as one without its reason, once the permission is checked
 	// (Corrections.Run).
-	b := req.Body
-	if b == nil {
-		b = &api.AdminUserUpdate{}
-	}
+	b := bodyOrEmpty(req.Body)
 	changes := user.ProfileChanges{FirstName: b.FirstName, LastName: b.LastName}
 	if b.Division != nil {
 		d := string(*b.Division)
@@ -852,11 +827,11 @@ func (h *Handler) UpdateAdminUser(ctx context.Context, req api.UpdateAdminUserRe
 			changes.Pseudo = &pseudo
 		}
 	}
-	id := req.UserId.String()
-	if err := h.accounts.UpdateProfile(ctx, actor, id, changes, b.Reason); err != nil {
+	account, err := h.accounts.UpdateProfile(ctx, actor, req.UserId.String(), changes, b.Reason)
+	if err != nil {
 		return nil, err
 	}
-	out, err := h.adminUser(ctx, actor, id)
+	out, err := toAdminUser(account)
 	if err != nil {
 		return nil, err
 	}
@@ -885,21 +860,19 @@ func (h *Handler) UnblockAdminUser(ctx context.Context, req api.UnblockAdminUser
 // userID as the actor of ctx, with the reason of body, and answers the
 // account after it. Without a body, the request is refused as one without
 // its reason, once the permission is checked (Corrections.Run).
-func (h *Handler) accountChange(ctx context.Context, change func(ctx context.Context, actor auth.Actor, id, reason string) error,
+func (h *Handler) accountChange(ctx context.Context, change func(ctx context.Context, actor auth.Actor, id, reason string) (UserRow, error),
 	userID uuid.UUID, body *api.AdminAccountReason,
 ) (api.AdminUser, error) {
 	actor, ok := auth.ActorFrom(ctx)
 	if !ok {
 		return api.AdminUser{}, apperr.New(apperr.CodeUnauthenticated, nil)
 	}
-	if body == nil {
-		body = &api.AdminAccountReason{}
-	}
-	id := userID.String()
-	if err := change(ctx, actor, id, body.Reason); err != nil {
+	body = bodyOrEmpty(body)
+	account, err := change(ctx, actor, userID.String(), body.Reason)
+	if err != nil {
 		return api.AdminUser{}, err
 	}
-	return h.adminUser(ctx, actor, id)
+	return toAdminUser(account)
 }
 
 // DeleteAdminUser deletes any account, as DELETE /me would.
@@ -908,23 +881,11 @@ func (h *Handler) DeleteAdminUser(ctx context.Context, req api.DeleteAdminUserRe
 	if !ok {
 		return nil, apperr.New(apperr.CodeUnauthenticated, nil)
 	}
-	b := req.Body
-	if b == nil {
-		b = &api.AdminAccountReason{}
-	}
+	b := bodyOrEmpty(req.Body)
 	if err := h.accounts.Delete(ctx, actor, req.UserId.String(), b.Reason); err != nil {
 		return nil, err
 	}
 	return api.DeleteAdminUser204Response{}, nil
-}
-
-// adminUser reads account id once changed, in its contract form.
-func (h *Handler) adminUser(ctx context.Context, actor auth.Actor, id string) (api.AdminUser, error) {
-	u, err := h.service.User(ctx, actor, id)
-	if err != nil {
-		return api.AdminUser{}, err
-	}
-	return toAdminUser(u)
 }
 
 // ListAdminUserChallenges answers a page of the challenges of an account.

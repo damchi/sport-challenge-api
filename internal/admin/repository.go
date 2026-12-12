@@ -317,11 +317,11 @@ func (r *Repository) ListUsers(ctx context.Context, q UserQuery) ([]UserRow, err
 // errUserNotFound means no account with this id, deleted or not.
 var errUserNotFound = errors.New("user not found")
 
-// User reads account id, deleted or not; errUserNotFound when there is
-// none.
+// User reads account id, deleted or not, in the transaction ctx carries if
+// any (db.InTx); errUserNotFound when there is none.
 func (r *Repository) User(ctx context.Context, id string) (UserRow, error) {
 	var found []UserRow
-	if err := r.db.WithContext(ctx).Raw(`SELECT `+userColumns+` FROM users u WHERE u.id = @id`, map[string]any{"id": id}).
+	if err := db.Conn(ctx, r.db).Raw(`SELECT `+userColumns+` FROM users u WHERE u.id = @id`, map[string]any{"id": id}).
 		Scan(&found).Error; err != nil {
 		return UserRow{}, fmt.Errorf("read user: %w", err)
 	}

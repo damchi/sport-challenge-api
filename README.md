@@ -341,7 +341,7 @@ Décisions du propriétaire du produit du 2026-11-23 (SC-API-152). Il n'y a pas 
 
 - ✅ Toute modification admin qui touche au passé d'un défi (réglages, participants, activités, éliminations, restauration ; WODs et divisions d'une participation d'un défi CrossFit) **recalcule** le défi : ses éliminations et ses résultats figés sont effacés, toutes ses semaines déjà verrouillées sont rejouées dans l'ordre, puis les résultats sont refigés si le défi est terminé (au plus tôt à 7 h le premier jour après sa fin, comme le worker).
 - ✅ Le recalcul réutilise le code du worker (`close-weeks`, `finalize-challenges`), prend le même verrou et se fait dans la transaction de la modification : un recalcul donne le même résultat qu'un passage du worker sur les mêmes données.
-  - Ce verrou des semaines est **unique pour toute l'application** : pendant une correction qui recalcule un défi, les saisies, modifications et suppressions d'activité de tous les utilisateurs, dans tous les défis, attendent sa fin, comme les passages du worker. Une action qui ne recalcule aucun défi (les actions sur un compte) ne le prend pas (SC-API-185). 🟡 Un verrou par défi serait à étudier dès qu'une correction le tient plus d'une seconde (durée mesurée dans les journaux), par exemple si SC-API-180 allonge les corrections.
+  - Ce verrou des semaines est **unique pour toute l'application** : pendant une correction qui recalcule un défi, les saisies, modifications et suppressions d'activité de tous les utilisateurs, dans tous les défis, attendent sa fin, comme les abandons et les exclusions (qui datent le départ sous ce verrou, pour que le worker les attende, SC-API-605) et les passages du worker. Une action qui ne recalcule aucun défi (les actions sur un compte) ne le prend pas (SC-API-185). 🟡 Un verrou par défi serait à étudier dès qu'une correction le tient plus d'une seconde (durée mesurée dans les journaux), par exemple si SC-API-180 allonge les corrections.
 - ✅ Un défi que la modification rend de nouveau en cours (durée allongée, premier jour déplacé) perd ses résultats figés et redevient en cours.
 - ✅ **Aperçu** : une action qui déclenche un recalcul accepte `dry_run`. La transaction est alors annulée, et la réponse donne, pour chaque défi touché, le classement avant et après et les éliminations qui changent. ✅ Ce classement, dans l'aperçu comme dans la réponse d'une modification, comprend le **classement général** (§2.3, §2.6), entier, sans podium séparé, avec les médailles de chaque ligne : l'admin voit qui gagne ou perd une médaille (décision du 2026-12-07, SC-API-458). Le motif y est facultatif (voir « Motif obligatoire » ci-dessous).
 - ✅ L'aperçu (et la réponse d'une modification) dit aussi, pour chaque défi touché, ce que le client ne recalcule pas (décisions du 2026-11-24, SC-API-177) :
@@ -487,7 +487,10 @@ flowchart LR
 sport-challenge-api/
 ├── cmd/
 │   ├── api/
-│   │   └── main.go                  assemble config, base, services, routes et lance le serveur HTTP
+│   │   ├── main.go                  assemble config, base, services, routes et lance le serveur HTTP
+│   │   ├── router.go                routes, middlewares et liste des routes publiques (newRouter)
+│   │   ├── wiring.go                câblage des services (wire), partagé avec les tests d'intégration
+│   │   └── adapters.go              adaptateurs entre modules (interfaces côté consommateur, effacements d'un compte)
 │   ├── worker/
 │   │   └── main.go                  tâches : close-weeks, finalize-challenges, retry-auth0-deletions (V2 : sync, refresh-tokens) ;
 │   │                                appelle directement closure.Service et user.Service ; chaque passage est
@@ -644,7 +647,7 @@ sport-challenge-api/
 │   ├── docker-compose.yml           local : PostgreSQL (émulateur de stockage en V1.1)
 │   └── initdb/                      local : heures de la base sport_challenge affichées en heure de Montréal (stockage en UTC)
 ├── docs/                            déploiement, exploitation, migrations, publication, Auth0, ADR
-├── .github/workflows/               ci.yml, release.yml, deploy.yml, claude-review.yml
+├── .github/workflows/               ci.yml, vuln.yml, release.yml, deploy.yml, claude-review.yml
 ├── Makefile                         raccourcis : run, worker, test, lint, fmt, migrate, generate, docker (make help)
 ├── go.mod
 └── README.md
@@ -915,7 +918,7 @@ Le détail ticket par ticket (critères d'acceptation, commits proposés) est da
 | 8 | Invitations (badges reportés en V1.1) | Invitations avec la règle « les participants peuvent inviter » ; les badges (conditions structurées, évaluation après chaque activité) viennent en V1.1 |
 | 9 | Limitation de débit et déploiement | `RateLimitIP` et `RateLimitUser`, Docker, compléments de CI/CD, infrastructure de production (configurée à la main), alerte de budget ; jamais de modification de l'infrastructure sans demande |
 
-**À chaque phase** : `make check` passe ; chaque nouvelle route a ses tests d'autorisation (autorisé, interdit, inexistant) ; les erreurs ont un code stable ; aucune donnée personnelle dans les logs ; une paire de migrations par changement de schéma ; les agents de relecture sont lancés ; **commit et push sur la branche du ticket une fois ces vérifications passées ; pull request, fusion et push sur `main` uniquement sur demande**.
+**À chaque phase** : `make check` passe ; chaque nouvelle route a ses tests d'autorisation (autorisé, interdit, inexistant) ; les erreurs ont un code stable ; aucune donnée personnelle dans les logs ; une paire de migrations par changement de schéma ; les agents de relecture sont lancés ; **commit et push sur la branche du ticket une fois ces vérifications passées, puis ouverture de la pull request ; fusion et push sur `main` uniquement sur demande**.
 
 ### V1.1 (après la V1)
 

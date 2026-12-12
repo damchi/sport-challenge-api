@@ -164,6 +164,19 @@ func (h *Handler) GetMyActivityLock(ctx context.Context, req api.GetMyActivityLo
 	return api.GetMyActivityLock200JSONResponse{LocksAt: lock.At.UTC(), Timezone: lock.Location.String()}, nil
 }
 
+// isMidnightUTCMonday tells whether monday is a Monday at midnight UTC, as
+// the server writes the weeks cursor: the week is read from its date in UTC
+// (weekStarting), so an instant in another offset or at another hour could
+// start a page in the middle of a week.
+func isMidnightUTCMonday(monday time.Time) bool {
+	if monday.IsZero() {
+		return false
+	}
+	year, month, day := monday.UTC().Date()
+	midnight := time.Date(year, month, day, 0, 0, 0, 0, time.UTC)
+	return monday.Equal(midnight) && midnight.Weekday() == time.Monday
+}
+
 // ListMyActivityWeeks answers a page of the weeks of the activities of the
 // authenticated user, with their totals.
 func (h *Handler) ListMyActivityWeeks(ctx context.Context, req api.ListMyActivityWeeksRequestObject) (api.ListMyActivityWeeksResponseObject, error) {
@@ -178,7 +191,7 @@ func (h *Handler) ListMyActivityWeeks(ctx context.Context, req api.ListMyActivit
 		if err := httpx.DecodeCursor(*p.Cursor, after); err != nil {
 			return nil, err
 		}
-		if after.Monday.IsZero() || after.Monday.Weekday() != time.Monday {
+		if !isMidnightUTCMonday(after.Monday) {
 			return nil, apperr.InvalidFields(nil, "cursor")
 		}
 	}
@@ -420,9 +433,10 @@ func toChallengeActivity(it Authored) (api.ChallengeActivity, error) {
 	if err != nil {
 		return api.ChallengeActivity{}, fmt.Errorf("author id: %w", err)
 	}
-	results, err := ToWODResults(it.Results)
-	if err != nil {
-		return api.ChallengeActivity{}, fmt.Errorf("wod results: %w", err)
+	// Converted by toAPI; the feed always carries the list, empty for none.
+	results := []api.WODResult{}
+	if a.WodResults != nil {
+		results = *a.WodResults
 	}
 	return api.ChallengeActivity{
 		Id:                  a.Id,
