@@ -70,17 +70,25 @@ func toronto(t *testing.T, y, mo, d, h int) time.Time {
 	return time.Date(y, time.Month(mo), d, h, 0, 0, 0, loc).UTC()
 }
 
+// weeksAfter is the end, in UTC, of a window of weeks weeks from start, a
+// local midnight in Toronto: weeks counted in local days, so a time change
+// in between moves no end by an hour (never 7 × 24 h).
+func weeksAfter(t *testing.T, start time.Time, weeks int) time.Time {
+	t.Helper()
+	loc, err := time.LoadLocation("America/Toronto")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return start.In(loc).AddDate(0, 0, 7*weeks).UTC()
+}
+
 // challenge inserts a public challenge of weeks weeks from local midnight
 // of day in Toronto, created by the user. status is the user's
 // participation ("" when they never joined).
 func (r recording) challenge(day [3]int, weeks int, status string, deleted bool) string {
 	r.t.Helper()
 	start := toronto(r.t, day[0], day[1], day[2], 0)
-	loc, err := time.LoadLocation("America/Toronto")
-	if err != nil {
-		r.t.Fatal(err)
-	}
-	end := start.In(loc).AddDate(0, 0, 7*weeks).UTC()
+	end := weeksAfter(r.t, start, weeks)
 	var deletedAt *time.Time
 	if deleted {
 		deletedAt = &recordNow

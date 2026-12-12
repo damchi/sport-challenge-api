@@ -80,7 +80,7 @@ func newErasureFixture(t *testing.T) erasureFixture {
 	insertChallenge := func(visibility string, start time.Time, createdBy string, creators ...string) string {
 		var id string
 		if err := pool.QueryRow(t.Context(), `INSERT INTO challenges (title, visibility, timezone, starts_at, ends_at, created_by)
-			VALUES ('Spring', $1, 'America/Toronto', $2, $3, $4) RETURNING id`, visibility, start, start.AddDate(0, 0, 21), createdBy).Scan(&id); err != nil {
+			VALUES ('Spring', $1, 'America/Toronto', $2, $3, $4) RETURNING id`, visibility, start, weeksAfter(t, start, 3), createdBy).Scan(&id); err != nil {
 			t.Fatal(err)
 		}
 		for _, c := range []struct{ typ, params string }{
@@ -363,7 +363,7 @@ func TestAccountDeletionErasesWODResults(t *testing.T) {
 				VALUES ('Box', 'private', 'America/Toronto', $1, $2, $3, 'crossfit', $4) RETURNING id, created_by),
 			w AS (INSERT INTO wods (challenge_id, day, description, created_by, format) SELECT id, '2026-06-02', 'Fran', created_by, 'for_time' FROM c RETURNING id)
 			INSERT INTO wod_parts (wod_id, position, description) SELECT id, 1, '21-15-9' FROM w RETURNING wod_id`,
-			start, start.AddDate(0, 0, 21), f.alice, deletedAt).Scan(&wodID); err != nil {
+			start, weeksAfter(t, start, 3), f.alice, deletedAt).Scan(&wodID); err != nil {
 			t.Fatal(err)
 		}
 		return wodID

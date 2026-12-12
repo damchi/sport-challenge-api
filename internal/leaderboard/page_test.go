@@ -214,6 +214,15 @@ func TestPaginateEdges(t *testing.T) {
 			t.Fatalf("err = %v, want cursor_invalid", err)
 		}
 	})
+	t.Run("an elimination refuses the cursor, rank and value unchanged", func(t *testing.T) {
+		// c leaves the podium: the lines after it move, so the cursor too.
+		eliminated := CategoryRanking{Type: cat.Type, Entries: append([]Ranked(nil), cat.Entries...)}
+		eliminated.Entries[2].Progress = &scoring.Progress{Status: scoring.StatusEliminated, EliminatedWeek: 2}
+		_, err := paginate(eliminated, "a", 1, &Position{Category: cat.Type, Offset: 1, Version: version})
+		if !isCode(err, apperr.CodeCursorInvalid, "") {
+			t.Fatalf("err = %v, want cursor_invalid", err)
+		}
+	})
 	t.Run("a cursor past the end is refused", func(t *testing.T) {
 		_, err := paginate(cat, "a", 1, &Position{Category: cat.Type, Offset: 3, Version: version})
 		if !isCode(err, apperr.CodeValidationFailed, "cursor") {
