@@ -38,6 +38,10 @@ L'ancien code tourne encore pendant le job de migration et jusqu'à la bascule d
 
 Le retour à la révision précédente (« Retour arrière », 1) reste possible après le premier déploiement, tant que le code de `crossfit` n'a créé ni WOD sans description ni partie sans type de score : le code d'avant lit ces colonnes sans accepter de valeur vide.
 
+## Migration interrompue
+
+Cloud Run arrête un job par SIGTERM : `migrate` laisse finir la migration en cours, puis sort en **code non nul** avec `migrations interrupted by a signal at version N`, et le pipeline s'arrête. La base n'est pas `dirty` : relancer `migrate up` applique la suite (après un `down <n>`, recompter ce qui reste à annuler depuis la version `N`). Un arrêt pendant la dernière migration sort aussi en erreur ; une nouvelle exécution n'a alors rien à appliquer. Si Cloud Run tue le job avant la fin de la migration en cours, la base reste `dirty` : voir ci-dessous.
+
 ## Migration « sale » (`dirty`)
 
 Une migration qui échoue en route laisse la base marquée `dirty` : `up` et `down` refusent alors de s'exécuter (`database is dirty at version N`). **Rien n'est forcé automatiquement.**
