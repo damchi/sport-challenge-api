@@ -242,7 +242,9 @@ func TestInvalidInvitationIsTheSameAnswer(t *testing.T) {
 	unknown := "CAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAg"
 	var bodies []map[string]any
 	for _, target := range []string{openTarget, acceptTarget} {
-		for _, token := range []string{unknown, "not-a-token"} {
+		// A malformed token up to the 256 characters of the contract is
+		// an invalid invitation too.
+		for _, token := range []string{unknown, "not-a-token", strings.Repeat("a", 256)} {
 			var joined [2]string
 			rec, out := serve(t, NewService(fakeChallenges{joined: &joined}, &fakeRepository{valid: hash}, clock.NewFake(now)), http.MethodPost, target, tokenBody(token), true)
 			if rec.Code != http.StatusNotFound || code(out) != "invitation_invalid" {
@@ -355,6 +357,7 @@ func TestInvitationTokenMissing(t *testing.T) {
 		{name: "no body", body: ""},
 		{name: "empty object", body: `{}`},
 		{name: "empty token", body: `{"token":""}`},
+		{name: "token over the 256 characters of the contract", body: tokenBody(strings.Repeat("a", 257))},
 		{name: "malformed JSON", body: `{"token":`},
 		{name: "unknown property", body: `{"token":"` + token + `","extra":1}`},
 		{name: "token in the query string only", query: "?token=" + token, body: ""},

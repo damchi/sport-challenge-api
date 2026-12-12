@@ -266,6 +266,9 @@ func TestCreateChallengeRefusals(t *testing.T) {
 		{name: "reference sport over 32 characters", complete: true, body: strings.Replace(validBody, `"weeks":6`, `"weeks":6,"reference_sport":"`+strings.Repeat("a", 33)+`"`, 1), wantStatus: 400, wantCode: "validation_failed", wantFields: "reference_sport"},
 		// Every km counts one km (README §2.4): the field left the contract.
 		{name: "former distance_factors", complete: true, body: strings.Replace(validBody, `"weeks":6`, `"weeks":6,"distance_factors":{"ride":0.25}`, 1), wantStatus: 400, wantCode: "validation_failed"},
+		// The service trims the title (80 characters, accepted): only the
+		// technical bound of the contract refuses the 230 characters sent.
+		{name: "title over the 200 characters of the contract, spaces included", complete: true, body: strings.Replace(validBody, `"Spring run"`, `"`+strings.Repeat("a", 80)+strings.Repeat(" ", 150)+`"`, 1), wantStatus: 400, wantCode: "validation_failed", wantFields: "title"},
 		{name: "missing title", complete: true, body: strings.Replace(validBody, `"title":"Spring run",`, "", 1), wantStatus: 400, wantCode: "validation_failed", wantFields: "title"},
 		{name: "NUL in the title: 400, not a 500 from the database", complete: true, body: strings.Replace(validBody, `"Spring run"`, `"Spring\u0000run"`, 1), wantStatus: 400, wantCode: "validation_failed", wantFields: "title"},
 		{name: "categories as a list", complete: true, body: strings.Replace(validBody, `"categories":{"cumulative_distance":{},"elimination":{"step_meters":2000}}`, `"categories":[]`, 1), wantStatus: 400, wantCode: "validation_failed", wantFields: "categories"},

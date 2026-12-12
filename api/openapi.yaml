@@ -22,6 +22,11 @@ info:
     and `Cache-Control: no-store` (the responses hold personal data). A route
     whose response can be kept declares its own `Cache-Control`, which
     replaces it (`GET /api/v1/sports`).
+
+    A JSON body is read up to 64 KiB: beyond, 400 `validation_failed`. The
+    upper bounds of the input fields are technical, above the rules the
+    service checks (given in their descriptions), so that a value too long
+    is refused before the service reads it.
   license:
     name: Proprietary
     url: https://github.com/damchi/sport-challenge-api
@@ -918,6 +923,7 @@ paths:
           schema:
             type: integer
             minimum: 1
+            maximum: 52
         - name: limit
           in: query
           description: How many lines after the podium; without, every line. Required with `cursor`.
@@ -1645,7 +1651,7 @@ paths:
         URLs). Opening the link makes the user invited: while the invitation
         is valid, they read the challenge (`GET /challenges/{challengeId}`)
         and may join it. Opening it again changes nothing. An unknown or
-        malformed token, an expired or revoked invitation, one whose author
+        malformed token (up to 256 characters), an expired or revoked invitation, one whose author
         may no longer invite (or whose account is deleted), and one to a
         deleted challenge answer the same 404 `invitation_invalid`.
       tags: [invitations]
@@ -4105,6 +4111,7 @@ components:
           description: Preview the change, writing nothing. `false` when absent.
         title:
           type: string
+          maxLength: 200
           description: As at creation.
         description:
           type: string
@@ -4117,6 +4124,7 @@ components:
           type: boolean
         timezone:
           type: string
+          maxLength: 64
           description: |
             IANA time zone; the first local day stays the same day in it
             unless `start_date` is given. A CrossFit challenge keeps its own:
@@ -4332,10 +4340,12 @@ components:
           description: Any local day of the challenge, past ones included.
         title:
           type: string
+          maxLength: 200
           nullable: true
           description: As in `WODCreate`.
         description:
           type: string
+          maxLength: 4000
           nullable: true
           description: Optional, absent or `null` for none; when present, as `WODText`.
         format:
@@ -4344,9 +4354,11 @@ components:
           $ref: "#/components/schemas/WODVariant"
         duration_seconds:
           type: integer
+          maximum: 14400
           description: As in `WODCreate`.
         time_cap_seconds:
           type: integer
+          maximum: 14400
           description: As in `WODCreate`.
         parts:
           type: array
@@ -4374,10 +4386,12 @@ components:
           description: Any local day of the challenge, past ones included.
         title:
           type: string
+          maxLength: 200
           nullable: true
           description: As in `WODCreate`.
         description:
           type: string
+          maxLength: 4000
           nullable: true
           description: Optional, absent or `null` for none; when present, as `WODText`.
         format:
@@ -4386,9 +4400,11 @@ components:
           $ref: "#/components/schemas/WODVariant"
         duration_seconds:
           type: integer
+          maximum: 14400
           description: As in `WODCreate`.
         time_cap_seconds:
           type: integer
+          maximum: 14400
           description: As in `WODCreate`.
         parts:
           type: array
@@ -4411,6 +4427,7 @@ components:
           $ref: "#/components/schemas/WODText"
         name:
           type: string
+          maxLength: 200
           nullable: true
           description: As in `WODPartCreate`.
         kind:
@@ -4421,11 +4438,13 @@ components:
             - $ref: "#/components/schemas/WODPartKind"
         coach_note:
           type: string
+          maxLength: 1000
           nullable: true
           description: As in `WODPartCreate`.
     AdminReason:
       type: string
       minLength: 1
+      maxLength: 1000
       description: |
         Why the admin makes the change, kept in the journal: 3 to 500
         characters once surrounding spaces are removed, 3 of them visible; no
@@ -5178,10 +5197,12 @@ components:
           description: Local day of the challenge, today or later (before its start included); a change may keep a past day.
         title:
           type: string
+          maxLength: 200
           nullable: true
           description: Optional, 80 characters at most once trimmed (checked by the service).
         description:
           type: string
+          maxLength: 4000
           nullable: true
           description: Optional, absent or `null` for none; when present, as `WODText`.
         format:
@@ -5190,9 +5211,11 @@ components:
           $ref: "#/components/schemas/WODVariant"
         duration_seconds:
           type: integer
+          maximum: 14400
           description: The time given of an `amrap` (60 to 14400, to the second) or of an `emom` (whole minutes, 60 to 14400), required for them and refused otherwise (README §2.5, Q-I).
         time_cap_seconds:
           type: integer
+          maximum: 14400
           description: Optional time cap of a `for_time`, 1 to 14400, refused otherwise (README §2.5, Q-D, Q-I).
         parts:
           type: array
@@ -5212,10 +5235,12 @@ components:
           description: As in `WODCreate`.
         title:
           type: string
+          maxLength: 200
           nullable: true
           description: As in `WODCreate`.
         description:
           type: string
+          maxLength: 4000
           nullable: true
           description: Optional, absent or `null` for none; when present, as `WODText`.
         format:
@@ -5224,9 +5249,11 @@ components:
           $ref: "#/components/schemas/WODVariant"
         duration_seconds:
           type: integer
+          maximum: 14400
           description: As in `WODCreate`.
         time_cap_seconds:
           type: integer
+          maximum: 14400
           description: As in `WODCreate`.
         parts:
           type: array
@@ -5249,6 +5276,7 @@ components:
           $ref: "#/components/schemas/WODText"
         name:
           type: string
+          maxLength: 200
           nullable: true
           description: Optional, absent or `null` for none; 1 to 60 characters once surrounding spaces are removed, on one line, no hidden character (checked by the service), kept trimmed.
         kind:
@@ -5259,6 +5287,7 @@ components:
             - $ref: "#/components/schemas/WODPartKind"
         coach_note:
           type: string
+          maxLength: 1000
           nullable: true
           description: Optional, absent or `null` for none; something visible, 500 characters at most, no hidden character but line breaks and tabs (checked by the service).
     WODPartKind:
@@ -5279,6 +5308,7 @@ components:
       description: The way a WOD counts (README §2.3, Q-C).
     WODText:
       type: string
+      maxLength: 4000
       description: Something visible, 2000 characters at most, no hidden character but line breaks and tabs (checked by the service).
     WOD:
       type: object
@@ -5395,10 +5425,11 @@ components:
       properties:
         title:
           type: string
+          maxLength: 200
           description: |
             3 to 80 characters once surrounding spaces are removed, 3 of them
             visible (the kept formatting characters below do not count); checked
-            by the service, not by the schema, which would count those spaces. No
+            by the service; the schema only caps it at 200, spaces included. No
             control character, no line or
             paragraph separator (U+2028, U+2029), no invisible or bidirectional
             formatting character (Unicode Cf, such as U+200B or U+202E) but
@@ -5426,6 +5457,7 @@ components:
             would replace it).
         timezone:
           type: string
+          maxLength: 64
           description: IANA time zone of the place the challenge is run from; the weeks are cut in it.
           example: America/Toronto
         start_date:
@@ -6493,6 +6525,7 @@ components:
       properties:
         title:
           type: string
+          maxLength: 200
           description: |
             3 to 80 characters once surrounding spaces are removed, 3 of them
             visible (the kept formatting characters below do not count); checked
@@ -6558,14 +6591,15 @@ components:
     InvitationTokenRequest:
       description: |
         The token of an invitation link, in the body so that no URL carries
-        it. No format is checked: a malformed token is an invalid invitation
-        (404), never a 400; a missing or empty one is a 400.
+        it. No format is checked: a malformed token of 1 to 256 characters is
+        an invalid invitation (404); a missing, empty or longer one is a 400.
       type: object
       required: [token]
       additionalProperties: false
       properties:
         token:
           type: string
+          maxLength: 256
           minLength: 1
     InvitationPreview:
       type: object
