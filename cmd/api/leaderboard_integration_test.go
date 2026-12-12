@@ -53,14 +53,8 @@ func newLeaderboardFixture(t *testing.T) leaderboardFixture {
 	clk := clock.NewFake(recordNow)
 	services := wire(gdb, clk, logger, deletedAtAuth0{}, 24*time.Hour, buildinfo.Get())
 	f := leaderboardFixture{t: t, pool: pool, svc: services.leaderboards, challenges: services.challenges}
-	insertUser := func(subject string) string {
-		var id string
-		if err := pool.QueryRow(t.Context(), "INSERT INTO users (auth_subject, pseudo, first_name, last_name) VALUES ($1, $1, 'Test', 'User') RETURNING id", subject).Scan(&id); err != nil {
-			t.Fatal(err)
-		}
-		return id
-	}
-	f.runner, f.stranger, f.quitter = insertUser("runner"), insertUser("stranger"), insertUser("quitter")
+	pseudoProfile := userProfile{pseudo: true}
+	f.runner, f.stranger, f.quitter = insertUser(t, pool, "runner", pseudoProfile), insertUser(t, pool, "stranger", pseudoProfile), insertUser(t, pool, "quitter", pseudoProfile)
 
 	start := toronto(t, 2026, 6, 1, 0)
 	end := start.AddDate(0, 0, 21)
@@ -244,21 +238,8 @@ func TestMyWeekIsTheLeaderboard(t *testing.T) {
 // deleted account are not.
 func TestRankedCountIsMyRankingCount(t *testing.T) {
 	f := newLeaderboardFixture(t)
-	exec := func(sql string, args ...any) {
-		t.Helper()
-		if _, err := f.pool.Exec(t.Context(), sql, args...); err != nil {
-			t.Fatal(err)
-		}
-	}
-	insertUser := func(subject string) string {
-		t.Helper()
-		var id string
-		if err := f.pool.QueryRow(t.Context(), "INSERT INTO users (auth_subject, pseudo, first_name, last_name) VALUES ($1, $1, 'Test', 'User') RETURNING id", subject).Scan(&id); err != nil {
-			t.Fatal(err)
-		}
-		return id
-	}
-	dropped, gone := insertUser("dropped"), insertUser("gone")
+	pseudoProfile := userProfile{pseudo: true}
+	dropped, gone := insertUser(t, f.pool, "dropped", pseudoProfile), insertUser(t, f.pool, "gone", pseudoProfile)
 
 	// Four weeks from 2026-05-25: recordNow is in week 3, week 2 locked.
 	start := toronto(t, 2026, 5, 25, 0)
@@ -272,14 +253,14 @@ func TestRankedCountIsMyRankingCount(t *testing.T) {
 		{challenge.CategoryCumulativeDistance, `{}`},
 		{challenge.CategoryElimination, `{"sport": "run", "step_meters": 2000}`},
 	} {
-		exec(`INSERT INTO categories (challenge_id, type, position, params)
+		exec(t, f.pool, `INSERT INTO categories (challenge_id, type, position, params)
 			VALUES ($1, $2, (SELECT count(*) + 1 FROM categories WHERE challenge_id = $1), $3::jsonb)`, id, c.typ, c.params)
 	}
-	exec("INSERT INTO challenge_creators (challenge_id, user_id) VALUES ($1, $2)", id, f.runner)
+	exec(t, f.pool, "INSERT INTO challenge_creators (challenge_id, user_id) VALUES ($1, $2)", id, f.runner)
 	for _, u := range []string{f.runner, dropped, gone} {
-		exec("INSERT INTO participants (challenge_id, user_id, joined_at) VALUES ($1, $2, $3)", id, u, start)
+		exec(t, f.pool, "INSERT INTO participants (challenge_id, user_id, joined_at) VALUES ($1, $2, $3)", id, u, start)
 	}
-	exec(`INSERT INTO participants (challenge_id, user_id, status, joined_at, abandoned_at)
+	exec(t, f.pool, `INSERT INTO participants (challenge_id, user_id, status, joined_at, abandoned_at)
 		VALUES ($1, $2, 'abandoned', $3, $4)`, id, f.quitter, start, start.Add(time.Hour))
 	// runner: 5 then 8 km; dropped: 5 then 5 km, under the 7 km of week 2.
 	for _, run := range []struct {
@@ -290,10 +271,10 @@ func TestRankedCountIsMyRankingCount(t *testing.T) {
 		if run.day < 25 {
 			month = 6
 		}
-		exec(`INSERT INTO activities (user_id, sport_code, started_at, duration_seconds, distance_meters)
+		exec(t, f.pool, `INSERT INTO activities (user_id, sport_code, started_at, duration_seconds, distance_meters)
 			VALUES ($1, 'run', $2, 1800, $3)`, run.user, toronto(t, 2026, month, run.day, 7), run.km*1000)
 	}
-	exec("UPDATE users SET anonymized_at = $1, pseudo = NULL WHERE id = $2", recordNow, gone)
+	exec(t, f.pool, "UPDATE users SET anonymized_at = $1, pseudo = NULL WHERE id = $2", recordNow, gone)
 
 	board, err := f.svc.Get(t.Context(), auth.Actor{ID: f.runner}, id)
 	if err != nil {
@@ -329,21 +310,8 @@ func TestRankedCountIsMyRankingCount(t *testing.T) {
 // abandoned gets none.
 func TestBestResultIsTheFrozenLeaderboard(t *testing.T) {
 	f := newLeaderboardFixture(t)
-	exec := func(sql string, args ...any) {
-		t.Helper()
-		if _, err := f.pool.Exec(t.Context(), sql, args...); err != nil {
-			t.Fatal(err)
-		}
-	}
-	insertUser := func(subject string) string {
-		t.Helper()
-		var id string
-		if err := f.pool.QueryRow(t.Context(), "INSERT INTO users (auth_subject, pseudo, first_name, last_name) VALUES ($1, $1, 'Test', 'User') RETURNING id", subject).Scan(&id); err != nil {
-			t.Fatal(err)
-		}
-		return id
-	}
-	other, gone := insertUser("other"), insertUser("gone")
+	pseudoProfile := userProfile{pseudo: true}
+	other, gone := insertUser(t, f.pool, "other", pseudoProfile), insertUser(t, f.pool, "gone", pseudoProfile)
 
 	// Three weeks from 2026-04-06, locked long before recordNow.
 	start := toronto(t, 2026, 4, 6, 0)
@@ -353,11 +321,11 @@ func TestBestResultIsTheFrozenLeaderboard(t *testing.T) {
 		VALUES ('April', 'public', 'America/Toronto', $1, $2, $3) RETURNING id`, start, end, f.runner).Scan(&id); err != nil {
 		t.Fatal(err)
 	}
-	exec("INSERT INTO challenge_creators (challenge_id, user_id) VALUES ($1, $2)", id, f.runner)
+	exec(t, f.pool, "INSERT INTO challenge_creators (challenge_id, user_id) VALUES ($1, $2)", id, f.runner)
 	for _, u := range []string{f.runner, other, gone} {
-		exec("INSERT INTO participants (challenge_id, user_id, joined_at) VALUES ($1, $2, $3)", id, u, start)
+		exec(t, f.pool, "INSERT INTO participants (challenge_id, user_id, joined_at) VALUES ($1, $2, $3)", id, u, start)
 	}
-	exec(`INSERT INTO participants (challenge_id, user_id, status, joined_at, abandoned_at)
+	exec(t, f.pool, `INSERT INTO participants (challenge_id, user_id, status, joined_at, abandoned_at)
 		VALUES ($1, $2, 'abandoned', $3, $4)`, id, f.quitter, start, start.Add(time.Hour))
 	entry := func(user string, rank, value int) string {
 		return fmt.Sprintf(`{"user_id":%q,"rank":%d,"value":%d,"abandoned":false}`, user, rank, value)
@@ -376,10 +344,10 @@ func TestBestResultIsTheFrozenLeaderboard(t *testing.T) {
 			VALUES ($1, $2, (SELECT count(*) + 1 FROM categories WHERE challenge_id = $1), $3::jsonb) RETURNING id`, id, c.typ, c.params).Scan(&category); err != nil {
 			t.Fatal(err)
 		}
-		exec(`INSERT INTO result_snapshot (category_id, challenge_id, category_type, payload, created_at) VALUES ($1, $2, $3, $4, $5)`,
+		exec(t, f.pool, `INSERT INTO result_snapshot (category_id, challenge_id, category_type, payload, created_at) VALUES ($1, $2, $3, $4, $5)`,
 			category, id, c.typ, `{"entries":[`+strings.Join(c.entries, ",")+`]}`, end.Add(7*time.Hour))
 	}
-	exec("UPDATE users SET anonymized_at = $1, pseudo = NULL WHERE id = $2", recordNow, gone)
+	exec(t, f.pool, "UPDATE users SET anonymized_at = $1, pseudo = NULL WHERE id = $2", recordNow, gone)
 
 	bestOf := func(userID string) *challenge.Ranking {
 		t.Helper()
@@ -503,26 +471,20 @@ func TestMyWeekOfACrossFitChallenge(t *testing.T) {
 		r.join(crossFit, userID, "active")
 		r.join(running, userID, "active")
 	}
-	exec := func(sql string, args ...any) {
-		t.Helper()
-		if _, err := r.pool.Exec(t.Context(), sql, args...); err != nil {
-			t.Fatal(err)
-		}
-	}
-	exec("INSERT INTO categories (challenge_id, type, position) VALUES ($1, 'attendance', 6), ($1, 'wod', 7)", crossFit)
+	exec(t, r.pool, "INSERT INTO categories (challenge_id, type, position) VALUES ($1, 'attendance', 6), ($1, 'wod', 7)", crossFit)
 	// The WOD of week 1 is for time; a Tabata of week 2, not locked yet:
 	// provisional points.
-	exec("UPDATE wods SET format = 'for_time' WHERE id = (SELECT wod_id FROM wod_parts WHERE id = $1)", parts[0])
-	exec(`WITH w AS (INSERT INTO wods (challenge_id, day, description, created_by, format, variant) VALUES ($1, '2026-06-09', 'Cindy', $2, 'tabata', 'total') RETURNING id)
+	exec(t, r.pool, "UPDATE wods SET format = 'for_time' WHERE id = (SELECT wod_id FROM wod_parts WHERE id = $1)", parts[0])
+	exec(t, r.pool, `WITH w AS (INSERT INTO wods (challenge_id, day, description, created_by, format, variant) VALUES ($1, '2026-06-09', 'Cindy', $2, 'tabata', 'total') RETURNING id)
 		INSERT INTO wod_parts (wod_id, position, description) SELECT id, 1, 'Tabata' FROM w`, crossFit, r.user)
 	// The fastest of week 1, locked, is first at the scratch.
 	scores := map[string]int{r.user: 300, man: 200, undivided: 250} // seconds in week 1, reps in week 2
 	scratchRanks := map[string]int{man: 1, undivided: 2, r.user: 3}
 	for userID, division := range divisions {
-		exec("UPDATE participants SET division = NULLIF($3, '') WHERE challenge_id = $1 AND user_id = $2", crossFit, userID, division)
-		exec(`WITH a AS (INSERT INTO activities (user_id, sport_code, started_at, duration_seconds) VALUES ($1, 'crossfit', '2026-06-02 22:00Z', 3600) RETURNING id)
+		exec(t, r.pool, "UPDATE participants SET division = NULLIF($3, '') WHERE challenge_id = $1 AND user_id = $2", crossFit, userID, division)
+		exec(t, r.pool, `WITH a AS (INSERT INTO activities (user_id, sport_code, started_at, duration_seconds) VALUES ($1, 'crossfit', '2026-06-02 22:00Z', 3600) RETURNING id)
 			INSERT INTO wod_results (activity_id, user_id, wod_id, time_seconds, rx) SELECT a.id, $1, p.wod_id, $3, true FROM a, wod_parts p WHERE p.id = $2`, userID, parts[0], scores[userID])
-		exec(`WITH a AS (INSERT INTO activities (user_id, sport_code, started_at, duration_seconds) VALUES ($1, 'crossfit', '2026-06-09 22:00Z', 3600) RETURNING id)
+		exec(t, r.pool, `WITH a AS (INSERT INTO activities (user_id, sport_code, started_at, duration_seconds) VALUES ($1, 'crossfit', '2026-06-09 22:00Z', 3600) RETURNING id)
 			INSERT INTO wod_results (activity_id, user_id, wod_id, reps, rx)
 			SELECT a.id, $1, d.id, $2, true FROM a, wods d WHERE d.challenge_id = $3 AND d.day = '2026-06-09'`, userID, scores[userID], crossFit)
 	}
@@ -575,20 +537,14 @@ func TestMyWeekOfACrossFitChallenge(t *testing.T) {
 // (+1 km, 11 km), the climber 1 then 3 km (+2 km, 4 km).
 func TestEliminationRankingRuleOfTheChallenge(t *testing.T) {
 	f := newLeaderboardFixture(t)
-	exec := func(sql string, args ...any) {
-		t.Helper()
-		if _, err := f.pool.Exec(t.Context(), sql, args...); err != nil {
-			t.Fatal(err)
-		}
-	}
 	var climber string
 	if err := f.pool.QueryRow(t.Context(), "INSERT INTO users (auth_subject, pseudo) VALUES ('climber', 'climber') RETURNING id").Scan(&climber); err != nil {
 		t.Fatal(err)
 	}
-	exec(`INSERT INTO participants (challenge_id, user_id, joined_at) SELECT id, $1, starts_at FROM challenges WHERE id IN ($2, $3)`, climber, f.public, f.private)
-	exec(`INSERT INTO activities (user_id, sport_code, started_at, duration_seconds, distance_meters)
+	exec(t, f.pool, `INSERT INTO participants (challenge_id, user_id, joined_at) SELECT id, $1, starts_at FROM challenges WHERE id IN ($2, $3)`, climber, f.public, f.private)
+	exec(t, f.pool, `INSERT INTO activities (user_id, sport_code, started_at, duration_seconds, distance_meters)
 		VALUES ($1, 'run', $2, 1800, 1000), ($1, 'run', $3, 1800, 3000)`, climber, toronto(t, 2026, 6, 2, 7), toronto(t, 2026, 6, 10, 7))
-	exec(`UPDATE challenges SET elimination_progress_ranking = false WHERE id = $1`, f.private)
+	exec(t, f.pool, `UPDATE challenges SET elimination_progress_ranking = false WHERE id = $1`, f.private)
 
 	page, err := f.challenges.List(t.Context(), f.runner, challenge.ScopeMine, "", 20, nil)
 	if err != nil || len(page.Items) != 2 {
