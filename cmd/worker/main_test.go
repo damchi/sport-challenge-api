@@ -5,11 +5,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"log/slog"
 	"strings"
 	"testing"
 
+	"github.com/damchi/sport-challenge-api/internal/closure"
 	"github.com/damchi/sport-challenge-api/internal/platform/config"
+	"github.com/damchi/sport-challenge-api/internal/user"
 )
 
 func TestParseTask(t *testing.T) {
@@ -122,6 +125,53 @@ func TestLogTaskResult(t *testing.T) {
 			}
 			if strings.Contains(lines[0], "c-1") {
 				t.Fatalf("logged the error text: %s", lines[0])
+			}
+		})
+	}
+}
+
+// fakeServices records which service a task called.
+type fakeServices struct{ called []string }
+
+func (f *fakeServices) CloseWeeks(context.Context) (closure.Result, error) {
+	f.called = append(f.called, "CloseWeeks")
+	return closure.Result{}, nil
+}
+
+func (f *fakeServices) FinalizeChallenges(context.Context) (closure.FinalizeResult, error) {
+	f.called = append(f.called, "FinalizeChallenges")
+	return closure.FinalizeResult{}, nil
+}
+
+func (f *fakeServices) RetryAuth0Deletions(context.Context) (user.RetryResult, error) {
+	f.called = append(f.called, "RetryAuth0Deletions")
+	return user.RetryResult{}, nil
+}
+
+// TestTaskRuns: each task runs its own service, and only it; every task has
+// a run, and parseTask accepts those tasks only.
+func TestTaskRuns(t *testing.T) {
+	want := map[string]string{
+		taskCloseWeeks:          "CloseWeeks",
+		taskFinalizeChallenges:  "FinalizeChallenges",
+		taskRetryAuth0Deletions: "RetryAuth0Deletions",
+	}
+	runs := taskRuns()
+	if len(runs) != len(want) {
+		t.Fatalf("%d tasks have a run, want %d", len(runs), len(want))
+	}
+	for task, method := range want {
+		t.Run(task, func(t *testing.T) {
+			services := &fakeServices{}
+			deps := taskDeps{closure: services, deletions: services, logger: slog.New(slog.NewJSONHandler(io.Discard, nil))}
+			if err := runs[task](t.Context(), deps); err != nil {
+				t.Fatal(err)
+			}
+			if len(services.called) != 1 || services.called[0] != method {
+				t.Fatalf("%s called %v, want %s only", task, services.called, method)
+			}
+			if got, err := parseTask([]string{task}); err != nil || got != task {
+				t.Fatalf("parseTask(%s) = %q, %v", task, got, err)
 			}
 		})
 	}
