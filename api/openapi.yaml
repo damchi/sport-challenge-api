@@ -4396,8 +4396,8 @@ components:
           minItems: 1
           maxItems: 10
           items:
-            $ref: "#/components/schemas/AdminWODPart"
-    AdminWODPart:
+            $ref: "#/components/schemas/WODPartUpdate"
+    WODPartUpdate:
       type: object
       required: [description]
       additionalProperties: false
@@ -5234,7 +5234,7 @@ components:
           minItems: 1
           maxItems: 10
           items:
-            $ref: "#/components/schemas/AdminWODPart"
+            $ref: "#/components/schemas/WODPartUpdate"
     WODPartCreate:
       type: object
       required: [description]
@@ -6097,13 +6097,13 @@ components:
           type: object
           nullable: true
           allOf:
-            - $ref: "#/components/schemas/PartScore"
+            - $ref: "#/components/schemas/WODScore"
           description: |
             Only in the leaderboard of a WOD, for the
             members of the challenge (participants, abandoned included, and
             creators) and the admins; null for the other readers and in the
             other rankings.
-    PartScore:
+    WODScore:
       type: object
       required: [rx, time_seconds, rounds, reps]
       additionalProperties: false
