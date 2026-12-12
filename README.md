@@ -487,7 +487,10 @@ flowchart LR
 sport-challenge-api/
 ├── cmd/
 │   ├── api/
-│   │   └── main.go                  assemble config, base, services, routes et lance le serveur HTTP
+│   │   ├── main.go                  assemble config, base, services, routes et lance le serveur HTTP
+│   │   ├── router.go                routes, middlewares et liste des routes publiques (newRouter)
+│   │   ├── wiring.go                câblage des services (wire), partagé avec les tests d'intégration
+│   │   └── adapters.go              adaptateurs entre modules (interfaces côté consommateur, effacements d'un compte)
 │   ├── worker/
 │   │   └── main.go                  tâches : close-weeks, finalize-challenges, retry-auth0-deletions (V2 : sync, refresh-tokens) ;
 │   │                                appelle directement closure.Service et user.Service ; chaque passage est
