@@ -2857,8 +2857,10 @@ components:
       required: true
       description: |
         IANA time zone the weeks and days are cut in (that of the activity
-        entry: the one the challenges in progress share, else the device's).
-        An unknown zone gives `validation_failed` on `tz`.
+        entry: the one the challenges in progress share, else the device's),
+        as `Area/Location` (`Europe/Paris`) or `UTC`. An unknown zone, or a
+        name without `/` other than `UTC` (an abbreviation such as `CET`),
+        gives `validation_failed` on `tz`.
       schema:
         type: string
         minLength: 1
