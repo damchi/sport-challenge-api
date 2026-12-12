@@ -1,0 +1,19 @@
+# Weekly update proposals for the Go modules, the GitHub Actions (pinned by
+# commit) and the base images of deploy/Dockerfile. Dependabot opens its
+# pull requests against the default branch.
+version: 2
+updates:
+  - package-ecosystem: gomod
+    directory: /
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: github-actions
+    directories: [/, /.github/actions/*] # the workflows and the composite actions
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: docker
+    directory: /deploy
+    schedule:
+      interval: weekly

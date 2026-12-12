@@ -82,7 +82,7 @@ jobs:
         run: make lint
 
       # Fails on a known vulnerability that the code reaches; one published
-      # after a merge breaks the next run, which then upgrades the module.
+      # after a merge is found by the daily run of vuln.yml.
       - name: Vulnerabilities
         run: make vuln
 
