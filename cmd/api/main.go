@@ -107,7 +107,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	management := auth.NewAuth0Management(cfg.Auth0MgmtDomain, cfg.Auth0MgmtClientID, cfg.Auth0MgmtClientSecret)
+	management := auth.NewAuth0Management(cfg.Auth0MgmtDomain, cfg.Auth0MgmtClientID, cfg.Auth0MgmtClientSecret, clk)
 	svc := wire(gdb, clk, logger, management, cfg.AtRiskThreshold, build)
 	challengeHandler := challenge.NewHandler(svc.challenges)
 	handlers := server{
