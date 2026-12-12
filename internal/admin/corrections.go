@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/damchi/sport-challenge-api/internal/leaderboard"
+	"github.com/damchi/sport-challenge-api/internal/platform/apperr"
 	"github.com/damchi/sport-challenge-api/internal/platform/auth"
 )
 
@@ -262,7 +263,9 @@ func (s *Corrections) Run(ctx context.Context, actor auth.Actor, c Correction) (
 }
 
 // read reads challenge id as actor, in the transaction ctx carries: its
-// state, then, when ranked, its rankings and its weeks.
+// state, then, when ranked, its rankings and its weeks. 404
+// challenge_not_found when there is no such challenge: a restore reads no
+// ranking first, so the state is its first read.
 func (s *Corrections) read(ctx context.Context, actor auth.Actor, id string, ranked bool) (reading, error) {
 	var r reading
 	if ranked {
@@ -277,6 +280,9 @@ func (s *Corrections) read(ctx context.Context, actor auth.Actor, id string, ran
 		r.board, r.weeks = &board, &weeks
 	}
 	state, err := s.store.State(ctx, id)
+	if errors.Is(err, errChallengeNotFound) {
+		return reading{}, apperr.New(apperr.CodeChallengeNotFound, err)
+	}
 	if err != nil {
 		return reading{}, err
 	}
