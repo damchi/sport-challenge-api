@@ -27,12 +27,14 @@ type fakeAccounts struct {
 	err    error
 	// completed records the deletions completed at Auth0.
 	completed []user.Deletion
+	// readErr is what reading the account once changed gives.
+	readErr error
 }
 
 // User reads the account once changed, in the transaction (accountReader).
 func (f *fakeAccounts) User(_ context.Context, id string) (UserRow, error) {
 	f.log.add("read " + id)
-	return UserRow{ID: id}, nil
+	return UserRow{ID: id}, f.readErr
 }
 
 func (f *fakeAccounts) answer(what string, actor auth.Actor, id string) (user.AccountChange, error) {
@@ -103,18 +105,9 @@ func TestAccountCorrections(t *testing.T) {
 		wantNew     map[string]any
 		wantAccount UserRow
 	}{
-		{
-			name: "update", run: updateBob, wantSteps: []string{"tx", "update Robert " + bobID, "read " + bobID, "journal"}, wantAction: ActionUserUpdate,
-			wantOld: change.Old, wantNew: change.New, wantAccount: UserRow{ID: bobID},
-		},
-		{
-			name: "block", run: blockBob, wantSteps: []string{"tx", "block " + bobID, "read " + bobID, "journal"}, wantAction: ActionUserBlock,
-			wantOld: change.Old, wantNew: change.New, wantAccount: UserRow{ID: bobID},
-		},
-		{
-			name: "unblock", run: unblockBob, wantSteps: []string{"tx", "unblock " + bobID, "read " + bobID, "journal"}, wantAction: ActionUserUnblock,
-			wantOld: change.Old, wantNew: change.New, wantAccount: UserRow{ID: bobID},
-		},
+		{name: "update", run: updateBob, wantSteps: []string{"tx", "update Robert " + bobID, "read " + bobID, "journal"}, wantAction: ActionUserUpdate, wantOld: change.Old, wantNew: change.New, wantAccount: UserRow{ID: bobID}},
+		{name: "block", run: blockBob, wantSteps: []string{"tx", "block " + bobID, "read " + bobID, "journal"}, wantAction: ActionUserBlock, wantOld: change.Old, wantNew: change.New, wantAccount: UserRow{ID: bobID}},
+		{name: "unblock", run: unblockBob, wantSteps: []string{"tx", "unblock " + bobID, "read " + bobID, "journal"}, wantAction: ActionUserUnblock, wantOld: change.Old, wantNew: change.New, wantAccount: UserRow{ID: bobID}},
 		{
 			name: "delete", run: deleteBob, wantSteps: []string{"tx", "delete " + bobID, "journal", "auth0"}, wantAction: ActionUserDelete,
 			wantOld: map[string]any{"deleted_at": nil}, wantNew: map[string]any{"deleted_at": at},
@@ -158,6 +151,7 @@ func TestAccountCorrectionsRefusals(t *testing.T) {
 		actor     auth.Actor
 		reason    string
 		err       error
+		readErr   error
 		wantCode  apperr.Code
 		wantSteps []string
 	}{
@@ -169,6 +163,11 @@ func TestAccountCorrectionsRefusals(t *testing.T) {
 			name: "block, refused", run: blockBob, actor: admin, reason: "Demande", err: apperr.New(apperr.CodeForbidden, nil),
 			wantCode: apperr.CodeForbidden, wantSteps: []string{"tx", "block " + bobID},
 		},
+		// The account read in the transaction fails: the change is rolled back.
+		{
+			name: "update, the read fails", run: updateBob, actor: admin, reason: "Demande", readErr: errUserNotFound,
+			wantCode: apperr.CodeUserNotFound, wantSteps: []string{"tx", "update Robert " + bobID, "read " + bobID},
+		},
 		{
 			name: "delete, last creator", run: deleteBob, actor: admin, reason: "Demande", err: lastCreator,
 			wantCode: apperr.CodeLastCreator, wantSteps: []string{"tx", "delete " + bobID},
@@ -178,7 +177,7 @@ func TestAccountCorrectionsRefusals(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			log := &correctionLog{}
 			corrections, journal := newCorrections(log)
-			accounts := &fakeAccounts{log: log, err: tt.err}
+			accounts := &fakeAccounts{log: log, err: tt.err, readErr: tt.readErr}
 			_, err := tt.run(NewAccountCorrections(corrections, accounts, accounts), t.Context(), tt.actor, tt.reason)
 			if !errors.Is(err, apperr.New(tt.wantCode, nil)) {
 				t.Fatalf("error = %v, want %s", err, tt.wantCode)
