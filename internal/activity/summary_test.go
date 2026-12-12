@@ -192,10 +192,22 @@ func TestGetMyActivitySummary(t *testing.T) {
 }
 
 func TestMyActivityRoutesRefusals(t *testing.T) {
-	tuesdayCursor, err := httpx.EncodeCursor(WeekPosition{Monday: date(2026, 6, 9)})
+	toronto, err := time.LoadLocation("America/Toronto")
 	if err != nil {
 		t.Fatal(err)
 	}
+	cursorOf := func(monday time.Time) string {
+		t.Helper()
+		cursor, err := httpx.EncodeCursor(WeekPosition{Monday: monday})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return cursor
+	}
+	tuesdayCursor := cursorOf(date(2026, 6, 9))
+	// Monday July 6 at 11 pm in Toronto is Tuesday July 7 in UTC.
+	localMondayCursor := cursorOf(time.Date(2026, 7, 6, 23, 0, 0, 0, toronto))
+	mondayNoonCursor := cursorOf(time.Date(2026, 7, 6, 12, 0, 0, 0, time.UTC))
 	tests := []struct {
 		name    string
 		target  string
@@ -212,6 +224,8 @@ func TestMyActivityRoutesRefusals(t *testing.T) {
 		{name: "weeks with a bad cursor", target: "/api/v1/me/activities/weeks?tz=UTC&cursor=%25%25", status: http.StatusBadRequest, code: "validation_failed"},
 		{name: "weeks with a cursor without its week", target: "/api/v1/me/activities/weeks?tz=UTC&cursor=e30", status: http.StatusBadRequest, code: "validation_failed"},
 		{name: "weeks with a cursor not on a Monday", target: "/api/v1/me/activities/weeks?tz=UTC&cursor=" + tuesdayCursor, status: http.StatusBadRequest, code: "validation_failed"},
+		{name: "weeks with a cursor on a Monday only in its offset", target: "/api/v1/me/activities/weeks?tz=UTC&cursor=" + localMondayCursor, status: http.StatusBadRequest, code: "validation_failed"},
+		{name: "weeks with a cursor on a Monday not at midnight", target: "/api/v1/me/activities/weeks?tz=UTC&cursor=" + mondayNoonCursor, status: http.StatusBadRequest, code: "validation_failed"},
 		{name: "activities with a malformed sport", target: "/api/v1/me/activities?sport=RUN", status: http.StatusBadRequest, code: "validation_failed"},
 	}
 	for _, tt := range tests {
