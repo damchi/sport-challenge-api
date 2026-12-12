@@ -72,7 +72,9 @@ func (r *Repository) ClosedWeeks(ctx context.Context, challengeID string) ([]int
 
 // CloseWeek records the closure of a week and its eliminations in one
 // transaction. The closure goes first: a run that closed the week at the
-// same time wins, and this one records nothing (false).
+// same time wins, and this one records nothing (false). The accounts to
+// eliminate are then locked (lockAccountsQuery) before their rows are
+// written, as SaveSnapshots does.
 func (r *Repository) CloseWeek(ctx context.Context, c Challenge, week int, closedAt time.Time, eliminated []scoring.Eliminated) (bool, error) {
 	var recorded bool
 	err := db.WithTx(ctx, r.db, func(tx *gorm.DB) error {
@@ -87,6 +89,9 @@ func (r *Repository) CloseWeek(ctx context.Context, c Challenge, week int, close
 		if res.RowsAffected == 0 {
 			return nil
 		}
+		if err := lockAccounts(tx, eliminated); err != nil {
+			return err
+		}
 		if err := insertEliminations(tx, c.ID, c.CategoryID, eliminated); err != nil {
 			return err
 		}
@@ -96,10 +101,36 @@ func (r *Repository) CloseWeek(ctx context.Context, c Challenge, week int, close
 	return recorded, err
 }
 
+// lockAccountsQuery takes FOR SHARE, in the order of their ids, the users
+// @ids whose account is not deleted: an account deletion, which locks its
+// user row first, either commits before, its participation then gone (no
+// row written for it), or waits for the eliminations to be written, then
+// erases them. A recompute has locked them already (Corrections.Run), but
+// for one who joined since: then, as an account deletion and a run of the
+// worker can, the two may wait for each other, and PostgreSQL ends one.
+const lockAccountsQuery = `SELECT id FROM users WHERE id = ANY(CAST(@ids AS uuid[])) AND anonymized_at IS NULL
+ORDER BY id FOR SHARE`
+
+// lockAccounts locks the accounts of eliminated (lockAccountsQuery).
+func lockAccounts(tx *gorm.DB, eliminated []scoring.Eliminated) error {
+	if len(eliminated) == 0 {
+		return nil
+	}
+	ids := make(db.UUIDs, len(eliminated))
+	for index, elimination := range eliminated {
+		ids[index] = elimination.UserID
+	}
+	// The lock is the point, not the rows read.
+	if err := tx.Exec(lockAccountsQuery, map[string]any{"ids": ids}).Error; err != nil {
+		return fmt.Errorf("lock eliminated accounts: %w", err)
+	}
+	return nil
+}
+
 // insertEliminations records the eliminations of a week in category
 // categoryID. A participant is eliminated once: an existing row is the
-// earlier judgement. A participation erased since the judgement (account
-// deleted) gets none.
+// earlier judgement. A participation erased since the judgement (an account
+// deleted before its user was locked) gets none.
 func insertEliminations(tx *gorm.DB, challengeID, categoryID string, eliminated []scoring.Eliminated) error {
 	for _, e := range eliminated {
 		if err := tx.Exec(
