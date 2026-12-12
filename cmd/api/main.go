@@ -3,8 +3,10 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -86,8 +88,9 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	// The pool closes when run returns, after srv.Shutdown below has drained
-	// the requests. Keep Shutdown in the body of run, not in a defer.
+	// The pool closes when run returns, after stopServer below has drained
+	// the requests, or closed the connections of those still running. Keep
+	// it in the body of run, not in a defer.
 	defer pool.Close()
 	pingDatabase(ctx, logger, pool.Ping)
 
@@ -131,9 +134,14 @@ func run() error {
 	}
 	logRoutes(logger, router.Routes())
 
+	// requests is the context of every request, cancelled when the shutdown
+	// outlasts its delay (stopServer).
+	requests, cancelRequests := context.WithCancel(context.Background())
+	defer cancelRequests()
 	srv := &http.Server{
 		Addr:              ":" + strconv.Itoa(cfg.Port),
 		Handler:           router,
+		BaseContext:       func(net.Listener) context.Context { return requests },
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      30 * time.Second,
@@ -154,10 +162,22 @@ func run() error {
 	}
 
 	logger.Info("shutting down")
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
+	return stopServer(srv, cancelRequests, shutdownTimeout, logger)
+}
+
+// stopServer drains the requests of srv for at most delay. Past it, the
+// requests still running are cancelled (cancelRequests, the cancel of the
+// base context of srv) and their connections closed: they give their
+// database connections back, so that the pool closes (pool.Close, when run
+// returns) before Cloud Run kills the process.
+func stopServer(srv *http.Server, cancelRequests context.CancelFunc, delay time.Duration, logger *slog.Logger) error {
+	ctx, cancel := context.WithTimeout(context.Background(), delay)
 	defer cancel()
-	if err := srv.Shutdown(shutdownCtx); err != nil {
-		return fmt.Errorf("shutdown: %w", err)
+	if err := srv.Shutdown(ctx); err != nil {
+		cancelRequests()
+		closeErr := srv.Close()
+		logger.Error("server closed before its requests ended", slog.String("error", err.Error()))
+		return errors.Join(fmt.Errorf("shutdown: %w", err), closeErr)
 	}
 	logger.Info("server stopped")
 	return nil
