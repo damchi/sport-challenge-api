@@ -75,6 +75,8 @@ func TestVisibleLen(t *testing.T) {
 		{name: "hangul choseong filler in a title", s: text('R', 0x115f, 'u', 'n'), want: 3},
 		{name: "hangul jungseong filler in a title", s: text('R', 0x1160, 'u', 'n'), want: 3},
 		{name: "braille blank in a title", s: text('R', 0x2800, 'u', 'n'), want: 3},
+		{name: "combining grapheme joiner in a title", s: text('R', 'u', 0x034f), want: 2},
+		{name: "khmer inherent vowels only", s: text(0x17b4, 0x17b5, 0x17b4), want: 0},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

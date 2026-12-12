@@ -46,14 +46,13 @@ func VisibleLen(s string) int {
 }
 
 // blank reports whether r shows nothing although it is neither a space nor a
-// format character, so that strings.TrimSpace leaves it: the Hangul fillers
-// (U+115F, U+1160, U+3164, U+FFA0) and the empty Braille pattern (U+2800).
+// format character, so that strings.TrimSpace leaves it: the code points
+// Unicode marks as ignorable (Other_Default_Ignorable_Code_Point: the Hangul
+// fillers U+115F, U+1160, U+3164, U+FFA0, the combining grapheme joiner
+// U+034F, the Khmer inherent vowels U+17B4, U+17B5…) and the empty Braille
+// pattern (U+2800).
 func blank(r rune) bool {
-	switch r {
-	case hangulChoseongFiller, hangulJungseongFiller, hangulFiller, halfwidthHangulFiller, brailleBlank:
-		return true
-	}
-	return false
+	return r == brailleBlank || unicode.Is(unicode.Other_Default_Ignorable_Code_Point, r)
 }
 
 // Code points, in hexadecimal: written as escapes or as characters, they
@@ -68,11 +67,7 @@ const (
 	firstFlagTag       = 0xe0020
 	lastFlagTag        = 0xe007f
 
-	hangulChoseongFiller  = 0x115f
-	hangulJungseongFiller = 0x1160
-	hangulFiller          = 0x3164
-	halfwidthHangulFiller = 0xffa0
-	brailleBlank          = 0x2800
+	brailleBlank = 0x2800
 )
 
 // keptFormat reports whether the format character r is kept: the joiners
