@@ -4,6 +4,7 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"maps"
@@ -437,7 +438,14 @@ func TestAdminActivityCorrections(t *testing.T) {
 		if _, err := corrections.Delete(t.Context(), adminActor, recorded, "Séance de mai en double", false); err != nil {
 			t.Fatal(err)
 		}
-		// And one of bob, which keeps its values.
+		// The reasons of the lines of ann written here.
+		mayReasons := []string{"Séance de mai", "Distance de mai", "Séance de mai en double"}
+		// And one of bob, which keeps its values: from what the cases
+		// before left, or from its first distance.
+		var bobMeters int
+		if err := pool.QueryRow(t.Context(), `SELECT distance_meters FROM activities WHERE id = $1`, bobWeek1).Scan(&bobMeters); err != nil {
+			t.Fatal(err)
+		}
 		if _, err := corrections.Update(t.Context(), adminActor, bobWeek1, run(toronto(t, 2026, 4, 7, 10), 6000), "Distance de bob", false); err != nil {
 			t.Fatal(err)
 		}
@@ -452,13 +460,11 @@ func TestAdminActivityCorrections(t *testing.T) {
 		erased := 0
 		for i, a := range after {
 			b := before[i]
-			ofAnn := slices.Contains([]string{
-				"Montre mal réglée", "Mauvaise date", "Séance oubliée", "Séance en double",
-				"Séance de mai", "Distance de mai", "Séance de mai en double",
-			}, b.Reason)
+			ofAnn := slices.Contains(mayReasons, b.Reason) ||
+				slices.Contains([]string{"Montre mal réglée", "Mauvaise date", "Séance oubliée", "Séance en double"}, b.Reason)
 			want := b
 			if ofAnn {
-				if slices.Contains([]string{"Séance de mai", "Distance de mai", "Séance de mai en double"}, b.Reason) {
+				if slices.Contains(mayReasons, b.Reason) {
 					erased++
 				}
 				// No value left; a creation still has no old value, a
@@ -483,7 +489,7 @@ func TestAdminActivityCorrections(t *testing.T) {
 			t.Fatalf("%d lines of ann's activities written here erased, want 3", erased)
 		}
 		// Bob's line is untouched (checked above), and still has its values.
-		if b := line("Distance de bob"); len(b.OldValue) <= 2 || string(b.NewValue) != `{"distance_meters": 6000}` {
+		if b := line("Distance de bob"); string(b.OldValue) != fmt.Sprintf(`{"distance_meters": %d}`, bobMeters) || string(b.NewValue) != `{"distance_meters": 6000}` {
 			t.Fatalf("line of bob %s %s, want its values", b.OldValue, b.NewValue)
 		}
 	})
