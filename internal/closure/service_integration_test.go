@@ -263,8 +263,6 @@ func TestCloseWeeksFromTheDatabase(t *testing.T) {
 	})
 }
 
-// TestCloseWeeksOfAParticipantWhoAbandonedSinceTheWeekEnded pins the choice
-// documented on CloseWeeks: who is abandoned is read when the task runs.
 // TestCloseWeeksOfAParticipantWhoAbandonedAfterTheLock: in a challenge
 // without points, a participant who leaves after week 2 locked, before the
 // worker judged it, is eliminated in it, from the runs read of an abandoned
@@ -301,6 +299,8 @@ func TestCloseWeeksOfAParticipantWhoAbandonedAfterTheLock(t *testing.T) {
 	}
 }
 
+// TestCloseWeeksOfAParticipantWhoAbandonedSinceTheWeekEnded pins the choice
+// documented on CloseWeeks: who is abandoned is read when the task runs.
 func TestCloseWeeksOfAParticipantWhoAbandonedSinceTheWeekEnded(t *testing.T) {
 	pool := testdb.New(t)
 	gdb, err := db.NewGorm(pool, slog.New(slog.NewJSONHandler(io.Discard, nil)))

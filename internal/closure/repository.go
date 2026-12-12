@@ -217,13 +217,13 @@ func (r *Repository) EndedChallenges(ctx context.Context, now time.Time) ([]stri
 
 // Challenge reads challenge id, not deleted, with its categories, whatever
 // its status; false when there is none.
-func (r *Repository) Challenge(ctx context.Context, id string) (EndedChallenge, bool, error) {
+func (r *Repository) Challenge(ctx context.Context, id string) (ChallengeWithCategories, bool, error) {
 	out, err := r.readChallenges(ctx, `c.id = @id`, map[string]any{"id": id})
 	if err != nil {
-		return EndedChallenge{}, false, fmt.Errorf("read challenge: %w", err)
+		return ChallengeWithCategories{}, false, fmt.Errorf("read challenge: %w", err)
 	}
 	if len(out) == 0 {
-		return EndedChallenge{}, false, nil
+		return ChallengeWithCategories{}, false, nil
 	}
 	return out[0], true, nil
 }
@@ -231,7 +231,7 @@ func (r *Repository) Challenge(ctx context.Context, id string) (EndedChallenge, 
 // readChallenges reads the challenges not deleted that match where (SQL on
 // challenges c, a constant of the callers, never an input; parameters args), each with its categories in position
 // order, the frozen settings of each read from categories.params.
-func (r *Repository) readChallenges(ctx context.Context, where string, args map[string]any) ([]EndedChallenge, error) {
+func (r *Repository) readChallenges(ctx context.Context, where string, args map[string]any) ([]ChallengeWithCategories, error) {
 	var rows []struct {
 		ID                string
 		Timezone          string
@@ -265,10 +265,10 @@ func (r *Repository) readChallenges(ctx context.Context, where string, args map[
 	if err != nil {
 		return nil, err
 	}
-	var out []EndedChallenge
+	var out []ChallengeWithCategories
 	for _, row := range rows {
 		if len(out) == 0 || out[len(out)-1].ID != row.ID {
-			out = append(out, EndedChallenge{ID: row.ID, Timezone: row.Timezone, StartsAt: row.StartsAt.UTC(), EndsAt: row.EndsAt.UTC()})
+			out = append(out, ChallengeWithCategories{ID: row.ID, Timezone: row.Timezone, StartsAt: row.StartsAt.UTC(), EndsAt: row.EndsAt.UTC()})
 		}
 		cat := Category{
 			ID: row.CategoryID, Type: row.Type, Sport: row.Sport, StepMeters: row.StepMeters, FirstWeekMinMeters: row.FirstWeekMin,
