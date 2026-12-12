@@ -16,7 +16,7 @@ concurrency:
 jobs:
   # Documentation-only changes (docs/, Markdown, .claude/) skip the four jobs
   # below: a skipped job counts as passed for the required checks of main, and
-  # the Actions minutes of this private repository go to the code. They are
+  # the runners of this public repository go to the code. They are
   # skipped only when this job succeeded and said code=false: if it fails or
   # says nothing, they run (a failed dependency would otherwise skip them, and
   # a skipped job passes).
