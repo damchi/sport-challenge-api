@@ -437,6 +437,10 @@ func TestAdminActivityCorrections(t *testing.T) {
 		if _, err := corrections.Delete(t.Context(), adminActor, recorded, "Séance de mai en double", false); err != nil {
 			t.Fatal(err)
 		}
+		// And one of bob, which keeps its values.
+		if _, err := corrections.Update(t.Context(), adminActor, bobWeek1, run(toronto(t, 2026, 4, 7, 10), 6000), "Distance de bob", false); err != nil {
+			t.Fatal(err)
+		}
 		before := journal()
 		if err := users.Delete(t.Context(), ann); err != nil {
 			t.Fatal(err)
@@ -454,7 +458,9 @@ func TestAdminActivityCorrections(t *testing.T) {
 			}, b.Reason)
 			want := b
 			if ofAnn {
-				erased++
+				if slices.Contains([]string{"Séance de mai", "Distance de mai", "Séance de mai en double"}, b.Reason) {
+					erased++
+				}
 				// No value left; a creation still has no old value, a
 				// deletion no new one.
 				if b.OldValue != nil {
@@ -471,11 +477,13 @@ func TestAdminActivityCorrections(t *testing.T) {
 				t.Fatalf("journal line after the deletion\n%+v %s %s\nwant\n%+v %s %s", a, a.OldValue, a.NewValue, want, want.OldValue, want.NewValue)
 			}
 		}
-		if erased != 7 {
-			t.Fatalf("%d lines of ann's activities, want 7", erased)
+		// The lines of ann written above, those of the cases before too
+		// when they ran (any line of ann not erased fails above).
+		if erased != 3 {
+			t.Fatalf("%d lines of ann's activities written here erased, want 3", erased)
 		}
 		// Bob's line is untouched (checked above), and still has its values.
-		if b := line("Distance corrigée"); string(b.OldValue) != `{"distance_meters": 5000}` || string(b.NewValue) != `{"distance_meters": 5500}` {
+		if b := line("Distance de bob"); len(b.OldValue) <= 2 || string(b.NewValue) != `{"distance_meters": 6000}` {
 			t.Fatalf("line of bob %s %s, want its values", b.OldValue, b.NewValue)
 		}
 	})
