@@ -5,6 +5,7 @@ package closure
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"sync"
@@ -13,6 +14,7 @@ import (
 
 	"gorm.io/gorm"
 
+	"github.com/damchi/sport-challenge-api/internal/challenge"
 	"github.com/damchi/sport-challenge-api/internal/leaderboard"
 	"github.com/damchi/sport-challenge-api/internal/platform/clock"
 	"github.com/damchi/sport-challenge-api/internal/platform/db"
@@ -288,6 +290,101 @@ func TestCloseWeekAndAccountDeletion(t *testing.T) {
 			}
 			if elims, weeks := s.eliminations(challengeID), s.closedWeeks(challengeID); len(elims) != 0 || len(weeks) != 1 {
 				t.Fatalf("eliminations %+v, closed weeks %v; want the week closed, no elimination of the deleted account", elims, weeks)
+			}
+		})
+	}
+}
+
+// TestCloseWeeksAwaitsADepartureCheckedBeforeTheLock: an abandon or an
+// exclusion dated just before a week locks, committed after the worker
+// started at the lock, leaves no elimination row for that week: the
+// participant is shown as gone, not eliminated (README §2.3).
+func TestCloseWeeksAwaitsADepartureCheckedBeforeTheLock(t *testing.T) {
+	pool := testdb.New(t)
+	logger := slog.New(slog.NewJSONHandler(io.Discard, nil))
+	gdb, err := db.NewGorm(pool, logger)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := seed{t: t, pool: pool}
+	loc, err := time.LoadLocation("America/Toronto")
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := time.Date(2026, 3, 2, 0, 0, 0, 0, loc)
+	lockOfWeek2 := time.Date(2026, 3, 16, 7, 0, 0, 0, loc).UTC()
+	leftAt := lockOfWeek2.Add(-time.Second)
+	repo := challenge.NewRepository(gdb)
+
+	// Each departure holds its locks, its instant read, until hold is
+	// closed: decide signals then waits.
+	departures := []struct {
+		name  string
+		leave func(challengeID, creator, leaver string, decide func() (bool, time.Time, error)) error
+	}{
+		{name: "abandon", leave: func(challengeID, _, leaver string, decide func() (bool, time.Time, error)) error {
+			return repo.Abandon(t.Context(), challengeID, leaver, lockOfWeek2, func(challenge.Challenge, challenge.Membership) (bool, time.Time, error) {
+				return decide()
+			})
+		}},
+		{name: "exclusion", leave: func(challengeID, creator, leaver string, decide func() (bool, time.Time, error)) error {
+			return repo.Exclude(t.Context(), challengeID, creator, leaver, lockOfWeek2, func(challenge.Challenge, challenge.Membership, challenge.Membership) (bool, time.Time, error) {
+				return decide()
+			})
+		}},
+	}
+	for _, departure := range departures {
+		t.Run(departure.name, func(t *testing.T) {
+			creator, leaver := s.user(departure.name+"-creator"), s.user(departure.name+"-leaver")
+			challengeID, _ := s.challenge(creator, start, false)
+			s.exec(`INSERT INTO participants (challenge_id, user_id, joined_at) VALUES ($1, $2, $3)`, challengeID, leaver, start)
+			// Week 1 is met; nothing in week 2: still active, the leaver
+			// would be eliminated in it.
+			s.run(leaver, start.Add(time.Hour), 5000)
+
+			decided, hold, left := make(chan struct{}), make(chan struct{}), make(chan error, 1)
+			var once sync.Once
+			release := func() { once.Do(func() { close(hold) }) }
+			t.Cleanup(release)
+			go func() {
+				left <- departure.leave(challengeID, creator, leaver, func() (bool, time.Time, error) {
+					close(decided)
+					<-hold
+					return false, leftAt, nil
+				})
+			}()
+			select {
+			case <-decided:
+			case err := <-left:
+				t.Fatalf("departure returned before deciding: %v", err)
+			}
+
+			closed := make(chan error, 1)
+			go func() {
+				got, err := NewService(NewRepository(gdb), leaderboard.NewRepository(gdb), clock.NewFake(lockOfWeek2), logger).CloseWeeks(t.Context())
+				if err == nil && got.Weeks != 2 {
+					err = fmt.Errorf("closed %d weeks, want weeks 1 and 2", got.Weeks)
+				}
+				closed <- err
+			}()
+			s.awaitWaiter(t)
+			release()
+			if err := <-left; err != nil {
+				t.Fatal(err)
+			}
+			if err := <-closed; err != nil {
+				t.Fatal(err)
+			}
+			if got := s.eliminations(challengeID); len(got) != 0 {
+				t.Fatalf("eliminations = %+v, want none: the leaver left before week 2 locked", got)
+			}
+			var status string
+			var abandonedAt time.Time
+			if err := pool.QueryRow(t.Context(), `SELECT status, abandoned_at FROM participants WHERE challenge_id = $1 AND user_id = $2`, challengeID, leaver).Scan(&status, &abandonedAt); err != nil {
+				t.Fatal(err)
+			}
+			if status != "abandoned" || !abandonedAt.Equal(leftAt) {
+				t.Fatalf("participation %s since %v, want abandoned since %v", status, abandonedAt, leftAt)
 			}
 		})
 	}

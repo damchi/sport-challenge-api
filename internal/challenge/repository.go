@@ -405,6 +405,22 @@ func (r *Repository) withLockedMembership(ctx context.Context, id, actorID strin
 	})
 }
 
+// withWeeksShared runs fn in a transaction that holds the week lock shared
+// before any other lock, and before decide reads the clock: close-weeks
+// awaits it as it awaits an activity write (db.AwaitWeekWrites), so a
+// participant who left before a week locks is never judged in it as still
+// active. It comes before any row lock (week lock, account, challenge): a
+// caller already holding one would break that order, unless it holds the
+// week lock already (an admin correction, LockWeeks).
+func (r *Repository) withWeeksShared(ctx context.Context, fn func(ctx context.Context) error) error {
+	return db.InTx(ctx, r.db, func(ctx context.Context) error {
+		if err := db.ShareWeekLock(db.Conn(ctx, r.db)); err != nil {
+			return err
+		}
+		return fn(ctx)
+	})
+}
+
 // LockWithMembership is Get under locks held until the transaction of ctx
 // ends; outside of one it is refused. The account of actorID comes first
 // (lockUser: errAccountDeleted), then the challenge (withLockedMembership),
@@ -480,17 +496,19 @@ ON CONFLICT DO NOTHING`, c.ID, ParticipantActive, joinedAt, copiesDivision(c), u
 }
 
 // Abandon marks the active participation of actorID in challenge id as
-// abandoned, under the lock of withLockedMembership. decide gets the
-// challenge and the membership and refuses with an error, or answers that
-// nothing is to write (already abandoned), or gives the instant of the
-// abandon.
+// abandoned, under the lock of withLockedMembership, the week lock shared
+// first (withWeeksShared). decide gets the challenge and the membership and
+// refuses with an error, or answers that nothing is to write (already
+// abandoned), or gives the instant of the abandon.
 func (r *Repository) Abandon(ctx context.Context, id, actorID string, now time.Time, decide func(Challenge, Membership) (noop bool, at time.Time, err error)) error {
-	err := r.withLockedMembership(ctx, id, actorID, now, func(tx *gorm.DB, c Challenge, m Membership) error {
-		noop, at, err := decide(c, m)
-		if err != nil || noop {
-			return err
-		}
-		return abandonParticipation(tx, id, actorID, at)
+	err := r.withWeeksShared(ctx, func(ctx context.Context) error {
+		return r.withLockedMembership(ctx, id, actorID, now, func(tx *gorm.DB, c Challenge, m Membership) error {
+			noop, at, err := decide(c, m)
+			if err != nil || noop {
+				return err
+			}
+			return abandonParticipation(tx, id, actorID, at)
+		})
 	})
 	if err != nil {
 		return fmt.Errorf("abandon challenge: %w", err)
@@ -499,21 +517,24 @@ func (r *Repository) Abandon(ctx context.Context, id, actorID string, now time.T
 }
 
 // Exclude marks the active participation of targetID in challenge id as
-// abandoned, on behalf of actorID, under the lock of withLockedMembership.
-// decide gets the challenge, the membership of the actor and the one of the
-// target (read after the lock too), and refuses with an error, or answers
-// that nothing is to write, or gives the instant of the exclusion.
+// abandoned, on behalf of actorID, under the lock of withLockedMembership,
+// the week lock shared first (withWeeksShared). decide gets the challenge,
+// the membership of the actor and the one of the target (read after the
+// lock too), and refuses with an error, or answers that nothing is to
+// write, or gives the instant of the exclusion.
 func (r *Repository) Exclude(ctx context.Context, id, actorID, targetID string, now time.Time, decide func(c Challenge, actor, target Membership) (noop bool, at time.Time, err error)) error {
-	err := r.withLockedMembership(ctx, id, actorID, now, func(tx *gorm.DB, c Challenge, actor Membership) error {
-		_, target, err := readWithMembership(tx, id, targetID, now)
-		if err != nil {
-			return err
-		}
-		noop, at, err := decide(c, actor, target)
-		if err != nil || noop {
-			return err
-		}
-		return abandonParticipation(tx, id, targetID, at)
+	err := r.withWeeksShared(ctx, func(ctx context.Context) error {
+		return r.withLockedMembership(ctx, id, actorID, now, func(tx *gorm.DB, c Challenge, actor Membership) error {
+			_, target, err := readWithMembership(tx, id, targetID, now)
+			if err != nil {
+				return err
+			}
+			noop, at, err := decide(c, actor, target)
+			if err != nil || noop {
+				return err
+			}
+			return abandonParticipation(tx, id, targetID, at)
+		})
 	})
 	if err != nil {
 		return fmt.Errorf("exclude participant: %w", err)
