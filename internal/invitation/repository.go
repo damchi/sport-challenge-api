@@ -111,9 +111,13 @@ func (r *Repository) Link(ctx context.Context, tokenHash []byte, userID string, 
 }
 
 // Reschedule sets the expiry of every invitation to challengeID not
-// revoked, in the transaction of ctx, if any.
+// revoked, in the transaction of ctx, if any. An invitation created at or
+// after expiresAt expires a microsecond after its creation, so at once
+// (README §2.12, decision of 2026-12-12): its expiry must stay after its
+// creation (invitations_expires_after_created_check).
 func (r *Repository) Reschedule(ctx context.Context, challengeID string, expiresAt time.Time) error {
-	err := db.Conn(ctx, r.db).Exec(`UPDATE invitations SET expires_at = ? WHERE challenge_id = ? AND revoked_at IS NULL`,
+	err := db.Conn(ctx, r.db).Exec(`UPDATE invitations SET expires_at = GREATEST(?, created_at + interval '1 microsecond')
+		WHERE challenge_id = ? AND revoked_at IS NULL`,
 		expiresAt, challengeID).Error
 	if err != nil {
 		return fmt.Errorf("update invitations: %w", err)
