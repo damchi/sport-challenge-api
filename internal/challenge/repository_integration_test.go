@@ -400,9 +400,9 @@ func TestMembershipsListsTheChallengesJoined(t *testing.T) {
 		}
 	}
 
-	// Without a distance category (never the case of a challenge created by
-	// the API), a challenge is still listed, without the cumulative
-	// distance: the week lock reads every challenge joined.
+	// Without a distance category (optional at creation, README §2.1), a
+	// challenge is still listed, without the cumulative distance: the week
+	// lock reads every challenge joined.
 	if _, err := pool.Exec(t.Context(), "DELETE FROM categories WHERE challenge_id = $1 AND type = $2", joined.ID, CategoryCumulativeDistance); err != nil {
 		t.Fatal(err)
 	}
