@@ -117,6 +117,12 @@ func resultRow(activity, user, wod, timeSeconds string) string {
 	return `INSERT INTO wod_results (activity_id, user_id, wod_id, time_seconds, rx) VALUES ('` + activity + `', '` + user + `', '` + wod + `', ` + timeSeconds + `, true);`
 }
 
+// countedRow is a result of rounds and reps, without a time, with SQL
+// expressions for both.
+func countedRow(activity, user, wod, rounds, reps string) string {
+	return `INSERT INTO wod_results (activity_id, user_id, wod_id, rounds, reps, rx) VALUES ('` + activity + `', '` + user + `', '` + wod + `', ` + rounds + `, ` + reps + `, true);`
+}
+
 // typed makes every WOD of the fixture one of a format, with SQL expressions
 // for its format, variant, duration and time cap.
 func typed(format, variant, duration, timeCap string) string {
@@ -241,10 +247,15 @@ func TestConstraints(t *testing.T) {
 
 		// wod_results (000038), rounds and reps (000039)
 		{name: "result of 4 h", sql: resultFixture + resultRow(activityID, userID, wodID, "14400")},
-		{name: "0 rounds and 10000 reps", sql: resultFixture + resultRow(activityID, userID, wodID, "NULL") + `UPDATE wod_results SET rounds = 0, reps = 10000;`},
-		{name: "10000 rounds and 0 reps", sql: resultFixture + resultRow(activityID, userID, wodID, "NULL") + `UPDATE wod_results SET rounds = 10000, reps = 0;`},
+		{name: "0 rounds and 10000 reps", sql: resultFixture + countedRow(activityID, userID, wodID, "0", "10000")},
+		{name: "10000 rounds and 0 reps", sql: resultFixture + countedRow(activityID, userID, wodID, "10000", "0")},
 		{name: "result of 1 s", sql: resultFixture + resultRow(activityID, userID, wodID, "1")},
-		{name: "result not finished", sql: resultFixture + resultRow(activityID, userID, wodID, "NULL")},
+		{name: "result not finished: its reps", sql: resultFixture + countedRow(activityID, userID, wodID, "NULL", "42")},
+		// the shape of a result (000043)
+		{name: "result without any value", sql: resultFixture + resultRow(activityID, userID, wodID, "NULL"), constraint: "wod_results_values_check"},
+		{name: "result of a time and reps", sql: resultFixture + resultRow(activityID, userID, wodID, "600") + `UPDATE wod_results SET reps = 10;`, constraint: "wod_results_values_check"},
+		{name: "result of a time and rounds", sql: resultFixture + countedRow(activityID, userID, wodID, "3", "10") + `UPDATE wod_results SET time_seconds = 600;`, constraint: "wod_results_values_check"},
+		{name: "result of rounds without reps", sql: resultFixture + countedRow(activityID, userID, wodID, "3", "NULL"), constraint: "wod_results_values_check"},
 		{name: "result of 0 s", sql: resultFixture + resultRow(activityID, userID, wodID, "0"), constraint: "wod_results_time_seconds_check"},
 		{name: "result over 4 h", sql: resultFixture + resultRow(activityID, userID, wodID, "14401"), constraint: "wod_results_time_seconds_check"},
 		{name: "same wod twice on an activity", sql: resultFixture + resultRow(activityID, userID, wodID, "600") + resultRow(activityID, userID, wodID, "700"), constraint: "wod_results_pkey"},
@@ -252,10 +263,10 @@ func TestConstraints(t *testing.T) {
 		{name: "same wod by two users", sql: resultFixture + `INSERT INTO users (id, auth_subject) VALUES ('` + otherUserID + `', 'schema|2'); INSERT INTO activities (id, user_id, sport_code, started_at, duration_seconds) VALUES ('` + otherActivityID + `', '` + otherUserID + `', 'crossfit', '2026-12-02Z', 3600);` + resultRow(activityID, userID, wodID, "600") + resultRow(otherActivityID, otherUserID, wodID, "700")},
 		{name: "result of another user than the activity", sql: resultFixture + `INSERT INTO users (id, auth_subject) VALUES ('` + otherUserID + `', 'schema|2');` + resultRow(activityID, otherUserID, wodID, "600"), constraint: "wod_results_activity_fkey"},
 		{name: "result of an unknown wod", sql: resultFixture + resultRow(activityID, userID, deadID, "600"), constraint: "wod_results_wod_id_fkey"},
-		{name: "negative rounds", sql: resultFixture + resultRow(activityID, userID, wodID, "NULL") + `UPDATE wod_results SET rounds = -1;`, constraint: "wod_results_rounds_check"},
-		{name: "10001 rounds", sql: resultFixture + resultRow(activityID, userID, wodID, "NULL") + `UPDATE wod_results SET rounds = 10001;`, constraint: "wod_results_rounds_check"},
-		{name: "negative reps", sql: resultFixture + resultRow(activityID, userID, wodID, "NULL") + `UPDATE wod_results SET reps = -1;`, constraint: "wod_results_reps_check"},
-		{name: "10001 reps", sql: resultFixture + resultRow(activityID, userID, wodID, "NULL") + `UPDATE wod_results SET reps = 10001;`, constraint: "wod_results_reps_check"},
+		{name: "negative rounds", sql: resultFixture + countedRow(activityID, userID, wodID, "-1", "0"), constraint: "wod_results_rounds_check"},
+		{name: "10001 rounds", sql: resultFixture + countedRow(activityID, userID, wodID, "10001", "0"), constraint: "wod_results_rounds_check"},
+		{name: "negative reps", sql: resultFixture + countedRow(activityID, userID, wodID, "0", "-1"), constraint: "wod_results_reps_check"},
+		{name: "10001 reps", sql: resultFixture + countedRow(activityID, userID, wodID, "0", "10001"), constraint: "wod_results_reps_check"},
 		{name: "deleting an activity with its result", sql: resultFixture + resultRow(activityID, userID, wodID, "600") + `DELETE FROM activities WHERE id = '` + activityID + `'`},
 		{name: "deleting a wod with its results", sql: resultFixture + resultRow(activityID, userID, wodID, "600") + `DELETE FROM wods WHERE id = '` + wodID + `'`},
 
