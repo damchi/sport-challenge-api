@@ -146,7 +146,7 @@ Ne jamais coller un secret dans un ticket, un message ou un journal. Un secret e
 - [ ] **Tenant Auth0 partagé** : `Olympish Web` n'a que les URL de production (aucun `localhost`) et n'est autorisée que sur `https://api.sport-challenge` ; la SPA locale n'est autorisée que sur `https://api.local.sport-challenge` ; utilisateurs de test nettoyés du tenant (`docs/auth0-setup.md`, « Conséquences du tenant unique »).
 - [ ] **Sauvegardes testées** : restauration d'une sauvegarde (ou clone à un instant donné) vers une **instance séparée**, puis vérification des données ; durée de l'opération notée ici.
 - [ ] **Quotas** vérifiés : instances maximales de Cloud Run, connexions Cloud SQL, quotas de l'API de gestion Auth0 (suppressions) et du plan Auth0 (utilisateurs actifs).
-- [ ] **Budget** : alertes de budget actives (50 %, 90 %, 100 %) et reçues par une adresse lue ; coût fixe de Cloud SQL (`db-f1-micro`, zonale) connu.
+- [ ] **Budget** : alertes de budget actives (50 %, 90 %, 100 %) et reçues par une adresse lue ; coût fixe de Cloud SQL (gamme dans le document privé) connu.
 - [ ] **Alertes** reçues au moins une fois (5xx, échec de job, absence de `close-weeks`, absence de `retry-auth0-deletions`, API injoignable) : chaque courriel est arrivé lors du test du 2026-11-17 (`docs/deploiement.md`, « Alertes ») ; à refaire si le canal ou l'adresse change.
 - [ ] **Accès** : Environment `production` avec reviewers, tags `v*` protégés, deux personnes au plus avec les droits `down`/`force` sur le job de migration, vérifié dans la politique IAM du projet (`gcloud projects get-iam-policy sport-challenge-prod`).
 - [ ] Ce runbook relu, et les contacts du §7 remplis.

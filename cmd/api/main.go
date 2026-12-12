@@ -43,10 +43,10 @@ const shutdownTimeout = 8 * time.Second
 // startupPingTimeout bounds the database check done at startup.
 const startupPingTimeout = 5 * time.Second
 
-// poolSize is the number of database connections of one instance. 3
-// instances at most hold 12 of the 22 that db-f1-micro leaves to the
-// application, next to the worker and migrate jobs (docs/deploiement.md).
-// Raise it only with that budget.
+// poolSize is the number of database connections of one instance: the
+// instances at most, the worker and migrate jobs share the connections of
+// the database (budget of docs/deploiement.md, values in the private
+// document). Raise it only with that budget.
 const poolSize = 4
 
 // requestTimeout bounds each request, waiting for a connection of the pool
