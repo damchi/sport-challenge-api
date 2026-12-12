@@ -33,7 +33,7 @@ Le job utilise la même image que l'API et le worker, avec la commande `migrate`
 
 L'ancien code tourne encore pendant le job de migration et jusqu'à la bascule du trafic : une migration livrée avec du code ne retire rien que l'ancien code lit, et ne rend obligatoire rien qu'il laisse vide. La livraison de `crossfit` se fait donc en deux déploiements :
 
-1. La fusion de `crossfit` : les migrations jusqu'à `000042` gardent `wod_scores` et les colonnes `score_type`, `time_cap_seconds` et `load_unit` de `wod_parts`, que lit le code d'avant, et laissent `wods.format` facultatif, car le code d'avant crée des WODs sans format. `000042` vérifie seulement qu'aucun WOD n'est sans format : jusqu'à SC-API-672, seul le code de `crossfit` impose le format, pas le schéma.
+1. La fusion de `crossfit` : les migrations jusqu'à `000043` gardent `wod_scores` et les colonnes `score_type`, `time_cap_seconds` et `load_unit` de `wod_parts`, que lit le code d'avant, et laissent `wods.format` facultatif, car le code d'avant crée des WODs sans format. `000043` vérifie seulement qu'aucun WOD n'est sans format : jusqu'à SC-API-672, seul le code de `crossfit` impose le format, pas le schéma.
 2. Après ce déploiement : la migration de SC-API-672, seule, rend `format` obligatoire et supprime l'ancien modèle, après avoir vérifié qu'aucun score par partie ne reste.
 
 Le retour à la révision précédente (« Retour arrière », 1) reste possible après le premier déploiement, tant que le code de `crossfit` n'a créé ni WOD sans description ni partie sans type de score : le code d'avant lit ces colonnes sans accepter de valeur vide.
