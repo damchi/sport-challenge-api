@@ -805,10 +805,28 @@ func (r *Repository) Categories(ctx context.Context, id string) ([]Category, err
 	return cats, nil
 }
 
-// UpdateText writes the changed title and description of challenge id
-// (an empty description is stored as none). A deleted challenge is never
+// UpdateText writes the title and the description decide returns for
+// challenge id (an empty description is stored as none), under the lock of
+// withLockedMembership, as every write on a challenge. decide gets the
+// challenge and the membership of actorID read under the lock, and refuses
+// with an error, nothing being written then. A deleted challenge is never
 // written and gives errChallengeNotFound.
-func (r *Repository) UpdateText(ctx context.Context, id string, changes TextChanges) error {
+func (r *Repository) UpdateText(ctx context.Context, id, actorID string, now time.Time, decide func(Challenge, Membership) (TextChanges, error)) error {
+	err := r.withLockedMembership(ctx, id, actorID, now, func(tx *gorm.DB, c Challenge, m Membership) error {
+		changes, err := decide(c, m)
+		if err != nil {
+			return err
+		}
+		return updateText(tx, id, changes)
+	})
+	if err != nil {
+		return fmt.Errorf("update challenge: %w", err)
+	}
+	return nil
+}
+
+// updateText writes changes on challenge id, locked by tx.
+func updateText(tx *gorm.DB, id string, changes TextChanges) error {
 	columns := map[string]any{}
 	if changes.Title != nil {
 		columns["title"] = *changes.Title
@@ -823,12 +841,13 @@ func (r *Repository) UpdateText(ctx context.Context, id string, changes TextChan
 	if len(columns) == 0 {
 		return nil
 	}
-	res := r.db.WithContext(ctx).Model(&Challenge{}).Where("id = ? AND deleted_at IS NULL", id).Updates(columns)
+	res := tx.Model(&Challenge{}).Where("id = ? AND deleted_at IS NULL", id).Updates(columns)
 	if res.Error != nil {
-		return fmt.Errorf("update challenge: %w", res.Error)
+		return fmt.Errorf("write texts: %w", res.Error)
 	}
+	// The lock makes it impossible: a silent success would hide a bug.
 	if res.RowsAffected == 0 {
-		return fmt.Errorf("update challenge: %w", errChallengeNotFound)
+		return errors.New("write texts: not found under the lock")
 	}
 	return nil
 }

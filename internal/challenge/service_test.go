@@ -36,7 +36,10 @@ type fakeRepository struct {
 	membership     Membership
 	categoriesRead bool
 	updated        *TextChanges
-	abandonedAt    time.Time
+	// lockedMembership, when set, is the membership read under the lock of
+	// a write, changed since the one Get serves.
+	lockedMembership *Membership
+	abandonedAt      time.Time
 	// target is the membership of the user to exclude or make a creator.
 	target       Membership
 	creatorAdded bool
@@ -234,9 +237,20 @@ func (f *fakeRepository) Get(_ context.Context, _, actorID string, now time.Time
 	return *f.challenge, f.membership, nil
 }
 
-func (f *fakeRepository) UpdateText(_ context.Context, _ string, changes TextChanges) error {
+func (f *fakeRepository) UpdateText(_ context.Context, _, _ string, _ time.Time, decide func(Challenge, Membership) (TextChanges, error)) error {
 	if f.err != nil {
 		return f.err
+	}
+	if f.challenge == nil {
+		return fmt.Errorf("update challenge: %w", errChallengeNotFound)
+	}
+	membership := f.membership
+	if f.lockedMembership != nil {
+		membership = *f.lockedMembership
+	}
+	changes, err := decide(*f.challenge, membership)
+	if err != nil {
+		return fmt.Errorf("update challenge: %w", err)
 	}
 	f.updated = &changes
 	if changes.Title != nil {
@@ -1114,6 +1128,18 @@ func TestServiceUpdateText(t *testing.T) {
 	}
 }
 
+// TestServiceUpdateTextRoleChangedUnderTheLock: a creator removed between
+// the request and the write is judged on the role read under the lock.
+func TestServiceUpdateTextRoleChangedUnderTheLock(t *testing.T) {
+	removed := Membership{Participant: ParticipantActive}
+	repo := &fakeRepository{challenge: stored(VisibilityPublic), membership: Membership{Creator: true, Participant: ParticipantActive}, lockedMembership: &removed}
+	title := "New title"
+	_, err := NewService(repo, fakeProfiles{}, fakeCatalogue{}, fakeStandings{}, clock.NewFake(now)).UpdateText(t.Context(), actor, "x", nil, TextChanges{Title: &title})
+	if !errors.Is(err, apperr.New(apperr.CodeForbidden, nil)) || repo.updated != nil {
+		t.Fatalf("error = %v, written %+v: want forbidden and nothing written", err, repo.updated)
+	}
+}
+
 func TestServiceUpdateTextMissing(t *testing.T) {
 	title := "New title"
 	_, err := NewService(&fakeRepository{}, fakeProfiles{}, fakeCatalogue{}, fakeStandings{}, clock.NewFake(now)).
@@ -1159,7 +1185,9 @@ type failingUpdate struct {
 	err error
 }
 
-func (f *failingUpdate) UpdateText(context.Context, string, TextChanges) error { return f.err }
+func (f *failingUpdate) UpdateText(context.Context, string, string, time.Time, func(Challenge, Membership) (TextChanges, error)) error {
+	return f.err
+}
 
 func TestServiceJoin(t *testing.T) {
 	deadline := time.Date(2026, 3, 9, 4, 0, 0, 0, time.UTC) // end of week 1 of stored()

@@ -19,13 +19,15 @@ type repository interface {
 	Create(ctx context.Context, c Challenge, joinedAt time.Time) (Challenge, error)
 	List(ctx context.Context, q ListQuery) ([]Summary, error)
 	Counts(ctx context.Context, q ListQuery) (Counts, error)
-	// Get, LockWithMembership, Join, Abandon, Exclude, AddCreator and Delete
-	// judge the invitations at now (Membership.Invited).
+	// Get, LockWithMembership, UpdateText, Join, Abandon, Exclude,
+	// AddCreator and Delete judge the invitations at now (Membership.Invited).
 	Get(ctx context.Context, id, actorID string, now time.Time) (Challenge, Membership, error)
 	LockWithMembership(ctx context.Context, id, actorID string, now time.Time) (Challenge, Membership, error)
 	Categories(ctx context.Context, id string) ([]Category, error)
 	CategoriesOf(ctx context.Context, ids []string) (map[string][]Category, error)
-	UpdateText(ctx context.Context, id string, changes TextChanges) error
+	// UpdateText writes the texts decide returns, under the lock of
+	// challenge id.
+	UpdateText(ctx context.Context, id, actorID string, now time.Time, decide func(Challenge, Membership) (TextChanges, error)) error
 	// UpdateSettings writes the challenge decide returns, columns and
 	// categories, under the lock of challenge id.
 	UpdateSettings(ctx context.Context, id, actorID string, now time.Time, decide func(c Challenge, cats []Category, creators int) (Challenge, error)) error
@@ -408,34 +410,29 @@ func (s *Service) Get(ctx context.Context, actor auth.Actor, id string) (Detail,
 // only fields its creators may edit, at any time. Checks, in this order: the
 // challenge must be visible (404, like the detail), the actor a creator
 // (403), no frozen field sent (422 field_not_editable on frozen, the names
-// of the contract's fields), the texts valid (400). It returns the
-// challenge after the change, as the actor sees it.
+// of the contract's fields), the texts valid (400). The role is read under
+// the lock of the challenge, in the transaction that writes: a creator
+// removed meanwhile writes nothing. It returns the challenge after the
+// change, as the actor sees it.
 func (s *Service) UpdateText(ctx context.Context, actorID, id string, frozen []string, changes TextChanges) (Detail, error) {
-	c, m, err := s.repo.Get(ctx, id, actorID, s.clock.Now())
+	err := s.repo.UpdateText(ctx, id, actorID, s.clock.Now(), func(c Challenge, m Membership) (TextChanges, error) {
+		role := RoleOf(m)
+		if err := RequireView(role, c.Visibility); err != nil {
+			return TextChanges{}, err
+		}
+		if err := RequireEdit(role); err != nil {
+			return TextChanges{}, err
+		}
+		if len(frozen) > 0 {
+			e := apperr.New(apperr.CodeFieldNotEditable, nil)
+			sorted := slices.Sorted(slices.Values(frozen))
+			e.Params = map[string]string{apperr.FieldsParam: strings.Join(sorted, ",")}
+			return TextChanges{}, e
+		}
+		return ValidateText(changes)
+	})
 	if err != nil {
-		return Detail{}, fmt.Errorf("update challenge: %w", challengeErr(err))
-	}
-	role := RoleOf(m)
-	if err := RequireView(role, c.Visibility); err != nil {
-		return Detail{}, err
-	}
-	if err := RequireEdit(role); err != nil {
-		return Detail{}, err
-	}
-	if len(frozen) > 0 {
-		e := apperr.New(apperr.CodeFieldNotEditable, nil)
-		sorted := slices.Sorted(slices.Values(frozen))
-		e.Params = map[string]string{apperr.FieldsParam: strings.Join(sorted, ",")}
-		return Detail{}, e
-	}
-	changes, err = ValidateText(changes)
-	if err != nil {
-		return Detail{}, err
-	}
-	err = s.repo.UpdateText(ctx, id, changes)
-	if err != nil {
-		// Deleted meanwhile: gone for everyone.
-		return Detail{}, fmt.Errorf("update challenge: %w", challengeErr(err))
+		return Detail{}, challengeErr(err)
 	}
 	return s.Get(ctx, auth.Actor{ID: actorID}, id)
 }
