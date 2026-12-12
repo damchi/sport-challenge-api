@@ -1,6 +1,8 @@
 # Weekly update proposals for the Go modules, the GitHub Actions (pinned by
-# commit) and the base images of deploy/Dockerfile. Dependabot opens its
-# pull requests against the default branch.
+# commit), the base images of deploy/Dockerfile and the image of the local
+# PostgreSQL (deploy/docker-compose.yml). Dependabot opens its pull requests
+# against the default branch. The service images of the workflows are not
+# updated by Dependabot: their digest follows that of docker-compose.yml.
 version: 2
 updates:
   - package-ecosystem: gomod
@@ -14,6 +16,11 @@ updates:
       interval: weekly
 
   - package-ecosystem: docker
+    directory: /deploy
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: docker-compose
     directory: /deploy
     schedule:
       interval: weekly
