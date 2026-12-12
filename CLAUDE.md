@@ -105,7 +105,7 @@ Les règles produit sont **uniquement** dans le README : lis la section concern�
 ## API
 
 - REST sous `/api/v1`, pagination par curseur, créations d'activité avec clé d'idempotence.
-- Les erreurs ont un format unique : `{ "error": { "code": "...", "message": "..." } }`.
+- Les erreurs ont un format unique : `{ "error": { "code": "...", "message": "..." } }` (seule exception : le 503 de la sonde `GET /ready`, README §5.8).
 - Voir le skill `new-endpoint`.
 
 ## Sécurité
@@ -115,6 +115,7 @@ Les règles produit sont **uniquement** dans le README : lis la section concern�
 - Les requêtes SQL brutes sont toujours paramétrées.
 - Aucun secret dans le dépôt : Secret Manager en déploiement, `.env` local ignoré par git.
 - Ne lis pas et n'affiche pas `.env` ni les fichiers de secrets.
+- Le dépôt est public : n'y écris pas les limites ni les droits de la production (gamme et connexions de la base, instances, droits des comptes de service, identifiants de sauvegarde). Ils vont dans `docs/prive/production.md`, hors dépôt (SC-API-601).
 
 ## Workflow attendu
 

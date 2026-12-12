@@ -59,7 +59,7 @@ func TestAdminActivityCorrections(t *testing.T) {
 		t.Helper()
 		var id string
 		if err := pool.QueryRow(t.Context(), `INSERT INTO challenges (title, visibility, timezone, starts_at, ends_at, created_by)
-			VALUES ($1, 'private', 'America/Toronto', $2, $3, $4) RETURNING id`, title, start, start.AddDate(0, 0, 7*weeks), ann).Scan(&id); err != nil {
+			VALUES ($1, 'private', 'America/Toronto', $2, $3, $4) RETURNING id`, title, start, weeksAfter(t, start, weeks), ann).Scan(&id); err != nil {
 			t.Fatal(err)
 		}
 		exec(t, pool, `INSERT INTO categories (challenge_id, type, position, params) VALUES `+categories, id)
