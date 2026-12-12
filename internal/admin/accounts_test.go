@@ -27,8 +27,7 @@ type fakeAccounts struct {
 	err    error
 	// completed records the deletions completed at Auth0.
 	completed []user.Deletion
-	// readErr is what reading the account once changed gives.
-	readErr error
+	readErr   error
 }
 
 // User reads the account once changed, in the transaction (accountReader).

@@ -129,7 +129,6 @@ func TestAdminAccountCorrections(t *testing.T) {
 	// The profile, with the rules of PATCH /me.
 	clk.Set(recordNow.Add(time.Minute))
 	robert, women := "Robert", "women"
-	// The account comes back as its transaction reads it, once changed.
 	account, err := accounts.UpdateProfile(ctx, adminActor, bob, user.ProfileChanges{FirstName: &robert, RemovePseudo: true, Division: &women}, "Typo in the name")
 	if err != nil {
 		t.Fatal(err)
@@ -146,8 +145,8 @@ func TestAdminAccountCorrections(t *testing.T) {
 
 	// Blocked: his next login is refused; unblocked: served again.
 	clk.Set(recordNow.Add(2 * time.Minute))
-	if _, err := accounts.Block(ctx, adminActor, bob, "Spam"); err != nil {
-		t.Fatal(err)
+	if account, err := accounts.Block(ctx, adminActor, bob, "Spam"); err != nil || account.State != admin.UserBlocked {
+		t.Fatalf("block: %+v, %v, want bob blocked", account, err)
 	}
 	if _, err := users.GetOrCreateBySubject(t.Context(), "bob", "", ""); !errors.Is(err, apperr.New(apperr.CodeAccountBlocked, nil)) {
 		t.Fatalf("login of a blocked account: %v, want account_blocked", err)
@@ -171,8 +170,8 @@ func TestAdminAccountCorrections(t *testing.T) {
 		t.Fatalf("self block: %v, want forbidden", err)
 	}
 	clk.Set(recordNow.Add(3 * time.Minute))
-	if _, err := accounts.Unblock(ctx, adminActor, bob, "Blocked by mistake"); err != nil {
-		t.Fatal(err)
+	if account, err := accounts.Unblock(ctx, adminActor, bob, "Blocked by mistake"); err != nil || account.State != admin.UserActive {
+		t.Fatalf("unblock: %+v, %v, want bob active", account, err)
 	}
 	if _, err := users.GetOrCreateBySubject(t.Context(), "bob", "", ""); err != nil {
 		t.Fatalf("login once unblocked: %v", err)
