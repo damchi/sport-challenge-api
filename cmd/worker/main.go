@@ -117,7 +117,7 @@ func run(args []string) error {
 			return err
 		case taskRetryAuth0Deletions:
 			// Only the replay is used: no participations to abandon.
-			management := auth.NewAuth0Management(cfg.Auth0MgmtDomain, cfg.Auth0MgmtClientID, cfg.Auth0MgmtClientSecret)
+			management := auth.NewAuth0Management(cfg.Auth0MgmtDomain, cfg.Auth0MgmtClientID, cfg.Auth0MgmtClientSecret, clk)
 			result, err := user.NewService(user.NewRepository(gdb), nil, nil, management, clk, logger).RetryAuth0Deletions(ctx)
 			logTaskResult(ctx, logger, task, err, slog.Int("deleted", result.Deleted), slog.Int("failed", result.Failed), slog.Int("blocked", result.Blocked))
 			return err

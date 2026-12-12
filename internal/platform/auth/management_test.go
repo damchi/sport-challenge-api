@@ -5,9 +5,12 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/damchi/sport-challenge-api/internal/platform/clock"
 )
 
 const (
@@ -62,7 +65,7 @@ func (f *fakeAuth0) serve(t *testing.T) *httptest.Server {
 // given, the tenant's (config AUTH0_MGMT_DOMAIN), never the custom domain
 // that issues the tokens.
 func TestNewAuth0ManagementUsesTheTenantDomain(t *testing.T) {
-	m := NewAuth0Management("tenant.ca.auth0.com", testClientID, testClientSecret)
+	m := NewAuth0Management("tenant.ca.auth0.com", testClientID, testClientSecret, clock.Real{})
 	if m.baseURL != "https://tenant.ca.auth0.com" {
 		t.Fatalf("baseURL = %q, want https://tenant.ca.auth0.com", m.baseURL)
 	}
@@ -90,7 +93,7 @@ func TestDeleteUser(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			fake := &fakeAuth0{tokenStatus: tt.tokenStatus, deleteStatus: tt.deleteStatus}
 			srv := fake.serve(t)
-			err := newManagement(srv.URL, testClientID, testClientSecret).DeleteUser(t.Context(), "email|65f0c2a1")
+			err := newManagement(srv.URL, testClientID, testClientSecret, clock.Real{}).DeleteUser(t.Context(), "email|65f0c2a1")
 			if (err != nil) != tt.wantErr {
 				t.Fatalf("DeleteUser() error = %v, want error %v", err, tt.wantErr)
 			}
@@ -161,7 +164,7 @@ func TestDeleteUserUnreachable(t *testing.T) {
 		}
 	}))
 	t.Cleanup(srv.Close)
-	err := newManagement(srv.URL, testClientID, testClientSecret).DeleteUser(t.Context(), "email|65f0c2a1")
+	err := newManagement(srv.URL, testClientID, testClientSecret, clock.Real{}).DeleteUser(t.Context(), "email|65f0c2a1")
 	if err == nil || strings.Contains(err.Error(), "65f0c2a1") || strings.Contains(err.Error(), testClientSecret) {
 		t.Fatalf("DeleteUser() error = %v, want an error without the subject or the secret", err)
 	}
@@ -176,7 +179,7 @@ func TestDeleteUserNeverFollowsARedirect(t *testing.T) {
 		http.Redirect(w, r, other.URL+"/oauth/token", http.StatusTemporaryRedirect)
 	}))
 	t.Cleanup(srv.Close)
-	if err := newManagement(srv.URL, testClientID, testClientSecret).DeleteUser(t.Context(), "email|1"); err == nil {
+	if err := newManagement(srv.URL, testClientID, testClientSecret, clock.Real{}).DeleteUser(t.Context(), "email|1"); err == nil {
 		t.Fatal("DeleteUser() error = nil, want the redirect refused")
 	}
 	if elsewhere {
@@ -190,7 +193,102 @@ func TestDeleteUserHonoursTheContext(t *testing.T) {
 	t.Cleanup(func() { close(block); srv.Close() })
 	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
 	defer cancel()
-	if err := newManagement(srv.URL, testClientID, testClientSecret).DeleteUser(ctx, "email|1"); err == nil {
+	if err := newManagement(srv.URL, testClientID, testClientSecret, clock.Real{}).DeleteUser(ctx, "email|1"); err == nil {
 		t.Fatal("DeleteUser() error = nil, want the deadline")
+	}
+}
+
+// tokenCounter is an Auth0 that counts the tokens it gives (tokenN, valid
+// for an hour) and answers the deletions from deleteStatuses, in turn, the
+// last one then always.
+type tokenCounter struct {
+	tokens         int
+	deleteStatuses []int
+	deletions      int
+	auths          []string
+}
+
+func (f *tokenCounter) serve(t *testing.T) *httptest.Server {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/oauth/token" {
+			f.tokens++
+			_, _ = w.Write([]byte(`{"access_token":"token` + strconv.Itoa(f.tokens) + `","expires_in":3600}`))
+			return
+		}
+		f.auths = append(f.auths, r.Header.Get("Authorization"))
+		w.WriteHeader(f.deleteStatuses[min(f.deletions, len(f.deleteStatuses)-1)])
+		f.deletions++
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+// TestDeleteUserReusesTheToken: the deletions made while a token is valid
+// share it; one made after its expiry, a minute of margin included, gets a
+// new one.
+func TestDeleteUserReusesTheToken(t *testing.T) {
+	fake := &tokenCounter{deleteStatuses: []int{http.StatusNoContent}}
+	clk := clock.NewFake(time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC))
+	m := newManagement(fake.serve(t).URL, testClientID, testClientSecret, clk)
+	for range 3 {
+		if err := m.DeleteUser(t.Context(), "email|1"); err != nil {
+			t.Fatal(err)
+		}
+		clk.Advance(10 * time.Minute)
+	}
+	if fake.tokens != 1 {
+		t.Fatalf("%d tokens for 3 deletions within an hour, want 1", fake.tokens)
+	}
+	clk.Advance(29 * time.Minute) // 59 minutes: within the margin of its expiry
+	if err := m.DeleteUser(t.Context(), "email|1"); err != nil {
+		t.Fatal(err)
+	}
+	if fake.tokens != 2 || fake.auths[3] != "Bearer token2" {
+		t.Fatalf("%d tokens, last deletion with %q; want a new token near the expiry", fake.tokens, fake.auths[3])
+	}
+}
+
+// TestDeleteUserRenewsARefusedToken: a token kept but refused (revoked,
+// keys rotated, without the permission) is renewed once; one refused when
+// new is a DeleteError, never asked again (TestDeleteUserKeepsNoRefusedNewToken).
+func TestDeleteUserRenewsARefusedToken(t *testing.T) {
+	tests := []struct {
+		name           string
+		deleteStatuses []int
+		wantStatus     int
+		wantTokens     int
+	}{
+		{name: "renewed, then accepted", deleteStatuses: []int{http.StatusNoContent, http.StatusUnauthorized, http.StatusNoContent}, wantTokens: 2},
+		{name: "new token refused", deleteStatuses: []int{http.StatusNoContent, http.StatusUnauthorized}, wantStatus: http.StatusUnauthorized, wantTokens: 2},
+		{name: "permission given back", deleteStatuses: []int{http.StatusNoContent, http.StatusForbidden, http.StatusNoContent}, wantTokens: 2},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			fake := &tokenCounter{deleteStatuses: tt.deleteStatuses}
+			m := newManagement(fake.serve(t).URL, testClientID, testClientSecret, clock.NewFake(time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)))
+			if err := m.DeleteUser(t.Context(), "email|1"); err != nil {
+				t.Fatal(err)
+			}
+			err := m.DeleteUser(t.Context(), "email|2")
+			var deleteErr *DeleteError
+			if tt.wantStatus == 0 && err != nil || tt.wantStatus != 0 && (!errors.As(err, &deleteErr) || deleteErr.Status != tt.wantStatus) {
+				t.Fatalf("DeleteUser() = %v, want status %d", err, tt.wantStatus)
+			}
+			if fake.tokens != tt.wantTokens {
+				t.Fatalf("%d tokens, want %d", fake.tokens, tt.wantTokens)
+			}
+		})
+	}
+}
+
+// TestDeleteUserKeepsNoRefusedNewToken: a new token refused is not renewed
+// in a loop: one token, a DeleteError.
+func TestDeleteUserKeepsNoRefusedNewToken(t *testing.T) {
+	fake := &tokenCounter{deleteStatuses: []int{http.StatusUnauthorized}}
+	m := newManagement(fake.serve(t).URL, testClientID, testClientSecret, clock.NewFake(time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)))
+	var deleteErr *DeleteError
+	if err := m.DeleteUser(t.Context(), "email|1"); !errors.As(err, &deleteErr) || deleteErr.Status != http.StatusUnauthorized || fake.tokens != 1 {
+		t.Fatalf("DeleteUser() = %v with %d tokens, want a 401 DeleteError and one token", err, fake.tokens)
 	}
 }

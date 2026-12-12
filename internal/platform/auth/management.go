@@ -10,11 +10,18 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
+
+	"github.com/damchi/sport-challenge-api/internal/platform/clock"
 )
 
 // managementHTTPTimeout bounds each call to the Auth0 Management API.
 const managementHTTPTimeout = 10 * time.Second
+
+// tokenMargin is how long before its expiry a token is renewed, so that it
+// never expires on its way.
+const tokenMargin = time.Minute
 
 // Auth0Management deletes users at Auth0 through the Management API, as the
 // machine to machine application of the tenant (client credentials grant,
@@ -25,20 +32,27 @@ type Auth0Management struct {
 	clientID     string
 	clientSecret string
 	http         *http.Client
+	clock        clock.Clock
+
+	// mu guards the token kept until expiresAt, its expiry less tokenMargin.
+	mu        sync.Mutex
+	token     string
+	expiresAt time.Time
 }
 
 // NewAuth0Management returns the Management API client of the tenant domain
 // (host name only).
-func NewAuth0Management(domain, clientID, clientSecret string) *Auth0Management {
-	return newManagement("https://"+domain, clientID, clientSecret)
+func NewAuth0Management(domain, clientID, clientSecret string, clk clock.Clock) *Auth0Management {
+	return newManagement("https://"+domain, clientID, clientSecret, clk)
 }
 
 // newManagement takes the base URL, so that tests can use a local server.
-func newManagement(baseURL, clientID, clientSecret string) *Auth0Management {
+func newManagement(baseURL, clientID, clientSecret string, clk clock.Clock) *Auth0Management {
 	return &Auth0Management{
 		baseURL:      baseURL,
 		clientID:     clientID,
 		clientSecret: clientSecret,
+		clock:        clk,
 		http: &http.Client{
 			Timeout: managementHTTPTimeout,
 			// Never followed: a redirect would send the client secret (body
@@ -81,33 +95,64 @@ func (e *DeleteError) Code() string {
 
 // DeleteUser deletes the Auth0 user of subject (the "sub" of its tokens). A
 // user Auth0 no longer knows counts as deleted; any other answer than a
-// success gives a *DeleteError. A token is requested for every call:
-// deletions are rare, nothing is cached.
+// success gives a *DeleteError. The token is kept until its expiry, so that
+// a replay of many deletions (retry-auth0-deletions) asks for one; a token
+// kept but refused (401: revoked, keys rotated; 403: taken without the
+// permission, given back since) is renewed once.
 func (m *Auth0Management) DeleteUser(ctx context.Context, subject string) error {
-	token, err := m.token(ctx)
+	kept, err := m.deleteUser(ctx, subject, false)
+	var deleteErr *DeleteError
+	if kept && errors.As(err, &deleteErr) && (deleteErr.Status == http.StatusUnauthorized || deleteErr.Status == http.StatusForbidden) {
+		_, err = m.deleteUser(ctx, subject, true)
+	}
+	return err
+}
+
+// deleteUser is one attempt of DeleteUser, with a new token when renew; kept
+// tells whether it used the token kept from an earlier call.
+func (m *Auth0Management) deleteUser(ctx context.Context, subject string, renew bool) (kept bool, err error) {
+	token, kept, err := m.accessToken(ctx, renew)
 	if err != nil {
-		return fmt.Errorf("auth0 delete user: %w", err)
+		return false, fmt.Errorf("auth0 delete user: %w", err)
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, m.baseURL+"/api/v2/users/"+url.PathEscape(subject), nil)
 	if err != nil {
-		return fmt.Errorf("auth0 delete user: %w", err)
+		return kept, fmt.Errorf("auth0 delete user: %w", err)
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
 	resp, err := m.http.Do(req)
 	if err != nil {
-		return fmt.Errorf("auth0 delete user: %w", withoutURL(err))
+		return kept, fmt.Errorf("auth0 delete user: %w", withoutURL(err))
 	}
 	defer drain(resp)
 	switch resp.StatusCode {
 	case http.StatusNoContent, http.StatusOK, http.StatusNotFound:
-		return nil
+		return kept, nil
 	default:
-		return &DeleteError{Status: resp.StatusCode}
+		return kept, &DeleteError{Status: resp.StatusCode}
 	}
 }
 
-// token returns an access token of the Management API (client credentials).
-func (m *Auth0Management) token(ctx context.Context) (string, error) {
+// accessToken returns the token kept, unless renew or it is about to
+// expire, and then a new one (requestToken); kept tells which.
+func (m *Auth0Management) accessToken(ctx context.Context, renew bool) (token string, kept bool, err error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	now := m.clock.Now()
+	if !renew && m.token != "" && now.Before(m.expiresAt) {
+		return m.token, true, nil
+	}
+	token, expiresIn, err := m.requestToken(ctx)
+	if err != nil {
+		return "", false, err
+	}
+	m.token, m.expiresAt = token, now.Add(expiresIn-tokenMargin)
+	return token, false, nil
+}
+
+// requestToken asks for an access token of the Management API (client
+// credentials) and how long it is valid.
+func (m *Auth0Management) requestToken(ctx context.Context) (string, time.Duration, error) {
 	form := url.Values{
 		"grant_type":    {"client_credentials"},
 		"client_id":     {m.clientID},
@@ -116,28 +161,30 @@ func (m *Auth0Management) token(ctx context.Context) (string, error) {
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, m.baseURL+"/oauth/token", strings.NewReader(form.Encode()))
 	if err != nil {
-		return "", fmt.Errorf("token request: %w", err)
+		return "", 0, fmt.Errorf("token request: %w", err)
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	resp, err := m.http.Do(req)
 	if err != nil {
 		// *url.Error names the URL only: the secret is in the body.
-		return "", fmt.Errorf("token request: %w", err)
+		return "", 0, fmt.Errorf("token request: %w", err)
 	}
 	defer drain(resp)
 	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("token request: status %d", resp.StatusCode)
+		return "", 0, fmt.Errorf("token request: status %d", resp.StatusCode)
 	}
 	var body struct {
 		AccessToken string `json:"access_token"`
+		// ExpiresIn is in seconds; without it, the token is not kept.
+		ExpiresIn int `json:"expires_in"`
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&body); err != nil {
-		return "", fmt.Errorf("token response: %w", err)
+		return "", 0, fmt.Errorf("token response: %w", err)
 	}
 	if body.AccessToken == "" {
-		return "", errors.New("token response: no access token")
+		return "", 0, errors.New("token response: no access token")
 	}
-	return body.AccessToken, nil
+	return body.AccessToken, time.Duration(body.ExpiresIn) * time.Second, nil
 }
 
 // withoutURL drops the URL from an error of http.Client.Do: the URL of a
