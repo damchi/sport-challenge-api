@@ -34,7 +34,7 @@ Pour obtenir un jeton : se connecter au frontend local avec le compte, ouvrir le
   ```sh
   cp postman/local.postman_environment.json postman/mine.local.postman_environment.json
   # y coller les jetons, puis :
-  npx newman run postman/sport-challenge.postman_collection.json -e postman/mine.local.postman_environment.json --delay-request 600
+  npx newman@6.2.3 run postman/sport-challenge.postman_collection.json -e postman/mine.local.postman_environment.json --delay-request 600
   ```
 
   Pour noter le résultat dans une pull request, n'en coller que le résumé (le tableau final). `--verbose`, `--export-environment`, `--export-collection` et les rapports HTML ou JSON écrivent l'en-tête `Authorization`, les jetons ou le corps des requêtes (dont le jeton d'invitation).
