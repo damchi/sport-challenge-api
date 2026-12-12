@@ -150,13 +150,19 @@ func serve(t *testing.T, r *gin.Engine, req *http.Request) (int, string) {
 	t.Helper()
 	rec := httptest.NewRecorder()
 	r.ServeHTTP(rec, req)
+	return rec.Code, errorCodeOf(t, rec)
+}
+
+// errorCodeOf is the code of the error rec answered, empty for none.
+func errorCodeOf(t *testing.T, rec *httptest.ResponseRecorder) string {
+	t.Helper()
 	var body struct {
 		Error struct {
 			Code string `json:"code"`
 		} `json:"error"`
 	}
 	_ = json.Unmarshal(rec.Body.Bytes(), &body)
-	return rec.Code, body.Error.Code
+	return body.Error.Code
 }
 
 // pathParam matches the ":name" and "*name" segments of a Gin route.
