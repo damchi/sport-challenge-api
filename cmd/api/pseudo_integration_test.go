@@ -33,7 +33,7 @@ func TestEverythingWorksWithoutAPseudo(t *testing.T) {
 	svc := wire(gdb, clk, logger, deletedAtAuth0{}, 24*time.Hour, buildinfo.Get())
 	users, challenges, activities, leaderboards := svc.users, svc.challenges, svc.activities, svc.leaderboards
 
-	insertUser := func(subject, pseudo, first, last *string) string {
+	insertProfile := func(subject, pseudo, first, last *string) string {
 		var id string
 		if err := pool.QueryRow(t.Context(), "INSERT INTO users (auth_subject, pseudo, first_name, last_name, division) VALUES ($1, $2, $3, $4, 'women') RETURNING id",
 			subject, pseudo, first, last).Scan(&id); err != nil {
@@ -42,8 +42,8 @@ func TestEverythingWorksWithoutAPseudo(t *testing.T) {
 		return id
 	}
 	str := func(s string) *string { return &s }
-	creator := insertUser(str("email|creator"), nil, str("Ana"), str("Lee"))
-	joiner := insertUser(str("email|joiner"), str("bo_ng"), str("Bo"), str("Ng"))
+	creator := insertProfile(str("email|creator"), nil, str("Ana"), str("Lee"))
+	joiner := insertProfile(str("email|joiner"), str("bo_ng"), str("Bo"), str("Ng"))
 
 	// The joiner removes their pseudo: the profile stays complete.
 	me, err := users.UpdateProfile(t.Context(), joiner, user.ProfileChanges{RemovePseudo: true})

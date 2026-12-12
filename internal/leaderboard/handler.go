@@ -359,7 +359,7 @@ func toEntry(r Ranked) (api.LeaderboardEntry, error) {
 		entry.Elimination = toProgress(*r.Progress)
 	}
 	if r.Score != nil {
-		entry.Score = &api.PartScore{
+		entry.Score = &api.WODScore{
 			Rx: r.Score.Rx, TimeSeconds: r.Score.TimeSeconds, Rounds: r.Score.Rounds, Reps: r.Score.Reps,
 		}
 	}

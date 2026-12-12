@@ -838,7 +838,7 @@ func TestToEntryScore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := &api.PartScore{Rx: true, TimeSeconds: &timeSeconds, Rounds: &rounds, Reps: &reps}
+	want := &api.WODScore{Rx: true, TimeSeconds: &timeSeconds, Rounds: &rounds, Reps: &reps}
 	if !reflect.DeepEqual(entry.Score, want) {
 		t.Errorf("score %+v, want %+v", entry.Score, want)
 	}

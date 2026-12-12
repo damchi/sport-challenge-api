@@ -861,7 +861,8 @@ paths:
         `entries`, `podium` and `next_cursor` null. With `limit`, each
         category gives its `podium` (ranks 1 to 3, equal ones included, so
         possibly more than 3 lines; never a value of 0, so empty while
-        nobody has scored), then in `entries` up to `limit` lines
+        nobody has scored, nor a participant eliminated), then in `entries`
+        up to `limit` lines
         after it (ranked ones, then those who abandoned), and `next_cursor`
         for the rest, null at the end. The next page of a category is asked
         with `category` (and `division` for `wod`, and the same `week` if
@@ -878,7 +879,7 @@ paths:
 
         `overall` is the overall ranking of the challenge, by medals: a
         medal is a line of the podium of a category (rank 1 gold, 2 silver,
-        3 bronze, value above 0). Most golds first, then silvers, then
+        3 bronze, value above 0, never for one eliminated). Most golds first, then silvers, then
         bronzes; the same three counts share a rank. It lists every
         participant, cut like a category (`podium` of medallists only,
         `entries`, `me`, `next_cursor`), and comes with the categories, or
@@ -4412,8 +4413,8 @@ components:
           minItems: 1
           maxItems: 10
           items:
-            $ref: "#/components/schemas/AdminWODPart"
-    AdminWODPart:
+            $ref: "#/components/schemas/WODPartUpdate"
+    WODPartUpdate:
       type: object
       required: [description]
       additionalProperties: false
@@ -5261,7 +5262,7 @@ components:
           minItems: 1
           maxItems: 10
           items:
-            $ref: "#/components/schemas/AdminWODPart"
+            $ref: "#/components/schemas/WODPartUpdate"
     WODPartCreate:
       type: object
       required: [description]
@@ -5942,8 +5943,8 @@ components:
           nullable: true
           description: |
             With `limit`, the lines of ranks 1 to 3, equal ones included,
-            with a value above 0 (a value of 0 is in `entries`); null without
-            `limit`.
+            with a value above 0 and not eliminated (the others are in
+            `entries`); null without `limit`.
           items:
             $ref: "#/components/schemas/LeaderboardEntry"
         entries:
@@ -6129,13 +6130,13 @@ components:
           type: object
           nullable: true
           allOf:
-            - $ref: "#/components/schemas/PartScore"
+            - $ref: "#/components/schemas/WODScore"
           description: |
             Only in the leaderboard of a WOD, for the
             members of the challenge (participants, abandoned included, and
             creators) and the admins; null for the other readers and in the
             other rankings.
-    PartScore:
+    WODScore:
       type: object
       required: [rx, time_seconds, rounds, reps]
       additionalProperties: false
