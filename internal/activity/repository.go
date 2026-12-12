@@ -41,8 +41,9 @@ func NewRepository(gdb *gorm.DB) *Repository {
 // that it reads in it. The week lock is taken shared first, before decide
 // reads the clock (db.ShareWeekLock: the worker judges a week only once the
 // writes checked against its lock are committed), then the author's row
-// (lockUser). An activity of the same author with the same idempotency key
-// is returned as is, with false, decide not being called;
+// (lockUser) and their activities (lockActivities). An activity of the same
+// author with the same idempotency key is returned as is, with false, decide
+// not being called;
 // errActivityNotFound once it is deleted. Otherwise decide refuses with an
 // error, nothing being written then, or a is inserted, given to attach,
 // which writes what it carries or refuses, and returned with its
@@ -64,6 +65,9 @@ func (r *Repository) Record(ctx context.Context, a Activity, decide func(ctx con
 		if err := lockActivities(tx, a.UserID); err != nil {
 			return err
 		}
+		// A request of the same key waited for the lock of the author's
+		// activities (lockActivities), and finds the activity of the first
+		// one here; the unique index of the key stays the last guard.
 		if a.IdempotencyKey != nil {
 			found, ok, err := byKey(tx, a.UserID, *a.IdempotencyKey)
 			if err != nil || ok {
@@ -81,25 +85,14 @@ func (r *Repository) Record(ctx context.Context, a Activity, decide func(ctx con
 		err := tx.Raw(`INSERT INTO activities
 			(user_id, sport_code, sport_label, started_at, duration_seconds, distance_meters, elevation_gain_meters, source, idempotency_key)
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-			ON CONFLICT (user_id, idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING
 			RETURNING id`,
 			a.UserID, a.SportCode, a.SportLabel, a.StartedAt, a.DurationSeconds, a.DistanceMeters, a.ElevationGainMeters, a.Source, a.IdempotencyKey,
 		).Scan(&ids).Error
 		if err != nil {
 			return fmt.Errorf("insert activity: %w", err)
 		}
-		if len(ids) == 0 {
-			if a.IdempotencyKey == nil {
-				return errors.New("insert activity: conflict without an idempotency key")
-			}
-			// A request with the same key committed meanwhile: the insert
-			// waited for it, this new statement sees its activity.
-			found, ok, err := byKey(tx, a.UserID, *a.IdempotencyKey)
-			if err == nil && !ok {
-				err = errors.New("insert activity: key conflict without an activity")
-			}
-			out = found
-			return err
+		if len(ids) != 1 {
+			return errors.New("insert activity: no id returned")
 		}
 		out, created = a, true
 		out.ID = ids[0]
