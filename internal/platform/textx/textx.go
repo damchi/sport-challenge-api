@@ -49,10 +49,11 @@ func VisibleLen(s string) int {
 // format character, so that strings.TrimSpace leaves it: the code points
 // Unicode marks as ignorable (Other_Default_Ignorable_Code_Point: the Hangul
 // fillers U+115F, U+1160, U+3164, U+FFA0, the combining grapheme joiner
-// U+034F, the Khmer inherent vowels U+17B4, U+17B5…) and the empty Braille
-// pattern (U+2800).
+// U+034F, the Khmer inherent vowels U+17B4, U+17B5…), the variation
+// selectors, which only change the look of the character before them
+// (U+FE0F of an emoji), and the empty Braille pattern (U+2800).
 func blank(r rune) bool {
-	return r == brailleBlank || unicode.Is(unicode.Other_Default_Ignorable_Code_Point, r)
+	return r == brailleBlank || unicode.In(r, unicode.Other_Default_Ignorable_Code_Point, unicode.Variation_Selector)
 }
 
 // Code points, in hexadecimal: written as escapes or as characters, they

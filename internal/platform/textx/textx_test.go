@@ -77,6 +77,8 @@ func TestVisibleLen(t *testing.T) {
 		{name: "braille blank in a title", s: text('R', 0x2800, 'u', 'n'), want: 3},
 		{name: "combining grapheme joiner in a title", s: text('R', 'u', 0x034f), want: 2},
 		{name: "khmer inherent vowels only", s: text(0x17b4, 0x17b5, 0x17b4), want: 0},
+		{name: "variation selector after letters", s: text('a', 'b', 0xfe0f), want: 2},
+		{name: "emoji with its variation selector", s: text(0x2764, 0xfe0f), want: 1},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
