@@ -179,7 +179,7 @@ func TestTargetsMatchTheContract(t *testing.T) {
 func TestRecordRefusesAnUnknownTarget(t *testing.T) {
 	store := &fakeJournalStore{}
 	err := NewJournal(store, clock.NewFake(statsAt)).Record(t.Context(), Entry{AdminID: annID, TargetType: "team", TargetID: challengeID, Reason: "abc"})
-	if err == nil || len(store.records) != 0 {
+	if err == nil || !strings.Contains(err.Error(), "target type") || len(store.records) != 0 {
 		t.Fatalf("error %v, %d records, want the target refused and nothing written", err, len(store.records))
 	}
 }
