@@ -47,11 +47,12 @@ func TestAdminAccountCorrections(t *testing.T) {
 	eve, bob, carl, dana := insertUser(t, pool, "eve", fullProfile), insertUser(t, pool, "bob", fullProfile), insertUser(t, pool, "carl", fullProfile), insertUser(t, pool, "dana", fullProfile)
 	adminActor := auth.Actor{ID: eve, Admin: true}
 	// Bob is the only creator of a challenge in progress, in which he
-	// participates.
-	start := recordNow.AddDate(0, 0, -3)
+	// participates, from local midnight on Monday June 8, three days before
+	// recordNow.
+	start := toronto(t, 2026, 6, 8, 0)
 	var solo string
 	if err := pool.QueryRow(t.Context(), `INSERT INTO challenges (title, visibility, timezone, starts_at, ends_at, created_by)
-		VALUES ('Solo', 'public', 'America/Toronto', $1, $2, $3) RETURNING id`, start, start.AddDate(0, 0, 14), bob).Scan(&solo); err != nil {
+		VALUES ('Solo', 'public', 'America/Toronto', $1, $2, $3) RETURNING id`, start, weeksAfter(t, start, 2), bob).Scan(&solo); err != nil {
 		t.Fatal(err)
 	}
 	exec(t, pool, `INSERT INTO categories (challenge_id, type, position, params) VALUES ($1, 'cumulative_time', 1, '{}')`, solo)
