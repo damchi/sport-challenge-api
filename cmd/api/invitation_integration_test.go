@@ -59,20 +59,8 @@ func TestInvitationValidityAgreesAcrossModules(t *testing.T) {
 			svc := wire(gdb, clk, logger, deletedAtAuth0{}, 24*time.Hour, buildinfo.Get())
 			challenges, invitations := svc.challenges, svc.invitations
 
-			insertUser := func(subject string) string {
-				var id string
-				if err := pool.QueryRow(t.Context(), "INSERT INTO users (auth_subject, pseudo, first_name, last_name, division) VALUES ($1, $1, 'Test', 'User', 'women') RETURNING id", subject).Scan(&id); err != nil {
-					t.Fatal(err)
-				}
-				return id
-			}
-			exec := func(sql string, args ...any) {
-				t.Helper()
-				if _, err := pool.Exec(t.Context(), sql, args...); err != nil {
-					t.Fatal(err)
-				}
-			}
-			owner, author, linked, opener := insertUser("owner"), insertUser("author"), insertUser("linked"), insertUser("opener")
+			memberProfile := userProfile{pseudo: true, division: "women"}
+			owner, author, linked, opener := insertUser(t, pool, "owner", memberProfile), insertUser(t, pool, "author", memberProfile), insertUser(t, pool, "linked", memberProfile), insertUser(t, pool, "opener", memberProfile)
 
 			// A private challenge in week 2 at recordNow; the invitation
 			// expires later, so only the author's rights decide.
@@ -83,15 +71,15 @@ func TestInvitationValidityAgreesAcrossModules(t *testing.T) {
 				tt.membersCanInvite, start, start.AddDate(0, 0, 21), owner).Scan(&id); err != nil {
 				t.Fatal(err)
 			}
-			exec("INSERT INTO challenge_creators (challenge_id, user_id) VALUES ($1, $2)", id, owner)
+			exec(t, pool, "INSERT INTO challenge_creators (challenge_id, user_id) VALUES ($1, $2)", id, owner)
 			if tt.creator {
-				exec("INSERT INTO challenge_creators (challenge_id, user_id) VALUES ($1, $2)", id, author)
+				exec(t, pool, "INSERT INTO challenge_creators (challenge_id, user_id) VALUES ($1, $2)", id, author)
 			}
 			switch tt.status {
 			case challenge.ParticipantActive:
-				exec("INSERT INTO participants VALUES ($1, $2, 'active', $3, NULL)", id, author, start)
+				exec(t, pool, "INSERT INTO participants VALUES ($1, $2, 'active', $3, NULL)", id, author, start)
 			case challenge.ParticipantAbandoned:
-				exec("INSERT INTO participants VALUES ($1, $2, 'abandoned', $3, $4)", id, author, start, recordNow)
+				exec(t, pool, "INSERT INTO participants VALUES ($1, $2, 'abandoned', $3, $4)", id, author, start, recordNow)
 			}
 
 			raw := bytes.Repeat([]byte{9}, 32)
@@ -101,7 +89,7 @@ func TestInvitationValidityAgreesAcrossModules(t *testing.T) {
 				VALUES ($1, $2, $3, $4, $5) RETURNING id`, id, author, hash[:], recordNow.Add(24*time.Hour), start).Scan(&invitationID); err != nil {
 				t.Fatal(err)
 			}
-			exec("INSERT INTO invitation_recipients VALUES ($1, $2, $3)", invitationID, linked, start)
+			exec(t, pool, "INSERT INTO invitation_recipients VALUES ($1, $2, $3)", invitationID, linked, start)
 
 			_, linkErr := invitations.Link(t.Context(), opener, base64.RawURLEncoding.EncodeToString(raw))
 			_, readErr := challenges.Get(t.Context(), auth.Actor{ID: linked}, id)
@@ -130,20 +118,6 @@ func TestAcceptInvitation(t *testing.T) {
 	svc := wire(gdb, clk, logger, deletedAtAuth0{}, 24*time.Hour, buildinfo.Get())
 	challenges, invitations := svc.challenges, svc.invitations
 
-	insertUser := func(subject string) string {
-		t.Helper()
-		var id string
-		if err := pool.QueryRow(t.Context(), "INSERT INTO users (auth_subject, pseudo, first_name, last_name, division) VALUES ($1, $1, 'Test', 'User', 'women') RETURNING id", subject).Scan(&id); err != nil {
-			t.Fatal(err)
-		}
-		return id
-	}
-	exec := func(sql string, args ...any) {
-		t.Helper()
-		if _, err := pool.Exec(t.Context(), sql, args...); err != nil {
-			t.Fatal(err)
-		}
-	}
 	status := func(userID, challengeID string) string {
 		t.Helper()
 		var s string
@@ -152,15 +126,16 @@ func TestAcceptInvitation(t *testing.T) {
 		}
 		return s
 	}
-	owner, guest, stranger, quitter, late := insertUser("owner"), insertUser("guest"), insertUser("stranger"), insertUser("quitter"), insertUser("late")
+	memberProfile := userProfile{pseudo: true, division: "women"}
+	owner, guest, stranger, quitter, late := insertUser(t, pool, "owner", memberProfile), insertUser(t, pool, "guest", memberProfile), insertUser(t, pool, "stranger", memberProfile), insertUser(t, pool, "quitter", memberProfile), insertUser(t, pool, "late", memberProfile)
 	var id string
 	if err := pool.QueryRow(t.Context(), `INSERT INTO challenges (title, visibility, members_can_invite, timezone, starts_at, ends_at, created_by)
 		VALUES ('Spring', 'private', false, 'America/Toronto', $1, $2, $3) RETURNING id`, start, start.AddDate(0, 0, 21), owner).Scan(&id); err != nil {
 		t.Fatal(err)
 	}
-	exec("INSERT INTO challenge_creators (challenge_id, user_id) VALUES ($1, $2)", id, owner)
-	exec("INSERT INTO participants VALUES ($1, $2, 'active', $3, NULL)", id, owner, start)
-	exec("INSERT INTO participants VALUES ($1, $2, 'abandoned', $3, $3)", id, quitter, start)
+	exec(t, pool, "INSERT INTO challenge_creators (challenge_id, user_id) VALUES ($1, $2)", id, owner)
+	exec(t, pool, "INSERT INTO participants VALUES ($1, $2, 'active', $3, NULL)", id, owner, start)
+	exec(t, pool, "INSERT INTO participants VALUES ($1, $2, 'abandoned', $3, $3)", id, quitter, start)
 
 	inv, token, err := invitations.Create(t.Context(), owner, id)
 	if err != nil || !inv.ExpiresAt.Equal(deadline) {
