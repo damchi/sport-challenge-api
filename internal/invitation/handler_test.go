@@ -204,26 +204,28 @@ func TestTokenIsNeverLoggedNorAnswered(t *testing.T) {
 		token      string
 		repo       *fakeRepository
 		details    fakeDetails
-		wantStatus int
+		wantOpen   int
+		wantAccept int
 	}{
-		{name: "opened and joined", token: token, repo: &fakeRepository{valid: hash}, wantStatus: 200},
-		{name: "unknown token", token: unknown, repo: &fakeRepository{valid: hash}, wantStatus: 404},
-		{name: "storage fails", token: token, repo: &fakeRepository{err: storage}, wantStatus: 500},
-		{name: "challenge read fails after the join", token: token, repo: &fakeRepository{valid: hash}, details: fakeDetails{err: storage}, wantStatus: 500},
+		{name: "opened and joined", token: token, repo: &fakeRepository{valid: hash}, wantOpen: 200, wantAccept: 201},
+		{name: "unknown token", token: unknown, repo: &fakeRepository{valid: hash}, wantOpen: 404, wantAccept: 404},
+		{name: "storage fails", token: token, repo: &fakeRepository{err: storage}, wantOpen: 500, wantAccept: 500},
+		// The challenge is read after the join only, by accept.
+		{name: "challenge read fails after the join", token: token, repo: &fakeRepository{valid: hash}, details: fakeDetails{err: storage}, wantOpen: 200, wantAccept: 500},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			var logs bytes.Buffer
 			h := NewHandler(NewService(fakeChallenges{}, tt.repo, clock.NewFake(now)), tt.details)
-			get, _ := serveLogged(t, h, &logs, http.MethodPost, openTarget, tokenBody(tt.token), true)
+			open, _ := serveLogged(t, h, &logs, http.MethodPost, openTarget, tokenBody(tt.token), true)
 			accept, _ := serveLogged(t, h, &logs, http.MethodPost, acceptTarget, tokenBody(tt.token), true)
-			if get.Code != tt.wantStatus && accept.Code != tt.wantStatus {
-				t.Fatalf("statuses %d and %d, want a %d", get.Code, accept.Code, tt.wantStatus)
+			if open.Code != tt.wantOpen || accept.Code != tt.wantAccept {
+				t.Fatalf("open %d (want %d), accept %d (want %d)", open.Code, tt.wantOpen, accept.Code, tt.wantAccept)
 			}
 			if logs.Len() == 0 {
 				t.Fatal("nothing logged: the test reads no log")
 			}
-			for where, text := range map[string]string{"logs": logs.String(), "open answer": get.Body.String(), "accept answer": accept.Body.String()} {
+			for where, text := range map[string]string{"logs": logs.String(), "open answer": open.Body.String(), "accept answer": accept.Body.String()} {
 				if strings.Contains(text, tt.token) {
 					t.Fatalf("the token is in the %s: %s", where, text)
 				}
