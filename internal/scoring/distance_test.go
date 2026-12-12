@@ -103,3 +103,36 @@ func deref(p *int) any {
 	}
 	return *p
 }
+
+// TestDistanceScoreNovember: the last second of week 1 across the November
+// time change counts, the next second does not (README §2.5).
+func TestDistanceScoreNovember(t *testing.T) {
+	w, lastSecond, nextSecond := novemberWindow(t, 1)
+	alone := []Participant{{UserID: "a"}}
+	run := func(at time.Time, distance int) Activity {
+		return Activity{UserID: "a", SportCode: "run", StartedAt: at, DurationSeconds: 3600, DistanceMeters: meters(distance)}
+	}
+	tests := []struct {
+		name       string
+		activities []Activity
+		want       []Entry
+	}{
+		{
+			name:       "november: the first and the last second of the 169 h week count",
+			activities: []Activity{run(w.Start, 10), run(lastSecond, 20)},
+			want:       []Entry{{UserID: "a", Rank: 1, Value: 30}},
+		},
+		{
+			name:       "november: the next second, Monday 00:00 local, does not count",
+			activities: []Activity{run(lastSecond, 20), run(nextSecond, 1000)},
+			want:       []Entry{{UserID: "a", Rank: 1, Value: 20}},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := (Distance{}).Score(w, alone, tt.activities); !reflect.DeepEqual(got, tt.want) {
+				t.Fatalf("Score() = %+v, want %+v", got, tt.want)
+			}
+		})
+	}
+}
