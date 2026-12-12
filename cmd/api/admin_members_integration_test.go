@@ -123,33 +123,20 @@ func TestAdminMemberChangeAndAccountDeletionInParallel(t *testing.T) {
 	members := admin.NewMemberCorrections(corrections, challenges)
 	settings := admin.NewChallengeCorrections(corrections, challenges, invitations)
 
-	insertUser := func(subject string) string {
-		var id string
-		if err := pool.QueryRow(t.Context(), "INSERT INTO users (auth_subject, first_name, last_name) VALUES ($1, 'Test', 'User') RETURNING id", subject).Scan(&id); err != nil {
-			t.Fatal(err)
-		}
-		return id
-	}
-	exec := func(sql string, args ...any) {
-		t.Helper()
-		if _, err := pool.Exec(t.Context(), sql, args...); err != nil {
-			t.Fatal(err)
-		}
-	}
-	alice, first, second := insertUser("alice"), insertUser("first"), insertUser("second")
+	alice, first, second := insertUser(t, pool, "alice", userProfile{}), insertUser(t, pool, "first", userProfile{}), insertUser(t, pool, "second", userProfile{})
 	// target is changed by the member changes below, the others deleted.
-	target, third, fourth, fifth, sixth := insertUser("target"), insertUser("third"), insertUser("fourth"), insertUser("fifth"), insertUser("sixth")
+	target, third, fourth, fifth, sixth := insertUser(t, pool, "target", userProfile{}), insertUser(t, pool, "third", userProfile{}), insertUser(t, pool, "fourth", userProfile{}), insertUser(t, pool, "fifth", userProfile{}), insertUser(t, pool, "sixth", userProfile{})
 	var id string
 	if err := pool.QueryRow(t.Context(), `INSERT INTO challenges (title, visibility, timezone, starts_at, ends_at, created_by)
 		VALUES ('Spring', 'public', 'America/Toronto', $1, $2, $3) RETURNING id`, start, start.AddDate(0, 0, 14), alice).Scan(&id); err != nil {
 		t.Fatal(err)
 	}
-	exec(`INSERT INTO categories (challenge_id, type, position, params) VALUES ($1, 'cumulative_time', 1, '{}'),
+	exec(t, pool, `INSERT INTO categories (challenge_id, type, position, params) VALUES ($1, 'cumulative_time', 1, '{}'),
 		($1, 'cumulative_distance', 2, '{}'), ($1, 'elimination', 3, '{"sport": "run", "step_meters": 2000}')`, id)
-	exec(`INSERT INTO challenge_creators (challenge_id, user_id) VALUES ($1, $2)`, id, alice)
+	exec(t, pool, `INSERT INTO challenge_creators (challenge_id, user_id) VALUES ($1, $2)`, id, alice)
 	for _, u := range []string{alice, first, second, target, third, fourth, fifth, sixth} {
-		exec(`INSERT INTO participants (challenge_id, user_id, joined_at) VALUES ($1, $2, $3)`, id, u, start)
-		exec(`INSERT INTO activities (user_id, sport_code, started_at, duration_seconds, distance_meters) VALUES ($1, 'run', $2, 1800, 5000)`,
+		exec(t, pool, `INSERT INTO participants (challenge_id, user_id, joined_at) VALUES ($1, $2, $3)`, id, u, start)
+		exec(t, pool, `INSERT INTO activities (user_id, sport_code, started_at, duration_seconds, distance_meters) VALUES ($1, 'run', $2, 1800, 5000)`,
 			u, start.Add(30*time.Hour))
 	}
 	adminActor := auth.Actor{ID: alice, Admin: true}
