@@ -105,7 +105,7 @@ func fieldsOf(err error, body *openapi3.Schema) []string {
 		// The concrete type first: a parameter's RequestError wraps a
 		// MultiError (several broken bounds), which errors.As would reach
 		// before the parameter's name.
-		switch e := err.(type) {
+		switch e := err.(type) { //nolint:errorlint // the concrete type first, see above
 		case openapi3.MultiError:
 			for _, inner := range e {
 				walk(inner)
