@@ -107,11 +107,11 @@ endif
 vuln: $(GOVULNCHECK_STAMP) ## Scan the dependencies for known vulnerabilities (govulncheck)
 	$(GOVULNCHECK) ./...
 
-test: ## Run unit tests
+test: ## Run unit tests, with the race detector
 ifeq ($(GO_FILES),)
 	@echo "No Go package yet: nothing to test."
 else
-	go test ./...
+	go test -race ./...
 endif
 
 test-integration: ## Run integration tests against PostgreSQL (make docker-up first)
