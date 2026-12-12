@@ -145,7 +145,7 @@ func (s *Service) Delete(ctx context.Context, actorID, challengeID, wodID string
 // count and that it makes invalid (README §2.5). The rights are checked
 // again once the week lock is held, and the draft judged then, for the
 // reason Create gives. Its week not locked, the WOD and its
-// parts are Editable.
+// parts are Editable, and it tells whether one of its results counts.
 func (s *Service) Update(ctx context.Context, actorID, challengeID, wodID string, draft Draft) (WOD, error) {
 	found, window, err := s.writable(ctx, s.challenges.WithMembership, actorID, challengeID)
 	if err != nil {
@@ -163,8 +163,11 @@ func (s *Service) Update(ctx context.Context, actorID, challengeID, wodID string
 		if err := ChangeRefusal(window, stored, parts, checked); err != nil {
 			return WOD{}, false, err
 		}
-		// its creator is not written
-		return newWOD(found.ID, "", checked), weekOf(window, checked.Day) != weekOf(window, stored.Day), nil
+		changed := newWOD(found.ID, "", checked) // its creator is not written
+		// Its week not locked, only an active author counts (countingResult),
+		// and the results it deletes do not count.
+		changed.HasCountingResult = stored.ResultCounted
+		return changed, weekOf(window, checked.Day) != weekOf(window, stored.Day), nil
 	})
 	switch {
 	case errors.Is(err, errWODNotFound):
@@ -182,8 +185,9 @@ func (s *Service) Update(ctx context.Context, actorID, challengeID, wodID string
 }
 
 // List returns the WODs of challenge challengeID that actor sees
-// (ReadRefusal: 404), by day, each WOD and each of its parts telling whether
-// it is Editable at the clock's now: those of the next weeks to its creators
+// (ReadRefusal: 404), by day, each WOD telling whether one of its results
+// counts, and each WOD and each of its parts whether it is Editable, at the
+// clock's now: those of the next weeks to its creators
 // and the admins only (visibleBefore); none for a challenge that is not a
 // CrossFit one.
 func (s *Service) List(ctx context.Context, actor auth.Actor, challengeID string) ([]WOD, error) {
@@ -215,6 +219,7 @@ func (s *Service) List(ctx context.Context, actor auth.Actor, challengeID string
 	for i := range wods {
 		locked := weekLocked(w, wods[i].Day)
 		wods[i].Editable = !locked
+		wods[i].HasCountingResult = countingResult(w, wods[i].Day, wods[i].Authors)
 		for j := range wods[i].Parts {
 			wods[i].Parts[j].Editable = !locked
 		}

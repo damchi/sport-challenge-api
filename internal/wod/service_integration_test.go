@@ -314,6 +314,54 @@ type execer interface {
 	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
 }
 
+// A WOD tells whether one of its results counts: as wod_scored judges it
+// before the lock of its week, and as the ranking does after it (README §2.5,
+// Q-H).
+func TestListCountingResult(t *testing.T) {
+	svc, pool, users, ids := setup(t, "crossfit", "crossfit")
+	exec := func(sql string, args ...any) {
+		if _, err := pool.Exec(t.Context(), sql, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The outsider left before week 1 locked: not ranked in it.
+	exec("INSERT INTO participants (challenge_id, user_id, status, joined_at, abandoned_at) VALUES ($1, $2, 'abandoned', '2026-03-01Z', '2026-03-02Z')", ids[0], users["outsider"])
+	create(t, svc, users["creator"], ids[0], "2026-03-04")
+	scored := create(t, svc, users["creator"], ids[0], "2026-03-05")
+	result(t, pool, users["participant"], scored.ID)
+	result(t, pool, users["outsider"], scored.ID)
+	notCounted := create(t, svc, users["creator"], ids[0], "2026-03-06")
+	result(t, pool, users["outsider"], notCounted.ID)
+	read := func() string {
+		listed, err := svc.List(t.Context(), auth.Actor{ID: users["creator"]}, ids[0])
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got []string
+		for _, w := range listed {
+			got = append(got, fmt.Sprintf("%s:%t", w.Day, w.HasCountingResult))
+		}
+		return strings.Join(got, " ")
+	}
+	if got, want := read(), "2026-03-04:false 2026-03-05:true 2026-03-06:false"; got != want {
+		t.Errorf("List() = %q, want %q", got, want)
+	}
+	// The same verdict as wod_scored.
+	if err := svc.Delete(t.Context(), users["creator"], ids[0], scored.ID); code(err) != apperr.CodeWODScored {
+		t.Errorf("Delete() of the WOD a result of which counts = %v, want wod_scored", err)
+	}
+	if err := svc.Delete(t.Context(), users["creator"], ids[0], notCounted.ID); err != nil {
+		t.Errorf("Delete() of the WOD no result of which counts = %v", err)
+	}
+	// Week 1 locked on Monday 2026-03-09 at 7 am in Toronto, the participant
+	// who leaves after is still ranked in it.
+	exec("UPDATE participants SET status = 'abandoned', abandoned_at = '2026-03-10Z' WHERE challenge_id = $1 AND user_id = $2", ids[0], users["participant"])
+	svc.clock.(*clock.FakeClock).Set(time.Date(2026, 3, 10, 12, 0, 0, 0, time.UTC))
+	if got, want := read(), "2026-03-04:false 2026-03-05:true"; got != want {
+		t.Errorf("List() once week 1 is locked = %q, want %q", got, want)
+	}
+}
+
 // result gives WOD wodID a result of user, a time of 300 s, carried by an
 // activity of its own.
 func result(t *testing.T, q execer, user, wodID string) {
