@@ -46,7 +46,8 @@ type Medal struct {
 // Overall ranks the participants by medals over the rankings of the
 // categories: most golds first, then silvers, then bronzes, with the ties and
 // the order of Rank. A medal is a line of the podium of a category: rank 1
-// (gold), 2 (silver) or 3 (bronze), a value above 0, not abandoned.
+// (gold), 2 (silver) or 3 (bronze), a value above 0, not abandoned nor
+// eliminated.
 // Participants without a medal tie after the medallists; abandoned
 // participants come last, unranked and without medal.
 func Overall(participants []Participant, rankings [][]Entry) []OverallEntry {
@@ -60,7 +61,7 @@ func Overall(participants []Participant, rankings [][]Entry) []OverallEntry {
 	won := make(map[string][]Medal, len(participants))
 	for category, ranking := range rankings {
 		for _, line := range ranking {
-			if line.Rank < 1 || line.Rank > 3 || line.Value <= 0 || line.Abandoned || abandoned[line.UserID] {
+			if line.Rank < 1 || line.Rank > 3 || line.Value <= 0 || line.Abandoned || line.Eliminated() || abandoned[line.UserID] {
 				continue
 			}
 			counts := medals[line.UserID]
