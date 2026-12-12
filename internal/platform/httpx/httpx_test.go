@@ -2,6 +2,7 @@ package httpx
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -333,6 +334,54 @@ func TestRespondErrorLogsServerErrorsOnly(t *testing.T) {
 
 			if got := strings.Contains(logs.String(), "connection reset"); got != tt.wantLog {
 				t.Fatalf("cause logged = %v, want %v: %s", got, tt.wantLog, logs.String())
+			}
+		})
+	}
+}
+
+// TestRespondErrorClientGone: a request whose client left (its context
+// cancelled) answers 499 without body nor any line at ERROR; a cancellation
+// from the server, the client still there, and the timeout of a request
+// stay a 500.
+func TestRespondErrorClientGone(t *testing.T) {
+	cancelled := fmt.Errorf("list challenges: %w", context.Canceled)
+	tests := []struct {
+		name       string
+		err        error
+		clientGone bool
+		timedOut   bool
+		wantStatus int
+		wantError  bool
+	}{
+		{name: "client gone", err: cancelled, clientGone: true, wantStatus: statusClientClosedRequest},
+		{name: "cancelled by the server", err: cancelled, wantStatus: http.StatusInternalServerError, wantError: true},
+		{
+			name: "timed out", err: fmt.Errorf("list challenges: %w", context.DeadlineExceeded), timedOut: true,
+			wantStatus: http.StatusInternalServerError, wantError: true,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var logs bytes.Buffer
+			logger := slog.New(slog.NewJSONHandler(&logs, nil))
+			router := NewRouter(logger)
+			router.GET("/", func(c *gin.Context) { RespondError(c, logger, tt.err) })
+			ctx, cancel := context.WithCancel(t.Context())
+			if tt.timedOut {
+				cancel()
+				ctx, cancel = context.WithTimeout(t.Context(), 0)
+			}
+			if tt.clientGone {
+				cancel()
+			} else {
+				defer cancel()
+			}
+			rec := serve(router, httptest.NewRequestWithContext(ctx, http.MethodGet, "/", nil))
+			if rec.Code != tt.wantStatus || (!tt.wantError && rec.Body.Len() != 0) {
+				t.Fatalf("got %d %q, want %d", rec.Code, rec.Body.String(), tt.wantStatus)
+			}
+			if got := strings.Contains(logs.String(), `"level":"ERROR"`); got != tt.wantError {
+				t.Fatalf("ERROR logged = %v, want %v: %s", got, tt.wantError, logs.String())
 			}
 		})
 	}

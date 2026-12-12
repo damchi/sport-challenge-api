@@ -1,6 +1,7 @@
 package httpx
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -21,14 +22,31 @@ type errorBody struct {
 	RequestID string            `json:"request_id,omitempty"`
 }
 
+// statusClientClosedRequest is the status of a request whose client left
+// before its answer (nginx's 499): logged by LoggerMiddleware at INFO, never
+// counted as an error.
+const statusClientClosedRequest = 499
+
 // RespondError is the only place that turns an error into a response, in the
 // single format of the API: {"error": {"code", "message", "params",
 // "request_id"}}. An *apperr.Error gives its code, status, fallback message
 // and parameters, never its cause. Any other error answers a generic 500
 // internal_error. Every 5xx with a cause is logged with it (the only trace of
-// a technical failure); 4xx are not. If the response has already started, it
-// only logs, so the body is never corrupted by a second document.
+// a technical failure); 4xx are not, nor a request its client left (499,
+// no body). If the response has already started, it only logs, so the body
+// is never corrupted by a second document.
 func RespondError(c *gin.Context, logger *slog.Logger, err error) {
+	// The client left: nobody reads the answer, and it is no failure of the
+	// server. Only its own cancellation counts: one from the server (a
+	// timeout, a shutdown) stays a 500.
+	if errors.Is(err, context.Canceled) && errors.Is(c.Request.Context().Err(), context.Canceled) {
+		if c.Writer.Written() {
+			c.Abort()
+		} else {
+			c.AbortWithStatus(statusClientClosedRequest)
+		}
+		return
+	}
 	var appErr *apperr.Error
 	if !errors.As(err, &appErr) {
 		appErr = apperr.New(apperr.CodeInternal, err)
