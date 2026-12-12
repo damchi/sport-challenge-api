@@ -104,3 +104,35 @@ func TestAttendanceScore(t *testing.T) {
 		})
 	}
 }
+
+// TestAttendanceScoreNovember: the last second of week 1 across the
+// November time change counts, the next second does not (README §2.5).
+func TestAttendanceScoreNovember(t *testing.T) {
+	w, lastSecond, nextSecond := novemberWindow(t, 1)
+	session := func(at time.Time) Activity {
+		return Activity{UserID: "a", SportCode: CrossFitSport, StartedAt: at, DurationSeconds: 3600, Sessions: 1}
+	}
+	tests := []struct {
+		name       string
+		activities []Activity
+		want       []Entry
+	}{
+		{
+			name:       "november: the first and the last second of the 169 h week count",
+			activities: []Activity{session(w.Start), session(lastSecond)},
+			want:       []Entry{{UserID: "a", Rank: 1, Value: 2}},
+		},
+		{
+			name:       "november: the next second, Monday 00:00 local, does not count",
+			activities: []Activity{session(lastSecond), session(nextSecond)},
+			want:       []Entry{{UserID: "a", Rank: 1, Value: 1}},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := (Attendance{}).Score(w, []Participant{{UserID: "a"}}, tt.activities); !reflect.DeepEqual(got, tt.want) {
+				t.Fatalf("Score() = %+v, want %+v", got, tt.want)
+			}
+		})
+	}
+}
