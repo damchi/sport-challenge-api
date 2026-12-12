@@ -228,12 +228,15 @@ func (s *Service) resultsJudge(ctx context.Context, candidate Activity, results 
 	}
 }
 
-// draftActivity is the activity of draft, its fields entered only.
+// draftActivity is the activity of draft, its fields entered only. Its start
+// is kept to the microsecond, as the database stores it: the answer, the
+// admin journal and the comparison with the stored activity see the value
+// written.
 func draftActivity(d Draft) Activity {
 	return Activity{
 		SportCode:           d.SportCode,
 		SportLabel:          d.SportLabel,
-		StartedAt:           d.StartedAt.UTC(),
+		StartedAt:           d.StartedAt.UTC().Truncate(time.Microsecond),
 		DurationSeconds:     d.DurationSeconds,
 		DistanceMeters:      d.DistanceMeters,
 		ElevationGainMeters: d.ElevationGainMeters,
