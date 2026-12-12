@@ -51,7 +51,10 @@ type RateLimiter struct {
 	mu       sync.Mutex
 	buckets  map[string]*bucket
 	overflow *bucket
-	swept    time.Time
+	// full tells whether a key got overflow since the last sweep: said once
+	// per sweep (handle).
+	full  bool
+	swept time.Time
 }
 
 type bucket struct {
@@ -77,8 +80,9 @@ func NewRateLimiter(rps float64, burst int, clk clock.Clock) *RateLimiter {
 }
 
 // allow takes a token from the bucket of key. When the bucket is empty it
-// takes nothing and returns how long until a token is back.
-func (l *RateLimiter) allow(key string) (bool, time.Duration) {
+// takes nothing and returns how long until a token is back. filled is true
+// for the first key that gets the shared bucket since the last sweep.
+func (l *RateLimiter) allow(key string) (ok bool, delay time.Duration, filled bool) {
 	now := l.clock.Now()
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -90,12 +94,14 @@ func (l *RateLimiter) allow(key string) (bool, time.Duration) {
 			}
 		}
 		l.swept = now
+		l.full = false
 	}
 
 	b := l.buckets[key]
 	if b == nil {
 		if len(l.buckets) >= l.maxBuckets {
 			b = l.overflow
+			filled, l.full = !l.full, true
 		} else {
 			b = &bucket{limiter: rate.NewLimiter(l.limit, l.burst)}
 			l.buckets[key] = b
@@ -107,15 +113,19 @@ func (l *RateLimiter) allow(key string) (bool, time.Duration) {
 		// Give the token back: a refused request must not push the next
 		// allowed one further away.
 		reservation.CancelAt(now)
-		return false, delay
+		return false, delay, filled
 	}
-	return true, 0
+	return true, 0, filled
 }
 
 // handle lets the request through if the bucket of key has a token, otherwise
 // answers 429 rate_limited with Retry-After in whole seconds, rounded up.
 func (l *RateLimiter) handle(c *gin.Context, logger *slog.Logger, key string) {
-	ok, delay := l.allow(key)
+	ok, delay, filled := l.allow(key)
+	if filled {
+		// Neither the key nor the address: a flood is seen, not who.
+		logger.Warn("rate limiter full: new keys share one bucket", slog.Int("buckets", l.maxBuckets))
+	}
 	if ok {
 		return
 	}
