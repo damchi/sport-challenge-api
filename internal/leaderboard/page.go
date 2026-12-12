@@ -146,15 +146,16 @@ func onPodium(line Ranked) bool {
 }
 
 // versionOf is the state of the ranking of a category: who is on each line,
-// with which rank, value and abandonment, and in the overall ranking with
-// which medals, from which categories. Any change of one (an activity
-// entered, a week locked, someone leaving) changes it; the provisional points
-// and the elimination progress, which move no line, do not.
+// with which rank, value, abandonment and elimination (which takes a line
+// off the podium, onPodium), and in the overall ranking with which medals,
+// from which categories. Any change of one (an activity entered, a week
+// locked, someone leaving or eliminated) changes it; the provisional points
+// and the elimination progress that moves no line do not.
 func versionOf(cat CategoryRanking) string {
 	h := sha256.New()
 	for _, e := range cat.Entries {
 		// A hash never fails to write.
-		_, _ = fmt.Fprintf(h, "%s:%d:%d:%t;", e.UserID, e.Rank, e.Value, e.Abandoned)
+		_, _ = fmt.Fprintf(h, "%s:%d:%d:%t:%t;", e.UserID, e.Rank, e.Value, e.Abandoned, e.Eliminated())
 		if e.Medals != nil {
 			_, _ = fmt.Fprintf(h, "%d:%d:%d;", e.Medals.Gold, e.Medals.Silver, e.Medals.Bronze)
 			for _, medal := range e.Medals.Won {
