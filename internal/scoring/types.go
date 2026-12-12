@@ -72,6 +72,12 @@ type Entry struct {
 	Provisional *int
 }
 
+// Eliminated tells whether the line is that of a participant eliminated in
+// the elimination category: never on a podium, never a medal (README §2.6).
+func (e Entry) Eliminated() bool {
+	return e.Progress != nil && e.Progress.Status == StatusEliminated
+}
+
 // Live statuses of a participant in the elimination category.
 const (
 	StatusReached    = "reached"

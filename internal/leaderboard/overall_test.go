@@ -34,7 +34,7 @@ func TestGetOverallWithoutDeletedAccounts(t *testing.T) {
 	}
 	want := []OverallRanked{
 		{OverallEntry: scoring.OverallEntry{UserID: "a", Rank: 1, Gold: 3, Medals: []scoring.Medal{{Category: 0, Place: 1}, {Category: 1, Place: 1}, {Category: 2, Place: 1}}}, Name: annName},
-		{OverallEntry: scoring.OverallEntry{UserID: "b", Rank: 2, Gold: 1, Silver: 2, Medals: []scoring.Medal{{Category: 0, Place: 1}, {Category: 1, Place: 2}, {Category: 2, Place: 2}}}, Name: bobName},
+		{OverallEntry: scoring.OverallEntry{UserID: "b", Rank: 2, Gold: 1, Silver: 1, Medals: []scoring.Medal{{Category: 0, Place: 1}, {Category: 1, Place: 2}}}, Name: bobName},
 	}
 	if !reflect.DeepEqual(got.Overall, want) {
 		t.Fatalf("Overall = %+v, want %+v", got.Overall, want)

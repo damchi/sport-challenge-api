@@ -90,7 +90,7 @@ func (s *Service) Page(ctx context.Context, actor auth.Actor, id string, req Pag
 }
 
 // paginate cuts the ranking of a category for userID: without limit, every
-// line; with it, the podium (ranks 1 to podiumRanks, above 0), then limit lines after
+// line; with it, the podium (onPodium), then limit lines after
 // it from after (nil for the first page), and the position of the next page
 // when lines are left. The ranking orders the ranked lines first, the
 // abandoned ones last, so the lines after the podium keep that order.
@@ -106,13 +106,20 @@ func paginate(cat CategoryRanking, userID string, limit int, after *Position) (C
 		out.Entries = cat.Entries
 		return out, nil
 	}
-	podium := 0
-	for podium < len(cat.Entries) && cat.Entries[podium].Rank > 0 && cat.Entries[podium].Rank <= podiumRanks && cat.Entries[podium].Value > 0 {
-		podium++
-	}
+	// Every line onPodium, in the order of the ranking, whatever comes before
+	// it (a survivor at 0 ranked by progress, an eliminated one): the medals
+	// of the overall ranking take the same lines. The others follow, in the
+	// same order, paginated.
 	// Never nil with a limit: an empty podium is not a missing one.
-	out.Podium = append(make([]Ranked, 0, podium), cat.Entries[:podium]...)
-	rest := cat.Entries[podium:]
+	out.Podium = make([]Ranked, 0, podiumRanks)
+	rest := make([]Ranked, 0, len(cat.Entries))
+	for _, line := range cat.Entries {
+		if onPodium(line) {
+			out.Podium = append(out.Podium, line)
+		} else {
+			rest = append(rest, line)
+		}
+	}
 	version := versionOf(cat)
 	from := 0
 	if after != nil {
@@ -130,6 +137,12 @@ func paginate(cat CategoryRanking, userID string, limit int, after *Position) (C
 		out.Next = &Position{Category: cat.Type, Division: cat.Division, Offset: to, Version: version}
 	}
 	return out, nil
+}
+
+// onPodium tells whether line takes a place on the podium: ranks 1 to
+// podiumRanks, a value above 0, never eliminated (README §2.6).
+func onPodium(line Ranked) bool {
+	return line.Rank > 0 && line.Rank <= podiumRanks && line.Value > 0 && !line.Eliminated()
 }
 
 // versionOf is the state of the ranking of a category: who is on each line,

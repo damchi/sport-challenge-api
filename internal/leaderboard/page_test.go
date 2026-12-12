@@ -137,6 +137,56 @@ func TestPaginateEdges(t *testing.T) {
 			t.Fatalf("paginate() = %+v, %v, want a alone on the podium", got, err)
 		}
 	})
+	t.Run("an eliminated participant is never on the podium", func(t *testing.T) {
+		// A survives; B, eliminated in week 2 with 0 m, is ranked 2; C,
+		// eliminated in week 1 with 500 m, 3 (README §2.6, SC-API-586).
+		eliminated := func(userID string, rank, meters, week int) Ranked {
+			ranked := line(userID, rank, meters)
+			ranked.Progress = &scoring.Progress{Status: scoring.StatusEliminated, EliminatedWeek: week}
+			return ranked
+		}
+		cat := CategoryRanking{Type: CategoryElimination, Entries: []Ranked{line("a", 1, 9000), eliminated("b", 2, 0, 2), eliminated("c", 3, 500, 1)}}
+		got, err := paginate(cat, "a", 10, nil)
+		if err != nil || !reflect.DeepEqual(usersOf(got.Podium), []string{"a"}) || !reflect.DeepEqual(usersOf(got.Entries), []string{"b", "c"}) {
+			t.Fatalf("paginate() = %+v, %v, want a alone on the podium, b and c in the list", got, err)
+		}
+		// Eliminated with a distance above 0: not on the podium either.
+		cat.Entries[1] = eliminated("b", 2, 3000, 2)
+		got, err = paginate(cat, "a", 10, nil)
+		if err != nil || !reflect.DeepEqual(usersOf(got.Podium), []string{"a"}) {
+			t.Fatalf("podium %v, %v, want a alone", usersOf(got.Podium), err)
+		}
+	})
+	t.Run("everyone eliminated: an empty podium, every line in the list", func(t *testing.T) {
+		eliminated := func(userID string, rank, meters, week int) Ranked {
+			ranked := line(userID, rank, meters)
+			ranked.Progress = &scoring.Progress{Status: scoring.StatusEliminated, EliminatedWeek: week}
+			return ranked
+		}
+		cat := CategoryRanking{Type: CategoryElimination, Entries: []Ranked{eliminated("a", 1, 9000, 2), eliminated("b", 2, 5000, 1)}}
+		got, err := paginate(cat, "a", 10, nil)
+		if err != nil || got.Podium == nil || len(got.Podium) != 0 || !reflect.DeepEqual(usersOf(got.Entries), []string{"a", "b"}) {
+			t.Fatalf("paginate() = %+v, %v, want an empty podium and a, b in the list", got, err)
+		}
+	})
+	t.Run("a survivor at 0 then an eliminated participant above 0: an empty podium", func(t *testing.T) {
+		survivor := line("a", 1, 0)
+		survivor.Progress = &scoring.Progress{}
+		out := line("b", 2, 5000)
+		out.Progress = &scoring.Progress{Status: scoring.StatusEliminated, EliminatedWeek: 1}
+		got, err := paginate(CategoryRanking{Type: CategoryElimination, Entries: []Ranked{survivor, out}}, "a", 10, nil)
+		if err != nil || len(got.Podium) != 0 || !reflect.DeepEqual(usersOf(got.Entries), []string{"a", "b"}) {
+			t.Fatalf("paginate() = %+v, %v, want an empty podium", got, err)
+		}
+	})
+	t.Run("a line at 0 before a podium place: the podium takes the place after it", func(t *testing.T) {
+		// Survivors ranked by progress: b ranked 2 with 0 m, c 3 with 5 km.
+		cat := CategoryRanking{Type: CategoryElimination, Entries: []Ranked{line("a", 1, 9000), line("b", 2, 0), line("c", 3, 5000)}}
+		got, err := paginate(cat, "a", 10, nil)
+		if err != nil || !reflect.DeepEqual(usersOf(got.Podium), []string{"a", "c"}) || !reflect.DeepEqual(usersOf(got.Entries), []string{"b"}) {
+			t.Fatalf("paginate() = %+v, %v, want a and c on the podium, b in the list", got, err)
+		}
+	})
 	t.Run("everyone at 0, at the start: an empty podium, every line paginated", func(t *testing.T) {
 		cat := CategoryRanking{Type: CategoryCumulativeTime, Entries: []Ranked{line("a", 1, 0), line("b", 1, 0), line("c", 1, 0), line("d", 1, 0)}}
 		got, err := paginate(cat, "a", 2, nil)
