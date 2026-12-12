@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"net/http"
 	"testing"
+
+	"github.com/getkin/kin-openapi/openapi3"
 )
 
 func TestNew(t *testing.T) {
@@ -52,6 +54,7 @@ func TestNew(t *testing.T) {
 		{CodeValidationFailed, http.StatusBadRequest},
 		{CodeCursorInvalid, http.StatusBadRequest},
 		{CodeBusy, http.StatusServiceUnavailable},
+		{CodeRateLimited, http.StatusTooManyRequests},
 		{CodeInternal, http.StatusInternalServerError},
 	}
 	for _, tt := range tests {
@@ -61,6 +64,28 @@ func TestNew(t *testing.T) {
 				t.Fatalf("New(%s) = %+v, want status %d and a message", tt.code, e, tt.wantStatus)
 			}
 		})
+	}
+}
+
+// TestEveryContractCodeIsDefined: each code of the ErrorCode enum of the
+// contract has its definition, so that none falls back to internal_error.
+func TestEveryContractCodeIsDefined(t *testing.T) {
+	doc, err := openapi3.NewLoader().LoadFromFile("../../../api/openapi.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	schema, ok := doc.Components.Schemas["ErrorCode"]
+	if !ok || schema.Value == nil || len(schema.Value.Enum) == 0 {
+		t.Fatal("no ErrorCode enum in the contract")
+	}
+	for _, value := range schema.Value.Enum {
+		code, ok := value.(string)
+		if !ok {
+			t.Fatalf("code %v of the contract is not a string", value)
+		}
+		if definition, ok := definitionOf(Code(code)); !ok || definition.status == 0 || definition.message == "" {
+			t.Errorf("code %q of the contract has no definition", code)
+		}
 	}
 }
 
