@@ -32,7 +32,6 @@ jobs:
       contents: write # the tag and the release
     env:
       SHA: ${{ github.event.workflow_run.head_sha }}
-      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -78,10 +77,13 @@ jobs:
             --build-arg VERSION="$VERSION" --build-arg COMMIT="$SHA" --build-arg DATE="$date" \
             -t "sport-challenge-api:$VERSION" -t "sport-challenge-api:${SHA:0:7}" .
 
+      # The only step given the write token: the others run the scripts of
+      # the repository and build the image without it.
       - name: Tag and release
         if: steps.version.outputs.version != ''
         env:
           VERSION: ${{ steps.version.outputs.version }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           gh release create "$VERSION" --repo "$GITHUB_REPOSITORY" --target "$SHA" \
             --title "$VERSION" --generate-notes
