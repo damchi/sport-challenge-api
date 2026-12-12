@@ -573,6 +573,7 @@ sport-challenge-api/
 │   │
 │   ├── wod/                         WODs d'un défi CrossFit (§2.5)
 │   │   ├── rules.go                 validation pure d'un WOD et de ses parties
+│   │   ├── result.go                règles pures du résultat d'un WOD selon son type (valeurs, bornes, time cap)
 │   │   ├── policy.go                écrire : créateurs (abandon compris) ; lire : membres et admins, semaines visibles
 │   │   └── model.go · service.go · admin.go · repository.go · handler.go
 │   │                                cas d'usage des créateurs, et cas d'usage admin à tout moment (§2.12)
@@ -586,7 +587,7 @@ sport-challenge-api/
 │   │   ├── elevation.go             D+ cumulé (mètres réels)
 │   │   ├── points.go                catégorie Points (mini-classements hebdomadaires, barème, détail par semaine)
 │   │   ├── attendance.go            catégorie Présence : séances de CrossFit
-│   │   ├── wod.go                   catégorie WOD : classement d'une partie, barème
+│   │   ├── wod.go                   catégorie WOD : classement d'un WOD (un résultat par WOD), barème
 │   │                                du top 10, points par semaine et au général, par division et au scratch
 │   │   ├── overall.go               podium général : participants classés par médailles (SC-API-449)
 │   │   └── ranks.go                 classement ex aequo (1, 1, 3)
@@ -717,9 +718,9 @@ flowchart TD
 | `invitation` | Liens et invitations pour les challenges privés, selon la règle « les participants peuvent inviter » |
 | `sport` | Catalogue des sports (§2.5) |
 | `activity` | Saisie manuelle, validation (durée obligatoire, distance selon le sport, vitesse calculée et jamais saisie), marquage « manuelle » ; une activité hors de toute fenêtre est enregistrée et ne compte nulle part (ADR 0001) ; résultats des WODs d'une activité de CrossFit, un WOD par jour et par défi CrossFit (§2.5) |
-| `wod` | WODs d'un défi CrossFit (§2.5) : création, liste selon les semaines visibles, modification et suppression tant qu'aucun score ne compte, puis verrou par partie (titre, descriptions et parties sans score qui compte ensuite, sans ajout ni retrait de partie, jour figé), parties retrouvées par leur identifiant, et plus rien une fois sa semaine verrouillée, règles pures d'un WOD et de son résultat selon son type ; cas d'usage admin à tout moment (§2.12). `activity`, qui porte les résultats, lit les WODs par une petite interface définie de son côté (SC-API-264), jamais par le repository de `wod` |
+| `wod` | WODs d'un défi CrossFit (§2.5) : création, liste selon les semaines visibles, modification et suppression tant qu'aucun résultat ne compte, puis verrou par WOD (titre, descriptions, ordre des parties et leurs nom, nature et note du coach seuls modifiables ensuite, sans ajout ni retrait de partie ; déplacement permis vers aujourd'hui ou un jour à venir de sa semaine), parties retrouvées par leur identifiant, et plus rien une fois sa semaine verrouillée, règles pures d'un WOD et de son résultat selon son type ; cas d'usage admin à tout moment (§2.12). `activity`, qui porte les résultats, lit les WODs par une petite interface définie de son côté (SC-API-264), jamais par le repository de `wod` |
 | `scoring` | Calcule un classement à partir d'activités et de règles, sans dépendance à la base ni à Gin |
-| `leaderboard` | Charge participants et activités, appelle les scorers, renvoie un classement par catégorie ; pour un défi CrossFit, la Présence et les trois classements du WOD (hommes, femmes, scratch), par partie, par semaine et au général |
+| `leaderboard` | Charge participants et activités, appelle les scorers, renvoie un classement par catégorie ; pour un défi CrossFit, la Présence et les trois classements du WOD (hommes, femmes, scratch), par WOD, par semaine et au général |
 | `closure` | Au verrouillage de chaque semaine : éliminations, badges « semaines de suite » ; au verrouillage de la dernière : gel des résultats ; recalcul d'un défi après une correction admin (§2.12) |
 | `workerrun` | Consigne chaque passage du worker (tâche, début, fin, issue, code d'erreur sans donnée personnelle) et ne garde que les 500 derniers par tâche, plus le dernier échec de chacune ; alimente le tableau de bord admin (§2.12) |
 | `admin` | Administration (§2.12) : lectures transverses (chiffres du tableau de bord, liste et fiche de tous les challenges et de tous les comptes, supprimés compris, journal) et orchestration de toutes les corrections : transaction, verrous, ligne du journal, recalcul des défis touchés et aperçu (`dry_run`) ; chaque modification elle-même reste un cas d'usage admin de son module |
