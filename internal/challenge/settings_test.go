@@ -119,6 +119,9 @@ func TestServiceAdminUpdate(t *testing.T) {
 				if change.Deadline == nil {
 					t.Fatal("no deadline, want the end of week 1 in Paris")
 				}
+				if written.Timezone != "Europe/Paris" {
+					t.Fatalf("time zone %q, want Europe/Paris", written.Timezone)
+				}
 			},
 		},
 		{
@@ -197,14 +200,6 @@ func TestServiceAdminUpdate(t *testing.T) {
 				}
 				if written.Title != "WOD" || written.ReferenceSport != crossFitSport || len(written.Categories) != 2 || written.Categories[0].Type != CategoryAttendance || written.Categories[1].Type != CategoryWOD {
 					t.Fatalf("written %+v, want WOD, still crossfit with the attendance and the WOD", written)
-				}
-			},
-		},
-		{
-			name: "a run challenge moved to another time zone", changes: SettingsChanges{Timezone: text("Europe/Paris")},
-			check: func(t *testing.T, written Challenge, _ SettingsChange) {
-				if written.Timezone != "Europe/Paris" {
-					t.Fatalf("time zone %q, want Europe/Paris", written.Timezone)
 				}
 			},
 		},
