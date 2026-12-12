@@ -145,6 +145,7 @@ func TestServiceMyWeeksRefusals(t *testing.T) {
 		{name: "empty page", tz: "UTC", limit: 0, repo: &fakeRepository{}, field: "limit"},
 		{name: "unknown zone", tz: "Mars/Olympus_Mons", limit: 20, repo: &fakeRepository{}, field: "tz"},
 		{name: "Local", tz: "Local", limit: 20, repo: &fakeRepository{}, field: "tz"},
+		{name: "abbreviation PostgreSQL reads as a fixed offset", tz: "CET", limit: 20, repo: &fakeRepository{}, field: "tz"},
 		{name: "zone the database does not know", tz: "UTC", limit: 20, repo: &fakeRepository{weeksErr: fmt.Errorf("list weeks: %w", errUnknownZone)}, field: "tz"},
 	}
 	for _, tt := range tests {
@@ -218,8 +219,10 @@ func TestMyActivityRoutesRefusals(t *testing.T) {
 		{name: "summary without a token", target: "/api/v1/me/activities/summary?tz=UTC", headers: map[string]string{"Authorization": ""}, status: http.StatusUnauthorized, code: "unauthenticated"},
 		{name: "summary without tz", target: "/api/v1/me/activities/summary", status: http.StatusBadRequest, code: "validation_failed"},
 		{name: "summary with an unknown tz", target: "/api/v1/me/activities/summary?tz=Mars/Olympus_Mons", status: http.StatusBadRequest, code: "validation_failed"},
+		{name: "summary with an abbreviated tz", target: "/api/v1/me/activities/summary?tz=CET", status: http.StatusBadRequest, code: "validation_failed"},
 		{name: "weeks without a token", target: "/api/v1/me/activities/weeks?tz=UTC", headers: map[string]string{"Authorization": ""}, status: http.StatusUnauthorized, code: "unauthenticated"},
 		{name: "weeks with an unknown tz", target: "/api/v1/me/activities/weeks?tz=Nowhere", status: http.StatusBadRequest, code: "validation_failed"},
+		{name: "weeks with an abbreviated tz", target: "/api/v1/me/activities/weeks?tz=CET", status: http.StatusBadRequest, code: "validation_failed"},
 		{name: "weeks with a malformed sport", target: "/api/v1/me/activities/weeks?tz=UTC&sport=Run!", status: http.StatusBadRequest, code: "validation_failed"},
 		{name: "weeks with a bad cursor", target: "/api/v1/me/activities/weeks?tz=UTC&cursor=%25%25", status: http.StatusBadRequest, code: "validation_failed"},
 		{name: "weeks with a cursor without its week", target: "/api/v1/me/activities/weeks?tz=UTC&cursor=e30", status: http.StatusBadRequest, code: "validation_failed"},

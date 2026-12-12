@@ -350,7 +350,7 @@ func (s *Service) scorerOf(cat Category) (scoring.Scorer, error) {
 	case CategoryCumulativeDistance:
 		return scoring.Distance{}, nil
 	case CategoryElimination:
-		return scoring.Elimination{Sport: cat.Sport, StepMeters: cat.StepMeters, FirstWeekMinMeters: cat.FirstWeekMinMeters, ChallengeCreatedAt: cat.ChallengeCreatedAt, AtRisk: s.atRisk}, nil
+		return scoring.Elimination{Sport: cat.Sport, StepMeters: cat.StepMeters, FirstWeekMinMeters: cat.FirstWeekMinMeters, ProgressRanking: cat.ProgressRanking, ChallengeCreatedAt: cat.ChallengeCreatedAt, AtRisk: s.atRisk}, nil
 	case CategoryPoints:
 		return scoring.Points{Criteria: cat.Criteria, Podium: cat.Podium}, nil
 	case CategoryElevation:
@@ -381,6 +381,9 @@ type frozenEntry struct {
 	Value          int    `json:"value"`
 	Abandoned      bool   `json:"abandoned"`
 	EliminatedWeek int    `json:"eliminated_week"`
+	// ProgressMeters is the final total progress of a survivor of the
+	// elimination; nil without it, and in results frozen before it.
+	ProgressMeters *int `json:"progress_meters"`
 	// Weeks is the breakdown of the points category; nil in the other
 	// categories, and in results frozen before it was stored.
 	Weeks *[]frozenWeek `json:"weeks"`
@@ -629,7 +632,7 @@ func thaw(categoryType string, frozen []frozenEntry, deleted map[string]bool) []
 		// As computed: a survivor of the elimination category has an empty
 		// progress once the challenge is over, an abandoned one has none.
 		if categoryType == CategoryElimination && !e.Abandoned {
-			entry.Progress = &scoring.Progress{}
+			entry.Progress = &scoring.Progress{ProgressMeters: e.ProgressMeters}
 			if e.EliminatedWeek > 0 {
 				entry.Progress = &scoring.Progress{Status: scoring.StatusEliminated, EliminatedWeek: e.EliminatedWeek}
 			}

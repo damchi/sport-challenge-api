@@ -724,7 +724,7 @@ func TestGetFrozenAfterTheErasure(t *testing.T) {
 	repo := &fakeRepo{snapshots: map[string]json.RawMessage{
 		CategoryCumulativeTime:     json.RawMessage(`{"entries":[{"user_id":"a","rank":2,"value":9000},{"user_id":"b","rank":2,"value":9000}]}`),
 		CategoryCumulativeDistance: json.RawMessage(`{"entries":[{"user_id":"a","rank":1,"value":28000},{"user_id":"b","rank":3,"value":5000}]}`),
-		CategoryElimination:        json.RawMessage(`{"entries":[{"user_id":"a","rank":1,"value":22000},{"user_id":"b","rank":3,"value":5000,"eliminated_week":1}]}`),
+		CategoryElimination:        json.RawMessage(`{"entries":[{"user_id":"a","rank":1,"value":22000,"progress_meters":7000},{"user_id":"b","rank":3,"value":5000,"eliminated_week":1}]}`),
 	}}
 	svc := NewService(&fakeChallenges{c: c}, pseudos, repo, clock.NewFake(c.EndsAt), time.Hour)
 
@@ -742,7 +742,8 @@ func TestGetFrozenAfterTheErasure(t *testing.T) {
 			{Entry: scoring.Entry{UserID: "b", Rank: 2, Value: 5000}, Name: bobName},
 		}},
 		{Type: CategoryElimination, RankedCount: 2, Entries: []Ranked{
-			{Entry: scoring.Entry{UserID: "a", Rank: 1, Value: 22000, Progress: &scoring.Progress{}}, Name: annName},
+			// The final total progress frozen with it (SC-API-558).
+			{Entry: scoring.Entry{UserID: "a", Rank: 1, Value: 22000, Progress: &scoring.Progress{ProgressMeters: meters(7000)}}, Name: annName},
 			{Entry: scoring.Entry{UserID: "b", Rank: 2, Value: 5000, Progress: &scoring.Progress{Status: scoring.StatusEliminated, EliminatedWeek: 1}}, Name: bobName},
 		}},
 	}

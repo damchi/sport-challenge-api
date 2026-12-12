@@ -115,8 +115,8 @@ func TestCreateStoresEverything(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.ID == "" || c.CreatedAt.IsZero() || len(c.Categories) != 3 || c.Categories[0].ID == "" {
-		t.Fatalf("challenge %+v, want the ids and timestamps set by the database", c)
+	if c.ID == "" || c.CreatedAt.IsZero() || !c.EliminationProgressRanking || len(c.Categories) != 3 || c.Categories[0].ID == "" {
+		t.Fatalf("challenge %+v, want the ids, timestamps and ranking rule set by the database", c)
 	}
 
 	var title, visibility, timezone string

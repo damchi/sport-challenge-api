@@ -1072,3 +1072,48 @@ func TestDropDistanceFactors(t *testing.T) {
 		t.Fatalf("columns %v after up, want suggested_factor dropped", got)
 	}
 }
+
+// TestEliminationProgressRanking applies 000035 from the state its down
+// leaves: a challenge already finished, deleted or not, keeps the ranking by
+// cumulative distance (false); one running or upcoming, as one inserted
+// afterwards without the column, ranks by total progress (true).
+func TestEliminationProgressRanking(t *testing.T) {
+	pool := testdb.New(t) // every up applied
+	for _, file := range []string{"000035_add_elimination_progress_ranking.down.sql", "000035_add_elimination_progress_ranking.up.sql"} {
+		if file == "000035_add_elimination_progress_ranking.up.sql" {
+			challenge := func(title, startsAt, endsAt, deletedAt string) string {
+				return `INSERT INTO challenges (title, visibility, timezone, starts_at, ends_at, created_by, deleted_at)
+					VALUES ('` + title + `', 'public', 'UTC', ` + startsAt + `, ` + endsAt + `, '` + userID + `', ` + deletedAt + `);`
+			}
+			setup := fixture +
+				challenge("finished", "now() - interval '60 days'", "now() - interval '1 second'", "NULL") +
+				challenge("finished and deleted", "now() - interval '60 days'", "now() - interval '1 day'", "now()") +
+				challenge("running", "now() - interval '1 day'", "now() + interval '1 day'", "NULL") +
+				challenge("upcoming", "now() + interval '1 day'", "now() + interval '30 days'", "NULL")
+			if _, err := pool.Exec(t.Context(), setup); err != nil {
+				t.Fatal(err)
+			}
+		}
+		migration, err := Files.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := pool.Exec(t.Context(), string(migration)); err != nil {
+			t.Fatalf("%s: %v", file, err)
+		}
+	}
+	if _, err := pool.Exec(t.Context(), `INSERT INTO challenges (title, visibility, timezone, starts_at, ends_at, created_by)
+		VALUES ('created during the deployment', 'public', 'UTC', now(), now() + interval '30 days', '`+userID+`')`); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]bool{"finished": false, "finished and deleted": false, "running": true, "upcoming": true, "created during the deployment": true}
+	for title, progress := range want {
+		var got bool
+		if err := pool.QueryRow(t.Context(), `SELECT elimination_progress_ranking FROM challenges WHERE title = $1`, title).Scan(&got); err != nil {
+			t.Fatalf("%s: %v", title, err)
+		}
+		if got != progress {
+			t.Errorf("progress ranking of the challenge %q = %t, want %t", title, got, progress)
+		}
+	}
+}
