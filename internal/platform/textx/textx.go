@@ -32,16 +32,28 @@ func HasHidden(s, allowed string) bool {
 }
 
 // VisibleLen counts the characters of s that are seen: the format
-// characters kept by HasHidden show nothing alone, so a minimum length counts
-// without them (a title of joiners only would show empty).
+// characters kept by HasHidden show nothing alone, nor do the blank
+// characters (see blank), so a minimum length counts without them (a title
+// of joiners or fillers only would show empty).
 func VisibleLen(s string) int {
 	n := 0
 	for _, r := range s {
-		if !unicode.Is(unicode.Cf, r) || !keptFormat(r) {
+		if (!unicode.Is(unicode.Cf, r) || !keptFormat(r)) && !blank(r) {
 			n++
 		}
 	}
 	return n
+}
+
+// blank reports whether r shows nothing although it is neither a space nor a
+// format character, so that strings.TrimSpace leaves it: the Hangul fillers
+// (U+115F, U+1160, U+3164, U+FFA0) and the empty Braille pattern (U+2800).
+func blank(r rune) bool {
+	switch r {
+	case hangulChoseongFiller, hangulJungseongFiller, hangulFiller, halfwidthHangulFiller, brailleBlank:
+		return true
+	}
+	return false
 }
 
 // Code points, in hexadecimal: written as escapes or as characters, they
@@ -55,6 +67,12 @@ const (
 	rightToLeftMark    = 0x200f
 	firstFlagTag       = 0xe0020
 	lastFlagTag        = 0xe007f
+
+	hangulChoseongFiller  = 0x115f
+	hangulJungseongFiller = 0x1160
+	hangulFiller          = 0x3164
+	halfwidthHangulFiller = 0xffa0
+	brailleBlank          = 0x2800
 )
 
 // keptFormat reports whether the format character r is kept: the joiners

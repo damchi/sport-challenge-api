@@ -67,6 +67,14 @@ func TestVisibleLen(t *testing.T) {
 		{name: "tags only", s: text(0xe0067, 0xe0062), want: 0},
 		{name: "emoji joined", s: text(0x1f468, 0x200d, 0x1f469), want: 2},
 		{name: "refused format still counted", s: text('a', 0x200b, 'b'), want: 3},
+		// Characters that show nothing, outside of the format characters.
+		{name: "hangul filler alone", s: text(0x3164), want: 0},
+		{name: "blank characters only", s: text(0x3164, 0xffa0, 0x115f, 0x1160, 0x2800), want: 0},
+		{name: "hangul filler in a title", s: text('R', 0x3164, 'u', 'n'), want: 3},
+		{name: "halfwidth hangul filler in a title", s: text('R', 0xffa0, 'u', 'n'), want: 3},
+		{name: "hangul choseong filler in a title", s: text('R', 0x115f, 'u', 'n'), want: 3},
+		{name: "hangul jungseong filler in a title", s: text('R', 0x1160, 'u', 'n'), want: 3},
+		{name: "braille blank in a title", s: text('R', 0x2800, 'u', 'n'), want: 3},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
