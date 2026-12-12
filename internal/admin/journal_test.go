@@ -116,12 +116,17 @@ func TestJournalRecordRefuses(t *testing.T) {
 		name       string
 		entry      Entry
 		validation bool
+		// wantError is in the error of a refusal that is not a validation.
+		wantError string
 	}{
 		{name: "reason too short", entry: Entry{Reason: "ab"}, validation: true},
 		{name: "reason too long", entry: Entry{Reason: strings.Repeat("a", 501)}, validation: true},
-		{name: "challenge id that is not one", entry: Entry{AdminID: annID, TargetID: challengeID, Reason: "abc", ChallengeIDs: []string{"nope"}}},
-		{name: "admin id that is not one", entry: Entry{AdminID: "nope", TargetID: challengeID, Reason: "abc"}},
-		{name: "target id that is not one", entry: Entry{AdminID: annID, TargetID: "nope", Reason: "abc"}},
+		{
+			name: "challenge id that is not one", wantError: "challenge id",
+			entry: Entry{AdminID: annID, TargetType: TargetChallenge, TargetID: challengeID, Reason: "abc", ChallengeIDs: []string{"nope"}},
+		},
+		{name: "admin id that is not one", entry: Entry{AdminID: "nope", TargetType: TargetChallenge, TargetID: challengeID, Reason: "abc"}, wantError: "admin id"},
+		{name: "target id that is not one", entry: Entry{AdminID: annID, TargetType: TargetChallenge, TargetID: "nope", Reason: "abc"}, wantError: "target id"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -133,6 +138,9 @@ func TestJournalRecordRefuses(t *testing.T) {
 			if got := errors.Is(err, apperr.New(apperr.CodeValidationFailed, nil)); got != tt.validation {
 				t.Fatalf("error %v: validation_failed = %v, want %v", err, got, tt.validation)
 			}
+			if !strings.Contains(err.Error(), tt.wantError) {
+				t.Fatalf("error %v, want one about the %s", err, tt.wantError)
+			}
 			if len(store.records) != 0 {
 				t.Fatalf("wrote %+v", store.records)
 			}
@@ -142,21 +150,37 @@ func TestJournalRecordRefuses(t *testing.T) {
 
 func TestJournalRecordStoreError(t *testing.T) {
 	boom := errors.New("boom")
-	err := NewJournal(&fakeJournalStore{err: boom}, clock.NewFake(statsAt)).Record(t.Context(), Entry{AdminID: annID, TargetID: challengeID, Reason: "abc"})
+	err := NewJournal(&fakeJournalStore{err: boom}, clock.NewFake(statsAt)).Record(t.Context(), Entry{AdminID: annID, TargetType: TargetChallenge, TargetID: challengeID, Reason: "abc"})
 	if !errors.Is(err, boom) {
 		t.Fatalf("error %v, want %v", err, boom)
 	}
 }
 
-// TestTargetsMatchTheContract: the targets of the journal are those the
-// contract knows.
+// TestTargetsMatchTheContract: the targets of the journal are those of the
+// enum of the contract, in its order: a target added on one side only fails.
 func TestTargetsMatchTheContract(t *testing.T) {
-	targets := []string{TargetChallenge, TargetParticipant, TargetActivity, TargetUser, TargetWOD}
-	contract := []api.AdminActionTargetType{api.AdminActionTargetTypeChallenge, api.AdminActionTargetTypeParticipant, api.AdminActionTargetTypeActivity, api.AdminActionTargetTypeUser, api.AdminActionTargetTypeWod}
-	for i, target := range targets {
-		if string(contract[i]) != target {
-			t.Errorf("target %q, contract has %q", target, contract[i])
+	spec, err := api.GetSpec()
+	if err != nil {
+		t.Fatal(err)
+	}
+	enum := spec.Components.Schemas["AdminActionTargetType"].Value.Enum
+	if len(targets) != len(enum) {
+		t.Fatalf("targets %v, contract %v", targets, enum)
+	}
+	for index, target := range targets {
+		if !api.AdminActionTargetType(target).Valid() || enum[index] != target {
+			t.Errorf("targets[%d] = %q, contract has %v", index, target, enum[index])
 		}
+	}
+}
+
+// TestRecordRefusesAnUnknownTarget: a target the contract does not know is
+// never written.
+func TestRecordRefusesAnUnknownTarget(t *testing.T) {
+	store := &fakeJournalStore{}
+	err := NewJournal(store, clock.NewFake(statsAt)).Record(t.Context(), Entry{AdminID: annID, TargetType: "team", TargetID: challengeID, Reason: "abc"})
+	if err == nil || !strings.Contains(err.Error(), "target type") || len(store.records) != 0 {
+		t.Fatalf("error %v, %d records, want the target refused and nothing written", err, len(store.records))
 	}
 }
 
