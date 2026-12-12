@@ -142,21 +142,37 @@ func TestJournalRecordRefuses(t *testing.T) {
 
 func TestJournalRecordStoreError(t *testing.T) {
 	boom := errors.New("boom")
-	err := NewJournal(&fakeJournalStore{err: boom}, clock.NewFake(statsAt)).Record(t.Context(), Entry{AdminID: annID, TargetID: challengeID, Reason: "abc"})
+	err := NewJournal(&fakeJournalStore{err: boom}, clock.NewFake(statsAt)).Record(t.Context(), Entry{AdminID: annID, TargetType: TargetChallenge, TargetID: challengeID, Reason: "abc"})
 	if !errors.Is(err, boom) {
 		t.Fatalf("error %v, want %v", err, boom)
 	}
 }
 
-// TestTargetsMatchTheContract: the targets of the journal are those the
-// contract knows.
+// TestTargetsMatchTheContract: the targets of the journal are those of the
+// enum of the contract, in its order: a target added on one side only fails.
 func TestTargetsMatchTheContract(t *testing.T) {
-	targets := []string{TargetChallenge, TargetParticipant, TargetActivity, TargetUser, TargetWOD}
-	contract := []api.AdminActionTargetType{api.AdminActionTargetTypeChallenge, api.AdminActionTargetTypeParticipant, api.AdminActionTargetTypeActivity, api.AdminActionTargetTypeUser, api.AdminActionTargetTypeWod}
-	for i, target := range targets {
-		if string(contract[i]) != target {
-			t.Errorf("target %q, contract has %q", target, contract[i])
+	spec, err := api.GetSpec()
+	if err != nil {
+		t.Fatal(err)
+	}
+	enum := spec.Components.Schemas["AdminActionTargetType"].Value.Enum
+	if len(targets) != len(enum) {
+		t.Fatalf("targets %v, contract %v", targets, enum)
+	}
+	for index, target := range targets {
+		if !api.AdminActionTargetType(target).Valid() || enum[index] != target {
+			t.Errorf("targets[%d] = %q, contract has %v", index, target, enum[index])
 		}
+	}
+}
+
+// TestRecordRefusesAnUnknownTarget: a target the contract does not know is
+// never written.
+func TestRecordRefusesAnUnknownTarget(t *testing.T) {
+	store := &fakeJournalStore{}
+	err := NewJournal(store, clock.NewFake(statsAt)).Record(t.Context(), Entry{AdminID: annID, TargetType: "team", TargetID: challengeID, Reason: "abc"})
+	if err == nil || len(store.records) != 0 {
+		t.Fatalf("error %v, %d records, want the target refused and nothing written", err, len(store.records))
 	}
 }
 
