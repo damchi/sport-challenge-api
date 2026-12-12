@@ -125,6 +125,9 @@ func TestAdminActivityCorrections(t *testing.T) {
 			}
 			out = append(out, id)
 		}
+		if err := rows.Err(); err != nil {
+			t.Fatal(err)
+		}
 		return out
 	}
 	// journal reads the journal lines; those of the tests share the instant
