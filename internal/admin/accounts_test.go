@@ -87,8 +87,9 @@ var (
 	}
 )
 
-// TestAccountCorrections: each change of an account runs under the week
-// lock with its journal line (the account as target, no challenge), and
+// TestAccountCorrections: each change of an account runs in its own
+// transaction, without the week lock (step "tx", README §2.12), with its
+// journal line (the account as target, no challenge), and
 // ranks, recomputes and previews nothing; a change that keeps the account
 // returns it as read in its transaction; the identity of a deleted account
 // goes at Auth0 after the commit only.
