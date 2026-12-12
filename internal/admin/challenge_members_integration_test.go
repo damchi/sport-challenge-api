@@ -66,7 +66,7 @@ func TestMemberCorrectionsFromTheDatabase(t *testing.T) {
 	gone := insertUser(t, pool, "email|gone", created, true)
 	id := insertChallengeRow(t, pool, ann, challengeRow{title: "Spring", visibility: "private", startsAt: start.UTC(), weeks: 3, createdAt: created})
 	exec(t, pool, `INSERT INTO categories (challenge_id, type, position, params) VALUES ($1, 'cumulative_time', 1, '{}'),
-		($1, 'cumulative_distance', 2, '{"factors": {"run": 1}}'),
+		($1, 'cumulative_distance', 2, '{}'),
 		($1, 'elimination', 3, '{"sport": "run", "step_meters": 2000}')`, id)
 	// bob, excluded in week 2, ran under the minimum of week 2 (7 km).
 	exec(t, pool, `INSERT INTO participants (challenge_id, user_id, joined_at, status, abandoned_at) VALUES ($1, $2, $3, 'abandoned', $4)`,
