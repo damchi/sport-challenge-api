@@ -105,7 +105,7 @@ Les règles produit sont **uniquement** dans le README : lis la section concern�
 ## API
 
 - REST sous `/api/v1`, pagination par curseur, créations d'activité avec clé d'idempotence.
-- Les erreurs ont un format unique : `{ "error": { "code": "...", "message": "..." } }`.
+- Les erreurs ont un format unique : `{ "error": { "code": "...", "message": "..." } }` (seule exception : le 503 de la sonde `GET /ready`, README §5.8).
 - Voir le skill `new-endpoint`.
 
 ## Sécurité
