@@ -175,6 +175,8 @@ func TestAdminUpdate(t *testing.T) {
 			changed: map[string]any{"started_at": "2026-05-20T11:00:00Z"},
 		},
 		{name: "nothing changed", draft: run(locked), touched: []string{"june"}, old: map[string]any{}, changed: map[string]any{}},
+		// Below the microsecond the database keeps: no change of the start.
+		{name: "the same start, to the nanosecond", draft: run(locked.Add(500 * time.Nanosecond)), touched: []string{"june"}, old: map[string]any{}, changed: map[string]any{}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
