@@ -99,9 +99,11 @@
       "Bash(git push:*--force*)",
       "Bash(git push:*--no-verify*)",
       "Bash(git commit:*--no-verify*)",
-      "Bash(terraform apply:*)",
-      "Bash(terraform destroy:*)",
-      "Bash(gcloud run deploy:*)"
+      "Bash(git commit -n*)",
+      "Bash(git commit:* -n*)",
+      "Bash(gcloud run deploy:*)",
+      "Bash(gcloud run services update:*)",
+      "Bash(gcloud run jobs:*)"
     ]
   }
 }
