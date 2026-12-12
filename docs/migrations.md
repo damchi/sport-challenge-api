@@ -5,7 +5,7 @@ Les migrations (golang-migrate, dossier `migrations/`) s'appliquent par un **job
 Qui peut lancer `down` et `force` : quiconque a, sur le projet ou sur le job `sc-migrate`, un rôle qui permet de lancer un job avec d'autres arguments (`roles/run.developer`, `roles/run.jobsExecutorWithOverrides`, `roles/run.admin`, `roles/editor` ou propriétaire) ; à limiter, en prod, à deux personnes. Ces exécutions sont tracées dans les journaux d'audit. Côté comptes de service (`docs/deploiement.md`, droits donnés ressource par ressource depuis le 2026-11-17) :
 
 - le compte `sc-scheduler` n'a `roles/run.invoker` que sur les jobs du worker : il **ne peut pas** lancer `sc-migrate` ;
-- le compte de déploiement `sc-deploy` (`roles/run.developer` sur `sc-migrate`) lance `migrate up` ; son script ne lance jamais `down` ni `force`, mais ce n'est qu'une convention : ses droits le permettraient, et plus largement ils permettent de changer l'image ou les arguments du job, ou de le supprimer, et de faire tourner une image sous l'identité de `sc-run` (les deux secrets, la base). Ce qui l'en empêche est l'accès à ce compte : côté GCP, seul le jeton du job de l'Environment `production`, sur `main`, de ce dépôt l'obtient ; l'approbation elle-même (reviewers de l'Environment) se règle côté GitHub.
+- le compte de déploiement `sc-deploy` lance `migrate up` ; son script ne lance jamais `down` ni `force`, mais ce n'est qu'une convention (ses droits : document privé). Ce qui l'en empêche est l'accès à ce compte : côté GCP, seul le jeton du job de l'Environment `production`, sur `main`, de ce dépôt l'obtient ; l'approbation elle-même (reviewers de l'Environment) se règle côté GitHub.
 
 Le job utilise la même image que l'API et le worker, avec la commande `migrate` : les fichiers SQL sont embarqués dans le binaire, donc le schéma correspond toujours à la version du code. Il ne reçoit que la variable `DATABASE_URL` (son compte, `sc-run`, peut aussi lire `auth0-mgmt-client-secret-ca`, partagé avec l'API et le worker ; des comptes distincts par charge n'ont pas été jugés utiles pour l'instant), et une migration en échec n'est jamais relancée automatiquement.
 
@@ -91,4 +91,4 @@ D'autres commentaires de migrations appliquées décrivent des règles changées
 
 ## Limite connue
 
-L'API et le job de migration utilisent les mêmes identifiants de base de données : l'API tourne donc avec un rôle qui a les droits de modifier le schéma. Un durcissement possible, plus tard : deux rôles PostgreSQL (un pour les migrations, un limité aux lectures et écritures pour l'API) et deux secrets.
+Les rôles PostgreSQL de l'API et du job de migration, et le durcissement prévu, sont décrits dans le document privé.

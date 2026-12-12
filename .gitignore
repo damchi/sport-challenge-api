@@ -62,6 +62,10 @@ gha-creds-*.json
 # public repository (findings go to the issues instead)
 docs/audit-*.md
 
+# Production limits and rights (SC-API-601): kept out of the public
+# repository for the same reason
+docs/prive/
+
 # Local design notes and plans (superpowers)
 docs/superpowers/
 
