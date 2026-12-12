@@ -242,3 +242,55 @@ func TestRepositoryWritesOfADeletedAccount(t *testing.T) {
 		t.Fatalf("%d invitations, %d links of the deleted account, want none", invitations, n)
 	}
 }
+
+// TestRepositoryReschedule: every invitation not revoked takes the new
+// expiry, but one created at or after it expires a microsecond after its
+// creation, so at once, instead of breaking the check of the table
+// (README §2.12, SC-API-588).
+func TestRepositoryReschedule(t *testing.T) {
+	repo, pool, creator, challenge := setup(t)
+	earlier, err := repo.Create(t.Context(), Invitation{ChallengeID: challenge, InvitedBy: creator, TokenHash: hashOf("earlier"), ExpiresAt: deadline, CreatedAt: now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	later, err := repo.Create(t.Context(), Invitation{ChallengeID: challenge, InvitedBy: creator, TokenHash: hashOf("later"), ExpiresAt: deadline, CreatedAt: now.Add(2 * time.Hour)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	newExpiry := now.Add(time.Hour)
+	// Created exactly at the new expiry; and one revoked, left as it is.
+	atExpiry, err := repo.Create(t.Context(), Invitation{ChallengeID: challenge, InvitedBy: creator, TokenHash: hashOf("at expiry"), ExpiresAt: deadline, CreatedAt: newExpiry})
+	if err != nil {
+		t.Fatal(err)
+	}
+	revoked, err := repo.Create(t.Context(), Invitation{ChallengeID: challenge, InvitedBy: creator, TokenHash: hashOf("revoked"), ExpiresAt: deadline, CreatedAt: now.Add(3 * time.Hour)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(t.Context(), "UPDATE invitations SET revoked_at = created_at WHERE id = $1", revoked.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.Reschedule(t.Context(), challenge, newExpiry); err != nil {
+		t.Fatal(err)
+	}
+	expiryOf := func(id string) time.Time {
+		t.Helper()
+		var expiresAt time.Time
+		if err := pool.QueryRow(t.Context(), "SELECT expires_at FROM invitations WHERE id = $1", id).Scan(&expiresAt); err != nil {
+			t.Fatal(err)
+		}
+		return expiresAt
+	}
+	if got := expiryOf(earlier.ID); !got.Equal(newExpiry) {
+		t.Fatalf("invitation created before the new expiry expires at %s, want %s", got, newExpiry)
+	}
+	if got, want := expiryOf(later.ID), now.Add(2*time.Hour+time.Microsecond); !got.Equal(want) {
+		t.Fatalf("invitation created after the new expiry expires at %s, want %s, at once", got, want)
+	}
+	if got, want := expiryOf(atExpiry.ID), newExpiry.Add(time.Microsecond); !got.Equal(want) {
+		t.Fatalf("invitation created at the new expiry expires at %s, want %s, at once", got, want)
+	}
+	if got := expiryOf(revoked.ID); !got.Equal(deadline) {
+		t.Fatalf("revoked invitation expires at %s, want %s, untouched", got, deadline)
+	}
+}
