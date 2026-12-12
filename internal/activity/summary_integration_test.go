@@ -115,6 +115,11 @@ func TestMyWeeks(t *testing.T) {
 		if page.Next == nil {
 			break
 		}
+		// The handler accepts the cursor the server writes: a Monday read
+		// from the database, at midnight UTC.
+		if !isMidnightUTCMonday(page.Next.Monday) {
+			t.Fatalf("next week %v, want a Monday at midnight UTC", page.Next.Monday)
+		}
 		after = page.Next
 	}
 	want := []Week{
