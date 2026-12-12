@@ -632,3 +632,61 @@ func TestEliminationScoreOfAParticipantEliminatedThenAbandoned(t *testing.T) {
 		t.Fatalf("Score() a = %+v, want abandoned, unranked, without progress", a)
 	}
 }
+
+// TestEliminationScoreNovember: week 1 holds the November time change (169
+// h). Its last second counts in it, the next second in week 2, and week 2
+// is judged at 7:00 local, never before.
+func TestEliminationScoreNovember(t *testing.T) {
+	w, lastSecond, nextSecond := novemberWindow(t, 2)
+	const step = 2000
+	run := func(user string, at time.Time, distance int) Activity {
+		return Activity{UserID: user, SportCode: "run", StartedAt: at, DurationSeconds: 1800, DistanceMeters: meters(distance)}
+	}
+	// a covers 5000 m in week 1 and exactly 7000 m, its minimum, in week 2;
+	// b misses it by one meter; c covers 20000 m in week 1 and 1000 m in week 2.
+	activities := []Activity{
+		run("a", lastSecond, 5000), run("a", nextSecond, 7000),
+		run("b", lastSecond, 5000), run("b", nextSecond, 6999),
+		run("c", lastSecond, 20000), run("c", nextSecond, 1000),
+	}
+	participants := []Participant{{UserID: "a"}, {UserID: "b"}, {UserID: "c"}}
+	lockOfWeek2 := time.Date(2026, 11, 9, 7, 0, 0, 0, w.Location)
+	tests := []struct {
+		name string
+		now  time.Time
+		want []Entry
+	}{
+		{
+			name: "november: week 2 judged at its lock; the last second counts in week 1, the next in week 2",
+			now:  lockOfWeek2,
+			want: []Entry{
+				{UserID: "a", Rank: 1, Value: 12000},
+				{UserID: "c", Rank: 2, Value: 21000},
+				{UserID: "b", Rank: 3, Value: 11999},
+			},
+		},
+		{
+			name: "november: week 2 not judged one second before its lock",
+			now:  lockOfWeek2.Add(-time.Second),
+			want: []Entry{
+				{UserID: "c", Rank: 1, Value: 21000},
+				{UserID: "a", Rank: 2, Value: 12000},
+				{UserID: "b", Rank: 3, Value: 11999},
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := w
+			w.Now = tt.now
+			got := Elimination{Sport: "run", StepMeters: step}.Score(w, participants, activities)
+			// The live progress has its own test.
+			for i := range got {
+				got[i].Progress = nil
+			}
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Fatalf("Score() = %+v, want %+v", got, tt.want)
+			}
+		})
+	}
+}
