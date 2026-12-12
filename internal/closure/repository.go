@@ -30,18 +30,25 @@ func (r *Repository) AwaitActivityWrites(ctx context.Context) error {
 	return db.AwaitWeekWrites(ctx, r.db)
 }
 
-// ClosableChallenges lists the ids of the challenges not deleted and started
-// at now, over or not, with an elimination category, that still have a week
-// to close before the last one (which is left to the finalization of the
-// challenge). A window holds a whole number of weeks; rounding the number of
+// ClosableChallenges lists the challenges not deleted and started at now,
+// over or not, with an elimination category, that still have a week to
+// close before the last one (which is left to the finalization of the
+// challenge), with the weeks they closed, read in a second query for all of
+// them. A window holds a whole number of weeks; rounding the number of
 // weeks absorbs a time change. Only the closures of the weeks before the
 // last one count: the finalization may have closed the last week while an
 // earlier one is still open. The service reads each one again under the
 // lock of the weeks.
-func (r *Repository) ClosableChallenges(ctx context.Context, now time.Time) ([]string, error) {
-	var ids []string
-	err := db.Conn(ctx, r.db).Raw(
-		`SELECT c.id
+func (r *Repository) ClosableChallenges(ctx context.Context, now time.Time) ([]Listed, error) {
+	conn := db.Conn(ctx, r.db)
+	var rows []struct {
+		ID       string
+		Timezone string
+		StartsAt time.Time
+		EndsAt   time.Time
+	}
+	err := conn.Raw(
+		`SELECT c.id, c.timezone, c.starts_at, c.ends_at
 		FROM challenges c
 		WHERE c.deleted_at IS NULL AND c.starts_at <= @now
 			AND EXISTS (SELECT 1 FROM categories cat WHERE cat.challenge_id = c.id AND cat.type = 'elimination')
@@ -50,11 +57,38 @@ func (r *Repository) ClosableChallenges(ctx context.Context, now time.Time) ([]s
 				< round(extract(epoch FROM c.ends_at - c.starts_at) / 604800) - 1
 		ORDER BY c.starts_at, c.id`,
 		map[string]any{"now": now},
-	).Scan(&ids).Error
+	).Scan(&rows).Error
 	if err != nil {
 		return nil, fmt.Errorf("read closable challenges: %w", err)
 	}
-	return ids, nil
+	if len(rows) == 0 {
+		return nil, nil
+	}
+	ids := make(db.UUIDs, len(rows))
+	for index, row := range rows {
+		ids[index] = row.ID
+	}
+	var closures []struct {
+		ChallengeID string
+		WeekNumber  int
+	}
+	err = conn.Raw(
+		`SELECT challenge_id, week_number FROM week_closure
+		WHERE challenge_id = ANY(CAST(@ids AS uuid[])) ORDER BY challenge_id, week_number`,
+		map[string]any{"ids": ids},
+	).Scan(&closures).Error
+	if err != nil {
+		return nil, fmt.Errorf("read closed weeks of the closable challenges: %w", err)
+	}
+	closed := make(map[string][]int, len(rows))
+	for _, closure := range closures {
+		closed[closure.ChallengeID] = append(closed[closure.ChallengeID], closure.WeekNumber)
+	}
+	listed := make([]Listed, len(rows))
+	for index, row := range rows {
+		listed[index] = Listed{ID: row.ID, Timezone: row.Timezone, StartsAt: row.StartsAt, EndsAt: row.EndsAt, Closed: closed[row.ID]}
+	}
+	return listed, nil
 }
 
 // ClosedWeeks gives the numbers of the weeks of the challenge already closed.

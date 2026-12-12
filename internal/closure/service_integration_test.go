@@ -10,6 +10,7 @@ import (
 	"io"
 	"log/slog"
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 
@@ -1153,5 +1154,41 @@ func TestCloseWeekCountsTheEliminationsWritten(t *testing.T) {
 	recorded, written, err = repo.CloseWeek(t.Context(), c, 1, start.AddDate(0, 0, 9), eliminated)
 	if err != nil || recorded || written != 0 {
 		t.Fatalf("CloseWeek() again = %v, %d, %v, want nothing recorded nor written", recorded, written, err)
+	}
+}
+
+// TestClosableChallengesGiveTheirClosedWeeks: each challenge listed comes
+// with its window and only its own weeks closed, in order, read for all of
+// them at once.
+func TestClosableChallengesGiveTheirClosedWeeks(t *testing.T) {
+	pool := testdb.New(t)
+	gdb, err := db.NewGorm(pool, slog.New(slog.NewJSONHandler(io.Discard, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := seed{t: t, pool: pool}
+	creator := s.user("creator")
+	start := time.Date(2026, 5, 4, 4, 0, 0, 0, time.UTC)
+	withClosures, _ := s.challenge(creator, start, false)
+	withNone, _ := s.challenge(creator, start.AddDate(0, 0, 1), false)
+	s.exec(`INSERT INTO week_closure (challenge_id, week_number, closed_at) VALUES ($1, 2, $2), ($1, 1, $2)`, withClosures, start.AddDate(0, 0, 15))
+
+	got, err := NewRepository(gdb).ClosableChallenges(t.Context(), start.AddDate(0, 0, 16))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []Listed{
+		{ID: withClosures, Timezone: "America/Toronto", StartsAt: start, EndsAt: start.AddDate(0, 0, 28), Closed: []int{1, 2}},
+		{ID: withNone, Timezone: "America/Toronto", StartsAt: start.AddDate(0, 0, 1), EndsAt: start.AddDate(0, 0, 29)},
+	}
+	if len(got) != len(want) {
+		t.Fatalf("listed %+v, want %+v", got, want)
+	}
+	for index := range want {
+		listed, expected := got[index], want[index]
+		if listed.ID != expected.ID || listed.Timezone != expected.Timezone || !listed.StartsAt.Equal(expected.StartsAt) ||
+			!listed.EndsAt.Equal(expected.EndsAt) || !slices.Equal(listed.Closed, expected.Closed) {
+			t.Fatalf("listed[%d] = %+v, want %+v", index, listed, expected)
+		}
 	}
 }

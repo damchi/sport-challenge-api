@@ -25,9 +25,10 @@ type repository interface {
 	// AwaitActivityWrites waits for the end of every activity write that
 	// checked the lock of its weeks before it was called (db.AwaitWeekWrites).
 	AwaitActivityWrites(ctx context.Context) error
-	// ClosableChallenges lists the ids of the challenges not deleted and
-	// started at now that still have a week to close before the last one.
-	ClosableChallenges(ctx context.Context, now time.Time) ([]string, error)
+	// ClosableChallenges lists the challenges not deleted and started at now
+	// that still have a week to close before the last one, with the weeks
+	// they closed.
+	ClosableChallenges(ctx context.Context, now time.Time) ([]Listed, error)
 	// ClosedWeeks gives the numbers of the weeks of the challenge already closed.
 	ClosedWeeks(ctx context.Context, challengeID string) ([]int, error)
 	// CloseWeek records, in one transaction, the closure of a week and the
@@ -115,7 +116,8 @@ func NewService(repo repository, data Activities, c clock.Clock, logger *slog.Lo
 // The last week of a challenge is left to its finalization. One thing is read
 // as of the run: who is abandoned and when (see closeChallenge). Each challenge is
 // read again and judged in a transaction holding the week lock shared, so
-// that a recompute (Recompute) runs before or after, never in between. A
+// that a recompute (Recompute) runs before or after, never in between; one
+// with no locked week to close, as listed, opens none (nothingToClose). A
 // challenge in error records nothing and does not stop the others; the
 // errors are joined.
 func (s *Service) CloseWeeks(ctx context.Context) (Result, error) {
@@ -123,7 +125,7 @@ func (s *Service) CloseWeeks(ctx context.Context) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	ids, err := s.repo.ClosableChallenges(ctx, now)
+	listed, err := s.repo.ClosableChallenges(ctx, now)
 	if err != nil {
 		return Result{}, err
 	}
@@ -132,7 +134,11 @@ func (s *Service) CloseWeeks(ctx context.Context) (Result, error) {
 	// now was read before the lock of each challenge, unlike Recompute: an
 	// earlier instant locks no more weeks, and the writes that checked
 	// against it were awaited (s.now).
-	for _, id := range ids {
+	for _, candidate := range listed {
+		if nothingToClose(candidate, now) {
+			continue
+		}
+		id := candidate.ID
 		var weeks, eliminations int
 		err := s.repo.WithWeeksShared(ctx, func(ctx context.Context) error {
 			c, ok, err := s.reread(ctx, id)
@@ -186,18 +192,14 @@ func (s *Service) now(ctx context.Context) (time.Time, error) {
 // closeChallenge closes the weeks of one challenge that are locked at now and
 // not closed, oldest first, and counts the weeks and eliminations recorded.
 func (s *Service) closeChallenge(ctx context.Context, c Challenge, now time.Time) (weeks, eliminations int, err error) {
-	loc, err := time.LoadLocation(c.Timezone)
-	if err != nil {
-		return 0, 0, fmt.Errorf("challenge time zone %q: %w", c.Timezone, err)
-	}
-	w := scoring.Window{Start: c.StartsAt, End: c.EndsAt, Location: loc, Now: now}
-	// The last week locks after the challenge: its finalization judges it.
-	locked := min(w.LockedWeeks(), w.Weeks()-1)
 	closed, err := s.repo.ClosedWeeks(ctx, c.ID)
 	if err != nil {
 		return 0, 0, err
 	}
-	todo := openWeeks(locked, closed)
+	w, todo, err := weeksToClose(c.Timezone, c.StartsAt, c.EndsAt, now, closed)
+	if err != nil {
+		return 0, 0, err
+	}
 	if len(todo) == 0 {
 		return 0, 0, nil
 	}
@@ -306,6 +308,28 @@ func (s *Service) Recompute(ctx context.Context, id string) error {
 		return err
 	}
 	return nil
+}
+
+// nothingToClose tells whether listed has no week locked at now left to
+// close, as listed: it is then skipped without a transaction. A change
+// committed since the listing is read under the lock, or by the next run. A
+// challenge whose window cannot be read is not skipped: its transaction
+// reports the error.
+func nothingToClose(listed Listed, now time.Time) bool {
+	_, todo, err := weeksToClose(listed.Timezone, listed.StartsAt, listed.EndsAt, now, listed.Closed)
+	return err == nil && len(todo) == 0
+}
+
+// weeksToClose gives the window of a challenge at now and its weeks locked
+// at now and not closed, oldest first. The last week locks after the
+// challenge: its finalization judges it.
+func weeksToClose(timezone string, startsAt, endsAt, now time.Time, closed []int) (scoring.Window, []int, error) {
+	loc, err := time.LoadLocation(timezone)
+	if err != nil {
+		return scoring.Window{}, nil, fmt.Errorf("challenge time zone %q: %w", timezone, err)
+	}
+	w := scoring.Window{Start: startsAt, End: endsAt, Location: loc, Now: now}
+	return w, openWeeks(min(w.LockedWeeks(), w.Weeks()-1), closed), nil
 }
 
 // openWeeks lists, in order, the weeks 1 to locked that are not in closed.
