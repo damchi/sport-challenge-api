@@ -3,6 +3,7 @@
 package main
 
 import (
+	"crypto/sha256"
 	"errors"
 	"io"
 	"log/slog"
@@ -403,6 +404,22 @@ func (r recording) join(challengeID, userID, status string) {
 	}
 }
 
+// invite makes userID an invitee of challengeID: a link of its creator,
+// opened by userID and valid at recordNow. Its expiry is set past week 1 on
+// purpose, so that the role is still "invited" at recordNow.
+func (r recording) invite(challengeID, userID string) {
+	r.t.Helper()
+	hash := sha256.Sum256([]byte(challengeID + userID))
+	var id string
+	if err := r.pool.QueryRow(r.t.Context(), `INSERT INTO invitations (challenge_id, invited_by, token_hash, expires_at, created_at)
+		VALUES ($1, $2, $3, $4, $5) RETURNING id`, challengeID, r.user, hash[:], recordNow.Add(24*time.Hour), recordNow).Scan(&id); err != nil {
+		r.t.Fatal(err)
+	}
+	if _, err := r.pool.Exec(r.t.Context(), "INSERT INTO invitation_recipients (invitation_id, user_id, created_at) VALUES ($1, $2, $3)", id, userID, recordNow); err != nil {
+		r.t.Fatal(err)
+	}
+}
+
 // TestListParticipantActivitiesVisibility follows the rights matrix of
 // README §5.7 end to end: the activities of a participant are shown to the
 // participants of the challenge, abandoned ones included, and its creators;
@@ -416,11 +433,12 @@ func TestListParticipantActivitiesVisibility(t *testing.T) {
 	if _, err := r.pool.Exec(t.Context(), "UPDATE challenges SET visibility = 'private' WHERE id = $1", private); err != nil {
 		t.Fatal(err)
 	}
-	runner, quitter, outsider := r.newUser("runner2"), r.newUser("quitter"), r.newUser("outsider")
+	runner, quitter, outsider, invitee := r.newUser("runner2"), r.newUser("quitter"), r.newUser("outsider"), r.newUser("invitee")
 	for _, c := range []string{public, private} {
 		r.join(c, runner, "active")
 		r.join(c, quitter, "abandoned")
 	}
+	r.invite(private, invitee)
 	// The creator's activities: one in the window, one before it.
 	in, err := r.record(toronto(t, 2026, 6, 10, 7))
 	if err != nil {
@@ -451,6 +469,8 @@ func TestListParticipantActivitiesVisibility(t *testing.T) {
 		{name: "own activities", actor: r.user, challenge: public, target: r.user},
 		{name: "non-participant of a public challenge", actor: outsider, challenge: public, target: r.user, want: apperr.CodeNotFound},
 		{name: "non-participant of a private challenge", actor: outsider, challenge: private, target: r.user, want: apperr.CodeChallengeNotFound},
+		// Invited: the challenge shows, its activities do not.
+		{name: "invitee of a private challenge", actor: invitee, challenge: private, target: r.user, want: apperr.CodeNotFound},
 		{name: "target who never joined", actor: runner, challenge: public, target: outsider, want: apperr.CodeNotFound},
 		{name: "deleted challenge", actor: r.user, challenge: deleted, target: r.user, want: apperr.CodeChallengeNotFound},
 		{name: "missing challenge", actor: runner, challenge: "4b3a2c1d-0e9f-4a8b-9c7d-6e5f4a3b2c1d", target: r.user, want: apperr.CodeChallengeNotFound},
