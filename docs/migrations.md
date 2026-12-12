@@ -81,6 +81,14 @@ Les commentaires des migrations `000004` à `000009` décrivent l'état d'avant 
 
 Le comportement actuel : à la suppression d'un compte, dans la même transaction, la ligne de `users` est anonymisée et reste (notamment pour `created_by` des challenges créés par le compte), et toutes les autres lignes du compte sont **effacées**, challenges terminés compris : activités, participations, éliminations, rôles de créateur, invitations créées (avec leurs liens), liens aux invitations des autres, et entrées des résultats figés (`result_snapshot`, l'ordre des autres est gardé et les rangs sont recalculés à la lecture). L'absence de cascade reste voulue : l'effacement est fait par le code, module par module, jamais par la base.
 
+## Autres en-têtes périmés
+
+D'autres commentaires de migrations appliquées décrivent des règles changées depuis. Ils ne se modifient pas non plus ; voici ce qui les remplace :
+
+- **Coefficients de distance** (« a suggested factor » et « frozen copy of the factors », `000003_create_sports` ; « the distance factors of cumulative_distance », `000004_create_challenges` ; « the distances of the cumulative distance category are brought back to it », `000013_add_challenge_reference_sport` ; « froze their factors », `000020_add_crossfit_hyrox_paragliding`) : retirés par `000034_drop_distance_factors`. Une activité compte sa distance réelle, 1 km = 1 km (README §2.4) ; ni le catalogue ni les défis ne portent de coefficient.
+- **« never week 1 »** pour l'élimination (`000007_create_week_closure_and_elimination`) : depuis `000033_add_elimination_first_week_minimum`, la semaine 1 est jugée avec un minimum de 1 km dans les défis créés ensuite (minimum figé sur le défi, 0 quand elle n'est pas jugée ; README §2.3).
+- **« display only »** pour le dénivelé (`000015_add_activity_elevation_gain`) : la catégorie D+ cumulé (`000017_allow_elevation_category`) le compte (README §2.3).
+
 ## Limite connue
 
 L'API et le job de migration utilisent les mêmes identifiants de base de données : l'API tourne donc avec un rôle qui a les droits de modifier le schéma. Un durcissement possible, plus tard : deux rôles PostgreSQL (un pour les migrations, un limité aux lectures et écritures pour l'API) et deux secrets.
