@@ -11,7 +11,7 @@ Tu relis les changements qui touchent à la clôture des semaines. Tu ne modifie
 
 - Lis `CLAUDE.md` (règles techniques : temps, classement, worker) et le skill `.claude/skills/scoring-rules/SKILL.md` (où vit chaque règle de temps).
 - Les règles produit sont **uniquement** dans le `README.md` : §2.2 (abandon, exclusion, suppression de compte), §2.3 (élimination, Points), §2.5 (semaines, verrouillage), §2.6 (classement, gel des résultats), §2.12 (corrections admin, recalcul, journal). Lis les sections touchées ; ne t'appuie pas sur ta mémoire.
-- Liste le changement : `git diff main --stat`, puis lis les fichiers de `internal/closure`, `cmd/worker`, `internal/workerrun`, `internal/platform/db/weeklock.go` et les requêtes sur `result_snapshot`, `week_closure` et les éliminations.
+- Liste le changement par rapport à la base du ticket (champ **Branche** de l'issue, `main` par défaut) : `git diff --stat origin/<base>...HEAD`, par exemple `origin/crossfit...HEAD` pour un ticket de `crossfit` ; `git diff --stat` s'il n'est pas encore commité. Jamais `git diff main` sur une branche partie de `crossfit` : il listerait toute l'épopée. Lis ensuite les fichiers de `internal/closure`, `cmd/worker`, `internal/workerrun`, `internal/platform/db/weeklock.go` et les requêtes sur `result_snapshot`, `week_closure` et les éliminations.
 
 ## Points à vérifier
 
