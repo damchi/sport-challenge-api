@@ -246,18 +246,27 @@ func TestAdminResults(t *testing.T) {
 }
 
 // The journal line of an admin change keeps the WOD results of the activity
-// before and after it, read in its transaction: a replacement of the results
-// alone writes them alone.
+// before and after it, read in its transaction, each with the way its WOD
+// counts then (scoring and variant): a replacement of the results alone
+// writes them alone. Before, an AMRAP, an EMOM Death by and a For Time not
+// finished at its time cap, each in its challenge.
 func TestAdminJournalResults(t *testing.T) {
 	june := challengeOf(t, "june")
 	// In week 1 of june, locked on 2026-06-08.
 	when := toronto(t, 2026, 6, 3, 7)
 	current := Activity{ID: "a1", UserID: author, SportCode: "crossfit", StartedAt: when, DurationSeconds: 3600, Source: SourceManual}
 	draft := Draft{SportCode: "crossfit", StartedAt: when, DurationSeconds: 3600, Results: []Result{{WODID: partID, TimeSeconds: ptr(250)}}}
-	before := []WODResult{{ActivityID: "a1", WODID: "w1", Rx: true, TimeSeconds: ptr(300)}}
-	after := []WODResult{{ActivityID: "a1", WODID: "w1", Reps: ptr(40)}}
-	beforeValues := []map[string]any{{"wod_id": "w1", "rx": true, "time_seconds": 300, "rounds": nil, "reps": nil}}
-	afterValues := []map[string]any{{"wod_id": "w1", "rx": false, "time_seconds": nil, "rounds": nil, "reps": 40}}
+	deathBy := "death_by"
+	before := []WODResult{
+		{ActivityID: "a1", WODID: "w1", Format: "amrap", Rx: true, Rounds: ptr(9), Reps: ptr(4)},
+		{ActivityID: "a1", WODID: "w2", Format: "emom", Variant: &deathBy, Rounds: ptr(9), Reps: ptr(4)},
+		{ActivityID: "a1", WODID: "w3", Format: "for_time", Rx: true, Reps: ptr(42)},
+	}
+	after := []WODResult{before[0], before[1], {ActivityID: "a1", WODID: "w3", Format: "for_time", Rx: true, TimeSeconds: ptr(250)}}
+	amrapValue := map[string]any{"wod_id": "w1", "scoring": "rounds_reps", "variant": nil, "rx": true, "time_seconds": nil, "rounds": 9, "reps": 4}
+	deathByValue := map[string]any{"wod_id": "w2", "scoring": "rounds_reps", "variant": "death_by", "rx": false, "time_seconds": nil, "rounds": 9, "reps": 4}
+	beforeValues := []map[string]any{amrapValue, deathByValue, {"wod_id": "w3", "scoring": "time", "variant": nil, "rx": true, "time_seconds": nil, "rounds": nil, "reps": 42}}
+	afterValues := []map[string]any{amrapValue, deathByValue, {"wod_id": "w3", "scoring": "time", "variant": nil, "rx": true, "time_seconds": 250, "rounds": nil, "reps": nil}}
 	tests := []struct {
 		name         string
 		reads        [][]WODResult

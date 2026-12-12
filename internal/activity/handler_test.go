@@ -175,11 +175,14 @@ func (r *recordedResults) DeleteResults(context.Context, string) error {
 	return r.err
 }
 
-// Scoring counts an emom death_by in rounds and reps, the only WOD the
-// tests list.
+// Scoring counts the WODs the tests list as wod.Scoring does: an amrap and
+// an emom death_by in rounds and reps, a for_time in time.
 func (r *recordedResults) Scoring(format, variant string) string {
-	if format == "emom" && variant == "death_by" {
+	switch {
+	case format == "amrap" && variant == "", format == "emom" && variant == "death_by":
 		return "rounds_reps"
+	case format == "for_time" && variant == "":
+		return "time"
 	}
 	return ""
 }

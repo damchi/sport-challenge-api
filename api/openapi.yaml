@@ -4828,7 +4828,22 @@ components:
       type: object
       required: [id, admin, created_at, action, target_type, target_id, challenge_ids, old_value, new_value, reason]
       additionalProperties: false
-      description: An admin change, as the journal keeps it.
+      description: |
+        An admin change, as the journal keeps it.
+
+        For a line whose `target_type` is `activity`, `old_value` and
+        `new_value` hold the fields of the activity, those changed only for a
+        change: `sport_code`, `started_at`, `duration_seconds`, and
+        `sport_label`, `distance_meters`, `elevation_gain_meters` (each null
+        when not entered), and `wod_results`, the results of typed WODs it
+        carries, those of a deleted challenge left out. Each result is
+        `{wod_id, scoring, variant, rx, time_seconds, rounds, reps}`, as in
+        `WODResult` (`variant` null for a format without one, a value null
+        when not entered): `scoring` and `variant` are those of its WOD when
+        the line was written, kept even if the WOD changes type or is
+        deleted afterwards. Lines written before keep their results without
+        `scoring` nor `variant`. When the account of the activity is
+        deleted, both values are emptied (`{}`); a null one stays null.
       properties:
         id:
           type: string
