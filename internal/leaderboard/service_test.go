@@ -71,7 +71,7 @@ type fakeRepo struct {
 
 // addWOD makes WOD id typed as typed, and adds it with its results to the
 // WODs WODsOf gives, counted by its format and variant.
-func (f *fakeRepo) addWOD(id string, typed TypedWOD, results []scoring.PartScore) {
+func (f *fakeRepo) addWOD(id string, typed TypedWOD, results []scoring.WODResult) {
 	if f.typed == nil {
 		f.typed = make(map[string]TypedWOD)
 	}
@@ -1095,7 +1095,7 @@ func TestStandingsCrossFit(t *testing.T) {
 	// A WOD of week 2, not locked at now: provisional points.
 	repo.workouts = append(repo.workouts, scoring.Workout{
 		ID: "w2", Day: scoring.StartOfDay(2026, 6, 9, toronto(t)), Counting: scoring.ScoreReps,
-		Results: []scoring.PartScore{{UserID: "a", Reps: 10}, {UserID: "b", Reps: 20}, {UserID: "c", Reps: 5}},
+		Results: []scoring.WODResult{{UserID: "a", Reps: 10}, {UserID: "b", Reps: 20}, {UserID: "c", Reps: 5}},
 	})
 	// e, of the men, has no score: ranked at 0.
 	repo.participants = append(repo.participants, scoring.Participant{UserID: "e", Division: scoring.DivisionMen})
@@ -1245,8 +1245,8 @@ func TestResultsFailures(t *testing.T) {
 }
 
 // crossFit is twoWeeks with the categories of a CrossFit challenge, at June
-// 10, noon (week 1 locked), and its fakes: the WOD of June 2 has a part for
-// time scored by a and d (men), b (women) and c (no division); d abandoned
+// 10, noon (week 1 locked), and its fakes: the WOD of June 2 is for time,
+// scored by a and d (men), b (women) and c (no division); d abandoned
 // on June 9, after week 1 locked.
 func crossFit(t *testing.T) (Challenge, *fakeRepo, time.Time) {
 	t.Helper()
@@ -1254,8 +1254,8 @@ func crossFit(t *testing.T) (Challenge, *fakeRepo, time.Time) {
 	c.Categories = []Category{{Type: CategoryAttendance}, {Type: CategoryWOD}}
 	loc := toronto(t)
 	left := time.Date(2026, 6, 9, 12, 0, 0, 0, loc)
-	timed := func(user string, seconds int) scoring.PartScore {
-		return scoring.PartScore{UserID: user, Rx: true, TimeSeconds: seconds}
+	timed := func(user string, seconds int) scoring.WODResult {
+		return scoring.WODResult{UserID: user, Rx: true, TimeSeconds: seconds}
 	}
 	return c, &fakeRepo{
 		participants: []scoring.Participant{
@@ -1266,7 +1266,7 @@ func crossFit(t *testing.T) (Challenge, *fakeRepo, time.Time) {
 		},
 		workouts: []scoring.Workout{{
 			ID: "w1", Day: scoring.StartOfDay(2026, 6, 2, loc), Counting: scoring.ScoreTime,
-			Results: []scoring.PartScore{timed("a", 300), timed("b", 200), timed("c", 250), timed("d", 100)},
+			Results: []scoring.WODResult{timed("a", 300), timed("b", 200), timed("c", 250), timed("d", 100)},
 		}},
 	}, time.Date(2026, 6, 10, 12, 0, 0, 0, loc).UTC()
 }

@@ -388,7 +388,7 @@ func (r *Repository) WODsOf(ctx context.Context, scopes []Scope) (map[string][]s
 		}
 		if row.UserID != nil {
 			workout := &workouts[len(workouts)-1]
-			workout.Results = append(workout.Results, scoring.PartScore{
+			workout.Results = append(workout.Results, scoring.WODResult{
 				UserID: *row.UserID, Rx: row.Rx, TimeSeconds: row.TimeSeconds, Rounds: row.Rounds, Reps: row.Reps,
 			})
 		}

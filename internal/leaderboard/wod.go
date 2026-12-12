@@ -116,7 +116,7 @@ func (s *Service) liveWOD(ctx context.Context, challenge Challenge, window scori
 // participant ranked, who has none by ranking, the names, and the instant.
 type rankedWOD struct {
 	rankings scoring.PartRankings
-	results  map[string]scoring.PartScore
+	results  map[string]scoring.WODResult
 	unscored map[string][]string
 	names    map[string]Name
 	at       time.Time
@@ -128,7 +128,7 @@ type rankedWOD struct {
 // (1, 1, 3), equal ones in the order of scoring.RankWOD, the points
 // unchanged. Nobody is without a result: every week is locked.
 func (f thawed) workout(categories []Category, wodID string) rankedWOD {
-	ranked := rankedWOD{results: make(map[string]scoring.PartScore), names: f.names, at: f.at}
+	ranked := rankedWOD{results: make(map[string]scoring.WODResult), names: f.names, at: f.at}
 	byDivision := make(map[string][]scoring.PartLine)
 	for _, division := range f.wod(categories) {
 		var lines []scoring.PartLine
@@ -143,7 +143,7 @@ func (f thawed) workout(categories []Category, wodID string) rankedWOD {
 					}
 					lines = append(lines, scoring.PartLine{UserID: entry.UserID, Rank: line.Rank, Points: line.Points})
 					result := line.Result
-					ranked.results[entry.UserID] = scoring.PartScore{UserID: entry.UserID, Rx: result.Rx, TimeSeconds: result.TimeSeconds, Rounds: result.Rounds, Reps: result.Reps}
+					ranked.results[entry.UserID] = scoring.WODResult{UserID: entry.UserID, Rx: result.Rx, TimeSeconds: result.TimeSeconds, Rounds: result.Rounds, Reps: result.Reps}
 				}
 			}
 		}

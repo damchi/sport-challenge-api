@@ -28,14 +28,14 @@ func TestPartSettingsEntered(t *testing.T) {
 	number := func(value int) *int { return &value }
 	for _, tt := range []struct {
 		name, scoreType string
-		score           scoring.PartScore
+		score           scoring.WODResult
 		want            Score
 	}{
-		{"a time", scoring.ScoreTime, scoring.PartScore{Rx: true, TimeSeconds: 300}, Score{Rx: true, TimeSeconds: number(300)}},
-		{"stopped at the cap", scoring.ScoreTime, scoring.PartScore{Reps: 50}, Score{Reps: number(50)}},
-		{"rounds without more reps", scoring.ScoreRoundsReps, scoring.PartScore{Rounds: 5}, Score{Rounds: number(5), Reps: number(0)}},
-		{"reps before a full round", scoring.ScoreRoundsReps, scoring.PartScore{Reps: 7}, Score{Rounds: number(0), Reps: number(7)}},
-		{"reps", scoring.ScoreReps, scoring.PartScore{Reps: 30}, Score{Reps: number(30)}},
+		{"a time", scoring.ScoreTime, scoring.WODResult{Rx: true, TimeSeconds: 300}, Score{Rx: true, TimeSeconds: number(300)}},
+		{"stopped at the cap", scoring.ScoreTime, scoring.WODResult{Reps: 50}, Score{Reps: number(50)}},
+		{"rounds without more reps", scoring.ScoreRoundsReps, scoring.WODResult{Rounds: 5}, Score{Rounds: number(5), Reps: number(0)}},
+		{"reps before a full round", scoring.ScoreRoundsReps, scoring.WODResult{Reps: 7}, Score{Rounds: number(0), Reps: number(7)}},
+		{"reps", scoring.ScoreReps, scoring.WODResult{Reps: 30}, Score{Reps: number(30)}},
 	} {
 		settings := PartSettings{ScoreType: tt.scoreType}
 		if got := settings.entered(tt.score); !reflect.DeepEqual(*got, tt.want) {

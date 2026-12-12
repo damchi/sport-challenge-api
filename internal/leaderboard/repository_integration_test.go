@@ -1040,21 +1040,21 @@ func TestWODsOfReadsTheResultsThatCount(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	byUser := func(scores ...scoring.PartScore) []scoring.PartScore {
-		slices.SortFunc(scores, func(a, b scoring.PartScore) int { return strings.Compare(a.UserID, b.UserID) })
+	byUser := func(scores ...scoring.WODResult) []scoring.WODResult {
+		slices.SortFunc(scores, func(a, b scoring.WODResult) int { return strings.Compare(a.UserID, b.UserID) })
 		return scores
 	}
 	want := map[string][]scoring.Workout{
 		crossfit: {
 			{ID: wod1, Day: at(2, 0).UTC(), Counting: scoring.ScoreTime, Results: byUser(
-				scoring.PartScore{UserID: man, Rx: true, TimeSeconds: 300},
-				scoring.PartScore{UserID: woman, Reps: 50},
-				scoring.PartScore{UserID: quitter, Rx: true, TimeSeconds: 200},
+				scoring.WODResult{UserID: man, Rx: true, TimeSeconds: 300},
+				scoring.WODResult{UserID: woman, Reps: 50},
+				scoring.WODResult{UserID: quitter, Rx: true, TimeSeconds: 200},
 			)},
-			{ID: wod3, Day: at(3, 0).UTC(), Counting: scoring.ScoreRoundsReps, Results: []scoring.PartScore{{UserID: plain, Rx: true, Rounds: 5, Reps: 7}}},
+			{ID: wod3, Day: at(3, 0).UTC(), Counting: scoring.ScoreRoundsReps, Results: []scoring.WODResult{{UserID: plain, Rx: true, Rounds: 5, Reps: 7}}},
 			{ID: wod2, Day: at(9, 0).UTC(), Counting: scoring.ScoreTime},
 		},
-		other: {{ID: wodElsewhere, Day: at(2, 0).UTC(), Counting: scoring.ScoreReps, Results: []scoring.PartScore{{UserID: man, Reps: 80}}}},
+		other: {{ID: wodElsewhere, Day: at(2, 0).UTC(), Counting: scoring.ScoreReps, Results: []scoring.WODResult{{UserID: man, Reps: 80}}}},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("WODsOf =\n%+v\nwant\n%+v", got, want)
