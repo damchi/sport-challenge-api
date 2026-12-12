@@ -209,6 +209,7 @@ func (s *Service) closeChallenge(ctx context.Context, c Challenge, now time.Time
 	if err != nil {
 		return 0, 0, err
 	}
+	// No ProgressRanking: it orders the survivors, never who is eliminated.
 	scorer := scoring.Elimination{Sport: c.Sport, StepMeters: c.StepMeters, FirstWeekMinMeters: c.FirstWeekMinMeters, ChallengeCreatedAt: c.CreatedAt}
 	eliminated := scorer.Eliminations(w, participants, activities)
 
@@ -410,6 +411,7 @@ func (s *Service) freeze(ctx context.Context, c EndedChallenge, w scoring.Window
 		}
 		if cat.Type == categoryElimination {
 			last.CategoryID = cat.ID
+			// The eliminations only: the ranking, ProgressRanking included, is scorerOf's.
 			e := scoring.Elimination{Sport: cat.Sport, StepMeters: cat.StepMeters, FirstWeekMinMeters: cat.FirstWeekMinMeters, ChallengeCreatedAt: cat.ChallengeCreatedAt}
 			for _, out := range e.Eliminations(w, participants, activities) {
 				if out.Week == last.Number {
@@ -477,7 +479,7 @@ func scorerOf(cat Category) (scoring.Scorer, error) {
 	case categoryCumulativeDistance:
 		return scoring.Distance{}, nil
 	case categoryElimination:
-		return scoring.Elimination{Sport: cat.Sport, StepMeters: cat.StepMeters, FirstWeekMinMeters: cat.FirstWeekMinMeters, ChallengeCreatedAt: cat.ChallengeCreatedAt}, nil
+		return scoring.Elimination{Sport: cat.Sport, StepMeters: cat.StepMeters, FirstWeekMinMeters: cat.FirstWeekMinMeters, ProgressRanking: cat.ProgressRanking, ChallengeCreatedAt: cat.ChallengeCreatedAt}, nil
 	case categoryPoints:
 		return scoring.Points{Criteria: cat.Criteria, Podium: cat.Podium}, nil
 	case categoryElevation:
@@ -501,6 +503,9 @@ type payloadEntry struct {
 	// EliminatedWeek is the week of the elimination, in the elimination
 	// category; absent for a survivor.
 	EliminatedWeek int `json:"eliminated_week,omitempty"`
+	// ProgressMeters is the final total progress of a survivor of the
+	// elimination ranked by it; absent otherwise.
+	ProgressMeters *int `json:"progress_meters,omitempty"`
 	// Weeks is, in the points category only, the points of each week the
 	// participant is ranked in (scoring.Points.Breakdown), frozen with the
 	// rest: an empty list when there is none, absent in the other
@@ -545,6 +550,9 @@ func newPayload(entries []scoring.Entry) payload {
 		p.Entries[i] = payloadEntry{UserID: e.UserID, Rank: e.Rank, Value: e.Value, Abandoned: e.Abandoned}
 		if e.Progress != nil && e.Progress.Status == scoring.StatusEliminated {
 			p.Entries[i].EliminatedWeek = e.Progress.EliminatedWeek
+		}
+		if e.Progress != nil && !e.Abandoned {
+			p.Entries[i].ProgressMeters = e.Progress.ProgressMeters
 		}
 	}
 	return p

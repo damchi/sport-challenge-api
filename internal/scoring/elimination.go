@@ -29,6 +29,10 @@ import (
 type Elimination struct {
 	Sport      string
 	StepMeters int
+	// ProgressRanking ranks the survivors by total progress over their base
+	// week; false, by cumulative distance (a challenge finished before the
+	// progress ranking).
+	ProgressRanking bool
 	// FirstWeekMinMeters is the minimum of week 1, 0 when it is not judged.
 	FirstWeekMinMeters int
 	// ChallengeCreatedAt is when the challenge was created.
@@ -40,17 +44,25 @@ type Elimination struct {
 
 var _ Scorer = Elimination{}
 
-// Score ranks the survivors first, by cumulative distance, whatever their
-// base; then the eliminated, the last one eliminated first, then by
-// cumulative distance up to their elimination.
+// Score ranks the survivors first, by cumulative distance whatever their
+// base, or with ProgressRanking by total progress over their base week then
+// cumulative distance; then the eliminated, the last one eliminated first,
+// then by cumulative distance up to their elimination.
 func (e Elimination) Score(w Window, participants []Participant, activities []Activity) []Entry {
 	weeks := w.Weeks()
 	weekly := e.weeklyDistances(w, participants, activities)
 	judged := w.LockedWeeks()
 
 	week, weekEnd := w.CurrentWeek()
+	// The progress counts up to the running week, every week after the end.
+	lastCounted := week
+	if !w.Now.Before(w.End) {
+		lastCounted = weeks
+	}
 	progress := make(map[string]*Progress, len(participants))
 	values := make(map[string]int, len(participants))
+	// scores stays empty without ProgressRanking: the value alone ranks.
+	scores := make(map[string]int, len(participants))
 	// A survivor is in the tier above every week of elimination.
 	tiers := make(map[string]int, len(participants))
 	for _, participant := range participants {
@@ -64,15 +76,39 @@ func (e Elimination) Score(w Window, participants []Participant, activities []Ac
 		for _, d := range distances[1 : last+1] {
 			values[user] += d
 		}
+		if e.ProgressRanking && eliminatedWeek == 0 {
+			score := progressScore(distances, baseWeek(w, participant), lastCounted)
+			scores[user] = score
+			if lastCounted > 0 {
+				progress[user].ProgressMeters = &score
+			}
+		}
 		tiers[user] = tier
 	}
-	entries := rankByTier(participants, values, tiers)
+	entries := rankByTier(participants, values, scores, tiers)
 	for i := range entries {
 		if !entries[i].Abandoned {
 			entries[i].Progress = progress[entries[i].UserID]
 		}
 	}
 	return entries
+}
+
+// baseWeek is the week a participant's progress starts from: week 1, or the
+// week they joined in when later.
+func baseWeek(w Window, participant Participant) int {
+	return max(1, w.WeekOf(participant.JoinedAt))
+}
+
+// progressScore is the total progress over the base week up to week last:
+// the sum, over each week after base, of its distance minus the distance of
+// the base week. A week under the base takes away; a small base is kept.
+func progressScore(distances []int, base, last int) int {
+	score := 0
+	for week := base + 1; week <= last; week++ {
+		score += distances[week] - distances[base]
+	}
+	return score
 }
 
 // Eliminated is a participant eliminated from the category: the first week
