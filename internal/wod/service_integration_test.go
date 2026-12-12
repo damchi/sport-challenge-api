@@ -265,8 +265,8 @@ func TestCreateRace(t *testing.T) {
 	}
 }
 
-// The WODs of a challenge, by day, the next weeks shown to its creators only,
-// a scored part no longer editable (Q8, Q9).
+// The WODs of a challenge, by day, the next weeks shown to its creators only
+// (Q8).
 func TestList(t *testing.T) {
 	svc, _, users, ids := setup(t, "crossfit", "crossfit", "crossfit")
 	for _, w := range []struct{ challenge, day string }{{ids[0], "2026-03-04"}, {ids[0], "2026-03-10"}, {ids[0], "2026-03-02"}, {ids[1], "2026-03-03"}} {
@@ -370,7 +370,8 @@ func TestDelete(t *testing.T) {
 	if wods, parts := counts(t, pool); wods != 3 || parts != 6 {
 		t.Fatalf("stored %d wods, %d parts after the refusals, want 3 and 6", wods, parts)
 	}
-	// Its result gone, a WOD is deleted again (Q10), its parts with it.
+	// Its result gone, a WOD is deleted again (the lock by WOD, Q-H), its
+	// parts with it.
 	if _, err := pool.Exec(t.Context(), "DELETE FROM wod_results"); err != nil {
 		t.Fatal(err)
 	}
@@ -454,7 +455,7 @@ func TestUpdate(t *testing.T) {
 		t.Errorf("Update() in a deleted challenge = %v, want challenge_not_found", err)
 	}
 	// A result counting, the descriptions of the parts change, not their list
-	// (Q9); a WOD without a result changes entirely.
+	// (the lock by WOD, Q-H); a WOD without a result changes entirely.
 	got, err := svc.Update(t.Context(), users["creator"], ids[0], scored.ID, draft(scored, "2026-03-05", func(changed *Draft) {
 		changed.Parts[0].Description, changed.Parts[1].Description = "Fran", "Max reps"
 	}))

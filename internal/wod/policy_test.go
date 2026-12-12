@@ -113,7 +113,7 @@ func TestChangeRefusal(t *testing.T) {
 		{"without a result, anything", false, false, func(d *Draft) {
 			d.Day, d.Format, d.TimeCapSeconds, d.Parts = "2026-03-11", FormatTabata, nil, []PartDraft{newPart()}
 		}, ""},
-		{"a result counted: the title and the descriptions (Q9)", true, false, func(d *Draft) {
+		{"a result counted: the title and the descriptions (Q-H)", true, false, func(d *Draft) {
 			d.Title, d.Description, d.Parts[0].Description, d.Parts[1].Description = ptr("Fran"), ptr("Fran"), "21-15-9 thrusters", "Squat"
 		}, ""},
 		{"a result counted: the name, kind and coach note of a part", true, false, func(draft *Draft) {
