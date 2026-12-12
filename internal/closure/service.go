@@ -31,9 +31,10 @@ type repository interface {
 	// ClosedWeeks gives the numbers of the weeks of the challenge already closed.
 	ClosedWeeks(ctx context.Context, challengeID string) ([]int, error)
 	// CloseWeek records, in one transaction, the closure of a week and the
-	// eliminations of that week. It reports false, and records nothing, when
-	// the week was already closed (by a run at the same time).
-	CloseWeek(ctx context.Context, c Challenge, week int, closedAt time.Time, eliminated []scoring.Eliminated) (bool, error)
+	// eliminations of that week, and returns how many it wrote (none for a
+	// participation erased since). It reports false, and records nothing,
+	// when the week was already closed (by a run at the same time).
+	CloseWeek(ctx context.Context, c Challenge, week int, closedAt time.Time, eliminated []scoring.Eliminated) (recorded bool, written int, err error)
 	// EndedChallenges lists the ids of the challenges not deleted that are
 	// over at now and have no result snapshot.
 	EndedChallenges(ctx context.Context, now time.Time) ([]string, error)
@@ -224,13 +225,13 @@ func (s *Service) closeChallenge(ctx context.Context, c Challenge, now time.Time
 				inWeek = append(inWeek, e)
 			}
 		}
-		done, err := s.repo.CloseWeek(ctx, c, week, now, inWeek)
+		recorded, written, err := s.repo.CloseWeek(ctx, c, week, now, inWeek)
 		if err != nil {
 			return weeks, eliminations, fmt.Errorf("close week %d: %w", week, err)
 		}
-		if done {
+		if recorded {
 			weeks++
-			eliminations += len(inWeek)
+			eliminations += written
 		}
 	}
 	return weeks, eliminations, nil

@@ -105,16 +105,16 @@ func (f *fakeRepo) ClosedWeeks(_ context.Context, id string) ([]int, error) {
 	return f.closed[id], nil
 }
 
-func (f *fakeRepo) CloseWeek(_ context.Context, c Challenge, week int, at time.Time, eliminated []scoring.Eliminated) (bool, error) {
+func (f *fakeRepo) CloseWeek(_ context.Context, c Challenge, week int, at time.Time, eliminated []scoring.Eliminated) (bool, int, error) {
 	for _, n := range f.closed[c.ID] {
 		if n == week {
-			return false, nil
+			return false, 0, nil
 		}
 	}
 	f.closed[c.ID] = append(f.closed[c.ID], week)
 	f.recorded[c.ID] = append(f.recorded[c.ID], eliminated...)
 	f.closedAt[fmt.Sprintf("%s/%d", c.ID, week)] = at
-	return true, nil
+	return true, len(eliminated), nil
 }
 
 // EndedChallenges and SaveSnapshots keep the snapshots in memory, as the
