@@ -93,6 +93,39 @@ func (r *Repository) Create(ctx context.Context, build func(ctx context.Context)
 // in order, in one query; only those of a day before before (YYYY-MM-DD),
 // unless it is "".
 func (r *Repository) List(ctx context.Context, challengeID, before string) ([]WOD, error) {
+	return r.list(ctx, challengeID, func(q *gorm.DB) *gorm.DB {
+		if before != "" {
+			return q.Where("w.day < ?", before)
+		}
+		return q
+	})
+}
+
+// ByID returns WOD wodID of challenge challengeID with its parts in order;
+// false when the challenge has none of that id.
+func (r *Repository) ByID(ctx context.Context, challengeID, wodID string) (WOD, bool, error) {
+	wods, err := r.list(ctx, challengeID, func(q *gorm.DB) *gorm.DB { return q.Where("w.id = ?", wodID) })
+	if err != nil || len(wods) == 0 {
+		return WOD{}, false, err
+	}
+	return wods[0], true, nil
+}
+
+// Days returns the days (YYYY-MM-DD) of the WODs of challenge challengeID,
+// in order, in the transaction ctx carries; their parts are not read (a WOD
+// counts with or without them).
+func (r *Repository) Days(ctx context.Context, challengeID string) ([]string, error) {
+	var days []string
+	if err := db.Conn(ctx, r.db).Raw(`SELECT to_char(day, 'YYYY-MM-DD') FROM wods WHERE challenge_id = ? ORDER BY day`, challengeID).
+		Scan(&days).Error; err != nil {
+		return nil, fmt.Errorf("list wod days: %w", err)
+	}
+	return days, nil
+}
+
+// list returns the WODs of challenge challengeID that filter keeps, by day,
+// each with its parts in order, in one query.
+func (r *Repository) list(ctx context.Context, challengeID string, filter func(q *gorm.DB) *gorm.DB) ([]WOD, error) {
 	var rows []struct {
 		ID, Day, Format                 string
 		Title, Description, Variant     *string
@@ -107,10 +140,7 @@ func (r *Repository) List(ctx context.Context, challengeID, before string) ([]WO
 			p.id AS part_id, p.position, p.description AS part_description, p.name, p.kind, p.coach_note`).
 		Joins("JOIN wod_parts p ON p.wod_id = w.id").
 		Where("w.challenge_id = ?", challengeID)
-	if before != "" {
-		q = q.Where("w.day < ?", before)
-	}
-	if err := q.Order("w.day, p.position").Scan(&rows).Error; err != nil {
+	if err := filter(q).Order("w.day, p.position").Scan(&rows).Error; err != nil {
 		return nil, fmt.Errorf("list wods: %w", err)
 	}
 	var wods []WOD

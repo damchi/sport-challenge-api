@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
-	"slices"
 
 	"github.com/damchi/sport-challenge-api/internal/challenge"
 	"github.com/damchi/sport-challenge-api/internal/platform/apperr"
@@ -137,15 +136,14 @@ func partIDs(wod WOD) []string {
 
 // stored is WOD wodID of challenge challengeID: 404 wod_not_found.
 func (s *Service) stored(ctx context.Context, challengeID, wodID string) (WOD, error) {
-	wods, err := s.repo.List(ctx, challengeID, "")
+	wod, found, err := s.repo.ByID(ctx, challengeID, wodID)
 	if err != nil {
-		return WOD{}, fmt.Errorf("read wods: %w", err)
+		return WOD{}, fmt.Errorf("read wod: %w", err)
 	}
-	index := slices.IndexFunc(wods, func(wod WOD) bool { return wod.ID == wodID })
-	if index < 0 {
+	if !found {
 		return WOD{}, apperr.New(apperr.CodeWODNotFound, nil)
 	}
-	return wods[index], nil
+	return wod, nil
 }
 
 // adminChallenge is CrossFit challenge challengeID, read for a change of its

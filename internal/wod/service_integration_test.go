@@ -1390,3 +1390,37 @@ func newActivity(ctx context.Context, t *testing.T, gdb *gorm.DB, userID string)
 	}
 	return activity
 }
+
+// TestByIDAndDays: a WOD is read by its id in its challenge only, with its
+// parts in order, and the days of the WODs of a challenge come without
+// their parts.
+func TestByIDAndDays(t *testing.T) {
+	svc, _, users, ids := setup(t, "crossfit", "crossfit", "crossfit")
+	first := create(t, svc, users["creator"], ids[0], "2026-03-04")
+	create(t, svc, users["creator"], ids[0], "2026-03-02")
+	other := create(t, svc, users["creator"], ids[1], "2026-03-03")
+	repo := svc.repo
+
+	got, found, err := repo.ByID(t.Context(), ids[0], first.ID)
+	if err != nil || !found || got.ID != first.ID || got.Day != "2026-03-04" || len(got.Parts) != len(first.Parts) {
+		t.Fatalf("ByID(present) = %+v, %v, %v, want the WOD of 2026-03-04 with its parts", got, found, err)
+	}
+	for index, part := range got.Parts {
+		if part.Position != index+1 || part.WODID != first.ID {
+			t.Errorf("part %+v out of order", part)
+		}
+	}
+	for name, wodID := range map[string]string{"absent": "1b2c3d4e-0000-4000-8000-000000000000", "of another challenge": other.ID} {
+		if _, found, err := repo.ByID(t.Context(), ids[0], wodID); err != nil || found {
+			t.Errorf("ByID(%s) = %v, %v, want not found", name, found, err)
+		}
+	}
+
+	days, err := repo.Days(t.Context(), ids[0])
+	if err != nil || strings.Join(days, " ") != "2026-03-02 2026-03-04" {
+		t.Fatalf("Days() = %v, %v, want the two days in order", days, err)
+	}
+	if days, err := repo.Days(t.Context(), ids[2]); err != nil || len(days) != 0 {
+		t.Fatalf("Days() of a challenge without WOD = %v, %v, want none", days, err)
+	}
+}
