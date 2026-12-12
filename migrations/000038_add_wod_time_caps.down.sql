@@ -5,7 +5,7 @@
 DO $$
 BEGIN
     IF EXISTS (SELECT 1 FROM wods WHERE time_cap_seconds IS NOT NULL) THEN
-        RAISE EXCEPTION 'a WOD has a time cap: remove it before rolling 000037 back';
+        RAISE EXCEPTION 'a WOD has a time cap: remove it before rolling 000038 back';
     END IF;
 END
 $$;

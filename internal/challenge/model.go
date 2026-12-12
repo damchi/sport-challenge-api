@@ -56,6 +56,10 @@ type Challenge struct {
 	DeletedAt                     *time.Time
 	CreatedAt                     time.Time `gorm:"->"`
 	UpdatedAt                     time.Time `gorm:"->"`
+	// EliminationProgressRanking ranks the survivors of the elimination by
+	// total progress, false by cumulative distance (a challenge finished
+	// before it, README §2.3): set by the database, never written since.
+	EliminationProgressRanking bool `gorm:"->"`
 	// Categories are not a column: the repository loads them alongside.
 	Categories []Category `gorm:"-"`
 	// ParticipantCount is not a column either: the repository counts every
@@ -171,9 +175,11 @@ type Summary struct {
 	ReferenceSport string
 	StartsAt       time.Time
 	EndsAt         time.Time
-	// EliminationFirstWeekMinMeters and CreatedAt are those of the
-	// challenge, for its standings in the elimination.
+	// EliminationFirstWeekMinMeters, EliminationProgressRanking and
+	// CreatedAt are those of the challenge, for its standings in the
+	// elimination.
 	EliminationFirstWeekMinMeters int
+	EliminationProgressRanking    bool
 	CreatedAt                     time.Time
 	ParticipantCount              int
 	// MyStatus is the actor's participation, nil when not a participant.

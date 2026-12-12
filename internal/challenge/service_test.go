@@ -400,7 +400,8 @@ func (f *fakeRepository) Create(_ context.Context, c Challenge, joinedAt time.Ti
 	if f.err != nil {
 		return Challenge{}, f.err
 	}
-	c.ID = "11111111-1111-1111-1111-111111111111"
+	// As the database sets them: the id, and the elimination ranking rule.
+	c.ID, c.EliminationProgressRanking = "11111111-1111-1111-1111-111111111111", true
 	f.created, f.joinedAt = &c, joinedAt
 	return c, nil
 }

@@ -268,7 +268,7 @@ func toLeaderboardChallenge(c challenge.Challenge) leaderboard.Challenge {
 	for i, cat := range c.Categories {
 		categories[i] = leaderboard.Category{
 			Type: cat.Type, Sport: cat.Params.Sport, StepMeters: cat.Params.StepMeters,
-			FirstWeekMinMeters: c.EliminationFirstWeekMinMeters, ChallengeCreatedAt: c.CreatedAt,
+			FirstWeekMinMeters: c.EliminationFirstWeekMinMeters, ProgressRanking: c.EliminationProgressRanking, ChallengeCreatedAt: c.CreatedAt,
 			Criteria: cat.Params.Criteria, Podium: cat.Params.Podium, MinSessionSeconds: cat.Params.MinSessionSeconds,
 		}
 	}

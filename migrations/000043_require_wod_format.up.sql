@@ -11,7 +11,7 @@
 DO $$
 BEGIN
     IF EXISTS (SELECT 1 FROM wods WHERE format IS NULL) THEN
-        RAISE EXCEPTION 'a WOD has no format: give it one before applying 000042';
+        RAISE EXCEPTION 'a WOD has no format: give it one before applying 000043';
     END IF;
 END
 $$;

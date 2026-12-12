@@ -172,8 +172,8 @@ func TestGetLeaderboardAnswersEveryCategory(t *testing.T) {
 
 	elimination := categories[2].(map[string]any)["entries"].([]any)
 	annLine := elimination[0].(map[string]any)["elimination"].(map[string]any)
-	if annLine["status"] != "in_progress" || annLine["minimum_meters"] != 7000.0 || annLine["distance_meters"] != 4000.0 || annLine["eliminated_week"] != nil || annLine["week_ends_at"] == nil {
-		t.Fatalf("ann's progress %v, want in progress, 4000 of 7000 m, no elimination", annLine)
+	if annLine["status"] != "in_progress" || annLine["minimum_meters"] != 7000.0 || annLine["distance_meters"] != 4000.0 || annLine["eliminated_week"] != nil || annLine["week_ends_at"] == nil || annLine["progress_meters"] != nil {
+		t.Fatalf("ann's progress %v, want in progress, 4000 of 7000 m, no elimination, no total progress (cumulative distance)", annLine)
 	}
 }
 
@@ -1014,4 +1014,19 @@ func TestGetParticipantPoints(t *testing.T) {
 			t.Fatalf("status %d (%s), want 404 not_found", rec.Code, rec.Body)
 		}
 	})
+}
+
+// TestGetLeaderboardGivesTheTotalProgress: in week 2 of a challenge ranked by
+// total progress, ann (5 then 4 km) is 1 km under her base week, bob (5 km
+// then none) 5 km (SC-API-558).
+func TestGetLeaderboardGivesTheTotalProgress(t *testing.T) {
+	c := twoWeeks(t)
+	c.Categories[2].ProgressRanking = true
+	_, body := get(t, handlerService(t, &fakeChallenges{c: c}), "/api/v1/challenges/"+challengeID+"/leaderboard", true)
+	entries := body["categories"].([]any)[2].(map[string]any)["entries"].([]any)
+	for index, want := range []float64{-1000, -5000} {
+		if got := entries[index].(map[string]any)["elimination"].(map[string]any)["progress_meters"]; got != want {
+			t.Errorf("entry %d: progress_meters = %v, want %v", index, got, want)
+		}
+	}
 }
