@@ -2278,7 +2278,10 @@ paths:
           description: |
             The challenge would come back upcoming or ongoing without any
             creator and none is named (`no_creator`), or the account named
-            never joined and its profile is incomplete (`profile_incomplete`).
+            never joined and its profile is incomplete (`profile_incomplete`):
+            `params.fields` lists what it lacks, comma-separated, in this
+            order, among `first_name`, `last_name` and `division`, as for an
+            admin add. Field names only, never their values.
           content:
             application/json:
               schema:

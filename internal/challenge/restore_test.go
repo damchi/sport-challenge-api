@@ -3,6 +3,7 @@ package challenge
 import (
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -117,7 +118,7 @@ func TestServiceAdminRestoreKeepsACreator(t *testing.T) {
 		creatorless bool
 		creator     *string
 		target      Membership
-		complete    bool
+		missing     []string // the profile fields the account named lacks
 		lockErr     error
 		want        apperr.Code
 		// joined and madeCreator tell what the restore wrote of the account named.
@@ -138,7 +139,7 @@ func TestServiceAdminRestoreKeepsACreator(t *testing.T) {
 			change: MemberChange{Old: map[string]any{memberCreator: false}, New: map[string]any{memberCreator: true}},
 		},
 		{
-			name: "an account that never joined named", challenge: ongoing, creatorless: true, creator: creatorID(), complete: true,
+			name: "an account that never joined named", challenge: ongoing, creatorless: true, creator: creatorID(),
 			joined: true, madeCreator: true,
 			change: MemberChange{Old: map[string]any{memberStatus: nil, memberCreator: false}, New: map[string]any{memberStatus: ParticipantActive, memberCreator: true}},
 		},
@@ -151,12 +152,12 @@ func TestServiceAdminRestoreKeepsACreator(t *testing.T) {
 			name: "a creator already named", challenge: ongoing, creator: creatorID(),
 			target: Membership{Participant: ParticipantActive, Creator: true}, change: noChange(),
 		},
-		{name: "never joined, profile incomplete", challenge: ongoing, creatorless: true, creator: creatorID(), want: apperr.CodeProfileIncomplete},
+		{name: "never joined, profile incomplete", challenge: ongoing, creatorless: true, creator: creatorID(), missing: []string{"last_name", "division"}, want: apperr.CodeProfileIncomplete},
 		{name: "unknown or deleted account", challenge: ongoing, creatorless: true, creator: creatorID(), lockErr: errAccountDeleted, want: apperr.CodeUserNotFound},
 		// The account is locked before the challenge (the order of an
 		// account deletion): an unknown one answers first.
 		{name: "unknown account, challenge not deleted", challenge: *stored(VisibilityPrivate), creator: creatorID(), lockErr: errAccountDeleted, want: apperr.CodeUserNotFound},
-		{name: "known account, challenge not deleted", challenge: *stored(VisibilityPrivate), creator: creatorID(), complete: true, want: apperr.CodeChallengeNotFound},
+		{name: "known account, challenge not deleted", challenge: *stored(VisibilityPrivate), creator: creatorID(), want: apperr.CodeChallengeNotFound},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -165,12 +166,16 @@ func TestServiceAdminRestoreKeepsACreator(t *testing.T) {
 				challenge: &c, creatorless: tt.creatorless, lockErr: tt.lockErr,
 				others: map[string]Membership{named: tt.target}, membership: tt.target, target: tt.target,
 			}
-			svc := NewService(repo, fakeProfiles{complete: tt.complete}, fakeCatalogue{}, fakeStandings{}, clock.NewFake(now))
+			svc := NewService(repo, fakeProfiles{missing: tt.missing}, fakeCatalogue{}, fakeStandings{}, clock.NewFake(now))
 			r, err := svc.AdminRestore(t.Context(), auth.Actor{ID: actor, Admin: true}, "c", tt.creator)
 			if tt.want != "" {
 				var appErr *apperr.Error
 				if !errors.As(err, &appErr) || appErr.Code != tt.want || repo.creatorAdded || !repo.joinedAt.IsZero() {
 					t.Fatalf("error = %v, creator added %v, joined at %s, want %s and nothing written", err, repo.creatorAdded, repo.joinedAt, tt.want)
+				}
+				// The fields it lacks named, as for an admin add.
+				if tt.want == apperr.CodeProfileIncomplete && appErr.Params[apperr.FieldsParam] != strings.Join(tt.missing, ",") {
+					t.Fatalf("params %v, want the fields %v", appErr.Params, tt.missing)
 				}
 				// Refused before the restore, or in it: the change rolls it back.
 				return

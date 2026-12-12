@@ -187,8 +187,9 @@ func TestRestoreKeepsACreatorFromTheDatabase(t *testing.T) {
 		for _, tt := range []struct {
 			name, user string
 			want       apperr.Code
+			wantFields string // params.fields of profile_incomplete
 		}{
-			{name: "incomplete profile", user: f.fay, want: apperr.CodeProfileIncomplete},
+			{name: "incomplete profile", user: f.fay, want: apperr.CodeProfileIncomplete, wantFields: "first_name,last_name"},
 			{name: "unknown account", user: uuid.NewString(), want: apperr.CodeUserNotFound},
 			{name: "deleted account", user: f.ann, want: apperr.CodeUserNotFound},
 		} {
@@ -196,6 +197,10 @@ func TestRestoreKeepsACreatorFromTheDatabase(t *testing.T) {
 				_, err := f.corrections(at(f)).Restore(t.Context(), auth.Actor{ID: f.eve, Admin: true}, f.id, ptr(tt.user), "Supprimé par erreur", dryRun)
 				if codeOf(err) != tt.want {
 					t.Fatalf("%s (dry run %v): %v, want %s", tt.name, dryRun, err, tt.want)
+				}
+				var appErr *apperr.Error
+				if tt.wantFields != "" && (!errors.As(err, &appErr) || appErr.Params[apperr.FieldsParam] != tt.wantFields) {
+					t.Fatalf("%s (dry run %v): %v, want the fields %s", tt.name, dryRun, err, tt.wantFields)
 				}
 			}
 		}

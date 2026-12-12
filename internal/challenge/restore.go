@@ -58,7 +58,7 @@ func (s *Service) AdminRestore(ctx context.Context, actor auth.Actor, id string,
 	if err := AdminRefusal(actor.Admin); err != nil {
 		return Restoration{}, err
 	}
-	var complete bool
+	var missing []string
 	if creatorID != nil {
 		// The account first, before the challenge, in the order of an
 		// account deletion (lockAccount); its profile read once locked.
@@ -66,7 +66,7 @@ func (s *Service) AdminRestore(ctx context.Context, actor auth.Actor, id string,
 			return Restoration{}, err
 		}
 		var err error
-		if complete, err = s.profiles.ProfileComplete(ctx, *creatorID); err != nil {
+		if missing, err = s.profiles.MissingProfileFields(ctx, *creatorID); err != nil {
 			return Restoration{}, fmt.Errorf("check profile: %w", err)
 		}
 	}
@@ -84,7 +84,7 @@ func (s *Service) AdminRestore(ctx context.Context, actor auth.Actor, id string,
 	if creatorID == nil {
 		return out, nil
 	}
-	if out.Creator, err = s.nameCreator(ctx, actor, id, *creatorID, complete, now); err != nil {
+	if out.Creator, err = s.nameCreator(ctx, actor, id, *creatorID, missing, now); err != nil {
 		return Restoration{}, err
 	}
 	return out, nil
@@ -95,17 +95,18 @@ func (s *Service) AdminRestore(ctx context.Context, actor auth.Actor, id string,
 // a participant, active or one who abandoned (not reinstated), becomes a
 // creator as by AdminAddCreator; an account that never joined is first
 // added as an active participant, by the rule of AdminAddParticipant (422
-// profile_incomplete unless profileComplete), joined at now, the instant
-// of the restore. It returns what it wrote, both changes merged.
-func (s *Service) nameCreator(ctx context.Context, actor auth.Actor, id, userID string, profileComplete bool, now time.Time) (MemberChange, error) {
+// profile_incomplete, params.fields naming missingFields, unless none is
+// missing), joined at now, the instant of the restore. It returns what it
+// wrote, both changes merged.
+func (s *Service) nameCreator(ctx context.Context, actor auth.Actor, id, userID string, missingFields []string, now time.Time) (MemberChange, error) {
 	_, m, err := s.repo.Get(ctx, id, userID, now)
 	if err := challengeErr(err); err != nil {
 		return MemberChange{}, err
 	}
 	out := noChange()
 	if m.Participant == "" {
-		if err := AdminAddParticipantRefusal(m, profileComplete); err != nil {
-			return MemberChange{}, err
+		if err := AdminAddParticipantRefusal(m, len(missingFields) == 0); err != nil {
+			return MemberChange{}, withMissingFields(err, missingFields)
 		}
 		err := s.repo.Join(ctx, id, userID, now, func(Challenge, Membership) (time.Time, error) { return now, nil })
 		if errors.Is(err, errAccountDeleted) {
