@@ -386,3 +386,22 @@ func TestRespondErrorClientGone(t *testing.T) {
 		})
 	}
 }
+
+// TestRespondErrorClientGoneAfterTheAnswerStarted: an answer already started
+// stays as it is when its client leaves: no 499 written over it, no second
+// document, no line at ERROR.
+func TestRespondErrorClientGoneAfterTheAnswerStarted(t *testing.T) {
+	var logs bytes.Buffer
+	logger := slog.New(slog.NewJSONHandler(&logs, nil))
+	router := NewRouter(logger)
+	router.GET("/", func(c *gin.Context) {
+		c.String(http.StatusOK, "partial")
+		RespondError(c, logger, fmt.Errorf("encode: %w", context.Canceled))
+	})
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	rec := serve(router, httptest.NewRequestWithContext(ctx, http.MethodGet, "/", nil))
+	if rec.Code != http.StatusOK || rec.Body.String() != "partial" || strings.Contains(logs.String(), `"level":"ERROR"`) {
+		t.Fatalf("got %d %q, logs %s; want the started answer untouched and no ERROR", rec.Code, rec.Body.String(), logs.String())
+	}
+}
