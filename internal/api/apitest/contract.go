@@ -16,6 +16,8 @@ import (
 	"github.com/getkin/kin-openapi/openapi3filter"
 	"github.com/getkin/kin-openapi/routers"
 	"github.com/getkin/kin-openapi/routers/legacy"
+
+	"github.com/damchi/sport-challenge-api/internal/platform/httpx"
 )
 
 var loadRouter = sync.OnceValues(func() (routers.Router, error) {
@@ -46,10 +48,13 @@ func ValidateResponse(t testing.TB, req *http.Request, rec *httptest.ResponseRec
 			PathParams: pathParams,
 			Route:      route,
 		},
-		Status:  rec.Code,
-		Header:  rec.Header(),
-		Body:    io.NopCloser(bytes.NewReader(rec.Body.Bytes())),
-		Options: &openapi3filter.Options{IncludeResponseStatus: true},
+		Status: rec.Code,
+		Header: rec.Header(),
+		Body:   io.NopCloser(bytes.NewReader(rec.Body.Bytes())),
+		Options: &openapi3filter.Options{
+			IncludeResponseStatus:   true,
+			SchemaValidationOptions: []openapi3.SchemaValidationOption{httpx.SchemaFormats()},
+		},
 	}
 	if err := openapi3filter.ValidateResponse(req.Context(), input); err != nil {
 		t.Fatalf("%s %s: response does not match the contract: %v", req.Method, req.URL.Path, err)

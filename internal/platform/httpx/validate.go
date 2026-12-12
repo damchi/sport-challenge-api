@@ -21,14 +21,28 @@ import (
 // maxRequestBody bounds the JSON bodies read and validated.
 const maxRequestBody = 64 << 10
 
+// uuidPattern is the canonical text form of a uuid: 32 hex digits in groups
+// of 8-4-4-4-12. uuid.Parse also takes braces, a urn and no dashes: none of
+// them is in the contract.
+const uuidPattern = `^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`
+
+// SchemaFormats validates the string formats of the contract kin-openapi
+// ignores by default: uuid. Shared by RequestValidator and the contract
+// tests (apitest), so that a malformed id is refused in a request and fails
+// a response.
+func SchemaFormats() openapi3.SchemaValidationOption {
+	return openapi3.WithStringFormatValidator("uuid", openapi3.NewRegexpFormatValidator(uuidPattern))
+}
+
 // RequestValidator checks each request against the contract before the
 // generated handler decodes it: parameters, body schema (types, patterns,
-// enums, null refused where not nullable, unknown fields refused). A request
-// that does not match answers 400 validation_failed with the invalid fields,
-// comma-separated, in params.fields. An unknown field, a body that is not
-// JSON or one over maxRequestBody answers without params: only the client's
-// text names the problem, and the validation messages, which echo the
-// client's values, are never sent back. A request that gate refuses answers
+// formats of SchemaFormats, enums, null refused where not nullable, unknown
+// fields refused). A request that does not match answers 400
+// validation_failed with the invalid fields, comma-separated, in
+// params.fields. An unknown field, a body that is not JSON or one over
+// maxRequestBody answers without params: only the client's text names the
+// problem, and the validation messages, which echo the client's values, are
+// never sent back. A request that gate refuses answers
 // the gate's error instead, whatever was invalid. Authentication is not
 // checked here: Protect has already run.
 func RequestValidator(doc *openapi3.T, logger *slog.Logger, gate Gate) (gin.HandlerFunc, error) {
@@ -37,9 +51,10 @@ func RequestValidator(doc *openapi3.T, logger *slog.Logger, gate Gate) (gin.Hand
 		return nil, fmt.Errorf("build contract router: %w", err)
 	}
 	opts := &openapi3filter.Options{
-		MultiError:         true,
-		KeepValidatedValue: true,
-		AuthenticationFunc: openapi3filter.NoopAuthenticationFunc,
+		MultiError:              true,
+		KeepValidatedValue:      true,
+		AuthenticationFunc:      openapi3filter.NoopAuthenticationFunc,
+		SchemaValidationOptions: []openapi3.SchemaValidationOption{SchemaFormats()},
 	}
 	return func(c *gin.Context) {
 		route, pathParams, err := router.FindRoute(c.Request)
