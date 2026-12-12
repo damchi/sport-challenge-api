@@ -253,14 +253,14 @@ func TestCloseWeekAndAccountDeletion(t *testing.T) {
 					t.Fatalf("account deletion before its lock: %v", err)
 				}
 				go func() {
-					_, err := repo.CloseWeek(t.Context(), c, 1, start.AddDate(0, 0, 8), eliminated)
+					_, _, err := repo.CloseWeek(t.Context(), c, 1, start.AddDate(0, 0, 8), eliminated)
 					closed <- err
 				}()
 			} else {
 				written := make(chan struct{})
 				go func() {
 					closed <- db.InTx(t.Context(), gdb, func(ctx context.Context) error {
-						if _, err := repo.CloseWeek(ctx, c, 1, start.AddDate(0, 0, 8), eliminated); err != nil {
+						if _, _, err := repo.CloseWeek(ctx, c, 1, start.AddDate(0, 0, 8), eliminated); err != nil {
 							return err
 						}
 						close(written)
