@@ -74,10 +74,10 @@ func newLeaderboardFixture(t *testing.T) leaderboardFixture {
 			VALUES ('Spring', $1, 'America/Toronto', $2, $3, $4, $5) RETURNING id`, visibility, start, end, f.runner, deletedAt).Scan(&id); err != nil {
 			t.Fatal(err)
 		}
-		// The categories as the challenge module freezes them.
+		// The categories as the challenge module creates them.
 		for _, c := range []struct{ typ, params string }{
 			{challenge.CategoryCumulativeTime, `{}`},
-			{challenge.CategoryCumulativeDistance, `{"factors": {"run": 1, "ride": 0.3}}`},
+			{challenge.CategoryCumulativeDistance, `{}`},
 			{challenge.CategoryElimination, `{"sport": "run", "step_meters": 2000}`},
 		} {
 			if _, err := pool.Exec(t.Context(), `INSERT INTO categories (challenge_id, type, position, params)
@@ -269,7 +269,7 @@ func TestRankedCountIsMyRankingCount(t *testing.T) {
 	}
 	for _, c := range []struct{ typ, params string }{
 		{challenge.CategoryCumulativeTime, `{}`},
-		{challenge.CategoryCumulativeDistance, `{"factors": {"run": 1}}`},
+		{challenge.CategoryCumulativeDistance, `{}`},
 		{challenge.CategoryElimination, `{"sport": "run", "step_meters": 2000}`},
 	} {
 		exec(`INSERT INTO categories (challenge_id, type, position, params)
@@ -368,7 +368,7 @@ func TestBestResultIsTheFrozenLeaderboard(t *testing.T) {
 		entries     []string
 	}{
 		{challenge.CategoryCumulativeTime, `{}`, []string{entry(gone, 1, 9000), entry(f.runner, 2, 5000), entry(other, 3, 4000), quit}},
-		{challenge.CategoryCumulativeDistance, `{"factors": {"run": 1}}`, []string{entry(f.runner, 1, 20000), entry(other, 1, 20000), entry(gone, 3, 1000), quit}},
+		{challenge.CategoryCumulativeDistance, `{}`, []string{entry(f.runner, 1, 20000), entry(other, 1, 20000), entry(gone, 3, 1000), quit}},
 		{challenge.CategoryElimination, `{"sport": "run", "step_meters": 2000}`, []string{entry(other, 1, 20000), entry(f.runner, 2, 18000), entry(gone, 3, 1000), quit}},
 	} {
 		var category string

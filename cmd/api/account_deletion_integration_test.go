@@ -91,7 +91,7 @@ func newErasureFixture(t *testing.T) erasureFixture {
 		}
 		for _, c := range []struct{ typ, params string }{
 			{challenge.CategoryCumulativeTime, `{}`},
-			{challenge.CategoryCumulativeDistance, `{"factors": {"run": 1}}`},
+			{challenge.CategoryCumulativeDistance, `{}`},
 			{challenge.CategoryElimination, `{"sport": "run", "step_meters": 2000}`},
 		} {
 			f.exec(`INSERT INTO categories (challenge_id, type, position, params)

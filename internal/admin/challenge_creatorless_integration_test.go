@@ -74,7 +74,7 @@ func newCreatorless(t *testing.T, deleted, keepCreator bool) creatorless {
 	f.eve = insertUser(t, pool, "email|eve", created, false)
 	f.id = insertChallengeRow(t, pool, f.ann, challengeRow{title: "Spring", visibility: "private", startsAt: start.UTC(), weeks: 3, createdAt: created})
 	exec(t, pool, `INSERT INTO categories (challenge_id, type, position, params) VALUES ($1, 'cumulative_time', 1, '{}'),
-		($1, 'cumulative_distance', 2, '{"factors": {"run": 1, "walk": 1, "ride": 0.3, "other": 1}}'),
+		($1, 'cumulative_distance', 2, '{}'),
 		($1, 'elimination', 3, '{"sport": "run", "step_meters": 2000}')`, f.id)
 	exec(t, pool, `INSERT INTO participants (challenge_id, user_id, joined_at) VALUES ($1, $2, $3)`, f.id, f.bob, start.UTC())
 	exec(t, pool, `INSERT INTO participants (challenge_id, user_id, joined_at, status, abandoned_at) VALUES ($1, $2, $3, 'abandoned', $4)`,

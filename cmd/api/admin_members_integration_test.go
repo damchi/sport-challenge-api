@@ -144,7 +144,7 @@ func TestAdminMemberChangeAndAccountDeletionInParallel(t *testing.T) {
 		t.Fatal(err)
 	}
 	exec(`INSERT INTO categories (challenge_id, type, position, params) VALUES ($1, 'cumulative_time', 1, '{}'),
-		($1, 'cumulative_distance', 2, '{"factors": {"run": 1}}'), ($1, 'elimination', 3, '{"sport": "run", "step_meters": 2000}')`, id)
+		($1, 'cumulative_distance', 2, '{}'), ($1, 'elimination', 3, '{"sport": "run", "step_meters": 2000}')`, id)
 	exec(`INSERT INTO challenge_creators (challenge_id, user_id) VALUES ($1, $2)`, id, alice)
 	for _, u := range []string{alice, first, second, target, third, fourth, fifth, sixth} {
 		exec(`INSERT INTO participants (challenge_id, user_id, joined_at) VALUES ($1, $2, $3)`, id, u, start)

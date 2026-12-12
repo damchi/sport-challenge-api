@@ -58,7 +58,7 @@ func TestAdminChangesRunOnASingleConnection(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := setup.Exec(t.Context(), `INSERT INTO categories (challenge_id, type, position, params) VALUES ($1, 'cumulative_time', 1, '{}'),
-		($1, 'cumulative_distance', 2, '{"factors": {"run": 1}}')`, id); err != nil {
+		($1, 'cumulative_distance', 2, '{}')`, id); err != nil {
 		t.Fatal(err)
 	}
 	// Alice created it: an ongoing challenge always keeps a creator.
