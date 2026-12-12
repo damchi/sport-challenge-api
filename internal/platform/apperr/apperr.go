@@ -237,10 +237,11 @@ func New(code Code, cause error) *Error {
 	def, ok := definitionOf(code)
 	if !ok {
 		internal, _ := definitionOf(CodeInternal)
-		return &Error{
-			Code: CodeInternal, Status: internal.status, Message: internal.message,
-			cause: fmt.Errorf("unknown error code %q: %w", code, cause),
+		unknown := fmt.Errorf("unknown error code %q", code)
+		if cause != nil {
+			unknown = fmt.Errorf("%w: %w", unknown, cause)
 		}
+		return &Error{Code: CodeInternal, Status: internal.status, Message: internal.message, cause: unknown}
 	}
 	return &Error{Code: code, Status: def.status, Message: def.message, cause: cause}
 }
