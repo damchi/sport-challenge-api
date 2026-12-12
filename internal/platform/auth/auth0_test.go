@@ -167,6 +167,13 @@ func TestVerify(t *testing.T) {
 		{name: "HMAC algorithm", raw: hmacToken, wantErr: ErrInvalidToken},
 		{name: "missing subject", raw: sign(t, key, with(map[string]any{"sub": nil})), wantErr: ErrInvalidToken},
 		{name: "machine-to-machine grant", raw: sign(t, key, with(map[string]any{"gty": "client-credentials"})), wantErr: ErrInvalidToken},
+		{name: "grant types as an array", raw: sign(t, key, with(map[string]any{"gty": []string{"refresh_token"}}))},
+		{name: "machine-to-machine grant in an array", raw: sign(t, key, with(map[string]any{"gty": []string{"refresh_token", "client-credentials"}})), wantErr: ErrInvalidToken},
+		{name: "null grant type", raw: sign(t, key, with(map[string]any{"gty": (*string)(nil)}))},
+		{name: "no grant type in the array", raw: sign(t, key, with(map[string]any{"gty": []string{}}))},
+		// Read on its exact name only, as Auth0 writes it.
+		{name: "grant type under another case", raw: sign(t, key, with(map[string]any{"GTY": "client-credentials"}))},
+		{name: "grant type neither a string nor an array", raw: sign(t, key, with(map[string]any{"gty": 7})), wantErr: ErrInvalidToken},
 		{name: "machine-to-machine subject", raw: sign(t, key, with(map[string]any{"sub": "abc123@clients"})), wantErr: ErrInvalidToken},
 		{name: "garbage", raw: "not-a-jwt", wantErr: ErrInvalidToken},
 	}

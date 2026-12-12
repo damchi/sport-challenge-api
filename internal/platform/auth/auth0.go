@@ -127,15 +127,18 @@ const (
 	// permissionsClaim holds the Auth0 RBAC permissions of the user on this
 	// API ("Add Permissions in the Access Token").
 	permissionsClaim = "permissions"
+	// grantTypeClaim holds the grant type of the token, a string or an
+	// array of strings (Auth0 gives both forms).
+	grantTypeClaim = "gty"
 )
 
 // tokenClaims are the claims read from an Auth0 access token.
 type tokenClaims struct {
 	jwt.RegisteredClaims
-	Scope     string `json:"scope"`
-	GrantType string `json:"gty"`
-	// Email and Permissions are read by UnmarshalJSON on their exact claim
-	// names.
+	Scope string `json:"scope"`
+	// GrantTypes, Email and Permissions are read by UnmarshalJSON on their
+	// exact claim names.
+	GrantTypes  []string `json:"-"`
 	Email       string   `json:"-"`
 	Permissions []string `json:"-"`
 }
@@ -144,7 +147,8 @@ type tokenClaims struct {
 // on their exact names: encoding/json matches field names regardless of
 // case, and only the claims Auth0 sets under these names may grant them.
 // A permissions claim that is not an array of strings fails, hence an
-// invalid token.
+// invalid token; so does a grant type claim (gty) that is neither a string
+// nor an array of strings, Auth0 giving either.
 func (c *tokenClaims) UnmarshalJSON(data []byte) error {
 	type plain tokenClaims // no UnmarshalJSON: no recursion
 	var p plain
@@ -154,6 +158,13 @@ func (c *tokenClaims) UnmarshalJSON(data []byte) error {
 	var raw map[string]json.RawMessage
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return err
+	}
+	if v, ok := raw[grantTypeClaim]; ok {
+		grantTypes, err := grantTypesOf(v)
+		if err != nil {
+			return fmt.Errorf("claim %s: %w", grantTypeClaim, err)
+		}
+		p.GrantTypes = grantTypes
 	}
 	if v, ok := raw[emailClaim]; ok {
 		if err := json.Unmarshal(v, &p.Email); err != nil {
@@ -167,6 +178,19 @@ func (c *tokenClaims) UnmarshalJSON(data []byte) error {
 	}
 	*c = tokenClaims(p)
 	return nil
+}
+
+// grantTypesOf reads a gty claim, a string or an array of strings.
+func grantTypesOf(v json.RawMessage) ([]string, error) {
+	var grantType string
+	if err := json.Unmarshal(v, &grantType); err == nil {
+		return []string{grantType}, nil
+	}
+	var grantTypes []string
+	if err := json.Unmarshal(v, &grantTypes); err != nil {
+		return nil, err
+	}
+	return grantTypes, nil
 }
 
 // Verify implements TokenVerifier.
@@ -186,7 +210,7 @@ func (v *Auth0Verifier) Verify(ctx context.Context, rawToken string) (Claims, er
 		return Claims{}, fmt.Errorf("%w: unexpected issuer", ErrInvalidToken)
 	case c.Subject == "":
 		return Claims{}, fmt.Errorf("%w: missing subject", ErrInvalidToken)
-	case c.GrantType == machineGrantType || strings.HasSuffix(c.Subject, machineSubSuffix):
+	case slices.Contains(c.GrantTypes, machineGrantType) || strings.HasSuffix(c.Subject, machineSubSuffix):
 		return Claims{}, fmt.Errorf("%w: machine-to-machine token", ErrInvalidToken)
 	}
 	return Claims{
