@@ -4026,7 +4026,11 @@ components:
           description: When the results were frozen (worker `finalize-challenges`); null while they are not.
         invitations:
           type: array
-          description: Every invitation link of the challenge, most recent first. The token is never kept, so never given.
+          description: |
+            Every invitation link of the challenge, most recent first,
+            without a limit: README §2.8 sets no cap on the links, only the
+            rate limit slows their creation (decision of 2026-12-12). The
+            token is never kept, so never given.
           items:
             $ref: "#/components/schemas/AdminInvitation"
         recent_actions:
