@@ -354,8 +354,8 @@ func TestListCountingResult(t *testing.T) {
 		t.Errorf("Delete() of the WOD no result of which counts = %v", err)
 	}
 	// Week 1 locked on Monday 2026-03-09 at 7 am in Toronto, the participant
-	// who leaves after is still ranked in it.
-	exec("UPDATE participants SET status = 'abandoned', abandoned_at = '2026-03-10Z' WHERE challenge_id = $1 AND user_id = $2", ids[0], users["participant"])
+	// who leaves at that instant is still ranked in it.
+	exec("UPDATE participants SET status = 'abandoned', abandoned_at = '2026-03-09 11:00Z' WHERE challenge_id = $1 AND user_id = $2", ids[0], users["participant"])
 	svc.clock.(*clock.FakeClock).Set(time.Date(2026, 3, 10, 12, 0, 0, 0, time.UTC))
 	if got, want := read(), "2026-03-04:false 2026-03-05:true"; got != want {
 		t.Errorf("List() once week 1 is locked = %q, want %q", got, want)
