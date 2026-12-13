@@ -4212,37 +4212,23 @@ components:
           type: boolean
           description: Preview the change, writing nothing. `false` when absent.
         sport_code:
-          type: string
-          description: As in `ActivityCreate`.
-          pattern: "^[a-z][a-z0-9_]{0,31}$"
+          $ref: "#/components/schemas/ActivitySportCode"
         sport_label:
-          type: string
-          maxLength: 200
-          description: As in `ActivityCreate`.
+          $ref: "#/components/schemas/ActivitySportLabel"
         started_at:
           type: string
           format: date-time
           description: As in `ActivityCreate`.
         duration_seconds:
-          type: integer
-          minimum: 1
-          maximum: 86400
+          $ref: "#/components/schemas/ActivityDuration"
         distance_meters:
-          type: integer
-          minimum: 1
-          maximum: 1000000
-          description: As in `ActivityCreate`.
+          $ref: "#/components/schemas/ActivityDistance"
         elevation_gain_meters:
-          type: integer
-          minimum: 0
-          maximum: 20000
-          description: As in `ActivityCreate`.
+          $ref: "#/components/schemas/ActivityElevationGain"
         wod_results:
-          type: array
-          maxItems: 100
+          allOf:
+            - $ref: "#/components/schemas/ActivityWODResults"
           description: As in `ActivityCreate`, without the week lock; on a change, leaving it out removes them (see `updateAdminActivity`).
-          items:
-            $ref: "#/components/schemas/WODResultCreate"
     AdminWODCreate:
       type: object
       required: [day, format, parts]
@@ -6548,25 +6534,9 @@ components:
       additionalProperties: false
       properties:
         sport_code:
-          type: string
-          description: |
-            Code of a sport of the catalogue (`GET /api/v1/sports`): a
-            lowercase letter, then lowercase letters, digits or `_`, as the
-            catalogue allows (constraint `sports_code_check`).
-          pattern: "^[a-z][a-z0-9_]{0,31}$"
-          example: run
+          $ref: "#/components/schemas/ActivitySportCode"
         sport_label:
-          type: string
-          maxLength: 200
-          description: |
-            Free label of the sport `other`, required for it and refused for
-            the others: 2 to 40 characters once spaces are cleaned, 2 of them
-            visible (the kept formatting characters below do not count), no
-            control character, no line or
-            paragraph separator (U+2028, U+2029), no invisible or bidirectional
-            formatting character (Unicode Cf, such as U+200B or U+202E) but
-            U+200C, U+200D, U+200E, U+200F and the tags of flags (U+E0020 to
-            U+E007F).
+          $ref: "#/components/schemas/ActivitySportLabel"
         started_at:
           type: string
           format: date-time
@@ -6576,35 +6546,63 @@ components:
             `duration_seconds`) is never in the future either (5 minutes of
             tolerance).
         duration_seconds:
-          type: integer
-          minimum: 1
-          maximum: 86400
+          $ref: "#/components/schemas/ActivityDuration"
         distance_meters:
-          type: integer
-          minimum: 1
-          maximum: 1000000
-          description: Required or refused according to the sport's `distance_mode`.
+          $ref: "#/components/schemas/ActivityDistance"
         elevation_gain_meters:
-          type: integer
-          minimum: 0
-          maximum: 20000
-          description: |
-            Positive elevation gain in meters, optional; it counts for the
-            `cumulative_elevation` category and the `weekly_elevation`
-            criterion of the `points` category, and for nothing else (no
-            badge). Refused (`elevation_not_allowed`)
-            when the sport's `elevation_allowed` is false or the activity has
-            no distance. On a change, leaving it out removes it.
+          $ref: "#/components/schemas/ActivityElevationGain"
         wod_results:
-          type: array
-          maxItems: 100
-          description: |
-            Results of WODs the activity carries, one per WOD (a WOD sent
-            twice is refused, `validation_failed`); `crossfit` only. On a
-            change, leaving it out removes them (see `updateActivity`). 100
-            is a technical bound.
-          items:
-            $ref: "#/components/schemas/WODResultCreate"
+          $ref: "#/components/schemas/ActivityWODResults"
+    ActivitySportCode:
+      type: string
+      description: |
+        Code of a sport of the catalogue (`GET /api/v1/sports`): a
+        lowercase letter, then lowercase letters, digits or `_`, as the
+        catalogue allows (constraint `sports_code_check`).
+      pattern: "^[a-z][a-z0-9_]{0,31}$"
+      example: run
+    ActivitySportLabel:
+      type: string
+      maxLength: 200
+      description: |
+        Free label of the sport `other`, required for it and refused for
+        the others: 2 to 40 characters once spaces are cleaned, 2 of them
+        visible (the kept formatting characters below do not count), no
+        control character, no line or
+        paragraph separator (U+2028, U+2029), no invisible or bidirectional
+        formatting character (Unicode Cf, such as U+200B or U+202E) but
+        U+200C, U+200D, U+200E, U+200F and the tags of flags (U+E0020 to
+        U+E007F).
+    ActivityDuration:
+      type: integer
+      minimum: 1
+      maximum: 86400
+    ActivityDistance:
+      type: integer
+      minimum: 1
+      maximum: 1000000
+      description: Required or refused according to the sport's `distance_mode`.
+    ActivityElevationGain:
+      type: integer
+      minimum: 0
+      maximum: 20000
+      description: |
+        Positive elevation gain in meters, optional; it counts for the
+        `cumulative_elevation` category and the `weekly_elevation`
+        criterion of the `points` category, and for nothing else (no
+        badge). Refused (`elevation_not_allowed`)
+        when the sport's `elevation_allowed` is false or the activity has
+        no distance. On a change, leaving it out removes it.
+    ActivityWODResults:
+      type: array
+      maxItems: 100
+      description: |
+        Results of WODs the activity carries, one per WOD (a WOD sent
+        twice is refused, `validation_failed`); `crossfit` only. On a
+        change, leaving it out removes them (see `updateActivity`). 100
+        is a technical bound.
+      items:
+        $ref: "#/components/schemas/WODResultCreate"
     WODResultCreate:
       type: object
       required: [wod_id, rx]
