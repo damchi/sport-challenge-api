@@ -188,7 +188,7 @@ func TestConstraints(t *testing.T) {
 		{name: "the crossfit categories", sql: `INSERT INTO categories (challenge_id, type, position) VALUES ('` + challengeID + `', 'attendance', 6), ('` + challengeID + `', 'wod', 7)`},
 		{name: "position 8", sql: `INSERT INTO categories (challenge_id, type, position) VALUES ('` + challengeID + `', 'wod', 8)`, constraint: "categories_position_check"},
 		{name: "wod with its bounds", sql: wodRow("DEFAULT", challengeID, "2026-12-01", "repeat('é', 80)", "repeat('é', 2000)", userID) + wodRow("DEFAULT", challengeID, "2026-12-02", "'A'", "'B'", userID)},
-		{name: "two wods the same day", sql: wod + wodRow("DEFAULT", challengeID, "2026-12-01", "NULL", "'Again'", userID), constraint: "wods_challenge_day_key"},
+		{name: "two wods the same day (000045)", sql: wod + wodRow("DEFAULT", challengeID, "2026-12-01", "NULL", "'Again'", userID)},
 		{name: "wods the same day in two challenges", sql: otherChallengeFixture + wod + wodRow("DEFAULT", otherChallengeID, "2026-12-01", "NULL", "'Again'", userID)},
 		{name: "empty wod title", sql: wodRow("DEFAULT", challengeID, "2026-12-01", "''", "'For time'", userID), constraint: "wods_title_check"},
 		{name: "wod title of 81 characters", sql: wodRow("DEFAULT", challengeID, "2026-12-01", "repeat('a', 81)", "'For time'", userID), constraint: "wods_title_check"},
@@ -459,6 +459,8 @@ func TestQueryIndexes(t *testing.T) {
 		{name: "invitations of a challenge (Reschedule)", query: "UPDATE invitations SET expires_at = now() WHERE challenge_id = '" + challengeID + "' AND revoked_at IS NULL", index: "invitations_challenge_id_idx"},
 		{name: "admin list of challenges", query: "SELECT id FROM challenges ORDER BY created_at DESC, id DESC LIMIT 51", index: "challenges_created_at_id_idx"},
 		{name: "admin list of accounts", query: "SELECT id FROM users ORDER BY created_at DESC, id DESC LIMIT 51", index: "users_created_at_id_idx"},
+		// The WODs of a challenge, in creation order within a day (SC-API-695).
+		{name: "wods of a challenge", query: "SELECT id FROM wods WHERE challenge_id = '" + challengeID + "' ORDER BY day, created_at", index: "wods_challenge_day_created_at_idx"},
 		// The leaderboard of a WOD (SC-API-491), a WOD entered once per user,
 		// and the cascade from wods.
 		{name: "results of a wod", query: "SELECT user_id FROM wod_results WHERE wod_id = '" + wodID + "'", index: "wod_results_wod_user_key"},
@@ -745,6 +747,26 @@ func TestRequireWODFormatRefusesData(t *testing.T) {
 	var rows int
 	if err := pool.QueryRow(t.Context(), `SELECT count(*) FROM wods WHERE format IS NULL`).Scan(&rows); err != nil || rows != 1 {
 		t.Fatalf("%d WODs without a format kept after the refusal (%v), want 1", rows, err)
+	}
+}
+
+// TestSeveralWODsADayDown rolls 000045 back once a day has two WODs:
+// refused, both WODs kept.
+func TestSeveralWODsADayDown(t *testing.T) {
+	pool := testdb.New(t)
+	if _, err := pool.Exec(t.Context(), fixture+wod+wodRow("DEFAULT", challengeID, "2026-12-01", "NULL", "'Again'", userID)); err != nil {
+		t.Fatal(err)
+	}
+	sql, err := os.ReadFile("000045_allow_several_wods_a_day.down.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(t.Context(), string(sql)); err == nil || !strings.Contains(err.Error(), "several WODs a day") {
+		t.Fatalf("rollback error %v, want one with several WODs a day", err)
+	}
+	var rows int
+	if err := pool.QueryRow(t.Context(), `SELECT count(*) FROM wods`).Scan(&rows); err != nil || rows != 2 {
+		t.Fatalf("%d WODs kept after the refusal (%v), want 2", rows, err)
 	}
 }
 

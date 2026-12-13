@@ -87,8 +87,6 @@ const (
 	// CodeWODOtherWeek refuses a result for a WOD whose day is not in the week
 	// of its challenge the activity starts in.
 	CodeWODOtherWeek Code = "wod_other_week"
-	// CodeWODDayTaken refuses a second WOD on a day of a challenge.
-	CodeWODDayTaken Code = "wod_day_taken"
 	// CodeWODAlreadyEntered refuses a result of a WOD its participant already
 	// entered on another activity (Q3).
 	CodeWODAlreadyEntered Code = "wod_already_entered"
@@ -185,8 +183,6 @@ func definitionOf(code Code) (definition, bool) {
 		return definition{http.StatusUnprocessableEntity, "WOD part unavailable"}, true
 	case CodeWODOtherWeek:
 		return definition{http.StatusUnprocessableEntity, "WOD of another week"}, true
-	case CodeWODDayTaken:
-		return definition{http.StatusConflict, "A WOD already on this day"}, true
 	case CodeWODAlreadyEntered:
 		return definition{http.StatusUnprocessableEntity, "WOD already entered on another activity"}, true
 	case CodeWODDayAlreadyEntered:

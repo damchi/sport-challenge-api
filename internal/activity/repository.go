@@ -270,7 +270,8 @@ func (r *Repository) List(ctx context.Context, q ListQuery) ([]Activity, error) 
 // Results returns, in the transaction of ctx if any, the results of typed
 // WODs of the activities of ids, in one query, those of a deleted challenge
 // left out and only those of the WODs of challenge challengeID when set, by
-// day of their WOD, then challenge; Scoring is left for the service.
+// day of their WOD, then challenge, then creation of the WOD; Scoring is left
+// for the service.
 func (r *Repository) Results(ctx context.Context, ids []string, challengeID *string) ([]WODResult, error) {
 	var rows []WODResult
 	err := db.Conn(ctx, r.db).Raw(`SELECT result.activity_id, w.challenge_id, w.id AS wod_id, w.title AS wod_title, w.day, w.format, w.variant,
@@ -279,7 +280,7 @@ func (r *Repository) Results(ctx context.Context, ids []string, challengeID *str
 		JOIN wods w ON w.id = result.wod_id
 		JOIN challenges c ON c.id = w.challenge_id AND c.deleted_at IS NULL
 		WHERE result.activity_id = ANY(CAST(? AS uuid[])) AND (CAST(? AS uuid) IS NULL OR w.challenge_id = CAST(? AS uuid))
-		ORDER BY w.day, w.challenge_id`, db.UUIDs(ids), challengeID, challengeID).Scan(&rows).Error
+		ORDER BY w.day, w.challenge_id, w.created_at, w.id`, db.UUIDs(ids), challengeID, challengeID).Scan(&rows).Error
 	if err != nil {
 		return nil, fmt.Errorf("read wod results: %w", err)
 	}

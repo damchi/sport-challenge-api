@@ -363,7 +363,7 @@ func (r *Repository) WODsOf(ctx context.Context, scopes []Scope) (map[string][]s
 			WHERE res.wod_id = d.id AND a.deleted_at IS NULL AND u.anonymized_at IS NULL
 				AND a.started_at >= w.from_at AND a.started_at < w.to_at
 		) res ON true
-		ORDER BY w.challenge_id, d.day, d.id, res.user_id`,
+		ORDER BY w.challenge_id, d.day, d.created_at, d.id, res.user_id`,
 		map[string]any{"windows": string(windows)},
 	).Scan(&rows).Error
 	if err != nil {

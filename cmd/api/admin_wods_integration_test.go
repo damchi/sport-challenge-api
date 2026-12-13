@@ -122,9 +122,9 @@ func TestAdminAddsAWOD(t *testing.T) {
 		{"a deleted challenge", fixture.challenge([3]int{2026, 6, 1}, 3, "active", true), "2026-06-04", "WOD oublié", false, apperr.CodeChallengeNotFound, "1 0"},
 		{"not a CrossFit challenge", fixture.challenge([3]int{2026, 6, 1}, 3, "active", false), "2026-06-04", "WOD oublié", false, apperr.CodeNotCrossFitChallenge, "1 0"},
 		{"a day outside the challenge", id, "2026-06-22", "WOD oublié", false, apperr.CodeValidationFailed, "1 0"},
-		{"a day already taken", id, "2026-06-02", "WOD oublié", false, apperr.CodeWODDayTaken, "1 0"},
 		{"a preview without a reason", id, "2026-06-04", "", true, "", "1 0"},
 		{"the addition, in a locked week", id, "2026-06-04", "WOD oublié", false, "", "2 1"},
+		{"a second WOD the same day (Q-M)", id, "2026-06-04", "WOD oublié", false, "", "3 2"},
 	} {
 		draft := wod.Draft{Day: tt.day, Description: new("Cindy"), Format: wod.FormatAMRAP, DurationSeconds: new(1200), Parts: []wod.PartDraft{{Description: "AMRAP"}}}
 		previews, err := svc.wodCorrections.Create(t.Context(), adminActor, tt.challenge, draft, tt.reason, tt.dryRun)

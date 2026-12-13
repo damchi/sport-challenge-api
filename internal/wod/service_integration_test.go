@@ -11,7 +11,6 @@ import (
 	"reflect"
 	"slices"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -100,13 +99,16 @@ func TestCreate(t *testing.T) {
 	if want := "2026-03-10 Fran for_time 1,2"; stored != want {
 		t.Errorf("stored %q, want %q", stored, want)
 	}
-	// The same day again, even with other parts: refused, nothing written.
-	draft.Parts = draft.Parts[:1]
-	if _, err := svc.Create(t.Context(), users["creator"], ids[0], draft); code(err) != apperr.CodeWODDayTaken {
-		t.Errorf("Create() the same day = %v, want wod_day_taken", err)
+	// The same day twice more: accepted, listed in creation order (Q-M).
+	for _, title := range []string{"Grace", "Helen"} {
+		draft.Title = ptr(title)
+		if _, err := svc.Create(t.Context(), users["creator"], ids[0], draft); err != nil {
+			t.Fatalf("Create(%s) the same day = %v", title, err)
+		}
 	}
-	if wods, parts := counts(t, pool); wods != 1 || parts != 2 {
-		t.Errorf("stored %d wods, %d parts, want 1 and 2", wods, parts)
+	listed, err := svc.List(t.Context(), auth.Actor{ID: users["creator"]}, ids[0])
+	if err != nil || len(listed) != 3 || *listed[0].Title != "Fran" || *listed[1].Title != "Grace" || *listed[2].Title != "Helen" {
+		t.Errorf("List() = %+v, %v, want Fran, Grace and Helen the same day", listed, err)
 	}
 }
 
@@ -240,28 +242,6 @@ func TestCreateRefused(t *testing.T) {
 	}
 	if wods, parts := counts(t, pool); wods != 0 || parts != 0 {
 		t.Errorf("stored %d wods, %d parts, want none", wods, parts)
-	}
-}
-
-// Two creations of the same day at once: the constraint keeps one (Q3).
-func TestCreateRace(t *testing.T) {
-	svc, pool, users, ids := setup(t, "crossfit", "crossfit")
-	errs := make([]error, 4)
-	var wg sync.WaitGroup
-	for i := range errs {
-		wg.Go(func() { _, errs[i] = svc.Create(t.Context(), users["creator"], ids[0], valid()) })
-	}
-	wg.Wait()
-	taken := 0
-	for _, err := range errs {
-		if code(err) == apperr.CodeWODDayTaken {
-			taken++
-		} else if err != nil {
-			t.Errorf("Create() = %v", err)
-		}
-	}
-	if wods, parts := counts(t, pool); taken != len(errs)-1 || wods != 1 || parts != 2 {
-		t.Errorf("%d wod_day_taken, %d wods, %d parts stored, want %d, 1 and 2", taken, wods, parts, len(errs)-1)
 	}
 }
 
@@ -487,7 +467,6 @@ func TestUpdate(t *testing.T) {
 		{"an outsider, a missing wod", "outsider", "00000000-0000-0000-0000-000000000000", draft(WOD{}, "2026-03-04", same), apperr.CodeChallengeNotFound},
 		{"a missing wod, its draft invalid", "creator", "00000000-0000-0000-0000-000000000000", draft(WOD{}, "2026-03-04", func(changed *Draft) { changed.Description = ptr("") }), apperr.CodeWODNotFound},
 		{"an invalid draft", "creator", free.ID, draft(free, "2026-03-04", func(changed *Draft) { changed.Description = ptr("") }), apperr.CodeValidationFailed},
-		{"a day taken", "creator", free.ID, draft(free, "2026-03-05", same), apperr.CodeWODDayTaken},
 		{"moved to yesterday", "creator", free.ID, draft(free, "2026-03-02", same), apperr.CodeValidationFailed},
 		{"a part of a wod of another challenge", "creator", free.ID, draft(free, "2026-03-04", func(changed *Draft) { changed.Parts[1].ID = other.Parts[1].ID }), apperr.CodeValidationFailed},
 		{"a scored wod moved to a past day of its week", "creator", scored.ID, draft(scored, "2026-03-02", same), apperr.CodeValidationFailed},
@@ -520,9 +499,10 @@ func TestUpdate(t *testing.T) {
 	if l, err := svc.List(t.Context(), auth.Actor{ID: users["creator"]}, ids[0]); err != nil || len(l) != 2 || l[1].Day != "2026-03-06" || len(l[1].Parts) != 1 || l[0].Parts[1].Description != "Max reps" {
 		t.Errorf("List() = %+v, %v, want the changes stored", l, err)
 	}
-	// A scored WOD moves within its week, to a free day, keeping its results (Q-H).
-	if _, err := svc.Update(t.Context(), users["creator"], ids[0], scored.ID, draft(scored, "2026-03-06", same)); code(err) != apperr.CodeWODDayTaken {
-		t.Errorf("Update(scored, to a day taken) = %v, want wod_day_taken", err)
+	// A scored WOD moves within its week, keeping its results (Q-H), to a day
+	// that has a WOD too (Q-M).
+	if got, err := svc.Update(t.Context(), users["creator"], ids[0], scored.ID, draft(scored, "2026-03-06", same)); err != nil || got.Day != "2026-03-06" {
+		t.Errorf("Update(scored, to a day with a WOD) = %+v, %v, want it moved", got, err)
 	}
 	if got, err := svc.Update(t.Context(), users["creator"], ids[0], scored.ID, draft(scored, "2026-03-07", same)); err != nil || got.Day != "2026-03-07" {
 		t.Errorf("Update(scored, within its week) = %+v, %v, want it moved", got, err)
@@ -940,7 +920,7 @@ func TestAdminUpdate(t *testing.T) {
 	}{
 		{"not an admin", "", ids[0], "2026-03-04", auth.Actor{ID: users["creator"]}, ptr(600), apperr.CodeNotFound},
 		{"another challenge", "", ids[1], "2026-03-04", admin, ptr(600), apperr.CodeWODNotFound},
-		{"a day taken", "", ids[0], "2026-03-06", admin, ptr(600), apperr.CodeWODDayTaken},
+		{"a day with a WOD (Q-M)", "", ids[0], "2026-03-06", admin, ptr(600), ""},
 		{"the cap and the day", "", ids[0], "2026-03-05", admin, ptr(300), ""},
 	} {
 		if _, err := pool.Exec(t.Context(), tt.sql); err != nil {

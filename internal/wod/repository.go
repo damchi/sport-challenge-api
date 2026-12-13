@@ -17,12 +17,6 @@ import (
 	"github.com/damchi/sport-challenge-api/internal/scoring"
 )
 
-// dayKey is the constraint of one WOD per challenge and day (Q3).
-const dayKey = "wods_challenge_day_key"
-
-// errDayTaken reports that the challenge already has a WOD that day.
-var errDayTaken = errors.New("wod day taken")
-
 // resultKey is the constraint of one result per WOD and user (Q3).
 const resultKey = "wod_results_wod_user_key"
 
@@ -54,8 +48,7 @@ func NewRepository(gdb *gorm.DB) *Repository {
 // does, so that build, given the context of the transaction, reads the clock
 // and the challenge and judges the week of the WOD while neither the worker
 // nor an admin change can until the WOD is written; an error of build
-// writes nothing. A day the challenge already has a WOD on, even taken by a
-// creation running at the same time, gives errDayTaken.
+// writes nothing.
 func (r *Repository) Create(ctx context.Context, build func(ctx context.Context) (WOD, error)) (WOD, error) {
 	var w WOD
 	err := db.InTx(ctx, r.db, func(ctx context.Context) error {
@@ -69,12 +62,7 @@ func (r *Repository) Create(ctx context.Context, build func(ctx context.Context)
 		}
 		// RETURNING fills the id the database sets; not the day, which would
 		// come back as an instant.
-		err = tx.Clauses(clause.Returning{Columns: []clause.Column{{Name: "id"}}}).Create(&w).Error
-		var pgErr *pgconn.PgError
-		if errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.ConstraintName == dayKey {
-			return errDayTaken
-		}
-		if err != nil {
+		if err := tx.Clauses(clause.Returning{Columns: []clause.Column{{Name: "id"}}}).Create(&w).Error; err != nil {
 			return fmt.Errorf("insert wod: %w", err)
 		}
 		for i := range w.Parts {
@@ -91,7 +79,7 @@ func (r *Repository) Create(ctx context.Context, build func(ctx context.Context)
 	return w, nil
 }
 
-// List returns the WODs of challenge challengeID by day, each with its parts
+// List returns the WODs of challenge challengeID by day, then creation, each with its parts
 // in order, in one query; only those of a day before before (YYYY-MM-DD),
 // unless it is "".
 func (r *Repository) List(ctx context.Context, challengeID, before string) ([]WOD, error) {
@@ -126,6 +114,7 @@ func (r *Repository) Days(ctx context.Context, challengeID string) ([]string, er
 }
 
 // list returns the WODs of challenge challengeID that filter keeps, by day,
+// then creation,
 // each with its parts in order and the authors of its results, in one query.
 func (r *Repository) list(ctx context.Context, challengeID string, filter func(q *gorm.DB) *gorm.DB) ([]WOD, error) {
 	var rows []struct {
@@ -149,7 +138,7 @@ func (r *Repository) list(ctx context.Context, challengeID string, filter func(q
 			WHERE r.wod_id = w.id) authors`).
 		Joins("JOIN wod_parts p ON p.wod_id = w.id").
 		Where("w.challenge_id = ?", challengeID)
-	if err := filter(q).Order("w.day, p.position").Scan(&rows).Error; err != nil {
+	if err := filter(q).Order("w.day, w.created_at, w.id, p.position").Scan(&rows).Error; err != nil {
 		return nil, fmt.Errorf("list wods: %w", err)
 	}
 	var wods []WOD
@@ -261,7 +250,7 @@ func resultCounted(tx *gorm.DB, challengeID, id string) (bool, error) {
 // changes week, so that none is separated from its session; otherwise, those
 // w makes invalid (deleteStaleResults, README §2.5).
 // It returns w with the ids of its parts. A WOD of another challenge gives
-// errWODNotFound, a day the challenge already has a WOD on errDayTaken.
+// errWODNotFound.
 func (r *Repository) Update(ctx context.Context, challengeID, id string, countingFrom *time.Time, authorize func(ctx context.Context) error, decide func(stored StoredWOD, parts []PartDraft) (changed WOD, movedWeek bool, err error)) (WOD, error) {
 	var w WOD
 	err := db.InTx(ctx, r.db, func(ctx context.Context) error {
@@ -295,12 +284,7 @@ func (r *Repository) Update(ctx context.Context, challengeID, id string, countin
 		}
 		w.ID, w.ChallengeID = id, challengeID
 		columns := []string{"day", "title", "description", "format", "variant", "duration_seconds", "time_cap_seconds"}
-		err = tx.Model(&w).Where("challenge_id = ?", w.ChallengeID).Select(columns).Updates(&w).Error
-		var pgErr *pgconn.PgError
-		if errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.ConstraintName == dayKey {
-			return errDayTaken
-		}
-		if err != nil {
+		if err := tx.Model(&w).Where("challenge_id = ?", w.ChallengeID).Select(columns).Updates(&w).Error; err != nil {
 			return fmt.Errorf("update wod: %w", err)
 		}
 		if err := deleteStaleResults(tx, challengeID, w, movedWeek, countingFrom); err != nil {

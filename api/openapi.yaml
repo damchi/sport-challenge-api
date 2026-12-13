@@ -1252,8 +1252,8 @@ paths:
         ones included, and creators) and the admins see the WODs of the
         current and past weeks, none before it starts; those of the next
         weeks only its creators and the admins. A challenge that is not a
-        CrossFit one has none. Not paginated: one WOD per day at most, 364 at
-        most.
+        CrossFit one has none. Several WODs a day, in creation order. Not
+        paginated.
       tags: [wods]
       parameters:
         - name: challengeId
@@ -1327,12 +1327,6 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/ChallengeNotFound"
-        "409":
-          description: The challenge already has a WOD that day (`wod_day_taken`).
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
         "422":
           description: Not a CrossFit challenge (`not_crossfit_challenge`), or the week of the day is locked (`week_locked`).
           content:
@@ -1374,8 +1368,7 @@ paths:
         day of a locked week), then the locks (400
         `validation_failed` for an unknown or repeated part id, 422
         `week_locked`, then, once a result counts, `wod_scored`, then 400
-        `validation_failed` for a new past day) and the day (409
-        `wod_day_taken`).
+        `validation_failed` for a new past day). A day takes several WODs.
       tags: [wods]
       parameters:
         - name: challengeId
@@ -1411,12 +1404,6 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           description: No such challenge for the user (`challenge_not_found`), or no such WOD in it (`wod_not_found`), as for its deletion.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
-        "409":
-          description: The challenge already has another WOD that day (`wod_day_taken`).
           content:
             application/json:
               schema:
@@ -2605,12 +2592,6 @@ paths:
           $ref: "#/components/responses/AccountBlocked"
         "404":
           $ref: "#/components/responses/AdminChallengeNotFound"
-        "409":
-          description: The challenge already has a WOD that day (`wod_day_taken`).
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
         "422":
           description: Not a CrossFit challenge (`not_crossfit_challenge`).
           content:
@@ -2679,12 +2660,6 @@ paths:
           $ref: "#/components/responses/AccountBlocked"
         "404":
           $ref: "#/components/responses/AdminWodNotFound"
-        "409":
-          description: The challenge already has a WOD that day (`wod_day_taken`).
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
         "422":
           description: Not a CrossFit challenge (`not_crossfit_challenge`), the change breaks a result that counts (`wod_scored`), or moves the WOD out of the week of its session (`wod_session_separated`).
           content:
@@ -3660,7 +3635,6 @@ components:
         - week_locked
         - activity_overlap
         - not_crossfit_challenge
-        - wod_day_taken
         - wod_scored
         - wod_not_found
         - wod_already_entered

@@ -34,7 +34,6 @@ func TestAdminCreate(t *testing.T) {
 		{"a creator, not an admin", auth.Actor{ID: "creator"}, fakeChallenges{c: crossFit, m: challenge.Membership{Creator: true}}, nil, func(*Draft) {}, apperr.CodeNotFound},
 		{"not a crossfit challenge", admin, fakeChallenges{c: running}, nil, func(*Draft) {}, apperr.CodeNotCrossFitChallenge},
 		{"an unknown challenge", admin, fakeChallenges{err: apperr.New(apperr.CodeChallengeNotFound, nil)}, nil, func(*Draft) {}, apperr.CodeChallengeNotFound},
-		{"a day taken", admin, fakeChallenges{c: crossFit}, errDayTaken, func(*Draft) {}, apperr.CodeWODDayTaken},
 		{"an invalid wod", admin, fakeChallenges{c: crossFit}, nil, func(draft *Draft) { draft.Parts = nil }, apperr.CodeValidationFailed},
 		{"a wod without a format", admin, fakeChallenges{c: crossFit}, nil, func(draft *Draft) { draft.Format, draft.TimeCapSeconds = "", nil }, apperr.CodeValidationFailed},
 	} {
