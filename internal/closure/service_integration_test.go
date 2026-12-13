@@ -9,6 +9,8 @@ import (
 	"io"
 	"log/slog"
 	"reflect"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -450,11 +452,19 @@ func TestFinalizeChallengesFromTheDatabase(t *testing.T) {
 				t.Fatalf("snapshot %d = %s at %v, want %s at the instant of the clock", i, snap.Type, snap.CreatedAt, wantTypes[i])
 			}
 		}
+		// Week 1 is the base week; a and b tie in weeks 2 and 3 (ordered by
+		// ID), a is eliminated in week 4; quitter left before the first lock.
+		tied := func(week, value int) []payloadPodium {
+			lines := []payloadPodium{{week, a, 1, value}, {week, b, 1, value}}
+			slices.SortFunc(lines, func(first, second payloadPodium) int { return strings.Compare(first.UserID, second.UserID) })
+			return lines
+		}
+		podiums := slices.Concat(tied(2, 2000), tied(3, 4000), []payloadPodium{{4, b, 1, 6000}})
 		want := payload{Entries: []payloadEntry{
 			{UserID: b, Rank: 1, Value: 32000, ProgressMeters: &[]int{12000}[0]}, // 2 + 4 + 6 km over week 1
 			{UserID: a, Rank: 2, Value: 31000, EliminatedWeek: 4},
 			{UserID: quitter, Abandoned: true},
-		}}
+		}, WeekPodiums: &podiums}
 		if !reflect.DeepEqual(snaps[2].Payload, want) {
 			t.Fatalf("elimination ranking = %+v, want %+v", snaps[2].Payload, want)
 		}
@@ -713,7 +723,8 @@ func TestChallengeWithoutElimination(t *testing.T) {
 			t.Fatalf("result = %+v, err = %v, want 1 challenge", got, err)
 		}
 		snaps := s.snapshots(id)
-		want := payload{Entries: []payloadEntry{{UserID: b, Rank: 1, Value: 7200}, {UserID: a, Rank: 2, Value: 3600}}}
+		podiums := []payloadPodium{{1, a, 1, 3600}, {1, b, 2, 1800}, {2, b, 1, 1800}, {3, b, 1, 1800}, {4, b, 1, 1800}}
+		want := payload{Entries: []payloadEntry{{UserID: b, Rank: 1, Value: 7200}, {UserID: a, Rank: 2, Value: 3600}}, WeekPodiums: &podiums}
 		if len(snaps) != 1 || snaps[0].Type != "cumulative_time" || !reflect.DeepEqual(snaps[0].Payload, want) {
 			t.Fatalf("snapshots %+v, want the cumulative time alone, %+v", snaps, want)
 		}
@@ -961,9 +972,11 @@ func TestChallengeWithElevation(t *testing.T) {
 		t.Fatalf("result = %+v, err = %v, want 1 challenge", got, err)
 	}
 	snaps := s.snapshots(id)
+	// quitter left after the lock of week 1: on its podium, not on week 2's.
+	podiums := []payloadPodium{{1, quitter, 1, 5000}, {1, b, 2, 1100}, {1, a, 3, 300}, {2, a, 1, 900}}
 	want := payload{Entries: []payloadEntry{
 		{UserID: a, Rank: 1, Value: 1200}, {UserID: b, Rank: 2, Value: 1100}, {UserID: c, Rank: 3}, {UserID: quitter, Abandoned: true},
-	}}
+	}, WeekPodiums: &podiums}
 	if len(snaps) != 2 || snaps[1].Type != "cumulative_elevation" || !reflect.DeepEqual(snaps[1].Payload, want) {
 		t.Fatalf("snapshots %+v, want the elevation %+v", snaps, want)
 	}
