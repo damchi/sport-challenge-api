@@ -278,3 +278,26 @@ func TestHasOverall(t *testing.T) {
 		})
 	}
 }
+
+func TestOnPodium(t *testing.T) {
+	tests := []struct {
+		name string
+		line Entry
+		want bool
+	}{
+		{name: "rank 1 above 0", line: Entry{Rank: 1, Value: 1}, want: true},
+		{name: "rank 3 above 0", line: Entry{Rank: 3, Value: 5}, want: true},
+		{name: "rank 4", line: Entry{Rank: 4, Value: 5}},
+		{name: "rank 0, unranked", line: Entry{Value: 5}},
+		{name: "value 0", line: Entry{Rank: 1}},
+		{name: "negative value", line: Entry{Rank: 1, Value: -2000}},
+		{name: "abandoned", line: Entry{Rank: 1, Value: 5, Abandoned: true}},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			if got := OnPodium(test.line); got != test.want {
+				t.Errorf("OnPodium(%+v) = %v, want %v", test.line, got, test.want)
+			}
+		})
+	}
+}

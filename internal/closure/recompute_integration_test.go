@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 
@@ -235,6 +236,14 @@ func TestRecomputeAfterAChange(t *testing.T) {
 		}
 		if reflect.DeepEqual(got.Payloads, before.Payloads) {
 			t.Fatal("frozen results unchanged, want them frozen again with the change")
+		}
+		// The weekly podiums are frozen again too: b, eliminated in week 2, is
+		// on no podium of the elimination from week 2 on.
+		onPodium := func(frozen payload, user string) bool {
+			return slices.ContainsFunc(*frozen.WeekPodiums, func(line payloadPodium) bool { return line.UserID == user && line.Week >= 2 })
+		}
+		if !onPodium(before.Payloads["elimination"], f.b) || onPodium(got.Payloads["elimination"], f.b) {
+			t.Fatalf("weekly podiums %+v, want b on them before the change, not after", *got.Payloads["elimination"].WeekPodiums)
 		}
 	})
 }

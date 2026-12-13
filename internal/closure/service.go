@@ -401,7 +401,8 @@ func (s *Service) freeze(ctx context.Context, c EndedChallenge, w scoring.Window
 	if err != nil {
 		return false, err
 	}
-	activities, err := s.data.Activities(ctx, c.ID, w, eliminationSport(c.Categories), minSessionSeconds(c.Categories), hasElevation(c.Categories), hasOverall(c.Categories))
+	overall := hasOverall(c.Categories)
+	activities, err := s.data.Activities(ctx, c.ID, w, eliminationSport(c.Categories), minSessionSeconds(c.Categories), hasElevation(c.Categories), overall)
 	if err != nil {
 		return false, err
 	}
@@ -424,6 +425,10 @@ func (s *Service) freeze(ctx context.Context, c EndedChallenge, w scoring.Window
 		frozen := newPayload(scorer.Score(w, participants, activities))
 		if points, ok := scorer.(scoring.Points); ok {
 			frozen.addBreakdown(points.Breakdown(w, participants, activities))
+		}
+		if overall {
+			podiums := weekPodiums(scoring.WeekRankingsOf(scorer, w, participants, activities))
+			frozen.WeekPodiums = &podiums
 		}
 		payload, err := json.Marshal(frozen)
 		if err != nil {
@@ -504,6 +509,34 @@ func scorerOf(cat Category) (scoring.Scorer, error) {
 // never by pseudo; an account deleted since is left out when it is served.
 type payload struct {
 	Entries []payloadEntry `json:"entries"`
+	// WeekPodiums is, in a challenge with an overall ranking, the podium of
+	// each week of the category, frozen with the rest so that nobody moves up
+	// in them once an account is deleted (README §2.6). A pointer: an empty
+	// list when there is none, absent without an overall ranking and in the
+	// results frozen before it, which compute them when read.
+	WeekPodiums *[]payloadPodium `json:"week_podiums,omitempty"`
+}
+
+// payloadPodium is a line of the podium of week Week (scoring.OnPodium).
+type payloadPodium struct {
+	Week   int    `json:"week"`
+	UserID string `json:"user_id"`
+	Rank   int    `json:"rank"`
+	Value  int    `json:"value"`
+}
+
+// weekPodiums is the podium lines of rankings, the ranking of week n at
+// index n-1 (scoring.WeekRankingsOf), week by week.
+func weekPodiums(rankings [][]scoring.Entry) []payloadPodium {
+	podiums := []payloadPodium{}
+	for index, ranking := range rankings {
+		for _, line := range ranking {
+			if scoring.OnPodium(line) {
+				podiums = append(podiums, payloadPodium{Week: index + 1, UserID: line.UserID, Rank: line.Rank, Value: line.Value})
+			}
+		}
+	}
+	return podiums
 }
 
 type payloadEntry struct {
