@@ -42,6 +42,17 @@ func noChange() MemberChange {
 // an account deletion. A missing or deleted challenge answers 404
 // challenge_not_found.
 
+// withMissingFields names the missing profile fields in params.fields when
+// err is a profile_incomplete refusal, modified in place; any other err is
+// returned as it is.
+func withMissingFields(err error, missing []string) error {
+	var refusal *apperr.Error
+	if errors.As(err, &refusal) && refusal.Code == apperr.CodeProfileIncomplete {
+		refusal.Params = map[string]string{apperr.FieldsParam: strings.Join(missing, ",")}
+	}
+	return err
+}
+
 // AdminAddParticipant makes userID an active participant of challenge id,
 // registration closed or challenge finished (AdminAddParticipantRefusal):
 // an unknown or deleted account answers 404 user_not_found; an incomplete
@@ -60,13 +71,8 @@ func (s *Service) AdminAddParticipant(ctx context.Context, actor auth.Actor, id,
 	// transaction holds, it does not wait. The instant of the join is read
 	// once the challenge is locked, as for a join by its user.
 	err = s.repo.Join(ctx, id, userID, s.clock.Now(), func(_ Challenge, m Membership) (time.Time, error) {
-		err := AdminAddParticipantRefusal(m, len(missing) == 0)
-		var refusal *apperr.Error
-		if errors.As(err, &refusal) && refusal.Code == apperr.CodeProfileIncomplete {
-			refusal.Params = map[string]string{apperr.FieldsParam: strings.Join(missing, ",")}
-		}
-		if err != nil {
-			return time.Time{}, err
+		if err := AdminAddParticipantRefusal(m, len(missing) == 0); err != nil {
+			return time.Time{}, withMissingFields(err, missing)
 		}
 		return s.clock.Now(), nil
 	})
