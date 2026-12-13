@@ -211,10 +211,12 @@ func TestFrozenWeeksBranches(t *testing.T) {
 	}{
 		{name: "week 0", categories: []Category{{Type: CategoryCumulativeTime}}, payloads: outside("0"), wantErr: true},
 		{name: "a week after the last one", categories: []Category{{Type: CategoryCumulativeTime}}, payloads: outside("3"), wantErr: true},
-		{name: "one category without its weekly podiums: every week computed, the frozen ones set aside",
+		{
+			name:       "one category without its weekly podiums: every week computed, the frozen ones set aside",
 			categories: []Category{{Type: CategoryCumulativeTime}, {Type: CategoryCumulativeDistance}},
 			payloads:   map[string]string{CategoryCumulativeTime: `{"week_podiums":[],"entries":[]}`, CategoryCumulativeDistance: `{"entries":[]}`},
-			wantReads:  2, wantFirstWeek: []string{"a"}},
+			wantReads:  2, wantFirstWeek: []string{"a"},
+		},
 		{name: "no overall ranking", categories: []Category{{Type: CategoryAttendance}}, payloads: map[string]string{CategoryAttendance: `{"entries":[]}`}},
 	}
 	for _, test := range tests {
