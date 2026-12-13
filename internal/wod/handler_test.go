@@ -241,7 +241,6 @@ func TestCreateWod(t *testing.T) {
 		{name: "storage error", challenges: fakeChallenges{c: crossFit, m: creator}, repo: fakeRepository{err: errors.New("connection reset")}, body: valid, wantStatus: http.StatusInternalServerError, wantErrorCode: apperr.CodeInternal},
 		{name: "a participant", challenges: fakeChallenges{c: crossFit, m: challenge.Membership{Participant: challenge.ParticipantActive}}, body: valid, wantStatus: http.StatusForbidden, wantErrorCode: apperr.CodeForbidden},
 		{name: "unknown challenge", challenges: fakeChallenges{err: apperr.New(apperr.CodeChallengeNotFound, nil)}, body: valid, wantStatus: http.StatusNotFound, wantErrorCode: apperr.CodeChallengeNotFound},
-		{name: "day taken", challenges: fakeChallenges{c: crossFit, m: creator}, repo: fakeRepository{err: errDayTaken}, body: valid, wantStatus: http.StatusConflict, wantErrorCode: apperr.CodeWODDayTaken},
 		{name: "not a crossfit challenge", challenges: fakeChallenges{c: running, m: creator}, body: valid, wantStatus: http.StatusUnprocessableEntity, wantErrorCode: apperr.CodeNotCrossFitChallenge},
 		{name: "week locked", challenges: fakeChallenges{c: crossFit, m: creator}, body: strings.Replace(valid, "2026-06-17", "2026-06-10", 1), wantStatus: http.StatusUnprocessableEntity, wantErrorCode: apperr.CodeWeekLocked},
 		{name: "no part", challenges: fakeChallenges{c: crossFit, m: creator}, body: `{"day": "2026-06-17", "description": "Rest", "format": "for_time", "parts": []}`, wantStatus: http.StatusBadRequest, wantErrorCode: apperr.CodeValidationFailed},
@@ -474,7 +473,6 @@ func TestUpdateWod(t *testing.T) {
 		// The WOD is found before the change is judged, as DELETE does.
 		{name: "no such wod, moved into a locked week", challenges: creator, repo: fakeRepository{err: errWODNotFound}, body: strings.Replace(valid, "2026-06-17", "2026-06-10", 1), wantStatus: http.StatusNotFound, wantErrorCode: apperr.CodeWODNotFound},
 		{name: "no such wod, a day out of the challenge", challenges: creator, repo: fakeRepository{err: errWODNotFound}, body: strings.Replace(valid, "2026-06-17", "2026-07-30", 1), wantStatus: http.StatusNotFound, wantErrorCode: apperr.CodeWODNotFound},
-		{name: "day taken", challenges: creator, repo: fakeRepository{err: errDayTaken}, body: valid, wantStatus: http.StatusConflict, wantErrorCode: apperr.CodeWODDayTaken},
 		{name: "not a crossfit challenge", challenges: fakeChallenges{c: running, m: creator.m}, repo: free, body: valid, wantStatus: http.StatusUnprocessableEntity, wantErrorCode: apperr.CodeNotCrossFitChallenge},
 		{name: "week locked", challenges: creator, repo: fakeRepository{day: "2026-06-10"}, body: valid, wantStatus: http.StatusUnprocessableEntity, wantErrorCode: apperr.CodeWeekLocked},
 		{name: "moved into a locked week", challenges: creator, repo: free, body: strings.Replace(valid, "2026-06-17", "2026-06-10", 1), wantStatus: http.StatusUnprocessableEntity, wantErrorCode: apperr.CodeWeekLocked},

@@ -55,8 +55,8 @@ func NewService(challenges Challenges, repo repository, c clock.Clock) *Service 
 
 // Create adds the WOD draft to challenge challengeID on behalf of actorID.
 // Checks, in this order: the rights (WriteRefusal: 404, 403, 422
-// not_crossfit_challenge), the WOD (ValidateNew: 400, 422 week_locked) and one
-// WOD per day (409 wod_day_taken). The rights are checked first without the
+// not_crossfit_challenge) and the WOD (ValidateNew: 400, 422 week_locked);
+// a day takes several WODs (Q-M). The rights are checked first without the
 // week lock, so that a refusal does not wait for it, then again with the
 // challenge, locked, and the clock read once it is held: an admin who changes
 // the days of the challenge at the same time (challenge.Service.AdminUpdate)
@@ -83,9 +83,6 @@ func (s *Service) Create(ctx context.Context, actorID, challengeID string, draft
 		}
 		return built, nil
 	})
-	if errors.Is(err, errDayTaken) {
-		return WOD{}, apperr.New(apperr.CodeWODDayTaken, err)
-	}
 	if err != nil {
 		return WOD{}, fmt.Errorf("create wod: %w", err)
 	}
@@ -139,8 +136,7 @@ func (s *Service) Delete(ctx context.Context, actorID, challengeID, wodID string
 // (Validate: 400 validation_failed, 422 week_locked for a day of a locked
 // week), ChangeRefusal (400 validation_failed for an unknown or repeated part
 // id, 422 week_locked, then wod_scored once a result counts, then 400
-// validation_failed for a new past day) under the same locks as Delete, and
-// one WOD per day (409 wod_day_taken). Moved to another week, it loses the
+// validation_failed for a new past day) under the same locks as Delete. Moved to another week, it loses the
 // results that no longer count, and changed, the results that no longer
 // count and that it makes invalid (README §2.5). The rights are checked
 // again once the week lock is held, and the draft judged then, for the
@@ -172,8 +168,6 @@ func (s *Service) Update(ctx context.Context, actorID, challengeID, wodID string
 	switch {
 	case errors.Is(err, errWODNotFound):
 		return WOD{}, apperr.New(apperr.CodeWODNotFound, err)
-	case errors.Is(err, errDayTaken):
-		return WOD{}, apperr.New(apperr.CodeWODDayTaken, err)
 	case err != nil:
 		return WOD{}, fmt.Errorf("update wod: %w", err)
 	}

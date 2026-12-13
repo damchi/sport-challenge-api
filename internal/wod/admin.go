@@ -15,7 +15,7 @@ import (
 // AdminCreate adds the WOD draft to challenge challengeID as actor, an admin
 // (AdminRefusal), at any time: in a locked week or a finished challenge too
 // (README §2.12, Q11), with the checks of a creator but the week lock
-// and the past days (validateDraft: 400) and one WOD per day (409 wod_day_taken). It runs in
+// and the past days (validateDraft: 400), several WODs a day allowed (Q-M). It runs in
 // the transaction of admin.Corrections, as AdminDelete does, and gives the id
 // of the WOD and its fields for the journal.
 func (s *Service) AdminCreate(ctx context.Context, actor auth.Actor, challengeID string, draft Draft) (string, map[string]any, error) {
@@ -32,9 +32,6 @@ func (s *Service) AdminCreate(ctx context.Context, actor auth.Actor, challengeID
 		return "", nil, err
 	}
 	created, err := s.repo.Create(ctx, func(context.Context) (WOD, error) { return newWOD(crossFit.ID, actor.ID, checked), nil })
-	if errors.Is(err, errDayTaken) {
-		return "", nil, apperr.New(apperr.CodeWODDayTaken, err)
-	}
 	if err != nil {
 		return "", nil, fmt.Errorf("admin create wod: %w", err)
 	}
@@ -108,8 +105,6 @@ func (s *Service) AdminUpdate(ctx context.Context, actor auth.Actor, challengeID
 	switch {
 	case errors.Is(err, errWODNotFound):
 		return nil, nil, apperr.New(apperr.CodeWODNotFound, err)
-	case errors.Is(err, errDayTaken):
-		return nil, nil, apperr.New(apperr.CodeWODDayTaken, err)
 	case err != nil:
 		return nil, nil, fmt.Errorf("admin update wod: %w", err)
 	}

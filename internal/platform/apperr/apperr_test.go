@@ -42,7 +42,6 @@ func TestNew(t *testing.T) {
 		{CodeWeekLocked, http.StatusUnprocessableEntity},
 		{CodeNotCrossFitChallenge, http.StatusUnprocessableEntity},
 		{CodeWODScored, http.StatusUnprocessableEntity},
-		{CodeWODDayTaken, http.StatusConflict},
 		{CodeWODNotFound, http.StatusNotFound},
 		{CodeScoresNotAllowed, http.StatusUnprocessableEntity},
 		{CodeWODPartUnavailable, http.StatusUnprocessableEntity},
