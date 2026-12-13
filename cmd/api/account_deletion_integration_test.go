@@ -130,7 +130,7 @@ func newErasureFixture(t *testing.T) erasureFixture {
 	run(f.alice, finishedStart, 5, 7, 9)
 	run(f.bob, finishedStart, 4, 6, 8)
 	run(f.carol, finishedStart, 3, 4)
-	run(f.gone, finishedStart, 1)
+	run(f.gone, finishedStart, 1, 0, 1) // third of week 3 in time and distance: on its podium
 	// An activity gone deleted is erased too.
 	f.exec(`INSERT INTO activities (user_id, sport_code, started_at, duration_seconds, distance_meters, deleted_at)
 		VALUES ($1, 'run', $2, 600, 1000, $3)`, f.gone, finishedStart.Add(30*time.Hour), finishedStart.Add(31*time.Hour))
@@ -199,6 +199,8 @@ func (f erasureFixture) rowsOf(userID string) map[string]int {
 		"invitations":           f.count("SELECT count(*) FROM invitations WHERE invited_by = $1", userID),
 		"invitation_recipients": f.count("SELECT count(*) FROM invitation_recipients WHERE user_id = $1", userID),
 		"result_snapshot": f.count(`SELECT count(*) FROM result_snapshot rs, jsonb_array_elements(rs.payload->'entries') e
+			WHERE e->>'user_id' = $1`, userID),
+		"result_snapshot week_podiums": f.count(`SELECT count(*) FROM result_snapshot rs, jsonb_array_elements(rs.payload->'week_podiums') e
 			WHERE e->>'user_id' = $1`, userID),
 	}
 }

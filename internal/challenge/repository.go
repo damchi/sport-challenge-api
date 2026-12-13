@@ -869,26 +869,32 @@ func replaceCategories(tx *gorm.DB, id string, old, next []Category) error {
 	return nil
 }
 
-// eraseSnapshotEntriesQuery removes the entries of @user from the frozen
-// results of the challenges they joined, keeping the order of the others.
-// The ranks are not rewritten: they are computed again when served.
-const eraseSnapshotEntriesQuery = `UPDATE result_snapshot rs
-SET payload = jsonb_set(rs.payload, '{entries}', COALESCE(
-	(SELECT jsonb_agg(e ORDER BY n) FROM jsonb_array_elements(rs.payload->'entries') WITH ORDINALITY AS t(e, n)
+// eraseSnapshotLinesQuery removes the lines of @user from the list field of
+// the frozen results of the challenges they joined, keeping the order of the
+// others. The ranks are not rewritten: those of the entries are computed
+// again when served, those of the weekly podiums stay (nobody moves up in
+// them, README §2.6). field is one of two constants, entries or
+// week_podiums, never a value.
+func eraseSnapshotLinesQuery(field string) string {
+	return `UPDATE result_snapshot rs
+SET payload = jsonb_set(rs.payload, '{` + field + `}', COALESCE(
+	(SELECT jsonb_agg(e ORDER BY n) FROM jsonb_array_elements(rs.payload->'` + field + `') WITH ORDINALITY AS t(e, n)
 		WHERE e->>'user_id' <> CAST(@user AS text)),
 	'[]'::jsonb))
 WHERE rs.challenge_id IN (SELECT challenge_id FROM participants WHERE user_id = CAST(@user AS uuid))
-	AND rs.payload->'entries' @> jsonb_build_array(jsonb_build_object('user_id', CAST(@user AS text)))`
+	AND rs.payload->'` + field + `' @> jsonb_build_array(jsonb_build_object('user_id', CAST(@user AS text)))`
+}
 
 // EraseUser deletes every row of userID in the challenge tables: their
-// entries in the frozen results, eliminations, creator roles and
+// entries and weekly podium lines in the frozen results, eliminations, creator roles and
 // participations, in that order (an elimination references its
 // participation). The challenges userID created stay. It runs in the
 // transaction of ctx (account deletion).
 func (r *Repository) EraseUser(ctx context.Context, userID string) error {
 	tx := db.Conn(ctx, r.db)
 	steps := []struct{ name, query string }{
-		{"erase result snapshot entries", eraseSnapshotEntriesQuery},
+		{"erase result snapshot entries", eraseSnapshotLinesQuery("entries")},
+		{"erase result snapshot weekly podiums", eraseSnapshotLinesQuery("week_podiums")},
 		{"delete eliminations", "DELETE FROM elimination WHERE user_id = CAST(@user AS uuid)"},
 		{"delete creator roles", "DELETE FROM challenge_creators WHERE user_id = CAST(@user AS uuid)"},
 		{"delete participations", "DELETE FROM participants WHERE user_id = CAST(@user AS uuid)"},
