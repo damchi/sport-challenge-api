@@ -3,8 +3,9 @@
 # shell, and its values override the defaults below in their environment;
 # make variables such as IMAGE or DOC_PORT are not read from it. Included as a
 # Makefile, a `$` would be expanded, a `#` would cut the value and quotes
-# would stay in it. Being run by the shell, .env must stay a local file.
-LOAD_ENV := [ ! -f .env ] || { set -a; . ./.env; set +a; };
+# would stay in it. Being run by the shell, .env must stay a local file; an
+# error in it (set -e) stops the recipe instead of falling back to the defaults.
+LOAD_ENV := [ ! -f .env ] || { set -ae; . ./.env; set +ae; };
 export
 
 DATABASE_URL ?= postgres://sport:sport@localhost:5432/sport_challenge?sslmode=disable
