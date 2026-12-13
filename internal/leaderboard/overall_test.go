@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -187,5 +188,74 @@ func TestGetOverallFrozenBeforeTheWeeklyPodiums(t *testing.T) {
 	// One read of the participants, one of the activities.
 	if !reflect.DeepEqual(got.Overall, want) || repo.calls != 2 {
 		t.Fatalf("Overall = %+v, %d reads, want %+v from the participants and the activities", got.Overall, repo.calls, want)
+	}
+}
+
+// TestFrozenWeeksBranches: a frozen weekly podium outside the weeks of the
+// challenge is an error; one category frozen without its weekly podiums has
+// every week computed from the activities; a challenge without an overall
+// ranking has none, and reads nothing for them.
+func TestFrozenWeeksBranches(t *testing.T) {
+	ride := scoring.Activity{UserID: "a", SportCode: "ride", StartedAt: twoWeeks(t).StartsAt.Add(time.Hour), DurationSeconds: 600}
+	outside := func(week string) map[string]string {
+		return map[string]string{CategoryCumulativeTime: `{"week_podiums":[{"week":` + week + `,"user_id":"a","rank":1,"value":600}],"entries":[]}`}
+	}
+	tests := []struct {
+		name       string
+		categories []Category
+		payloads   map[string]string
+		wantErr    bool
+		wantReads  int
+		// wantFirstWeek is who each category ranks in week 1 (nil: no
+		// weekly rankings at all).
+		wantFirstWeek [][]string
+	}{
+		{name: "week 0", categories: []Category{{Type: CategoryCumulativeTime}}, payloads: outside("0"), wantErr: true},
+		{name: "a week after the last one", categories: []Category{{Type: CategoryCumulativeTime}}, payloads: outside("3"), wantErr: true},
+		{
+			name:       "one category without its weekly podiums: every week computed, the frozen ones set aside",
+			categories: []Category{{Type: CategoryCumulativeTime}, {Type: CategoryCumulativeDistance}},
+			// The frozen podium of the time (z) differs from the computed one (a).
+			payloads: map[string]string{
+				CategoryCumulativeTime:     `{"week_podiums":[{"week":1,"user_id":"z","rank":1,"value":999}],"entries":[]}`,
+				CategoryCumulativeDistance: `{"entries":[]}`,
+			},
+			wantReads: 2, wantFirstWeek: [][]string{{"a"}, {"a"}},
+		},
+		{name: "no overall ranking", categories: []Category{{Type: CategoryAttendance}}, payloads: map[string]string{CategoryAttendance: `{"entries":[]}`}},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			challenge := twoWeeks(t)
+			challenge.Categories = test.categories
+			repo := &fakeRepo{participants: []scoring.Participant{{UserID: "a"}}, activities: []scoring.Activity{ride}}
+			service := NewService(&fakeChallenges{c: challenge}, pseudos, repo, clock.NewFake(challenge.EndsAt), time.Hour)
+			window, scorers, err := service.prepare(challenge, challenge.EndsAt)
+			if err != nil {
+				t.Fatal(err)
+			}
+			payloads := map[string]json.RawMessage{}
+			for categoryType, payload := range test.payloads {
+				payloads[categoryType] = json.RawMessage(payload)
+			}
+			rankings, _, err := decodeFrozen(challenge.Categories, payloads)
+			if err != nil {
+				t.Fatal(err)
+			}
+			weeks, err := service.frozenWeeks(t.Context(), challenge, window, scorers, rankings, nil)
+			if (err != nil) != test.wantErr || (err != nil && !strings.Contains(err.Error(), "outside the 2 weeks")) {
+				t.Fatalf("err = %v, want an error of a week outside the challenge: %v", err, test.wantErr)
+			}
+			if repo.calls != test.wantReads {
+				t.Errorf("%d reads, want %d", repo.calls, test.wantReads)
+			}
+			var firstWeek [][]string
+			for _, category := range weeks {
+				firstWeek = append(firstWeek, usersOf(named(category[0], nil)))
+			}
+			if !reflect.DeepEqual(firstWeek, test.wantFirstWeek) {
+				t.Errorf("week 1 of each category ranks %v, want %v", firstWeek, test.wantFirstWeek)
+			}
+		})
 	}
 }
