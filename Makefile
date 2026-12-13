@@ -1,5 +1,8 @@
-# Local environment: .env is optional and overrides the defaults below.
--include .env
+# Local environment: .env is optional and overrides the defaults below. The
+# recipes that read the configuration load it through the shell: included as
+# a Makefile, a `$` would be expanded, a `#` would cut the value and quotes
+# would stay in it.
+LOAD_ENV := [ ! -f .env ] || { set -a; . ./.env; set +a; };
 export
 
 DATABASE_URL ?= postgres://sport:sport@localhost:5432/sport_challenge?sslmode=disable
@@ -62,11 +65,11 @@ help: ## Show available targets
 	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z_-]+:.*## / {printf "  %-16s %s\n", $$1, $$2}' $(firstword $(MAKEFILE_LIST))
 
 run: ## Run the API locally
-	go run ./cmd/api
+	$(LOAD_ENV) go run ./cmd/api
 
 worker: ## Run a worker task locally: make worker TASK=close-weeks
 	@test -n "$(TASK)" || { echo "usage: make worker TASK=close-weeks"; exit 2; }
-	go run ./cmd/worker $(TASK)
+	$(LOAD_ENV) go run ./cmd/worker $(TASK)
 
 build: ## Build the binaries into bin/app/
 	@mkdir -p $(APP_BIN)
@@ -119,7 +122,7 @@ else
 endif
 
 test-integration: ## Run integration tests against PostgreSQL (make docker-up first)
-	go test -tags integration -count=1 ./...
+	$(LOAD_ENV) go test -tags integration -count=1 ./...
 
 check: fmt lint test ## Run fmt, lint and test
 
@@ -138,20 +141,20 @@ migrate-new: $(MIGRATE_STAMP) ## Create a migration pair: make migrate-new NAME=
 	$(MIGRATE) create -ext sql -dir $(MIGRATIONS_DIR) -seq -digits 6 $(NAME)
 
 migrate-up: guard-local-db $(MIGRATE_STAMP) ## Apply all migrations (local database only)
-	@$(MIGRATE) -path $(MIGRATIONS_DIR) -database "$$DATABASE_URL" up
+	@$(LOAD_ENV) $(MIGRATE) -path $(MIGRATIONS_DIR) -database "$$DATABASE_URL" up
 
 migrate-down: guard-local-db $(MIGRATE_STAMP) ## Roll back the last migration (local database only)
-	@$(MIGRATE) -path $(MIGRATIONS_DIR) -database "$$DATABASE_URL" down 1
+	@$(LOAD_ENV) $(MIGRATE) -path $(MIGRATIONS_DIR) -database "$$DATABASE_URL" down 1
 
 migrate-version: $(MIGRATE_STAMP) ## Show the current migration version
-	@$(MIGRATE) -path $(MIGRATIONS_DIR) -database "$$DATABASE_URL" version
+	@$(LOAD_ENV) $(MIGRATE) -path $(MIGRATIONS_DIR) -database "$$DATABASE_URL" version
 
 # Extracts the host from DATABASE_URL and refuses anything that is not local.
 # Only sslmode is allowed in the query: libpq parameters such as host= would
 # override the host checked here. DATABASE_URL is read from the environment so
 # that make never expands it, and it is never printed: it contains the password.
 guard-local-db:
-	@host=$$(printf '%s' "$$DATABASE_URL" | sed -E 's#^[^:]+://##; s#[/?].*$$##; s#^.*@##; s#:[0-9]*$$##'); \
+	@$(LOAD_ENV) host=$$(printf '%s' "$$DATABASE_URL" | sed -E 's#^[^:]+://##; s#[/?].*$$##; s#^.*@##; s#:[0-9]*$$##'); \
 	case " $(LOCAL_DB_HOSTS) " in \
 		*" $$host "*) ;; \
 		*) echo "Refusing to migrate: DATABASE_URL host '$$host' is not local (allowed: $(LOCAL_DB_HOSTS))."; exit 1 ;; \
