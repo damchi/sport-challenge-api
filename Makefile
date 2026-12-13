@@ -1,7 +1,9 @@
-# Local environment: .env is optional and overrides the defaults below. The
-# recipes that read the configuration load it through the shell: included as
-# a Makefile, a `$` would be expanded, a `#` would cut the value and quotes
-# would stay in it.
+# Local environment: .env is optional. Only the recipes that start with
+# $(LOAD_ENV) (run, worker, test-integration, migrations) read it, through the
+# shell, and its values override the defaults below in their environment;
+# make variables such as IMAGE or DOC_PORT are not read from it. Included as a
+# Makefile, a `$` would be expanded, a `#` would cut the value and quotes
+# would stay in it. Being run by the shell, .env must stay a local file.
 LOAD_ENV := [ ! -f .env ] || { set -a; . ./.env; set +a; };
 export
 
