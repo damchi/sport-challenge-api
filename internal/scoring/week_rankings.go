@@ -8,6 +8,73 @@ package scoring
 // locked before they left (rankedIn), so that nobody moves up in them, and
 // is not in the others (README §2.3, overall podium).
 func WeekRankings(scorer Scorer, w Window, participants []Participant, activities []Activity) [][]Entry {
+	return eachStartedWeek(w, participants, func(week int, inWeek []Participant) []Entry {
+		start, end := w.WeekBounds(week)
+		return scorer.Score(Window{Start: start, End: end, Location: w.Location, Now: w.Now}, inWeek, activities)
+	})
+}
+
+// WeekRankings ranks the participants week by week, as the package
+// function does, on the points of each week (Breakdown), provisional ones
+// included.
+func (p Points) WeekRankings(w Window, participants []Participant, activities []Activity) [][]Entry {
+	breakdown := p.Breakdown(w, participants, activities)
+	return eachStartedWeek(w, participants, func(week int, inWeek []Participant) []Entry {
+		values := make(map[string]int, len(inWeek))
+		for _, participant := range inWeek {
+			// Ranked in week n, a participant has weeks 1 to n in Breakdown.
+			values[participant.UserID] = breakdown[participant.UserID][week-1].Points
+		}
+		return Rank(inWeek, values)
+	})
+}
+
+// WeekRankings ranks the participants week by week, as the package
+// function does, on the progress of each week: its distance minus the
+// distance of the base week (baseWeek), the value of each line. Only the
+// weeks after the base week of a participant rank them, up to the week
+// before their elimination (judged as Eliminations does). Equal progress:
+// the higher cumulative distance from week 1 to the end of the week ranks
+// first, then the same rank (README §2.3, overall podium).
+func (e Elimination) WeekRankings(w Window, participants []Participant, activities []Activity) [][]Entry {
+	weekly := e.weeklyDistances(w, participants, activities)
+	judged := w.LockedWeeks()
+	eliminatedIn := make(map[string]int, len(participants))
+	for _, participant := range participants {
+		upTo := judged
+		if participant.Abandoned {
+			upTo = lockedWhenLeft(w, participant.AbandonedAt, judged)
+		}
+		eliminatedIn[participant.UserID] = e.firstEliminatedWeek(weekly[participant.UserID], upTo, e.firstWeekMinimum(w, participant))
+	}
+	return eachStartedWeek(w, participants, func(week int, inWeek []Participant) []Entry {
+		var ranked []Participant
+		progress := make(map[string]int, len(inWeek))
+		cumulative := make(map[string]int, len(inWeek))
+		for _, participant := range inWeek {
+			user, distances, base := participant.UserID, weekly[participant.UserID], baseWeek(w, participant)
+			if week <= base || (eliminatedIn[user] > 0 && week >= eliminatedIn[user]) {
+				continue
+			}
+			ranked = append(ranked, participant)
+			progress[user] = distances[week] - distances[base]
+			for _, distance := range distances[1 : week+1] {
+				cumulative[user] += distance
+			}
+		}
+		entries := rankByTier(ranked, cumulative, progress, nil)
+		for index := range entries {
+			entries[index].Value = progress[entries[index].UserID]
+		}
+		return entries
+	})
+}
+
+// eachStartedWeek calls rank for each week started at Now (none before the
+// start) with the participants ranked in it, as active: the active ones, and
+// those who left once the week was locked (rankedIn). Its result for week n
+// is at index n-1.
+func eachStartedWeek(w Window, participants []Participant, rank func(week int, inWeek []Participant) []Entry) [][]Entry {
 	started := startedWeeks(w)
 	if started == 0 {
 		return nil
@@ -21,8 +88,7 @@ func WeekRankings(scorer Scorer, w Window, participants []Participant, activitie
 			inWeek[index] = participants[position]
 			inWeek[index].Abandoned, inWeek[index].AbandonedAt = false, nil
 		}
-		start, end := w.WeekBounds(week)
-		rankings[week-1] = scorer.Score(Window{Start: start, End: end, Location: w.Location, Now: w.Now}, inWeek, activities)
+		rankings[week-1] = rank(week, inWeek)
 	}
 	return rankings
 }
