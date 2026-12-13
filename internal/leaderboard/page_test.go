@@ -187,6 +187,18 @@ func TestPaginateEdges(t *testing.T) {
 			t.Fatalf("paginate() = %+v, %v, want a and c on the podium, b in the list", got, err)
 		}
 	})
+	t.Run("a survivor with a negative progress and a distance: on the podium", func(t *testing.T) {
+		// Ranked by progress, the zero value is the cumulative distance
+		// (README §2.6, SC-API-682): at the start of a week, b's progress is
+		// below 0, but b has run 9 km.
+		survivor := line("b", 2, 9000)
+		survivor.Progress = &scoring.Progress{ProgressMeters: new(-4000)}
+		cat := CategoryRanking{Type: CategoryElimination, Entries: []Ranked{line("a", 1, 12000), survivor}}
+		got, err := paginate(cat, "a", 10, nil)
+		if err != nil || !reflect.DeepEqual(usersOf(got.Podium), []string{"a", "b"}) {
+			t.Fatalf("podium %v, %v, want a and b", usersOf(got.Podium), err)
+		}
+	})
 	t.Run("everyone at 0, at the start: an empty podium, every line paginated", func(t *testing.T) {
 		cat := CategoryRanking{Type: CategoryCumulativeTime, Entries: []Ranked{line("a", 1, 0), line("b", 1, 0), line("c", 1, 0), line("d", 1, 0)}}
 		got, err := paginate(cat, "a", 2, nil)

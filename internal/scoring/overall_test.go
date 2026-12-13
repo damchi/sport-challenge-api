@@ -80,6 +80,17 @@ func TestOverall(t *testing.T) {
 			want: []OverallEntry{line("a", 1, 1, 0, 0), line("b", 2, 0, 1, 0), line("c", 3, 0, 0, 0)},
 		},
 		{
+			// The zero value is the cumulative distance, even ranked by
+			// progress (README §2.6, SC-API-682).
+			name:         "a survivor with a negative progress and a distance wins its medal",
+			participants: active("a", "b"),
+			rankings: [][]Entry{{
+				{UserID: "a", Rank: 1, Value: 12000, Progress: &Progress{}},
+				{UserID: "b", Rank: 2, Value: 9000, Progress: &Progress{ProgressMeters: new(-4000)}},
+			}},
+			want: []OverallEntry{line("a", 1, 1, 0, 0), line("b", 2, 0, 1, 0)},
+		},
+		{
 			name:         "same golds: the silvers decide",
 			participants: active("a", "b", "c"),
 			rankings:     [][]Entry{ranking("a", "b", "c"), ranking("b", "c", "a"), ranking("c", "b", "a")},
