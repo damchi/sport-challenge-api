@@ -525,9 +525,10 @@ func TestFinalizeChallengesFromTheDatabase(t *testing.T) {
 		}
 		frozen := board(leaderboard.NewRepository(gdb))
 		computed := board(withoutSnapshots{leaderboard.NewRepository(gdb)})
-		// The weekly medals of a frozen challenge come with its frozen weekly
-		// podiums (SC-API-691): until then, the categories alone are compared.
-		frozen.Overall, computed.Overall = nil, nil
+		// Not empty: the weekly medals are compared too.
+		if len(frozen.Overall) == 0 || !slices.ContainsFunc(frozen.Overall[0].Medals, func(medal scoring.Medal) bool { return medal.Week > 0 }) {
+			t.Fatalf("frozen overall ranking %+v, want weekly medals on its first line", frozen.Overall)
+		}
 		if !reflect.DeepEqual(frozen, computed) {
 			t.Fatalf("served from the snapshots = %+v, want what is computed %+v", frozen, computed)
 		}
