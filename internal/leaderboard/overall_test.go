@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -205,17 +206,21 @@ func TestFrozenWeeksBranches(t *testing.T) {
 		payloads   map[string]string
 		wantErr    bool
 		wantReads  int
-		// wantFirstWeek is who the time ranks in week 1 (nil: no weekly
-		// rankings at all).
-		wantFirstWeek []string
+		// wantFirstWeek is who each category ranks in week 1 (nil: no
+		// weekly rankings at all).
+		wantFirstWeek [][]string
 	}{
 		{name: "week 0", categories: []Category{{Type: CategoryCumulativeTime}}, payloads: outside("0"), wantErr: true},
 		{name: "a week after the last one", categories: []Category{{Type: CategoryCumulativeTime}}, payloads: outside("3"), wantErr: true},
 		{
 			name:       "one category without its weekly podiums: every week computed, the frozen ones set aside",
 			categories: []Category{{Type: CategoryCumulativeTime}, {Type: CategoryCumulativeDistance}},
-			payloads:   map[string]string{CategoryCumulativeTime: `{"week_podiums":[],"entries":[]}`, CategoryCumulativeDistance: `{"entries":[]}`},
-			wantReads:  2, wantFirstWeek: []string{"a"},
+			// The frozen podium of the time (z) differs from the computed one (a).
+			payloads: map[string]string{
+				CategoryCumulativeTime:     `{"week_podiums":[{"week":1,"user_id":"z","rank":1,"value":999}],"entries":[]}`,
+				CategoryCumulativeDistance: `{"entries":[]}`,
+			},
+			wantReads: 2, wantFirstWeek: [][]string{{"a"}, {"a"}},
 		},
 		{name: "no overall ranking", categories: []Category{{Type: CategoryAttendance}}, payloads: map[string]string{CategoryAttendance: `{"entries":[]}`}},
 	}
@@ -238,18 +243,18 @@ func TestFrozenWeeksBranches(t *testing.T) {
 				t.Fatal(err)
 			}
 			weeks, err := service.frozenWeeks(t.Context(), challenge, window, scorers, rankings, nil)
-			if (err != nil) != test.wantErr {
-				t.Fatalf("err = %v, want an error: %v", err, test.wantErr)
+			if (err != nil) != test.wantErr || (err != nil && !strings.Contains(err.Error(), "outside the 2 weeks")) {
+				t.Fatalf("err = %v, want an error of a week outside the challenge: %v", err, test.wantErr)
 			}
 			if repo.calls != test.wantReads {
 				t.Errorf("%d reads, want %d", repo.calls, test.wantReads)
 			}
-			var firstWeek []string
-			if weeks != nil {
-				firstWeek = usersOf(named(weeks[0][0], nil))
+			var firstWeek [][]string
+			for _, category := range weeks {
+				firstWeek = append(firstWeek, usersOf(named(category[0], nil)))
 			}
 			if !reflect.DeepEqual(firstWeek, test.wantFirstWeek) {
-				t.Errorf("week 1 of the time ranks %v, want %v", firstWeek, test.wantFirstWeek)
+				t.Errorf("week 1 of each category ranks %v, want %v", firstWeek, test.wantFirstWeek)
 			}
 		})
 	}
