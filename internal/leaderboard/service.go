@@ -236,7 +236,10 @@ func (s *Service) Standings(ctx context.Context, actorID string, challenges []Ch
 	for _, r := range runs {
 		if isActive(participants[r.c.ID], actorID) {
 			kept = append(kept, r)
-			scopes = append(scopes, scopeOf(r.c.ID, r.c.Categories, r.w))
+			// The standings have no overall ranking: no need of every week.
+			sc := scopeOf(r.c.ID, r.c.Categories, r.w)
+			sc.EveryWeek = false
+			scopes = append(scopes, sc)
 		}
 	}
 	if len(kept) == 0 {
@@ -556,10 +559,13 @@ func thaw(categoryType string, r frozenRanking, deleted map[string]bool) []scori
 // the groups of its points category, and the elevation gains of its
 // cumulative elevation category or of the weekly elevation criterion of its
 // points category, and the sessions of its attendance category; none
-// without such a category.
+// without such a category. Every sport is summed per week for a challenge
+// with an overall ranking, whose weekly podiums need it.
 func scopeOf(id string, categories []Category, w scoring.Window) Scope {
 	sc := Scope{ChallengeID: id, Window: w}
-	for _, cat := range categories {
+	categoryTypes := make([]string, len(categories))
+	for index, cat := range categories {
+		categoryTypes[index] = cat.Type
 		switch cat.Type {
 		case CategoryElimination:
 			sc.WeeklySport = cat.Sport
@@ -574,5 +580,6 @@ func scopeOf(id string, categories []Category, w scoring.Window) Scope {
 			sc.Attendance = true
 		}
 	}
+	sc.EveryWeek = scoring.HasOverall(categoryTypes)
 	return sc
 }

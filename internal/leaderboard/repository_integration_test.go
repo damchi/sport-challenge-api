@@ -331,6 +331,12 @@ func TestActivitiesGiveTheRankingsOfTheRawActivities(t *testing.T) {
 		t.Fatal(err)
 	}
 	groups := groupsOf[challengeID]
+	// With an overall ranking, every sport is summed per week.
+	everyWeekOf, err := repo.ActivitiesOf(t.Context(), []Scope{{ChallengeID: challengeID, Window: w, WeeklySport: "run", Elevation: true, EveryWeek: true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	everyWeek := everyWeekOf[challengeID]
 	attendanceOf, err := repo.ActivitiesOf(t.Context(), []Scope{{ChallengeID: challengeID, Window: w, Attendance: true}})
 	if err != nil {
 		t.Fatal(err)
@@ -364,6 +370,10 @@ func TestActivitiesGiveTheRankingsOfTheRawActivities(t *testing.T) {
 		{"elevation", scoring.Elevation{}, totals},
 		{"elevation, points category", scoring.Elevation{}, groups},
 		{"attendance", scoring.Attendance{}, attendanceOf[challengeID]},
+		{"time, every week", scoring.Duration{}, everyWeek},
+		{"distance, every week", scoring.Distance{}, everyWeek},
+		{"elimination, every week", elimination, everyWeek},
+		{"elevation, every week", scoring.Elevation{}, everyWeek},
 	}
 	instants := []time.Time{start.Add(-time.Hour), end, end.Add(24 * time.Hour)}
 	for n := 1; n <= 4; n++ {
@@ -379,6 +389,19 @@ func TestActivitiesGiveTheRankingsOfTheRawActivities(t *testing.T) {
 			if !reflect.DeepEqual(got, want) {
 				t.Fatalf("%s at %s: totals give %+v, raw activities %+v", sc.name, now, got, want)
 			}
+		}
+	}
+	// The weekly rankings of the overall ranking, the abandoned participant
+	// ranked in weeks 1 and 2, rank the same from the sums of every week.
+	for _, now := range instants {
+		w.Now = now
+		for _, scorer := range []scoring.Scorer{scoring.Duration{}, scoring.Distance{}, scoring.Elevation{}} {
+			if got, want := scoring.WeekRankings(scorer, w, participants, everyWeek), scoring.WeekRankings(scorer, w, participants, raw); !reflect.DeepEqual(got, want) {
+				t.Fatalf("week rankings of %T at %s: sums give %+v, raw activities %+v", scorer, now, got, want)
+			}
+		}
+		if got, want := elimination.WeekRankings(w, participants, everyWeek), elimination.WeekRankings(w, participants, raw); !reflect.DeepEqual(got, want) {
+			t.Fatalf("elimination week rankings at %s: sums give %+v, raw activities %+v", now, got, want)
 		}
 	}
 	// The data set must judge something: at the end, someone is eliminated
@@ -421,7 +444,8 @@ func TestActivitiesGiveTheRankingsOfTheRawActivities(t *testing.T) {
 // (300 000 activities), as SC-API-082 asks: the raw activities, as before,
 // the totals (per week for the runs, per sport for the rest), without and
 // with the elevation gains (SC-API-169), and the groups of a challenge with a
-// points category (per week and sport, SC-API-136).
+// points category or an overall ranking (per week and sport, SC-API-136 and
+// SC-API-688).
 // Run on demand:
 //
 //	go test -tags integration -run '^$' -bench Activities5000 -benchtime 10x ./internal/leaderboard/
@@ -509,6 +533,15 @@ func BenchmarkActivities5000(b *testing.B) {
 			}
 			groups := groupsOf[challengeID]
 			b.ReportMetric(float64(len(groups)), "rows")
+		}
+	})
+	b.Run("every sport per week", func(b *testing.B) {
+		for b.Loop() {
+			sumsOf, err := repo.ActivitiesOf(b.Context(), []Scope{{ChallengeID: challengeID, Window: w, WeeklySport: "run", EveryWeek: true}})
+			if err != nil {
+				b.Fatal(err)
+			}
+			b.ReportMetric(float64(len(sumsOf[challengeID])), "rows")
 		}
 	})
 }
@@ -677,6 +710,62 @@ func TestActivitiesOfGroupsThePointsCategoryPerWeek(t *testing.T) {
 	}
 }
 
+// TestActivitiesOfSumsEverySportPerWeek: a challenge with an overall
+// ranking gets every sport per participant, week and sport, an activity
+// across the end of a week in the week it starts in, its abandoned
+// participants included, even after they left; a deleted account never.
+func TestActivitiesOfSumsEverySportPerWeek(t *testing.T) {
+	pool := testdb.New(t)
+	gdb, err := db.NewGorm(pool, slog.New(slog.NewJSONHandler(io.Discard, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	seeder := seed{t: t, pool: pool}
+	runner, quitter, gone := seeder.user("runner"), seeder.user("quitter"), seeder.user("gone")
+	loc := toronto(t)
+	start := time.Date(2026, 6, 1, 0, 0, 0, 0, loc)
+	end := start.AddDate(0, 0, 14)
+	at := func(day, hour int) time.Time { return time.Date(2026, 6, day, hour, 0, 0, 0, loc) }
+	var id string
+	if err := pool.QueryRow(t.Context(), `INSERT INTO challenges (title, visibility, timezone, starts_at, ends_at, created_by)
+		VALUES ('C', 'public', 'America/Toronto', $1, $2, $3) RETURNING id`, start, end, runner).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	seeder.exec("INSERT INTO participants (challenge_id, user_id, joined_at) VALUES ($1, $2, $3), ($1, $4, $3)", id, runner, start, gone)
+	seeder.exec("INSERT INTO participants (challenge_id, user_id, status, joined_at, abandoned_at) VALUES ($1, $2, 'abandoned', $3, $4)", id, quitter, start, at(5, 0))
+	seeder.exec("UPDATE users SET anonymized_at = now() WHERE id = $1", gone)
+	km := func(meters int) *int { return &meters }
+	seeder.activity(runner, "run", at(2, 7), 1800, km(5000), false)
+	seeder.activity(runner, "ride", at(3, 8), 3600, km(20000), false)
+	seeder.activity(runner, "ride", at(4, 8), 1800, km(10000), false)
+	seeder.activity(runner, "run", at(7, 23), 7200, km(9000), false) // until 01:00 in week 2
+	seeder.activity(runner, "run", at(6, 7), 3600, km(9000), true)   // deleted
+	seeder.activity(runner, "yoga", at(9, 8), 2700, nil, false)
+	seeder.activity(quitter, "run", at(2, 9), 2000, km(4000), false)
+	seeder.activity(quitter, "ride", at(10, 9), 1000, km(8000), false) // after they left
+	seeder.activity(gone, "run", at(2, 9), 9000, km(40000), false)
+
+	period := scoring.Window{Start: start.UTC(), End: end.UTC(), Location: loc}
+	got, err := NewRepository(gdb).Activities(t.Context(), id, period, "", 0, false, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	week1, week2 := start.UTC(), start.AddDate(0, 0, 7).UTC()
+	sum := func(user, sport string, started time.Time, seconds int, meters *int) scoring.Activity {
+		return scoring.Activity{UserID: user, SportCode: sport, StartedAt: started, DurationSeconds: seconds, DistanceMeters: meters}
+	}
+	want := []scoring.Activity{
+		sum(runner, "run", week1, 9000, km(14000)),
+		sum(runner, "ride", week1, 5400, km(30000)),
+		sum(runner, "yoga", week2, 2700, nil),
+		sum(quitter, "run", week1, 2000, km(4000)),
+		sum(quitter, "ride", week2, 1000, km(8000)),
+	}
+	if !sameActivities(got, want) {
+		t.Fatalf("%+v, want %+v", got, want)
+	}
+}
+
 // TestActivitiesOfReadsTheFastestRun: the groups of the runs carry the
 // session of the lowest pace, which ranks: a short and fast run beats a
 // long one, a ride and a run without distance are left out, and 269.5 s/km
@@ -706,7 +795,7 @@ func TestActivitiesOfReadsTheFastestRun(t *testing.T) {
 	s.activity(steady, "run", at, 3000, km(10000), false)
 	s.activity(rider, "ride", at, 600, km(10000), false) // 60 s/km, not a run
 	w := scoring.Window{Start: start.UTC(), End: start.AddDate(0, 0, 7).UTC(), Location: loc, Now: start.AddDate(0, 0, 7).UTC()}
-	got, err := NewRepository(gdb).Activities(t.Context(), id, w, "", 1200, false)
+	got, err := NewRepository(gdb).Activities(t.Context(), id, w, "", 1200, false, false)
 	if err != nil {
 		t.Fatal(err)
 	}

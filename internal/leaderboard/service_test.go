@@ -292,8 +292,8 @@ func TestTimeOnlyChallenge(t *testing.T) {
 		if st := got["c1"]; !reflect.DeepEqual(st, want) {
 			t.Fatalf("Standings() = %+v, want %+v", st, want)
 		}
-		if len(repo.scopes) != 1 || repo.scopes[0].WeeklySport != "" {
-			t.Fatalf("scopes %+v, want one with no weekly sport", repo.scopes)
+		if len(repo.scopes) != 1 || repo.scopes[0].WeeklySport != "" || repo.scopes[0].EveryWeek {
+			t.Fatalf("scopes %+v, want one with no weekly sport, without every week: no overall ranking", repo.scopes)
 		}
 	})
 }
@@ -450,8 +450,12 @@ func TestScopeOf(t *testing.T) {
 		t.Fatalf("with an elimination category: %+v, want run per week and no points", got)
 	}
 	c.Categories = []Category{{Type: CategoryCumulativeTime}, {Type: CategoryCumulativeDistance}}
-	if got := scopeOf("c1", c.Categories, scoring.Window{}); got.WeeklySport != "" || got.Points != nil {
-		t.Fatalf("without an elimination nor a points category: %+v, want neither", got)
+	if got := scopeOf("c1", c.Categories, scoring.Window{}); got.WeeklySport != "" || got.Points != nil || !got.EveryWeek {
+		t.Fatalf("without an elimination nor a points category: %+v, want neither, every sport per week for the overall ranking", got)
+	}
+	crossFit := []Category{{Type: CategoryAttendance}, {Type: CategoryWOD}}
+	if got := scopeOf("c1", crossFit, scoring.Window{}); got.EveryWeek || !got.Attendance {
+		t.Fatalf("CrossFit challenge: %+v, want its sessions, without every week: no overall ranking", got)
 	}
 	c.Categories = append(c.Categories, Category{Type: CategoryPoints, Criteria: []string{scoring.CriterionSessionCount}, Podium: 5, MinSessionSeconds: 1200})
 	if got := scopeOf("c1", c.Categories, scoring.Window{}); got.WeeklySport != "" || got.Points == nil || got.Points.MinSessionSeconds != 1200 {
