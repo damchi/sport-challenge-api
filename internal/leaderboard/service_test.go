@@ -275,7 +275,7 @@ func TestTimeOnlyChallenge(t *testing.T) {
 		frozenAt := c.EndsAt.Add(time.Hour)
 		repo := &fakeRepo{
 			snapshots: map[string]json.RawMessage{
-				CategoryCumulativeTime: json.RawMessage(`{"entries":[{"user_id":"a","rank":1,"value":3600,"abandoned":false}]}`),
+				CategoryCumulativeTime: json.RawMessage(`{"week_podiums":[],"entries":[{"user_id":"a","rank":1,"value":3600,"abandoned":false}]}`),
 			},
 			frozenAt: frozenAt,
 		}
@@ -356,8 +356,8 @@ func TestPointsChallenge(t *testing.T) {
 
 	t.Run("frozen", func(t *testing.T) {
 		repo := &fakeRepo{snapshots: map[string]json.RawMessage{
-			CategoryCumulativeTime: json.RawMessage(`{"entries":[{"user_id":"a","rank":1,"value":4600,"abandoned":false}]}`),
-			CategoryPoints:         json.RawMessage(`{"entries":[{"user_id":"b","rank":1,"value":18,"abandoned":false},{"user_id":"a","rank":2,"value":10,"abandoned":false}]}`),
+			CategoryCumulativeTime: json.RawMessage(`{"week_podiums":[],"entries":[{"user_id":"a","rank":1,"value":4600,"abandoned":false}]}`),
+			CategoryPoints:         json.RawMessage(`{"week_podiums":[],"entries":[{"user_id":"b","rank":1,"value":18,"abandoned":false},{"user_id":"a","rank":2,"value":10,"abandoned":false}]}`),
 		}}
 		svc := NewService(&fakeChallenges{c: c}, pseudos, repo, clock.NewFake(c.EndsAt.AddDate(0, 1, 0)), 24*time.Hour)
 		got, err := svc.Get(t.Context(), auth.Actor{ID: "actor"}, "c1")
@@ -426,8 +426,8 @@ func TestElevationChallenge(t *testing.T) {
 
 	t.Run("frozen", func(t *testing.T) {
 		repo := &fakeRepo{snapshots: map[string]json.RawMessage{
-			CategoryCumulativeTime: json.RawMessage(`{"entries":[{"user_id":"a","rank":1,"value":3600,"abandoned":false}]}`),
-			CategoryElevation:      json.RawMessage(`{"entries":[{"user_id":"b","rank":1,"value":900,"abandoned":false},{"user_id":"a","rank":2,"value":400,"abandoned":false}]}`),
+			CategoryCumulativeTime: json.RawMessage(`{"week_podiums":[],"entries":[{"user_id":"a","rank":1,"value":3600,"abandoned":false}]}`),
+			CategoryElevation:      json.RawMessage(`{"week_podiums":[],"entries":[{"user_id":"b","rank":1,"value":900,"abandoned":false},{"user_id":"a","rank":2,"value":400,"abandoned":false}]}`),
 		}}
 		svc := NewService(&fakeChallenges{c: c}, pseudos, repo, clock.NewFake(c.EndsAt.AddDate(0, 1, 0)), 24*time.Hour)
 		got, err := svc.Get(t.Context(), auth.Actor{ID: "actor"}, "c1")
@@ -629,9 +629,9 @@ func TestGetServesTheFrozenResults(t *testing.T) {
 		participants: []scoring.Participant{{UserID: "a"}},
 		activities:   []scoring.Activity{{UserID: "a", SportCode: "run", StartedAt: c.StartsAt, DurationSeconds: 1, DistanceMeters: meters(1)}},
 		snapshots: map[string]json.RawMessage{
-			CategoryCumulativeTime:     json.RawMessage(`{"entries":[{"user_id":"a","rank":1,"value":9000,"abandoned":false},{"user_id":"c","rank":0,"value":0,"abandoned":true}]}`),
-			CategoryCumulativeDistance: json.RawMessage(`{"entries":[{"user_id":"a","rank":1,"value":28000,"abandoned":false},{"user_id":"c","rank":0,"value":0,"abandoned":true}]}`),
-			CategoryElimination: json.RawMessage(`{"entries":[{"user_id":"a","rank":1,"value":22000,"abandoned":false},` +
+			CategoryCumulativeTime:     json.RawMessage(`{"week_podiums":[],"entries":[{"user_id":"a","rank":1,"value":9000,"abandoned":false},{"user_id":"c","rank":0,"value":0,"abandoned":true}]}`),
+			CategoryCumulativeDistance: json.RawMessage(`{"week_podiums":[],"entries":[{"user_id":"a","rank":1,"value":28000,"abandoned":false},{"user_id":"c","rank":0,"value":0,"abandoned":true}]}`),
+			CategoryElimination: json.RawMessage(`{"week_podiums":[],"entries":[{"user_id":"a","rank":1,"value":22000,"abandoned":false},` +
 				`{"user_id":"b","rank":2,"value":5000,"abandoned":false,"eliminated_week":2},{"user_id":"c","rank":0,"value":0,"abandoned":true}]}`),
 		},
 		frozenAt: frozenAt,

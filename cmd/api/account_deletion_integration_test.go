@@ -24,6 +24,7 @@ import (
 	"github.com/damchi/sport-challenge-api/internal/platform/clock"
 	"github.com/damchi/sport-challenge-api/internal/platform/db"
 	"github.com/damchi/sport-challenge-api/internal/platform/db/testdb"
+	"github.com/damchi/sport-challenge-api/internal/scoring"
 	"github.com/damchi/sport-challenge-api/internal/user"
 )
 
@@ -344,6 +345,20 @@ func TestAccountDeletionErasesEveryRow(t *testing.T) {
 		if !reflect.DeepEqual(snapshotAfter[typ], want) {
 			t.Errorf("%s frozen entries = %v, want %v", typ, snapshotAfter[typ], want)
 		}
+	}
+	// In the overall ranking, the others keep the medals of the frozen weekly
+	// podiums: nobody moves up in them (README §2.6).
+	medalsOf := func(lb leaderboard.Leaderboard) map[string][]scoring.Medal {
+		out := map[string][]scoring.Medal{}
+		for _, line := range lb.Overall {
+			if line.UserID != f.gone {
+				out[line.UserID] = line.Medals
+			}
+		}
+		return out
+	}
+	if got, want := medalsOf(f.leaderboard(f.finished)), medalsOf(finishedBefore); !reflect.DeepEqual(got, want) {
+		t.Errorf("medals of the others = %+v, want %+v", got, want)
 	}
 	// The rankings the others see do not change.
 	// gone is counted no more: 3 ranked in the finished one, 2 in the other.

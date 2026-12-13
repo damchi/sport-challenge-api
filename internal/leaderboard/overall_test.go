@@ -14,17 +14,22 @@ import (
 
 // TestGetOverallWithoutDeletedAccounts: an account deleted after the freeze
 // is not in the overall ranking and keeps no medal; the others move up in the
-// categories first, and take the medals of the ranks they are given again.
+// categories first, and take the medals of the ranks they are given again,
+// but nobody moves up in the frozen weekly podiums (README §2.6).
 func TestGetOverallWithoutDeletedAccounts(t *testing.T) {
 	challenge := twoWeeks(t)
 	// d, deleted, was first of the time, tied first of the distance and
-	// second of the elimination; e, deleted, had abandoned.
+	// second of the elimination, and first of week 1 of the time, before a
+	// and b; e, deleted, had abandoned; c left after the lock of week 2,
+	// second of it.
 	repo := &fakeRepo{snapshots: map[string]json.RawMessage{
-		CategoryCumulativeTime: json.RawMessage(`{"entries":[{"user_id":"d","rank":1,"value":10000},` +
-			`{"user_id":"a","rank":2,"value":9000},{"user_id":"b","rank":2,"value":9000},{"user_id":"e","rank":0,"value":0,"abandoned":true}]}`),
-		CategoryCumulativeDistance: json.RawMessage(`{"entries":[{"user_id":"a","rank":1,"value":28000},` +
+		CategoryCumulativeTime: json.RawMessage(`{"week_podiums":[{"week":1,"user_id":"d","rank":1,"value":6000},{"week":1,"user_id":"a","rank":2,"value":5000},` +
+			`{"week":1,"user_id":"b","rank":3,"value":4000},{"week":2,"user_id":"a","rank":1,"value":4000},{"week":2,"user_id":"c","rank":2,"value":3000}],"entries":[{"user_id":"d","rank":1,"value":10000},` +
+			`{"user_id":"a","rank":2,"value":9000},{"user_id":"b","rank":2,"value":9000},{"user_id":"e","rank":0,"value":0,"abandoned":true},` +
+			`{"user_id":"c","rank":0,"value":0,"abandoned":true}]}`),
+		CategoryCumulativeDistance: json.RawMessage(`{"week_podiums":[],"entries":[{"user_id":"a","rank":1,"value":28000},` +
 			`{"user_id":"d","rank":1,"value":28000},{"user_id":"b","rank":3,"value":5000}]}`),
-		CategoryElimination: json.RawMessage(`{"entries":[{"user_id":"a","rank":1,"value":22000},` +
+		CategoryElimination: json.RawMessage(`{"week_podiums":[],"entries":[{"user_id":"a","rank":1,"value":22000},` +
 			`{"user_id":"d","rank":2,"value":9000,"eliminated_week":2},{"user_id":"b","rank":3,"value":5000,"eliminated_week":1}]}`),
 	}, deleted: map[string]bool{"d": true, "e": true}}
 	service := NewService(&fakeChallenges{c: challenge}, pseudos, repo, clock.NewFake(challenge.EndsAt), time.Hour)
@@ -34,8 +39,15 @@ func TestGetOverallWithoutDeletedAccounts(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []OverallRanked{
-		{OverallEntry: scoring.OverallEntry{UserID: "a", Rank: 1, Gold: 3, Medals: []scoring.Medal{{Category: 0, Place: 1}, {Category: 1, Place: 1}, {Category: 2, Place: 1}}}, Name: annName},
-		{OverallEntry: scoring.OverallEntry{UserID: "b", Rank: 2, Gold: 1, Silver: 2, Medals: []scoring.Medal{{Category: 0, Place: 1}, {Category: 1, Place: 2}, {Category: 2, Place: 2}}}, Name: bobName},
+		// a keeps the silver of week 1, b its bronze: nobody moves up in it.
+		{OverallEntry: scoring.OverallEntry{UserID: "a", Rank: 1, Gold: 4, Silver: 1, Medals: []scoring.Medal{
+			{Category: 0, Week: 2, Place: 1}, {Category: 0, Place: 1}, {Category: 1, Place: 1}, {Category: 2, Place: 1}, {Category: 0, Week: 1, Place: 2},
+		}}, Name: annName},
+		{OverallEntry: scoring.OverallEntry{UserID: "b", Rank: 2, Gold: 1, Silver: 2, Bronze: 1, Medals: []scoring.Medal{
+			{Category: 0, Place: 1}, {Category: 1, Place: 2}, {Category: 2, Place: 2}, {Category: 0, Week: 1, Place: 3},
+		}}, Name: bobName},
+		// c, who left, keeps the silver of week 2, without rank.
+		{OverallEntry: scoring.OverallEntry{UserID: "c", Gold: 0, Silver: 1, Medals: []scoring.Medal{{Category: 0, Week: 2, Place: 2}}, Abandoned: true}},
 	}
 	if !reflect.DeepEqual(got.Overall, want) {
 		t.Fatalf("Overall = %+v, want %+v", got.Overall, want)
@@ -141,5 +153,39 @@ func TestGetOverallWeeklyMedals(t *testing.T) {
 				t.Fatalf("podium %v then %v, want %v then %v", podium, rest, test.podium, test.rest)
 			}
 		})
+	}
+}
+
+// TestGetOverallFrozenBeforeTheWeeklyPodiums: results frozen before the
+// weekly podiums were (SC-API-690) have them computed from the activities
+// when read (README §2.6).
+func TestGetOverallFrozenBeforeTheWeeklyPodiums(t *testing.T) {
+	challenge := twoWeeks(t)
+	challenge.Categories = challenge.Categories[:1]
+	loc := toronto(t)
+	ride := func(user string, day, seconds int) scoring.Activity {
+		return scoring.Activity{UserID: user, SportCode: "ride", StartedAt: time.Date(2026, 6, day, 7, 0, 0, 0, loc).UTC(), DurationSeconds: seconds}
+	}
+	repo := &fakeRepo{
+		participants: []scoring.Participant{{UserID: "a"}, {UserID: "b"}},
+		activities:   []scoring.Activity{ride("a", 2, 3000), ride("b", 3, 1000), ride("b", 9, 4000)},
+		snapshots: map[string]json.RawMessage{
+			CategoryCumulativeTime: json.RawMessage(`{"entries":[{"user_id":"b","rank":1,"value":5000},{"user_id":"a","rank":2,"value":3000}]}`),
+		},
+	}
+	service := NewService(&fakeChallenges{c: challenge}, pseudos, repo, clock.NewFake(challenge.EndsAt.Add(24*time.Hour)), time.Hour)
+	got, err := service.Get(t.Context(), auth.Actor{ID: "a"}, "c1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// b: gold of week 2 and the final one, silver of week 1; a: gold of week
+	// 1, final silver.
+	want := []OverallRanked{
+		{OverallEntry: scoring.OverallEntry{UserID: "b", Rank: 1, Gold: 2, Silver: 1, Medals: []scoring.Medal{{Category: 0, Week: 2, Place: 1}, {Category: 0, Place: 1}, {Category: 0, Week: 1, Place: 2}}}, Name: bobName},
+		{OverallEntry: scoring.OverallEntry{UserID: "a", Rank: 2, Gold: 1, Silver: 1, Medals: []scoring.Medal{{Category: 0, Week: 1, Place: 1}, {Category: 0, Place: 2}}}, Name: annName},
+	}
+	// One read of the participants, one of the activities.
+	if !reflect.DeepEqual(got.Overall, want) || repo.calls != 2 {
+		t.Fatalf("Overall = %+v, %d reads, want %+v from the participants and the activities", got.Overall, repo.calls, want)
 	}
 }
