@@ -287,3 +287,28 @@ func TestEliminationWeekRankings(t *testing.T) {
 		})
 	}
 }
+
+func TestWeekRankingsOf(t *testing.T) {
+	period := window(t, "America/Toronto", [3]int{2026, 3, 2}, 2)
+	period.Now = period.End
+	participants := users("a", "b")
+	activities := slices.Concat(weeklyRuns(period, "a", 10000, 13000), weeklyRuns(period, "b", 12000, 13000))
+	points := Points{Criteria: []string{CriterionLongestDuration}, Podium: 5}
+	elimination := Elimination{Sport: "run", StepMeters: 2000}
+	tests := []struct {
+		name   string
+		scorer Scorer
+		want   [][]Entry
+	}{
+		{name: "a cumulative category: the sum of each week", scorer: Distance{}, want: WeekRankings(Distance{}, period, participants, activities)},
+		{name: "the points: the points of each week", scorer: points, want: points.WeekRankings(period, participants, activities)},
+		{name: "the elimination: the progress of each week", scorer: elimination, want: elimination.WeekRankings(period, participants, activities)},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			if got := WeekRankingsOf(test.scorer, period, participants, activities); !reflect.DeepEqual(got, test.want) {
+				t.Errorf("WeekRankingsOf() =\n%v\nwant\n%v", got, test.want)
+			}
+		})
+	}
+}

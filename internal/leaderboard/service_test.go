@@ -206,8 +206,21 @@ func TestGetRanksEveryCategory(t *testing.T) {
 			{Entry: scoring.Entry{UserID: "c", Abandoned: true}},
 		}},
 	}, Overall: []OverallRanked{
-		{OverallEntry: scoring.OverallEntry{UserID: "a", Rank: 1, Gold: 3, Medals: []scoring.Medal{{Category: 0, Place: 1}, {Category: 1, Place: 1}, {Category: 2, Place: 1}}}, Name: annName},
-		{OverallEntry: scoring.OverallEntry{UserID: "b", Rank: 2, Silver: 3, Medals: []scoring.Medal{{Category: 0, Place: 2}, {Category: 1, Place: 2}, {Category: 2, Place: 2}}}, Name: bobName},
+		// The medals of the weeks (week 1 is the base week of the elimination,
+		// b is eliminated in week 2), then the final ones: the challenge is over.
+		{OverallEntry: scoring.OverallEntry{UserID: "a", Rank: 1, Gold: 8, Medals: []scoring.Medal{
+			{Category: 0, Week: 1, Place: 1},
+			{Category: 1, Week: 1, Place: 1},
+			{Category: 0, Week: 2, Place: 1},
+			{Category: 1, Week: 2, Place: 1},
+			{Category: 2, Week: 2, Place: 1},
+			{Category: 0, Place: 1},
+			{Category: 1, Place: 1},
+			{Category: 2, Place: 1},
+		}}, Name: annName},
+		{OverallEntry: scoring.OverallEntry{UserID: "b", Rank: 2, Silver: 5, Medals: []scoring.Medal{
+			{Category: 0, Week: 1, Place: 2}, {Category: 1, Week: 1, Place: 2}, {Category: 0, Place: 2}, {Category: 1, Place: 2}, {Category: 2, Place: 2},
+		}}, Name: bobName},
 		{OverallEntry: scoring.OverallEntry{UserID: "c", Abandoned: true}},
 	}}
 	if !reflect.DeepEqual(got, want) {
@@ -247,8 +260,8 @@ func TestTimeOnlyChallenge(t *testing.T) {
 			{Entry: scoring.Entry{UserID: "a", Rank: 1, Value: 3600}, Name: annName},
 			{Entry: scoring.Entry{UserID: "b", Rank: 2, Value: 1800}, Name: bobName},
 		}}}, Overall: []OverallRanked{
-			{OverallEntry: scoring.OverallEntry{UserID: "a", Rank: 1, Gold: 1, Medals: []scoring.Medal{{Category: 0, Place: 1}}}, Name: annName},
-			{OverallEntry: scoring.OverallEntry{UserID: "b", Rank: 2, Silver: 1, Medals: []scoring.Medal{{Category: 0, Place: 2}}}, Name: bobName},
+			{OverallEntry: scoring.OverallEntry{UserID: "a", Rank: 1, Gold: 1, Medals: []scoring.Medal{{Category: 0, Week: 1, Place: 1}}}, Name: annName},
+			{OverallEntry: scoring.OverallEntry{UserID: "b", Rank: 2, Silver: 1, Medals: []scoring.Medal{{Category: 0, Week: 1, Place: 2}}}, Name: bobName},
 		}}
 		if !reflect.DeepEqual(got, want) {
 			t.Fatalf("Get() = %+v, want %+v", got, want)
