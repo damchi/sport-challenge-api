@@ -2,6 +2,7 @@ package leaderboard
 
 import (
 	"encoding/json"
+	"fmt"
 	"reflect"
 	"testing"
 	"time"
@@ -71,8 +72,73 @@ func TestOverallOfPresence(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			if got := overallOf(test.categories); (got == nil) != test.wantNil {
+			if got := overallOf(test.categories, nil, true); (got == nil) != test.wantNil {
 				t.Errorf("overallOf(%v) = %v, want nil: %v", test.categories, got, test.wantNil)
+			}
+		})
+	}
+}
+
+// TestGetOverallWeeklyMedals: live, the overall ranking counts the medals of
+// each week started, and the final ones once the challenge is over; a
+// participant who left keeps the medals of the weeks locked before they left,
+// without rank nor podium place (README §2.3, §2.6).
+func TestGetOverallWeeklyMedals(t *testing.T) {
+	challenge := twoWeeks(t)
+	challenge.Categories = challenge.Categories[:1]
+	loc := toronto(t)
+	at := func(day, hour int) time.Time { return time.Date(2026, 6, day, hour, 0, 0, 0, loc).UTC() }
+	ride := func(user string, started time.Time, seconds int) scoring.Activity {
+		return scoring.Activity{UserID: user, SportCode: "ride", StartedAt: started, DurationSeconds: seconds}
+	}
+	activities := []scoring.Activity{ride("q", at(2, 7), 5000), ride("a", at(2, 7), 3000), ride("b", at(3, 7), 1000), ride("b", at(9, 7), 4000), ride("a", at(10, 7), 2000)}
+	// lines shows each line: rank, golds/silvers/bronzes, abandoned, and its
+	// medals as week:place (week 0 for a final one).
+	lines := func(ranked []Ranked) []string {
+		out := make([]string, len(ranked))
+		for index, line := range ranked {
+			out[index] = fmt.Sprintf("%s %d %d/%d/%d %v", line.UserID, line.Rank, line.Medals.Gold, line.Medals.Silver, line.Medals.Bronze, line.Abandoned)
+			for _, medal := range line.Medals.Won {
+				out[index] += fmt.Sprintf(" %d:%d", medal.Week, medal.Place)
+			}
+		}
+		return out
+	}
+	tests := []struct {
+		name   string
+		now    time.Time
+		left   time.Time // when q left; zero: still in
+		podium []string
+		rest   []string
+	}{
+		{name: "week 1 running: its medals live", now: at(4, 12), podium: []string{"q 1 1/0/0 false 1:1", "a 2 0/1/0 false 1:2", "b 3 0/0/1 false 1:3"}, rest: []string{}},
+		{
+			name: "q left before the lock of week 1: no medal, the others move up", now: challenge.EndsAt.Add(-time.Second), left: at(8, 6),
+			podium: []string{"a 1 1/1/0 false 1:1 2:2", "b 1 1/1/0 false 2:1 1:2"}, rest: []string{"q 0 0/0/0 true"},
+		},
+		{
+			name: "q left after it: keeps the gold of week 1, off the podium", now: challenge.EndsAt.Add(-time.Second), left: at(8, 8),
+			podium: []string{"b 1 1/0/1 false 2:1 1:3", "a 2 0/2/0 false 1:2 2:2"}, rest: []string{"q 0 1/0/0 true 1:1"},
+		},
+		{
+			name: "once over: the final medals too", now: challenge.EndsAt, left: at(8, 8),
+			podium: []string{"b 1 2/0/1 false 2:1 0:1 1:3", "a 2 1/2/0 false 0:1 1:2 2:2"}, rest: []string{"q 0 1/0/0 true 1:1"},
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			quitter := scoring.Participant{UserID: "q"}
+			if !test.left.IsZero() {
+				quitter.Abandoned, quitter.AbandonedAt = true, &test.left
+			}
+			repo := &fakeRepo{participants: []scoring.Participant{{UserID: "a"}, {UserID: "b"}, quitter}, activities: activities}
+			service := NewService(&fakeChallenges{c: challenge}, pseudos, repo, clock.NewFake(test.now), time.Hour)
+			got, err := service.Page(t.Context(), auth.Actor{ID: "a"}, "c1", PageRequest{Category: CategoryOverall, Limit: 10})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if podium, rest := lines(got.Overall.Podium), lines(got.Overall.Entries); !reflect.DeepEqual(podium, test.podium) || !reflect.DeepEqual(rest, test.rest) {
+				t.Fatalf("podium %v then %v, want %v then %v", podium, rest, test.podium, test.rest)
 			}
 		})
 	}

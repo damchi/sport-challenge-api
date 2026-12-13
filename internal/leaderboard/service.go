@@ -143,7 +143,8 @@ func (s *Service) compute(ctx context.Context, c Challenge, w scoring.Window, sc
 		return computed{}, err
 	}
 	participants := byChallenge[c.ID]
-	activitiesOf, err := s.repo.ActivitiesOf(ctx, []Scope{scopeOf(c.ID, c.Categories, w)})
+	scope := scopeOf(c.ID, c.Categories, w)
+	activitiesOf, err := s.repo.ActivitiesOf(ctx, []Scope{scope})
 	if err != nil {
 		return computed{}, err
 	}
@@ -167,8 +168,14 @@ func (s *Service) compute(ctx context.Context, c Challenge, w scoring.Window, sc
 		workouts = wods[c.ID]
 	}
 
-	// The WOD category gives its three rankings, one after the other.
+	// The WOD category gives its three rankings, one after the other. The
+	// categories of a challenge with an overall ranking are also ranked week
+	// by week, for its weekly medals.
 	board := Leaderboard{ComputedAt: w.Now, Categories: make([]CategoryRanking, 0, len(c.Categories)+2)}
+	var weeks [][][]scoring.Entry
+	if scope.EveryWeek {
+		weeks = make([][][]scoring.Entry, len(c.Categories))
+	}
 	for i, cat := range c.Categories {
 		if cat.Type == CategoryWOD {
 			rankings := scoring.WOD{Workouts: workouts}.Score(w, participants)
@@ -179,8 +186,12 @@ func (s *Service) compute(ctx context.Context, c Challenge, w scoring.Window, sc
 		}
 		entries := scorers[i].Score(w, participants, activities)
 		board.Categories = append(board.Categories, CategoryRanking{Type: cat.Type, RankedCount: rankedCount(entries), Entries: named(entries, names)})
+		if weeks != nil {
+			weeks[i] = scoring.WeekRankingsOf(scorers[i], w, participants, activities)
+		}
 	}
-	board.Overall = overallOf(board.Categories)
+	// The final medals count once the challenge is over (README §2.3).
+	board.Overall = overallOf(board.Categories, weeks, !w.Now.Before(w.End))
 	return computed{window: w, participants: participants, activities: activities, workouts: workouts, names: names, board: board}, nil
 }
 
@@ -430,7 +441,9 @@ func (s *Service) frozen(ctx context.Context, c Challenge) (Leaderboard, bool, e
 		}
 		board.Categories[i] = CategoryRanking{Type: cat.Type, RankedCount: rankedCount(entries), Entries: ranked}
 	}
-	board.Overall = overallOf(board.Categories)
+	// The final medals alone until the weekly podiums are frozen and read
+	// (SC-API-690, SC-API-691), before this epic reaches main.
+	board.Overall = overallOf(board.Categories, nil, true)
 	return board, true, nil
 }
 

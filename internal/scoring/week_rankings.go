@@ -92,3 +92,18 @@ func eachStartedWeek(w Window, participants []Participant, rank func(week int, i
 	}
 	return rankings
 }
+
+// WeekRankingsOf ranks the participants week by week in the category of
+// scorer: on the points of each week in the points category, on the progress
+// of each week in the elimination, on the sum of each week in the others
+// (WeekRankings).
+func WeekRankingsOf(scorer Scorer, w Window, participants []Participant, activities []Activity) [][]Entry {
+	switch category := scorer.(type) {
+	case Points:
+		return category.WeekRankings(w, participants, activities)
+	case Elimination:
+		return category.WeekRankings(w, participants, activities)
+	default:
+		return WeekRankings(scorer, w, participants, activities)
+	}
+}
