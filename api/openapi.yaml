@@ -4250,33 +4250,19 @@ components:
           format: date
           description: Any local day of the challenge, past ones included.
         title:
-          type: string
-          maxLength: 200
-          nullable: true
-          description: As in `WODCreate`.
+          $ref: "#/components/schemas/WODTitle"
         description:
-          type: string
-          maxLength: 4000
-          nullable: true
-          description: Optional, absent or `null` for none; when present, as `WODText`.
+          $ref: "#/components/schemas/WODDescription"
         format:
           $ref: "#/components/schemas/WODFormat"
         variant:
           $ref: "#/components/schemas/WODVariant"
         duration_seconds:
-          type: integer
-          maximum: 14400
-          description: As in `WODCreate`.
+          $ref: "#/components/schemas/WODDuration"
         time_cap_seconds:
-          type: integer
-          maximum: 14400
-          description: As in `WODCreate`.
+          $ref: "#/components/schemas/WODTimeCap"
         parts:
-          type: array
-          minItems: 1
-          maxItems: 10
-          items:
-            $ref: "#/components/schemas/WODPartCreate"
+          $ref: "#/components/schemas/WODCreateParts"
     AdminWODUpdate:
       type: object
       required: [day, format, parts]
@@ -4296,34 +4282,19 @@ components:
           format: date
           description: Any local day of the challenge, past ones included.
         title:
-          type: string
-          maxLength: 200
-          nullable: true
-          description: As in `WODCreate`.
+          $ref: "#/components/schemas/WODTitle"
         description:
-          type: string
-          maxLength: 4000
-          nullable: true
-          description: Optional, absent or `null` for none; when present, as `WODText`.
+          $ref: "#/components/schemas/WODDescription"
         format:
           $ref: "#/components/schemas/WODFormat"
         variant:
           $ref: "#/components/schemas/WODVariant"
         duration_seconds:
-          type: integer
-          maximum: 14400
-          description: As in `WODCreate`.
+          $ref: "#/components/schemas/WODDuration"
         time_cap_seconds:
-          type: integer
-          maximum: 14400
-          description: As in `WODCreate`.
+          $ref: "#/components/schemas/WODTimeCap"
         parts:
-          type: array
-          description: Those kept with their `id`, the others removed.
-          minItems: 1
-          maxItems: 10
-          items:
-            $ref: "#/components/schemas/WODPartUpdate"
+          $ref: "#/components/schemas/WODUpdateParts"
     WODPartUpdate:
       type: object
       required: [description]
@@ -5107,33 +5078,19 @@ components:
           format: date
           description: Local day of the challenge, today or later (before its start included); a change may keep a past day.
         title:
-          type: string
-          maxLength: 200
-          nullable: true
-          description: Optional, 80 characters at most once trimmed (checked by the service).
+          $ref: "#/components/schemas/WODTitle"
         description:
-          type: string
-          maxLength: 4000
-          nullable: true
-          description: Optional, absent or `null` for none; when present, as `WODText`.
+          $ref: "#/components/schemas/WODDescription"
         format:
           $ref: "#/components/schemas/WODFormat"
         variant:
           $ref: "#/components/schemas/WODVariant"
         duration_seconds:
-          type: integer
-          maximum: 14400
-          description: The time given of an `amrap` (60 to 14400, to the second) or of an `emom` (whole minutes, 60 to 14400), required for them and refused otherwise (README §2.5, Q-I).
+          $ref: "#/components/schemas/WODDuration"
         time_cap_seconds:
-          type: integer
-          maximum: 14400
-          description: Optional time cap of a `for_time`, 1 to 14400, refused otherwise (README §2.5, Q-D, Q-I).
+          $ref: "#/components/schemas/WODTimeCap"
         parts:
-          type: array
-          minItems: 1
-          maxItems: 10
-          items:
-            $ref: "#/components/schemas/WODPartCreate"
+          $ref: "#/components/schemas/WODCreateParts"
     WODUpdate:
       type: object
       required: [day, format, parts]
@@ -5145,34 +5102,51 @@ components:
           format: date
           description: As in `WODCreate`.
         title:
-          type: string
-          maxLength: 200
-          nullable: true
-          description: As in `WODCreate`.
+          $ref: "#/components/schemas/WODTitle"
         description:
-          type: string
-          maxLength: 4000
-          nullable: true
-          description: Optional, absent or `null` for none; when present, as `WODText`.
+          $ref: "#/components/schemas/WODDescription"
         format:
           $ref: "#/components/schemas/WODFormat"
         variant:
           $ref: "#/components/schemas/WODVariant"
         duration_seconds:
-          type: integer
-          maximum: 14400
-          description: As in `WODCreate`.
+          $ref: "#/components/schemas/WODDuration"
         time_cap_seconds:
-          type: integer
-          maximum: 14400
-          description: As in `WODCreate`.
+          $ref: "#/components/schemas/WODTimeCap"
         parts:
-          type: array
-          description: Those kept with their `id`, in their new order, a new part without one (omitted, never `null`); an `id` that is not one of a part of this WOD, or repeated, answers `validation_failed` on `parts.<index>.id`.
-          minItems: 1
-          maxItems: 10
-          items:
-            $ref: "#/components/schemas/WODPartUpdate"
+          $ref: "#/components/schemas/WODUpdateParts"
+    WODTitle:
+      type: string
+      maxLength: 200
+      nullable: true
+      description: Optional, 80 characters at most once trimmed (checked by the service).
+    WODDescription:
+      type: string
+      allOf:
+        - $ref: "#/components/schemas/WODText"
+      nullable: true
+      description: Optional, absent or `null` for none; when present, as `WODText`.
+    WODDuration:
+      type: integer
+      maximum: 14400
+      description: The time given of an `amrap` (60 to 14400, to the second) or of an `emom` (whole minutes, 60 to 14400), required for them and refused otherwise (README §2.5, Q-I).
+    WODTimeCap:
+      type: integer
+      maximum: 14400
+      description: Optional time cap of a `for_time`, 1 to 14400, refused otherwise (README §2.5, Q-D, Q-I).
+    WODCreateParts:
+      type: array
+      minItems: 1
+      maxItems: 10
+      items:
+        $ref: "#/components/schemas/WODPartCreate"
+    WODUpdateParts:
+      type: array
+      description: Those kept with their `id`, in their new order, a new part without one (omitted, never `null`); an `id` that is not one of a part of this WOD, or repeated, answers `validation_failed` on `parts.<index>.id`.
+      minItems: 1
+      maxItems: 10
+      items:
+        $ref: "#/components/schemas/WODPartUpdate"
     WODPartCreate:
       type: object
       required: [description]
