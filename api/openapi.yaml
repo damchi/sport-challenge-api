@@ -238,19 +238,8 @@ paths:
           schema:
             type: string
             format: date-time
-        - name: limit
-          in: query
-          schema:
-            type: integer
-            minimum: 1
-            maximum: 100
-            default: 20
-        - name: cursor
-          in: query
-          description: The `next_cursor` of the previous page, as is.
-          schema:
-            type: string
-            maxLength: 200
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
       responses:
         "200":
           description: A page of activities.
@@ -352,19 +341,8 @@ paths:
       parameters:
         - $ref: "#/components/parameters/TimeZone"
         - $ref: "#/components/parameters/SportFilter"
-        - name: limit
-          in: query
-          schema:
-            type: integer
-            minimum: 1
-            maximum: 100
-            default: 20
-        - name: cursor
-          in: query
-          description: The `next_cursor` of the previous page, as is.
-          schema:
-            type: string
-            maxLength: 200
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
       responses:
         "200":
           description: A page of weeks.
@@ -444,19 +422,8 @@ paths:
           schema:
             type: string
             enum: [upcoming, ongoing, finished]
-        - name: limit
-          in: query
-          schema:
-            type: integer
-            minimum: 1
-            maximum: 100
-            default: 20
-        - name: cursor
-          in: query
-          description: The `next_cursor` of the previous page, as is.
-          schema:
-            type: string
-            maxLength: 200
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
       responses:
         "200":
           description: A page of challenges.
@@ -762,19 +729,8 @@ paths:
           schema:
             type: string
             format: uuid
-        - name: limit
-          in: query
-          schema:
-            type: integer
-            minimum: 1
-            maximum: 100
-            default: 20
-        - name: cursor
-          in: query
-          description: The `next_cursor` of the previous page, as is.
-          schema:
-            type: string
-            maxLength: 200
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
       responses:
         "200":
           description: A page of participants.
@@ -925,19 +881,8 @@ paths:
             type: integer
             minimum: 1
             maximum: 52
-        - name: limit
-          in: query
-          description: How many lines after the podium; without, every line. Required with `cursor`.
-          schema:
-            type: integer
-            minimum: 1
-            maximum: 100
-        - name: cursor
-          in: query
-          description: The `next_cursor` of the previous page of the ranking, as is.
-          schema:
-            type: string
-            maxLength: 200
+        - $ref: "#/components/parameters/RankingLimit"
+        - $ref: "#/components/parameters/RankingCursor"
       responses:
         "200":
           description: The leaderboard.
@@ -1055,19 +1000,8 @@ paths:
           schema:
             type: string
             format: uuid
-        - name: limit
-          in: query
-          schema:
-            type: integer
-            minimum: 1
-            maximum: 100
-            default: 20
-        - name: cursor
-          in: query
-          description: The `next_cursor` of the previous page, as is.
-          schema:
-            type: string
-            maxLength: 200
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
       responses:
         "200":
           description: A page of activities.
@@ -1188,19 +1122,8 @@ paths:
           schema:
             type: string
             format: uuid
-        - name: limit
-          in: query
-          schema:
-            type: integer
-            minimum: 1
-            maximum: 100
-            default: 20
-        - name: cursor
-          in: query
-          description: The `next_cursor` of the previous page, as is.
-          schema:
-            type: string
-            maxLength: 200
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
       responses:
         "200":
           description: A page of activities with their authors.
@@ -1599,19 +1522,8 @@ paths:
           schema:
             type: string
             enum: [men, women, scratch]
-        - name: limit
-          in: query
-          description: How many lines after the podium; without, every line. Required with `cursor`.
-          schema:
-            type: integer
-            minimum: 1
-            maximum: 100
-        - name: cursor
-          in: query
-          description: The `next_cursor` of the previous page of the ranking, as is.
-          schema:
-            type: string
-            maxLength: 200
+        - $ref: "#/components/parameters/RankingLimit"
+        - $ref: "#/components/parameters/RankingCursor"
       responses:
         "200":
           description: The rankings of the WOD, with `wod`.
@@ -1995,19 +1907,8 @@ paths:
           description: true for the deleted challenges only, false for the others only; absent for both.
           schema:
             type: boolean
-        - name: limit
-          in: query
-          schema:
-            type: integer
-            minimum: 1
-            maximum: 100
-            default: 20
-        - name: cursor
-          in: query
-          description: The `next_cursor` of the previous page, as is, with the same filters.
-          schema:
-            type: string
-            maxLength: 200
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
       responses:
         "200":
           description: A page of challenges.
@@ -2864,8 +2765,8 @@ paths:
         for an account, `POST /admin/users/search`.
       tags: [admin]
       parameters:
-        - $ref: "#/components/parameters/AdminLimit"
-        - $ref: "#/components/parameters/AdminCursor"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
       responses:
         "200":
           description: A page of accounts.
@@ -3167,8 +3068,8 @@ paths:
       tags: [admin]
       parameters:
         - $ref: "#/components/parameters/AdminUserId"
-        - $ref: "#/components/parameters/AdminLimit"
-        - $ref: "#/components/parameters/AdminCursor"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
       responses:
         "200":
           description: A page of challenges.
@@ -3199,8 +3100,8 @@ paths:
       tags: [admin]
       parameters:
         - $ref: "#/components/parameters/AdminUserId"
-        - $ref: "#/components/parameters/AdminLimit"
-        - $ref: "#/components/parameters/AdminCursor"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
       responses:
         "200":
           description: A page of activities.
@@ -3447,8 +3348,8 @@ paths:
           schema:
             type: string
             format: uuid
-        - $ref: "#/components/parameters/AdminLimit"
-        - $ref: "#/components/parameters/AdminCursor"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
       responses:
         "200":
           description: A page of the journal.
@@ -3483,18 +3384,34 @@ components:
       schema:
         type: string
         format: uuid
-    AdminLimit:
+    Limit:
       name: limit
       in: query
+      description: How many items per page.
       schema:
         type: integer
         minimum: 1
         maximum: 100
         default: 20
-    AdminCursor:
+    Cursor:
       name: cursor
       in: query
-      description: The `next_cursor` of the previous page, as is, with the same filters.
+      description: The `next_cursor` of the previous page, as is (with the same filters, on a route that has some).
+      schema:
+        type: string
+        maxLength: 200
+    RankingLimit:
+      name: limit
+      in: query
+      description: How many lines after the podium; without, every line. Required with `cursor`.
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+    RankingCursor:
+      name: cursor
+      in: query
+      description: The `next_cursor` of the previous page of the ranking, as is.
       schema:
         type: string
         maxLength: 200
