@@ -189,3 +189,59 @@ func TestGetOverallFrozenBeforeTheWeeklyPodiums(t *testing.T) {
 		t.Fatalf("Overall = %+v, %d reads, want %+v from the participants and the activities", got.Overall, repo.calls, want)
 	}
 }
+
+// TestFrozenWeeksBranches: a frozen weekly podium outside the weeks of the
+// challenge is an error; one category frozen without its weekly podiums has
+// every week computed from the activities; a challenge without an overall
+// ranking has none, and reads nothing for them.
+func TestFrozenWeeksBranches(t *testing.T) {
+	ride := scoring.Activity{UserID: "a", SportCode: "ride", StartedAt: twoWeeks(t).StartsAt.Add(time.Hour), DurationSeconds: 600}
+	tests := []struct {
+		name       string
+		categories []Category
+		payloads   map[string]string
+		wantErr    bool
+		wantReads  int
+		wantWeeks  bool // whether the result has weekly rankings
+	}{
+		{
+			name: "a week outside the challenge", categories: []Category{{Type: CategoryCumulativeTime}},
+			payloads: map[string]string{CategoryCumulativeTime: `{"week_podiums":[{"week":3,"user_id":"a","rank":1,"value":600}],"entries":[]}`}, wantErr: true,
+		},
+		{
+			name: "one category without its weekly podiums: every week computed", categories: []Category{{Type: CategoryCumulativeTime}, {Type: CategoryCumulativeDistance}},
+			payloads:  map[string]string{CategoryCumulativeTime: `{"week_podiums":[],"entries":[]}`, CategoryCumulativeDistance: `{"entries":[]}`},
+			wantReads: 2, wantWeeks: true,
+		},
+		{
+			name: "no overall ranking", categories: []Category{{Type: CategoryAttendance}},
+			payloads: map[string]string{CategoryAttendance: `{"entries":[]}`},
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			challenge := twoWeeks(t)
+			challenge.Categories = test.categories
+			repo := &fakeRepo{participants: []scoring.Participant{{UserID: "a"}}, activities: []scoring.Activity{ride}}
+			service := NewService(&fakeChallenges{c: challenge}, pseudos, repo, clock.NewFake(challenge.EndsAt), time.Hour)
+			window, scorers, err := service.prepare(challenge, challenge.EndsAt)
+			if err != nil {
+				t.Fatal(err)
+			}
+			payloads := map[string]json.RawMessage{}
+			for categoryType, payload := range test.payloads {
+				payloads[categoryType] = json.RawMessage(payload)
+			}
+			rankings, _, err := decodeFrozen(challenge.Categories, payloads)
+			if err != nil {
+				t.Fatal(err)
+			}
+			weeks, err := service.frozenWeeks(t.Context(), challenge, window, scorers, rankings, nil)
+			// The time of week 1, computed: a, the frozen empty podium set aside.
+			computed := weeks != nil && len(weeks[0][0]) == 1 && weeks[0][0][0].UserID == "a"
+			if (err != nil) != test.wantErr || repo.calls != test.wantReads || (weeks != nil) != test.wantWeeks || (test.wantWeeks && !computed) {
+				t.Fatalf("weeks %+v, err %v, %d reads; want an error %v, %d reads, weekly rankings %v", weeks, err, repo.calls, test.wantErr, test.wantReads, test.wantWeeks)
+			}
+		})
+	}
+}
