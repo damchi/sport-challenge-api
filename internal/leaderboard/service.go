@@ -441,6 +441,8 @@ func (s *Service) frozen(ctx context.Context, c Challenge) (Leaderboard, bool, e
 		}
 		board.Categories[i] = CategoryRanking{Type: cat.Type, RankedCount: rankedCount(entries), Entries: ranked}
 	}
+	// The final medals alone until the weekly podiums are frozen and read
+	// (SC-API-690, SC-API-691), before this epic reaches main.
 	board.Overall = overallOf(board.Categories, nil, true)
 	return board, true, nil
 }
