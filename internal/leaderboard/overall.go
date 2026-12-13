@@ -27,7 +27,7 @@ func overallOf(categories []CategoryRanking) []OverallRanked {
 			}
 		}
 	}
-	entries := scoring.Overall(participants, rankings)
+	entries := scoring.Overall(participants, rankings, nil)
 	overall := make([]OverallRanked, len(entries))
 	for index, entry := range entries {
 		overall[index] = OverallRanked{OverallEntry: entry, Name: names[entry.UserID]}
