@@ -63,3 +63,39 @@ func BenchmarkScore5000(b *testing.B) {
 		})
 	}
 }
+
+// BenchmarkWeekRankings5000 measures what the overall ranking adds to one
+// leaderboard read of the same challenge (README §5.5): the ranking of each
+// week of a category (WeekRankingsOf, to compare with its Score in
+// BenchmarkScore5000), then the overall ranking of three categories with all
+// their weeks.
+func BenchmarkWeekRankings5000(b *testing.B) {
+	w, participants, activities := benchChallenge(b)
+	points := Points{Criteria: []string{CriterionLongestDuration, CriterionLongestDistance, CriterionSessionCount}, Podium: 10}
+	scorers := []struct {
+		name   string
+		scorer Scorer
+	}{
+		{"cumulative time", Duration{}},
+		{"points", points},
+		{"elimination", Elimination{Sport: "run", StepMeters: 100}},
+	}
+	for _, category := range scorers {
+		b.Run(category.name, func(b *testing.B) {
+			for b.Loop() {
+				WeekRankingsOf(category.scorer, w, participants, activities)
+			}
+		})
+	}
+	finals := make([][]Entry, len(scorers))
+	weeks := make([][][]Entry, len(scorers))
+	for index, category := range scorers {
+		finals[index] = category.scorer.Score(w, participants, activities)
+		weeks[index] = WeekRankingsOf(category.scorer, w, participants, activities)
+	}
+	b.Run("overall of the three, every week", func(b *testing.B) {
+		for b.Loop() {
+			Overall(participants, finals, weeks)
+		}
+	})
+}
