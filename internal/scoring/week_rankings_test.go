@@ -2,6 +2,7 @@ package scoring
 
 import (
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 )
@@ -163,6 +164,124 @@ func TestWeekRankingsOfDistanceAndElevation(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := WeekRankings(tc.scorer, period, users("a", "b"), activities); !reflect.DeepEqual(got, tc.want) {
+				t.Errorf("WeekRankings() =\n%v\nwant\n%v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestPointsWeekRankings(t *testing.T) {
+	period := window(t, "America/Toronto", [3]int{2026, 1, 5}, 3)
+	inWeek := func(week int) time.Time { start, _ := period.WeekBounds(week); return start.Add(time.Hour) }
+	category := Points{Criteria: []string{CriterionLongestDuration}, Podium: 5}
+	participants := []Participant{{UserID: "a"}, {UserID: "b"}, {UserID: "c", Abandoned: true, AbandonedAt: at(period.WeekLocksAt(1))}}
+	activities := []Activity{
+		session("a", "run", inWeek(1), 3600, nil), session("b", "run", inWeek(1), 2400, nil), session("c", "run", inWeek(1), 1800, nil),
+		session("b", "run", inWeek(2), 3000, nil), session("c", "run", inWeek(2), 9000, nil),
+	}
+	period.Now = inWeek(2).Add(12 * time.Hour) // after the lock of week 1
+	want := [][]Entry{
+		{{UserID: "a", Rank: 1, Value: 10}, {UserID: "b", Rank: 2, Value: 8}, {UserID: "c", Rank: 3, Value: 6}},
+		{{UserID: "b", Rank: 1, Value: 10}, {UserID: "a", Rank: 2}},
+	}
+	if got := category.WeekRankings(period, participants, activities); !reflect.DeepEqual(got, want) {
+		t.Errorf("WeekRankings() =\n%v\nwant\n%v", got, want)
+	}
+}
+
+func TestPointsWeekRankingsWithoutActivity(t *testing.T) {
+	period := window(t, "America/Toronto", [3]int{2026, 1, 5}, 1)
+	period.Now = period.Start.Add(time.Hour)
+	category := Points{Criteria: []string{CriterionLongestDuration}, Podium: 5}
+	want := [][]Entry{{{UserID: "a", Rank: 1}, {UserID: "b", Rank: 1}}}
+	if got := category.WeekRankings(period, users("a", "b"), nil); !reflect.DeepEqual(got, want) {
+		t.Errorf("one-week challenge without activity: WeekRankings() = %v, want %v", got, want)
+	}
+}
+
+func TestEliminationWeekRankings(t *testing.T) {
+	period := window(t, "America/Toronto", [3]int{2026, 3, 2}, 4)
+	weekStart := func(week int) time.Time { start, _ := period.WeekBounds(week); return start }
+	category := Elimination{Sport: "run", StepMeters: 2000, FirstWeekMinMeters: 1000}
+	line := func(user string, rank, value int) Entry { return Entry{UserID: user, Rank: rank, Value: value} }
+	tests := []struct {
+		name         string
+		now          time.Time
+		participants []Participant
+		activities   []Activity
+		want         [][]Entry
+	}{
+		{
+			// b is eliminated in week 3, c joined in week 2 (its base), d ties
+			// a on the progress of each week with less cumulative distance.
+			name:         "week progress over the base week, cumulative distance breaking ties",
+			now:          period.End.Add(24 * time.Hour),
+			participants: []Participant{{UserID: "a"}, {UserID: "b"}, {UserID: "c", JoinedAt: weekStart(2).Add(time.Hour)}, {UserID: "d"}},
+			activities: slices.Concat(
+				weeklyRuns(period, "a", 10000, 12000, 14000, 16000), weeklyRuns(period, "b", 10000, 13000, 13000, 20000),
+				weeklyRuns(period, "c", 0, 5000, 9000, 12000), weeklyRuns(period, "d", 8000, 10000, 12000, 14000),
+			),
+			want: [][]Entry{
+				{},
+				{line("b", 1, 3000), line("a", 2, 2000), line("d", 3, 2000)},
+				{line("a", 1, 4000), line("d", 2, 4000), line("c", 3, 4000)},
+				{line("c", 1, 7000), line("a", 2, 6000), line("d", 3, 6000)},
+			},
+		},
+		{
+			name:         "same progress and cumulative distance share the rank",
+			now:          weekStart(2).Add(48 * time.Hour),
+			participants: users("a", "b"),
+			activities:   slices.Concat(weeklyRuns(period, "a", 10000, 12000), weeklyRuns(period, "b", 10000, 12000)),
+			want:         [][]Entry{{}, {line("a", 1, 2000), line("b", 1, 2000)}},
+		},
+		{
+			name:         "the current week is ranked live, its progress below the base included",
+			now:          weekStart(2).Add(48 * time.Hour),
+			participants: users("a", "b"),
+			activities:   slices.Concat(weeklyRuns(period, "a", 10000, 3000), weeklyRuns(period, "b", 10000, 13000)),
+			want:         [][]Entry{{}, {line("b", 1, 3000), line("a", 2, -7000)}},
+		},
+		{
+			name:         "one who left after the lock of week 2 is ranked up to it",
+			now:          period.End.Add(24 * time.Hour),
+			participants: []Participant{{UserID: "a"}, {UserID: "z", Abandoned: true, AbandonedAt: at(period.WeekLocksAt(2))}},
+			activities:   slices.Concat(weeklyRuns(period, "a", 10000, 12000, 14000, 16000), weeklyRuns(period, "z", 10000, 15000, 20000, 25000)),
+			want:         [][]Entry{{}, {line("z", 1, 5000), line("a", 2, 2000)}, {line("a", 1, 4000)}, {line("a", 1, 6000)}},
+		},
+		{
+			name:         "eliminated in week 1 by the minimum, ranked in no week",
+			now:          weekStart(3).Add(time.Hour),
+			participants: users("a", "b"),
+			activities:   slices.Concat(weeklyRuns(period, "a", 10000, 12000, 14000), weeklyRuns(period, "b", 500, 20000, 30000)),
+			want:         [][]Entry{{}, {line("a", 1, 2000)}, {line("a", 1, 4000)}},
+		},
+		{
+			name:         "joined in week 1 after the start, week 1 is its base",
+			now:          weekStart(2).Add(48 * time.Hour),
+			participants: []Participant{{UserID: "a"}, {UserID: "b", JoinedAt: weekStart(1).Add(time.Hour)}},
+			activities:   slices.Concat(weeklyRuns(period, "a", 10000, 12000), weeklyRuns(period, "b", 10000, 15000)),
+			want:         [][]Entry{{}, {line("b", 1, 5000), line("a", 2, 2000)}},
+		},
+		{
+			name:         "not eliminated live before the lock, ranked in the current week",
+			now:          weekStart(2).Add(48 * time.Hour),
+			participants: users("a", "b"),
+			activities:   slices.Concat(weeklyRuns(period, "a", 10000, 12000), weeklyRuns(period, "b", 10000, 10000)),
+			want:         [][]Entry{{}, {line("a", 1, 2000), line("b", 2, 0)}},
+		},
+		{
+			name:         "nothing before the start",
+			now:          period.Start.Add(-time.Second),
+			participants: users("a"),
+			want:         nil,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			period := period
+			period.Now = tc.now
+			if got := category.WeekRankings(period, tc.participants, tc.activities); !reflect.DeepEqual(got, tc.want) {
 				t.Errorf("WeekRankings() =\n%v\nwant\n%v", got, tc.want)
 			}
 		})
