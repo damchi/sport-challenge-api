@@ -116,7 +116,8 @@ func Overall(participants []Participant, finals [][]Entry, weeks [][][]Entry) []
 // OnPodium reports whether a line of a ranking, final or of a week, is on
 // its podium, so a medal: rank 1 (gold), 2 (silver) or 3 (bronze), a value
 // above 0, not abandoned, nor in a double-or-nothing week of the elimination
-// (README §2.3, §2.6).
+// (README §2.3, §2.6). Only a final line carries that week (Progress): the
+// weekly rankings leave its weeks out themselves.
 func OnPodium(line Entry) bool {
 	inSursis := line.Progress != nil && line.Progress.DoubleOrNothing
 	return line.Rank >= 1 && line.Rank <= 3 && line.Value > 0 && !line.Abandoned && !inSursis

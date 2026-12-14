@@ -185,10 +185,11 @@ func TestEliminationNoFinalMedalInSursis(t *testing.T) {
 	if !OnPodium(entries[0]) || OnPodium(entries[1]) {
 		t.Fatalf("OnPodium = %t, %t; want true, false", OnPodium(entries[0]), OnPodium(entries[1]))
 	}
-	overall := Overall(users("s", "t"), [][]Entry{entries}, nil)
-	for _, line := range overall {
-		if line.UserID == "t" && len(line.Medals) > 0 {
-			t.Fatalf("t has medals %v in a double-or-nothing week", line.Medals)
-		}
+	medals := map[string][]Medal{}
+	for _, line := range Overall(users("s", "t"), [][]Entry{entries}, nil) {
+		medals[line.UserID] = line.Medals
+	}
+	if want := []Medal{{Category: 0, Week: 0, Place: 1}}; !slices.Equal(medals["s"], want) || len(medals["t"]) > 0 {
+		t.Fatalf("medals = s %v, t %v; want s %v, t none", medals["s"], medals["t"], want)
 	}
 }
