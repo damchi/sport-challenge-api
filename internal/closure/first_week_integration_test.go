@@ -22,9 +22,9 @@ import (
 // minimum frozen on the challenge (README §2.3, SC-API-447), by the worker
 // and by a recompute alike. A participant there at the start under 1 km gets
 // a double-or-nothing week 2 at 2 km (SC-API-715), and is eliminated at its
-// lock under 2 km; one at 0 km in week 1 is eliminated in week 1, without a
-// double (SC-API-732); one who joined after the start is not judged in week
-// 1; a challenge under the former rule (minimum 0) judges nobody in week 1,
+// lock under 2 km; one at 0 km in week 1, who never ran, is eliminated in
+// week 1, without a double (SC-API-736); one who joined after the start is
+// not judged in week 1; a challenge under the former rule (minimum 0) judges nobody in week 1,
 // even judged again; a one-week challenge, whose week 1 is the last one,
 // eliminates at once, by the finalization; in a challenge created on its
 // first day, who joined by its creation was there at the start.
