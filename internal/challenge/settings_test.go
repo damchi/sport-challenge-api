@@ -47,12 +47,12 @@ func finished(t *testing.T) *Challenge {
 	}
 }
 
-// finishedCrossFit is finished(t) as a CrossFit challenge, with its two
-// fixed categories.
+// finishedCrossFit is finished(t) as a CrossFit challenge, with its fixed
+// category, the WOD.
 func finishedCrossFit(t *testing.T) *Challenge {
 	c := finished(t)
 	c.ReferenceSport = crossFitSport
-	c.Categories = []Category{{ID: "k6", Type: CategoryAttendance, Position: positionAttendance}, {ID: "k7", Type: CategoryWOD, Position: positionWOD}}
+	c.Categories = []Category{{ID: "k7", Type: CategoryWOD, Position: positionWOD}}
 	return c
 }
 
@@ -198,8 +198,8 @@ func TestServiceAdminUpdate(t *testing.T) {
 				if !reflect.DeepEqual(change.New, map[string]any{"title": "WOD"}) {
 					t.Fatalf("journal %v, want the title only", change.New)
 				}
-				if written.Title != "WOD" || written.ReferenceSport != crossFitSport || len(written.Categories) != 2 || written.Categories[0].Type != CategoryAttendance || written.Categories[1].Type != CategoryWOD {
-					t.Fatalf("written %+v, want WOD, still crossfit with the attendance and the WOD", written)
+				if written.Title != "WOD" || written.ReferenceSport != crossFitSport || len(written.Categories) != 1 || written.Categories[0].Type != CategoryWOD {
+					t.Fatalf("written %+v, want WOD, still crossfit with the WOD alone", written)
 				}
 			},
 		},

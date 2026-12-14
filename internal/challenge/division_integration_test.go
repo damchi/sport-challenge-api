@@ -147,7 +147,7 @@ func TestEraseUserFromTheFrozenWOD(t *testing.T) {
 		return `{"rankings": [{"division": "men", "entries": []}, {"division": "women", "entries": [` + women + `]}, {"division": "scratch", "entries": [` + scratch + `]}]}`
 	}
 	if _, err := pool.Exec(t.Context(), `INSERT INTO result_snapshot (category_id, challenge_id, category_type, payload, created_at) VALUES ($1, $2, 'wod', $3, $4)`,
-		c.Categories[1].ID, c.ID, payload(entry(gone, 1), entry(other, 1)+", "+entry(gone, 2)), now); err != nil {
+		c.Categories[0].ID, c.ID, payload(entry(gone, 1), entry(other, 1)+", "+entry(gone, 2)), now); err != nil {
 		t.Fatal(err)
 	}
 	gdb, err := db.NewGorm(pool, slog.New(slog.NewJSONHandler(io.Discard, nil)))
@@ -157,7 +157,7 @@ func TestEraseUserFromTheFrozenWOD(t *testing.T) {
 	if err := NewRepository(gdb).EraseUser(t.Context(), gone); err != nil {
 		t.Fatal(err)
 	}
-	if n := count(t, pool, "SELECT count(*) FROM result_snapshot WHERE category_id = $1 AND payload = $2::jsonb", c.Categories[1].ID, payload("", entry(other, 1))); n != 1 {
+	if n := count(t, pool, "SELECT count(*) FROM result_snapshot WHERE category_id = $1 AND payload = $2::jsonb", c.Categories[0].ID, payload("", entry(other, 1))); n != 1 {
 		t.Fatal("frozen WOD rankings still name the deleted account, want them without it")
 	}
 }

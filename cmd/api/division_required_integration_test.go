@@ -116,7 +116,7 @@ func TestAdminSetsTheDivisionOfAParticipation(t *testing.T) {
 	second := r.newUser("second")
 	r.join(id, second, "active")
 	for _, sql := range []string{
-		`INSERT INTO categories (challenge_id, type, position) VALUES ($1, 'attendance', 6), ($1, 'wod', 7)`,
+		`INSERT INTO categories (challenge_id, type, position) VALUES ($1, 'wod', 7)`,
 		`UPDATE participants SET division = 'women' WHERE challenge_id = $1 AND user_id <> (SELECT created_by FROM challenges WHERE id = $1)`,
 		`UPDATE wods SET format = 'for_time' WHERE challenge_id = $1`,
 		`WITH a AS (INSERT INTO activities (user_id, sport_code, started_at, duration_seconds)

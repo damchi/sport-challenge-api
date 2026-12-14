@@ -30,7 +30,6 @@ const (
 	positionElimination = 3
 	positionPoints      = 4
 	positionElevation   = 5
-	positionAttendance  = 6
 	positionWOD         = 7
 )
 
