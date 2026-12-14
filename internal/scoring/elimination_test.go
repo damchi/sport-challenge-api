@@ -144,18 +144,18 @@ func TestEliminationScore(t *testing.T) {
 			},
 		},
 		{
-			name:         "double week not judged at its exact end",
+			name:         "double week not judged at its exact end: in sursis, behind the survivors",
 			now:          weekEnd(3),
 			participants: users("a", "b"),
 			activities:   slices.Concat(runs("a", 5000, 6999), runs("b", 1000, 3000, 5000)),
-			want:         []Entry{{UserID: "a", Rank: 1, Value: 11999}, {UserID: "b", Rank: 2, Value: 9000}},
+			want:         []Entry{{UserID: "b", Rank: 1, Value: 9000}, {UserID: "a", Rank: 2, Value: 11999}},
 		},
 		{
-			name:         "double week judged at its last second before 7 am: not yet",
+			name:         "double week judged at its last second before 7 am: still in sursis",
 			now:          locked(3).Add(-time.Second),
 			participants: users("a", "b"),
 			activities:   slices.Concat(runs("a", 5000, 6999), runs("b", 1000, 3000, 5000)),
-			want:         []Entry{{UserID: "a", Rank: 1, Value: 11999}, {UserID: "b", Rank: 2, Value: 9000}},
+			want:         []Entry{{UserID: "b", Rank: 1, Value: 9000}, {UserID: "a", Rank: 2, Value: 11999}},
 		},
 		{
 			name:         "double week judged when it locks, at 7 am the day after",
