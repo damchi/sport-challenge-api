@@ -89,3 +89,107 @@ func TestEliminationScoreSursis(t *testing.T) {
 		})
 	}
 }
+
+// At the lock of the double-or-nothing week, a participant goes back to the
+// survivors or to the eliminated; an abandoned one stays apart, unranked.
+func TestEliminationScoreAtTheLockOfTheDouble(t *testing.T) {
+	period := window(t, "America/Toronto", [3]int{2026, 3, 2}, 6)
+	left := period.WeekLocksAt(3).Add(time.Hour)
+	runs := slices.Concat(
+		weeklyRuns(period, "s", 10000, 12000, 14000, 16000, 18000),
+		// Week 3 missed (14 km): 28 of 28 in week 4, then 16 km.
+		weeklyRuns(period, "r", 10000, 12000, 13000, 28000, 16000),
+		// Week 3 missed (14 km): 20 of 28 in week 4.
+		weeklyRuns(period, "x", 10000, 12000, 13000, 20000),
+		weeklyRuns(period, "y", 10000, 12000, 13000, 14000),
+	)
+	participants := append(users("s", "r", "x"), Participant{UserID: "y", Abandoned: true, AbandonedAt: &left})
+
+	tests := []struct {
+		name string
+		now  time.Time
+		want []rankLine
+	}{
+		{
+			name: "the last second before the lock: still in the double-or-nothing week",
+			now:  period.WeekLocksAt(4).Add(-time.Second),
+			want: []rankLine{{"s", 1, 70000}, {"r", 2, 79000}, {"x", 3, 55000}, {"y", 0, 0}},
+		},
+		{
+			name: "at the lock: the double reached survives, the double missed is eliminated",
+			now:  period.WeekLocksAt(4),
+			want: []rankLine{{"r", 1, 79000}, {"s", 2, 70000}, {"x", 3, 55000}, {"y", 0, 0}},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := period
+			w.Now = tt.now
+			// Ranked by cumulative distance: the order shows the tiers alone.
+			entries := Elimination{Sport: "run", StepMeters: 2000, FirstWeekMinMeters: 1000}.Score(w, participants, runs)
+			if got := rankLines(entries); !slices.Equal(got, tt.want) {
+				t.Fatalf("Score = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+// The live flag of the double-or-nothing week: from the lock of the missed
+// week to the lock of the double week.
+func TestEliminationDoubleOrNothingFlag(t *testing.T) {
+	period := window(t, "America/Toronto", [3]int{2026, 3, 2}, 6)
+	// Week 3 missed (14 km), 28 km in week 4: the minimum of week 5 is 16 km.
+	runs := weeklyRuns(period, "r", 10000, 12000, 13000, 28000, 16000)
+	_, endOfWeek3 := period.WeekBounds(3)
+	_, endOfWeek4 := period.WeekBounds(4)
+
+	tests := []struct {
+		name        string
+		now         time.Time
+		wantFlag    bool
+		wantMinimum int
+	}{
+		{name: "missed week ended, not locked: not yet", now: endOfWeek3.Add(time.Hour), wantMinimum: 15000},
+		{name: "at the lock of the missed week", now: period.WeekLocksAt(3), wantFlag: true, wantMinimum: 28000},
+		{name: "double week ended, not locked: still", now: endOfWeek4.Add(time.Hour), wantFlag: true, wantMinimum: 16000},
+		{name: "at the lock of the double week: over", now: period.WeekLocksAt(4), wantMinimum: 16000},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := period
+			w.Now = tt.now
+			entries := Elimination{Sport: "run", StepMeters: 2000, FirstWeekMinMeters: 1000, ProgressRanking: true}.Score(w, users("r"), runs)
+			got := entries[0].Progress
+			if got.DoubleOrNothing != tt.wantFlag || *got.MinimumMeters != tt.wantMinimum {
+				t.Fatalf("progress = flag %t, minimum %d; want %t, %d", got.DoubleOrNothing, *got.MinimumMeters, tt.wantFlag, tt.wantMinimum)
+			}
+		})
+	}
+}
+
+// After the end of the challenge, before its last week locks, a participant
+// in a double-or-nothing week takes no final medal.
+func TestEliminationNoFinalMedalInSursis(t *testing.T) {
+	period := window(t, "America/Toronto", [3]int{2026, 3, 2}, 6)
+	runs := slices.Concat(
+		weeklyRuns(period, "s", 1000, 3000, 5000, 7000, 9000, 11000),
+		// Week 5 missed (9 km): 10 km of 18 in the last week.
+		weeklyRuns(period, "t", 1000, 3000, 5000, 7000, 8000, 10000),
+	)
+	w := period
+	w.Now = period.End.Add(time.Hour)
+	entries := Elimination{Sport: "run", StepMeters: 2000, FirstWeekMinMeters: 1000, ProgressRanking: true}.Score(w, users("s", "t"), runs)
+	if got := rankLines(entries); !slices.Equal(got, []rankLine{{"s", 1, 36000}, {"t", 2, 34000}}) {
+		t.Fatalf("Score = %v", got)
+	}
+	if !OnPodium(entries[0]) || OnPodium(entries[1]) {
+		t.Fatalf("OnPodium = %t, %t; want true, false", OnPodium(entries[0]), OnPodium(entries[1]))
+	}
+	medals := map[string][]Medal{}
+	for _, line := range Overall(users("s", "t"), [][]Entry{entries}, nil) {
+		medals[line.UserID] = line.Medals
+	}
+	if want := []Medal{{Category: 0, Week: 0, Place: 1}}; !slices.Equal(medals["s"], want) || len(medals["t"]) > 0 {
+		t.Fatalf("medals = s %v, t %v; want s %v, t none", medals["s"], medals["t"], want)
+	}
+}

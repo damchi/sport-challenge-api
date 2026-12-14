@@ -87,6 +87,7 @@ func (e Elimination) Score(w Window, participants []Participant, activities []Ac
 			towards[user] = fraction{distances[double], judgement.minimums[double]}
 		}
 		progress[user] = e.progress(distances, judgement, week, weekEnd, w.Now)
+		progress[user].DoubleOrNothing = tier == sursisTier
 		for _, d := range distances[1 : last+1] {
 			values[user] += d
 		}

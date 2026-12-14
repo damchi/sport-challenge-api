@@ -312,7 +312,7 @@ func TestEliminationProgressFirstWeek(t *testing.T) {
 			now:         period.WeekLocksAt(1),
 			participant: present,
 			distances:   []int{500},
-			want:        &Progress{Status: StatusInProgress, MinimumMeters: meters(2000), WeekEndsAt: secondWeekEnd},
+			want:        &Progress{Status: StatusInProgress, MinimumMeters: meters(2000), WeekEndsAt: secondWeekEnd, DoubleOrNothing: true},
 		},
 	}
 	for _, tt := range tests {

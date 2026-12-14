@@ -920,7 +920,7 @@ func TestStandings(t *testing.T) {
 				{Type: CategoryCumulativeTime, Entry: scoring.Entry{UserID: "a", Rank: 1, Value: 7200}, RankedCount: 2},
 				{Type: CategoryCumulativeDistance, Entry: scoring.Entry{UserID: "a", Rank: 2, Value: 11000}, RankedCount: 2},
 				{Type: CategoryElimination, Entry: scoring.Entry{UserID: "a", Rank: 2, Value: 11000, Progress: &scoring.Progress{
-					Status: scoring.StatusInProgress, MinimumMeters: minimum(14000), WeekEndsAt: endOf(3),
+					Status: scoring.StatusInProgress, MinimumMeters: minimum(14000), WeekEndsAt: endOf(3), DoubleOrNothing: true,
 				}}, RankedCount: 2},
 			}},
 		},
@@ -963,7 +963,7 @@ func TestStandings(t *testing.T) {
 				{Type: CategoryCumulativeTime, Entry: scoring.Entry{UserID: "a", Rank: 1, Value: 7200}, RankedCount: 2},
 				{Type: CategoryCumulativeDistance, Entry: scoring.Entry{UserID: "a", Rank: 2, Value: 11000}, RankedCount: 2},
 				{Type: CategoryElimination, Entry: scoring.Entry{UserID: "a", Rank: 2, Value: 11000, Progress: &scoring.Progress{
-					Status: scoring.StatusInProgress, MinimumMeters: minimum(14000), WeekEndsAt: endOf(3),
+					Status: scoring.StatusInProgress, MinimumMeters: minimum(14000), WeekEndsAt: endOf(3), DoubleOrNothing: true,
 				}}, RankedCount: 2},
 			}},
 		},
