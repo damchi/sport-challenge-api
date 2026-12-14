@@ -33,7 +33,7 @@ func TestAdminDeletesAScoredWOD(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, sql := range []string{
-		`INSERT INTO categories (challenge_id, type, position) VALUES ($1, 'attendance', 6), ($1, 'wod', 7)`,
+		`INSERT INTO categories (challenge_id, type, position) VALUES ($1, 'wod', 7)`,
 		`UPDATE challenges SET reference_sport = 'crossfit' WHERE id <> $1`,
 		`UPDATE wods SET format = 'for_time' WHERE challenge_id = $1`,
 		`WITH a AS (INSERT INTO activities (user_id, sport_code, started_at, duration_seconds)
@@ -79,8 +79,8 @@ func TestAdminDeletesAScoredWOD(t *testing.T) {
 		}
 		// Alone, without a division: they lose the 25 points of the scratch.
 		for _, p := range previews {
-			if len(p.Points) != 1 || p.Points[0].Before != 25 || p.Points[0].After != 0 || len(p.Weeks) != 1 || !p.Weeks[0].Locked || p.Results != admin.ResultsRefrozen || p.After.Categories[0].Entries[0].Value != 1 {
-				t.Errorf("%s: %+v, want 25 points lost, week 1 judged again, refrozen, the attendance kept", tt.name, p)
+			if len(p.Points) != 1 || p.Points[0].Before != 25 || p.Points[0].After != 0 || len(p.Weeks) != 1 || !p.Weeks[0].Locked || p.Results != admin.ResultsRefrozen {
+				t.Errorf("%s: %+v, want 25 points lost, week 1 judged again, refrozen", tt.name, p)
 			}
 		}
 	}
@@ -99,7 +99,7 @@ func TestAdminAddsAWOD(t *testing.T) {
 	if err := fixture.pool.QueryRow(t.Context(), `SELECT w.challenge_id FROM wods w JOIN wod_parts p ON p.wod_id = w.id WHERE p.id = $1`, parts[0]).Scan(&id); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := fixture.pool.Exec(t.Context(), `INSERT INTO categories (challenge_id, type, position) VALUES ($1, 'attendance', 6), ($1, 'wod', 7)`, id); err != nil {
+	if _, err := fixture.pool.Exec(t.Context(), `INSERT INTO categories (challenge_id, type, position) VALUES ($1, 'wod', 7)`, id); err != nil {
 		t.Fatal(err)
 	}
 	fixture.clock.Set(toronto(t, 2026, 6, 23, 12))
@@ -159,7 +159,7 @@ func TestAdminChangesACountedWOD(t *testing.T) {
 	}
 	// The quitter left before the lock of week 1: their result does not count.
 	fixture.join(id, fixture.newUser("quitter"), string(challenge.ParticipantAbandoned))
-	if _, err := fixture.pool.Exec(t.Context(), `WITH c AS (INSERT INTO categories (challenge_id, type, position) VALUES ($1, 'attendance', 6), ($1, 'wod', 7)),
+	if _, err := fixture.pool.Exec(t.Context(), `WITH c AS (INSERT INTO categories (challenge_id, type, position) VALUES ($1, 'wod', 7)),
 		w AS (UPDATE wods SET time_cap_seconds = 600 WHERE challenge_id = $1),
 		q AS (UPDATE participants SET joined_at = '2026-06-01 12:00Z', abandoned_at = CASE status WHEN 'abandoned' THEN timestamptz '2026-06-03 12:00Z' END WHERE challenge_id = $1),
 		a AS (INSERT INTO activities (user_id, sport_code, started_at, duration_seconds)
@@ -225,7 +225,7 @@ func TestAdminSettingsKeepWODs(t *testing.T) {
 	if err := r.pool.QueryRow(t.Context(), `SELECT w.challenge_id, w.id FROM wods w JOIN wod_parts p ON p.wod_id = w.id WHERE p.id = $1`, parts[0]).Scan(&id, &wodID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.pool.Exec(t.Context(), `INSERT INTO categories (challenge_id, type, position) VALUES ($1, 'attendance', 6), ($1, 'wod', 7)`, id); err != nil {
+	if _, err := r.pool.Exec(t.Context(), `INSERT INTO categories (challenge_id, type, position) VALUES ($1, 'wod', 7)`, id); err != nil {
 		t.Fatal(err)
 	}
 	actor, two := auth.Actor{ID: r.newUser("admin"), Admin: true}, 2
@@ -263,7 +263,7 @@ func TestAdminSettingsKeepSessions(t *testing.T) {
 	}
 	// The activity carries a result of both WODs.
 	if _, err := fixture.pool.Exec(t.Context(), `WITH c AS (INSERT INTO categories (challenge_id, type, position)
-			SELECT id, 'attendance', 6 FROM challenges UNION ALL SELECT id, 'wod', 7 FROM challenges),
+			SELECT id, 'wod', 7 FROM challenges),
 		a AS (INSERT INTO activities (user_id, sport_code, started_at, duration_seconds)
 			SELECT user_id, 'crossfit', '2026-06-12 22:00Z', 3600 FROM participants WHERE challenge_id = $1 RETURNING id, user_id)
 		INSERT INTO wod_results (activity_id, user_id, wod_id, time_seconds, rx) SELECT a.id, a.user_id, w.id, 300, true FROM a, wods w`, id); err != nil {

@@ -453,8 +453,7 @@ func TestCrossFitChallengeFromCreationToItsEmptyLeaderboard(t *testing.T) {
 
 // TestMyWeekOfACrossFitChallenge: with a CrossFit challenge and a running one
 // in the same list, the CrossFit lines are those of its leaderboard at the
-// same instant: the attendance, then the WOD in the participant's division
-// and at the scratch, or at the scratch alone without a division.
+// same instant: the WOD in the participant's division and at the scratch, or at the scratch alone without a division.
 func TestMyWeekOfACrossFitChallenge(t *testing.T) {
 	r := newRecording(t)
 	services := wire(r.gdb, r.clock, slog.New(slog.NewJSONHandler(io.Discard, nil)), deletedAtAuth0{}, 24*time.Hour, buildinfo.Get())
@@ -471,7 +470,7 @@ func TestMyWeekOfACrossFitChallenge(t *testing.T) {
 		r.join(crossFit, userID, "active")
 		r.join(running, userID, "active")
 	}
-	exec(t, r.pool, "INSERT INTO categories (challenge_id, type, position) VALUES ($1, 'attendance', 6), ($1, 'wod', 7)", crossFit)
+	exec(t, r.pool, "INSERT INTO categories (challenge_id, type, position) VALUES ($1, 'wod', 7)", crossFit)
 	// The WOD of week 1 is for time; a Tabata of week 2, not locked yet:
 	// provisional points.
 	exec(t, r.pool, "UPDATE wods SET format = 'for_time' WHERE id = (SELECT wod_id FROM wod_parts WHERE id = $1)", parts[0])
@@ -515,9 +514,9 @@ func TestMyWeekOfACrossFitChallenge(t *testing.T) {
 			}
 			lines := 1 // the running challenge: its distance
 			if item.ID == crossFit {
-				lines = 3
+				lines = 2
 				if division == "" {
-					lines = 2
+					lines = 1
 				}
 			}
 			if item.MyWeek == nil || len(want) != lines || !reflect.DeepEqual(item.MyWeek.Rankings, want) {

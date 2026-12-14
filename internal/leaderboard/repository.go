@@ -80,15 +80,13 @@ func (r *Repository) ParticipantsOf(ctx context.Context, challengeIDs []string) 
 // sport of its elimination category, summed per week, its points category,
 // nil without one, whether its elevation gains are summed: for the
 // cumulative elevation category, or the weekly elevation criterion of the
-// points category, and whether its sessions are counted, every one without
-// minimum: for the attendance category.
+// points category.
 type Scope struct {
 	ChallengeID string
 	Window      scoring.Window
 	WeeklySport string
 	Points      *PointsRead
 	Elevation   bool
-	Attendance  bool
 }
 
 // PointsRead is what the points category needs read: every activity grouped
@@ -102,10 +100,9 @@ type PointsRead struct {
 // with weeklySport summed per week, the groups of a points category whose
 // minimum session is minSessionSeconds (0 without such a category), and the
 // elevation gains summed when elevation (the cumulative elevation category,
-// or the weekly elevation criterion of the points category), and the
-// sessions counted when attendance (the attendance category).
-func (r *Repository) Activities(ctx context.Context, challengeID string, w scoring.Window, weeklySport string, minSessionSeconds int, elevation, attendance bool) ([]scoring.Activity, error) {
-	sc := Scope{ChallengeID: challengeID, Window: w, WeeklySport: weeklySport, Elevation: elevation, Attendance: attendance}
+// or the weekly elevation criterion of the points category).
+func (r *Repository) Activities(ctx context.Context, challengeID string, w scoring.Window, weeklySport string, minSessionSeconds int, elevation bool) ([]scoring.Activity, error) {
+	sc := Scope{ChallengeID: challengeID, Window: w, WeeklySport: weeklySport, Elevation: elevation}
 	if minSessionSeconds > 0 {
 		sc.Points = &PointsRead{MinSessionSeconds: minSessionSeconds}
 	}
@@ -125,11 +122,9 @@ type scopeRow struct {
 	Weekly      string      `json:"weekly"`
 	Points      bool        `json:"points"`
 	MinSeconds  int         `json:"min_seconds"`
-	// Elevation and Attendance are not sent to the database: they only
-	// say, once read, whether the totals of the challenge carry their
-	// elevation gains and their count of sessions.
-	Elevation  bool `json:"-"`
-	Attendance bool `json:"-"`
+	// Elevation is not sent to the database: it only says, once read,
+	// whether the totals of the challenge carry their elevation gains.
+	Elevation bool `json:"-"`
 }
 
 // pointsColumns are the columns ActivitiesOf adds for the points category:
@@ -144,10 +139,8 @@ const pointsColumns = `,
 			(ARRAY_AGG(a.distance_meters ORDER BY a.duration_seconds::numeric / a.distance_meters, a.id)
 				FILTER (WHERE a.sport_code = @run AND a.distance_meters > 0))[1] AS fastest_meters`
 
-// sessionsColumn is the column ActivitiesOf adds for the points and the
-// attendance categories: how many sessions of a group last at least the
-// minimum of the points category; every one in a challenge without (the
-// minimum is then 0).
+// sessionsColumn is the column ActivitiesOf adds for the points category:
+// how many sessions of a group last at least its minimum.
 const sessionsColumn = `,
 			COUNT(*) FILTER (WHERE a.duration_seconds >= w.min_seconds) AS sessions`
 
@@ -178,12 +171,7 @@ const elevationColumn = `,
 // (Scope.Elevation: the cumulative elevation category, or the
 // weekly elevation criterion of the points category), each total or group
 // also carries the sum of its elevation gains (Activity.ElevationMeters; nil
-// for the other challenges). For a challenge with an attendance category
-// (Scope.Attendance), each total or group also carries its count of
-// sessions (Activity.Sessions), which the attendance category sums for the
-// CrossFit sport: every one, the minimum being 0 in a challenge without a
-// points category, which a CrossFit challenge never has (README §2.1).
-// With a points category, the activities of the
+// for the other challenges). With a points category, the activities of the
 // abandoned participants are read too, the points category keeping them in
 // the weeks locked before they left; so are, in every challenge, their totals
 // of the weekly sport, the elimination category judging them in the weeks
@@ -191,8 +179,7 @@ const elevationColumn = `,
 // scorers do not count them. Those of the deleted accounts never are.
 //
 // Contract: the scorers only sum durations, distances and elevation gains,
-// per participant and sport, and per week for the elimination sport, the
-// attendance category only counts sessions per participant and sport, and the
+// per participant and sport, and per week for the elimination sport, and the
 // points category only reads the longest session, the count of a
 // participant's sessions, the sum of their elevation gains and the fastest
 // run per week and sport, so these groups rank exactly as raw activities do
@@ -209,7 +196,7 @@ func (r *Repository) ActivitiesOf(ctx context.Context, scopes []Scope) (map[stri
 	}
 	rowsIn := make([]scopeRow, len(scopes))
 	byID := make(map[string]scopeRow, len(scopes))
-	// The columns of the points, attendance and elevation categories are
+	// The columns of the points and elevation categories are
 	// only read when one of the challenges has it: without, the read is the
 	// one of the totals alone.
 	groupColumns, sessionsColumns, elevationColumns := "", "", ""
@@ -222,10 +209,6 @@ func (r *Repository) ActivitiesOf(ctx context.Context, scopes []Scope) (map[stri
 		if sc.Points != nil {
 			rowsIn[i].Points, rowsIn[i].MinSeconds = true, sc.Points.MinSessionSeconds
 			groupColumns, sessionsColumns = pointsColumns, sessionsColumn
-		}
-		if sc.Attendance {
-			rowsIn[i].Attendance = true
-			sessionsColumns = sessionsColumn
 		}
 		if sc.Elevation {
 			rowsIn[i].Elevation = true
@@ -290,10 +273,8 @@ func (r *Repository) ActivitiesOf(ctx context.Context, scopes []Scope) (map[stri
 			UserID: row.UserID, SportCode: row.SportCode, StartedAt: startedAt,
 			DurationSeconds: row.DurationSeconds, DistanceMeters: row.DistanceMeters,
 		}
-		if sc.Points || sc.Attendance {
-			a.Sessions = row.Sessions
-		}
 		if sc.Points {
+			a.Sessions = row.Sessions
 			a.LongestSeconds, a.LongestMeters = row.LongestSeconds, row.LongestMeters
 			if row.FastestSeconds != nil {
 				a.FastestSeconds, a.FastestMeters = *row.FastestSeconds, row.FastestMeters

@@ -300,13 +300,13 @@ type pausedData struct {
 	first   bool
 }
 
-func (p *pausedData) Activities(ctx context.Context, challengeID string, w scoring.Window, weeklySport string, minSessionSeconds int, elevation, attendance bool) ([]scoring.Activity, error) {
+func (p *pausedData) Activities(ctx context.Context, challengeID string, w scoring.Window, weeklySport string, minSessionSeconds int, elevation bool) ([]scoring.Activity, error) {
 	if !p.first {
 		p.first = true
 		close(p.paused)
 		<-p.release
 	}
-	return p.data.Activities(ctx, challengeID, w, weeklySport, minSessionSeconds, elevation, attendance)
+	return p.data.Activities(ctx, challengeID, w, weeklySport, minSessionSeconds, elevation)
 }
 
 func (p *pausedData) Workouts(ctx context.Context, challengeID string, w scoring.Window) ([]scoring.Workout, error) {

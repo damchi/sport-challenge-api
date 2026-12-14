@@ -498,7 +498,7 @@ func TestAdminCorrectsWODResults(t *testing.T) {
 	}
 	rival := fixture.newUser("rival")
 	fixture.join(challengeID, rival, "active")
-	if _, err := fixture.pool.Exec(t.Context(), `WITH c AS (INSERT INTO categories (challenge_id, type, position) VALUES ($1, 'attendance', 1), ($1, 'wod', 2)),
+	if _, err := fixture.pool.Exec(t.Context(), `WITH c AS (INSERT INTO categories (challenge_id, type, position) VALUES ($1, 'wod', 2)),
 		a AS (INSERT INTO activities (user_id, sport_code, started_at, duration_seconds) VALUES ($2, 'crossfit', '2026-06-02 22:00Z', 3600) RETURNING id, user_id)
 		INSERT INTO wod_results (activity_id, user_id, wod_id, time_seconds, rx) SELECT id, user_id, $3, 400, true FROM a`, challengeID, rival, wodID); err != nil {
 		t.Fatal(err)

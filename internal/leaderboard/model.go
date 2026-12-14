@@ -13,7 +13,6 @@ const (
 	CategoryElimination        = "elimination"
 	CategoryPoints             = "points"
 	CategoryElevation          = "cumulative_elevation"
-	CategoryAttendance         = scoring.CategoryAttendance
 	CategoryWOD                = scoring.CategoryWOD
 )
 

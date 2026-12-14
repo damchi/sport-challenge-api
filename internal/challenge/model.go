@@ -18,7 +18,6 @@ const (
 	CategoryElimination        = "elimination"
 	CategoryPoints             = "points"
 	CategoryElevation          = "cumulative_elevation"
-	CategoryAttendance         = "attendance"
 	CategoryWOD                = "wod"
 )
 

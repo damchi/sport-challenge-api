@@ -1879,7 +1879,7 @@ func TestServiceListBestResult(t *testing.T) {
 		"unranked": {{Type: CategoryCumulativeTime, RankedCount: 8}},
 		// Would be served if asked: an abandoned participant is not.
 		"abandoned": {{Type: CategoryCumulativeTime, Rank: 1, RankedCount: 8}},
-		"crossfit":  {{Type: CategoryAttendance, Rank: 1, RankedCount: 8}},
+		"crossfit":  {{Type: CategoryWOD, Division: scoring.RankingScratch, Rank: 1, RankedCount: 8}},
 	}}
 
 	page, err := NewService(repo, fakeProfiles{}, fakeCatalogue{}, standings, clock.NewFake(now)).List(t.Context(), actor, ScopeMine, "", 20, nil)

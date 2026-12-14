@@ -857,7 +857,7 @@ paths:
             (`categories` empty); CrossFit: 400 `validation_failed` on `category`.
           schema:
             type: string
-            enum: [cumulative_time, cumulative_distance, elimination, points, cumulative_elevation, attendance, wod, overall]
+            enum: [cumulative_time, cumulative_distance, elimination, points, cumulative_elevation, wod, overall]
         - name: division
           in: query
           description: |
@@ -2670,8 +2670,7 @@ paths:
       description: |
         Admin only (404 `not_found` otherwise). Deletes a WOD at
         any time, scored or in a locked week included (README §2.12): its
-        scores go with it, their activities stay and count for the
-        attendance. With `dry_run`, the answer shows who would lose points.
+        scores go with it, their activities stay. With `dry_run`, the answer shows who would lose points.
         Judged again, journal and `dry_run` as for `POST …/participants`. The
         body carries the reason: a client that cannot send one with `DELETE`
         cannot call this route.
@@ -5356,16 +5355,15 @@ components:
       properties:
         type:
           type: string
-          enum: [cumulative_time, cumulative_distance, elimination, points, cumulative_elevation, attendance, wod]
+          enum: [cumulative_time, cumulative_distance, elimination, points, cumulative_elevation, wod]
           description: |
-            A CrossFit challenge has `wod`, and no other category (one
-            created before 2026-12-13 may still list `attendance`, retired);
-            every other challenge has `cumulative_time`.
+            A CrossFit challenge has `wod`, and no other category; every
+            other challenge has `cumulative_time`.
         position:
           type: integer
           minimum: 1
           maximum: 7
-          description: Fixed by type, gaps left by the missing categories (cumulative_time 1, cumulative_distance 2, elimination 3, points 4, cumulative_elevation 5, attendance 6, wod 7).
+          description: Fixed by type, gaps left by the missing categories (cumulative_time 1, cumulative_distance 2, elimination 3, points 4, cumulative_elevation 5, wod 7; 6 unused).
         params:
           $ref: "#/components/schemas/CategoryParams"
     CategoryParams:
@@ -5641,8 +5639,8 @@ components:
           enum: [cumulative_time, cumulative_distance, elimination, points, cumulative_elevation]
           description: |
             The category of the podium the medal comes from (a `type` of
-            `CategoryRanking`); never `attendance` nor `wod`: a CrossFit
-            challenge has no overall ranking.
+            `CategoryRanking`); never `wod`: a CrossFit challenge has no
+            overall ranking.
         place:
           type: string
           enum: [gold, silver, bronze]
@@ -5654,7 +5652,7 @@ components:
       properties:
         type:
           type: string
-          enum: [cumulative_time, cumulative_distance, elimination, points, cumulative_elevation, attendance, wod]
+          enum: [cumulative_time, cumulative_distance, elimination, points, cumulative_elevation, wod]
         division:
           type: string
           enum: [men, women, scratch]
@@ -5686,10 +5684,8 @@ components:
             best first; abandoned ones last. `value` is in seconds for
             `cumulative_time`, in meters for `cumulative_distance`,
             `elimination` and `cumulative_elevation`, in points acquired for
-            `points`, in CrossFit sessions for `attendance` (a CrossFit
-            challenge: one mixed ranking, every session counted), in points
-            acquired for `wod` (for a week or a WOD, its points, provisional
-            until the week locks).
+            `points` and `wod` (for a week or a WOD of `wod`, its points,
+            provisional until the week locks).
           items:
             $ref: "#/components/schemas/LeaderboardEntry"
         me:
@@ -6099,7 +6095,7 @@ components:
       properties:
         type:
           type: string
-          enum: [cumulative_time, cumulative_distance, elimination, points, cumulative_elevation, attendance, wod]
+          enum: [cumulative_time, cumulative_distance, elimination, points, cumulative_elevation, wod]
         division:
           type: string
           nullable: true

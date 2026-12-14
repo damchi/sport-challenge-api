@@ -1017,7 +1017,7 @@ func TestAdminFirstDayJudgesSessionsThatCount(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	exec("INSERT INTO categories (challenge_id, type, position) VALUES ($1, 'attendance', 6), ($1, 'wod', 7)", ids[0])
+	exec("INSERT INTO categories (challenge_id, type, position) VALUES ($1, 'wod', 7)", ids[0])
 	wod := create(t, svc, users["creator"], ids[0], "2026-03-04")
 	result(t, pool, users["creator"], wod.ID)
 	result(t, pool, users["participant"], wod.ID)

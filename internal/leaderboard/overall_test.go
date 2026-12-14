@@ -66,7 +66,7 @@ func TestOverallOfPresence(t *testing.T) {
 	}{
 		{name: "no category: empty, not nil", categories: nil, wantNil: false},
 		{name: "a category without entries: empty, not nil", categories: []CategoryRanking{{Type: CategoryElimination}}, wantNil: false},
-		{name: "CrossFit attendance: nil", categories: []CategoryRanking{{Type: CategoryAttendance}}, wantNil: true},
+		{name: "CrossFit WOD: nil", categories: []CategoryRanking{{Type: CategoryWOD}}, wantNil: true},
 		{name: "CrossFit WOD among others: nil", categories: []CategoryRanking{{Type: CategoryElimination}, {Type: CategoryWOD}}, wantNil: true},
 	}
 	for _, test := range tests {
