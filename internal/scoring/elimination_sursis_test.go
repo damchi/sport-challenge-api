@@ -192,3 +192,51 @@ func TestEliminationNoFinalMedalInSursis(t *testing.T) {
 		}
 	}
 }
+
+// The missed week and the double week stay out of the total progress, and a
+// missed base week gives the missed minimum as the base.
+func TestEliminationProgressAroundADouble(t *testing.T) {
+	period := window(t, "America/Toronto", [3]int{2026, 3, 2}, 6)
+
+	tests := []struct {
+		name       string
+		now        time.Time
+		activities []Activity
+		want       int
+	}{
+		{
+			name:       "without a double: every week after the base",
+			now:        period.WeekLocksAt(5),
+			activities: weeklyRuns(period, "u", 10000, 12000, 14000, 16000, 18000, 20000),
+			want:       30000,
+		},
+		{
+			name:       "double reached: weeks 3 and 4 left out",
+			now:        period.WeekLocksAt(5),
+			activities: weeklyRuns(period, "u", 10000, 12000, 13000, 28000, 16000, 18000),
+			want:       2000 + 6000 + 8000,
+		},
+		{
+			name:       "in the double week: the missed week is already out",
+			now:        period.WeekLocksAt(3),
+			activities: weeklyRuns(period, "u", 10000, 12000, 13000, 5000),
+			want:       2000,
+		},
+		{
+			name:       "week 1 missed: the base is its minimum, 1 km",
+			now:        period.WeekLocksAt(3).Add(24 * time.Hour),
+			activities: weeklyRuns(period, "u", 300, 2000, 3000, 5000),
+			want:       (3000 - 1000) + (5000 - 1000),
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := period
+			w.Now = tt.now
+			entries := Elimination{Sport: "run", StepMeters: 2000, FirstWeekMinMeters: 1000, ProgressRanking: true}.Score(w, users("u"), tt.activities)
+			if got := entries[0].Progress.ProgressMeters; got == nil || *got != tt.want {
+				t.Fatalf("ProgressMeters = %v, want %d", got, tt.want)
+			}
+		})
+	}
+}

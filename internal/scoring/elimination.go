@@ -66,8 +66,8 @@ func (e Elimination) Score(w Window, participants []Participant, activities []Ac
 	values := make(map[string]int, len(participants))
 	// scores ranks the survivors only with ProgressRanking (else the value
 	// alone ranks them), and the participants in a double-or-nothing week by
-	// how far they are towards their double (scoreTowardsDouble, which
-	// replaces their progress).
+	// how far they are towards their double: scoreTowardsDouble replaces
+	// their score, not the progress they are shown.
 	scores := make(map[string]int, len(participants))
 	// Tiers, highest first: the survivors, the participants in a
 	// double-or-nothing week, then the eliminated by week.
@@ -92,7 +92,7 @@ func (e Elimination) Score(w Window, participants []Participant, activities []Ac
 			values[user] += d
 		}
 		if e.ProgressRanking && judgement.eliminatedWeek == 0 {
-			score := progressScore(distances, baseWeek(w, participant), lastCounted)
+			score := progressScore(distances, judgement, baseWeek(w, participant), lastCounted)
 			scores[user] = score
 			if lastCounted > 0 {
 				progress[user].ProgressMeters = &score
@@ -117,12 +117,17 @@ func baseWeek(w Window, participant Participant) int {
 }
 
 // progressScore is the total progress over the base week up to week last:
-// the sum, over each week after base, of its distance minus the distance of
-// the base week. A week under the base takes away; a small base is kept.
-func progressScore(distances []int, base, last int) int {
+// the sum, over each week after base, of its distance minus the base
+// distance (path.baseDistance), without the missed week and the
+// double-or-nothing week of path. A week under the base takes away; a small
+// base is kept.
+func progressScore(distances []int, path judgement, base, last int) int {
+	from := path.baseDistance(distances, base)
 	score := 0
 	for week := base + 1; week <= last; week++ {
-		score += distances[week] - distances[base]
+		if !path.aroundDouble(week) {
+			score += distances[week] - from
+		}
 	}
 	return score
 }
@@ -291,6 +296,23 @@ func (e Elimination) judge(distances []int, judged, firstWeekMinimum int) judgem
 // double-or-nothing week: from the lock of the missed week to its own lock.
 func (path judgement) inSursis(judged int) bool {
 	return path.doubleWeek > judged
+}
+
+// aroundDouble reports whether week is the missed week or the
+// double-or-nothing week of path: neither counts in the progress (README
+// §2.3).
+func (path judgement) aroundDouble(week int) bool {
+	return path.doubleWeek > 0 && (week == path.doubleWeek-1 || week == path.doubleWeek)
+}
+
+// baseDistance is the distance the progress counts from: the distance of
+// the base week, or its minimum when the base week is the one missed
+// (README §2.3).
+func (path judgement) baseDistance(distances []int, base int) int {
+	if path.doubleWeek == base+1 {
+		return path.minimums[base]
+	}
+	return distances[base]
 }
 
 // progress is the live situation of a participant on their path while
