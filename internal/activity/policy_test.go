@@ -201,20 +201,22 @@ func TestContributions(t *testing.T) {
 	}
 }
 
-// TestContributionsRealDistance checks what an activity brings to each
-// challenge: its duration, and its real distance whatever its sport (1 km
-// counts 1 km, README §2.4); none in a challenge without the cumulative
-// distance.
-func TestContributionsRealDistance(t *testing.T) {
+// TestContributionsWeighDistance checks what an activity brings to each
+// challenge: its duration, and its distance weighted by the factor of the
+// challenge (scoring.Distance); none in a challenge without the cumulative
+// distance, which has no factors.
+func TestContributionsWeighDistance(t *testing.T) {
 	// Both from Monday 2026-06-01: an activity on Tuesday counts in both.
 	run := participation(t, [3]int{2026, 6, 1}, 3)
-	run.ChallengeID, run.Title, run.CumulativeDistance = "run", "Défi 100 km", true
+	run.ChallengeID, run.Title = "run", "Défi 100 km"
+	run.Factors = map[string]float64{"run": 1, "ride": 0.3}
 	bike := participation(t, [3]int{2026, 6, 1}, 3)
-	bike.ChallengeID, bike.Title, bike.CumulativeDistance = "bike", "Vélo d'été", true
+	bike.ChallengeID, bike.Title = "bike", "Vélo d'été"
+	bike.Factors = map[string]float64{"run": 1, "ride": 1}
 	timeOnly := participation(t, [3]int{2026, 6, 1}, 3)
 	timeOnly.ChallengeID, timeOnly.Title = "time", "Temps seul"
 	at := toronto(t, 2026, 6, 2, 10)
-	metersOf := func(value int) *int { return &value }
+	m := func(v int) *int { return &v }
 
 	tests := []struct {
 		name     string
@@ -222,17 +224,22 @@ func TestContributionsRealDistance(t *testing.T) {
 		distance *int
 		want     []Contribution
 	}{
-		{name: "ride: its real distance in both", sport: "ride", distance: metersOf(20001), want: []Contribution{
-			{ChallengeID: "run", ChallengeTitle: "Défi 100 km", DistanceMeters: metersOf(20001), DurationSeconds: 3600},
-			{ChallengeID: "bike", ChallengeTitle: "Vélo d'été", DistanceMeters: metersOf(20001), DurationSeconds: 3600},
+		{name: "ride ×0.3 in one, ×1 in the other", sport: "ride", distance: m(20000), want: []Contribution{
+			{ChallengeID: "run", ChallengeTitle: "Défi 100 km", DistanceMeters: m(6000), DurationSeconds: 3600},
+			{ChallengeID: "bike", ChallengeTitle: "Vélo d'été", DistanceMeters: m(20000), DurationSeconds: 3600},
 			{ChallengeID: "time", ChallengeTitle: "Temps seul", DurationSeconds: 3600},
 		}},
-		{name: "sport added to the catalogue after the creation", sport: "paragliding", distance: metersOf(5000), want: []Contribution{
-			{ChallengeID: "run", ChallengeTitle: "Défi 100 km", DistanceMeters: metersOf(5000), DurationSeconds: 3600},
-			{ChallengeID: "bike", ChallengeTitle: "Vélo d'été", DistanceMeters: metersOf(5000), DurationSeconds: 3600},
+		{name: "rounded to the meter", sport: "ride", distance: m(1001), want: []Contribution{
+			{ChallengeID: "run", ChallengeTitle: "Défi 100 km", DistanceMeters: m(300), DurationSeconds: 3600},
+			{ChallengeID: "bike", ChallengeTitle: "Vélo d'été", DistanceMeters: m(1001), DurationSeconds: 3600},
 			{ChallengeID: "time", ChallengeTitle: "Temps seul", DurationSeconds: 3600},
 		}},
-		{name: "no distance: duration only", sport: "yoga", want: []Contribution{
+		{name: "sport without distance: duration only", sport: "yoga", want: []Contribution{
+			{ChallengeID: "run", ChallengeTitle: "Défi 100 km", DurationSeconds: 3600},
+			{ChallengeID: "bike", ChallengeTitle: "Vélo d'été", DurationSeconds: 3600},
+			{ChallengeID: "time", ChallengeTitle: "Temps seul", DurationSeconds: 3600},
+		}},
+		{name: "sport without a factor in the challenge", sport: "rowing", distance: m(5000), want: []Contribution{
 			{ChallengeID: "run", ChallengeTitle: "Défi 100 km", DurationSeconds: 3600},
 			{ChallengeID: "bike", ChallengeTitle: "Vélo d'été", DurationSeconds: 3600},
 			{ChallengeID: "time", ChallengeTitle: "Temps seul", DurationSeconds: 3600},

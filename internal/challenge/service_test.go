@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"reflect"
 	"slices"
@@ -373,15 +374,13 @@ func (f *fakeRepository) Create(_ context.Context, c Challenge, joinedAt time.Ti
 	if f.err != nil {
 		return Challenge{}, f.err
 	}
-	// As the database sets them: the id, and the elimination ranking rule.
-	c.ID, c.EliminationProgressRanking = "11111111-1111-1111-1111-111111111111", true
+	c.ID = "11111111-1111-1111-1111-111111111111"
 	f.created, f.joinedAt = &c, joinedAt
 	return c, nil
 }
 
 type fakeProfiles struct {
 	complete  bool
-	missing   []string
 	err       error
 	names     map[string]Name
 	pseudoErr error
@@ -396,16 +395,17 @@ func (f fakeProfiles) ProfileComplete(context.Context, string) (bool, error) {
 	return f.complete, f.err
 }
 
-func (f fakeProfiles) MissingProfileFields(context.Context, string) ([]string, error) {
-	return f.missing, f.err
-}
-
 func (f fakeProfiles) Names(context.Context, []string) (map[string]Name, error) {
 	return f.names, f.pseudoErr
 }
 
 type fakeCatalogue struct {
-	err error
+	factors map[string]float64
+	err     error
+}
+
+func (f fakeCatalogue) SuggestedFactors(context.Context) (map[string]float64, error) {
+	return f.factors, f.err
 }
 
 // catalogueModes are the distance modes of the fake catalogue.
@@ -416,13 +416,18 @@ func (f fakeCatalogue) DistanceMode(_ context.Context, code string) (string, boo
 	return mode, ok, f.err
 }
 
+func suggested() map[string]float64 {
+	return map[string]float64{"run": 1, "walk": 1, "ride": 0.3, "other": 1}
+}
+
 func TestServiceCreate(t *testing.T) {
 	repo := &fakeRepository{}
 	clk := clock.NewFake(now)
-	svc := NewService(repo, fakeProfiles{complete: true}, fakeCatalogue{}, fakeStandings{}, clk)
+	svc := NewService(repo, fakeProfiles{complete: true}, fakeCatalogue{factors: suggested()}, fakeStandings{}, clk)
 
 	draft := with(func(d *Draft) {
 		d.Title = "  Spring run  "
+		d.DistanceFactors = map[string]float64{"ride": 0.25}
 	})
 	c, err := svc.Create(t.Context(), actor, draft)
 	if err != nil {
@@ -448,32 +453,22 @@ func TestServiceCreate(t *testing.T) {
 			t.Errorf("category %d = %s at %d, want %s at %d", i, cat.Type, cat.Position, wantTypes[i], i+1)
 		}
 	}
-	// No distance factor is frozen: every km counts for 1 km.
-	if p := c.Categories[1].Params; !reflect.DeepEqual(p, Params{}) {
-		t.Errorf("cumulative distance params %+v, want none", p)
+	// The creator's factor replaces the suggestion; the others keep theirs.
+	factors := c.Categories[1].Params.Factors
+	want := map[string]float64{"run": 1, "walk": 1, "ride": 0.25, "other": 1}
+	if len(factors) != len(want) {
+		t.Fatalf("factors %v, want %v", factors, want)
+	}
+	for code, f := range want {
+		if factors[code] != f {
+			t.Errorf("factor of %s = %v, want %v", code, factors[code], f)
+		}
 	}
 	if c.ReferenceSport != "run" {
 		t.Errorf("reference %q, want run by default", c.ReferenceSport)
 	}
 	if p := c.Categories[2].Params; p.Sport != "run" || p.StepMeters != 2000 {
 		t.Errorf("elimination params %+v, want run with a 2000 m step", p)
-	}
-	if c.EliminationFirstWeekMinMeters != 1000 {
-		t.Errorf("minimum of week 1 = %d m, want 1000 frozen at creation", c.EliminationFirstWeekMinMeters)
-	}
-}
-
-// TestServiceCreateOneWeekWithAnElimination: week 1 of a new challenge is
-// judged, so its only week may have the elimination (README §2.1,
-// SC-API-447), whatever a client could put in the draft.
-func TestServiceCreateOneWeekWithAnElimination(t *testing.T) {
-	svc := NewService(&fakeRepository{}, fakeProfiles{complete: true}, fakeCatalogue{}, fakeStandings{}, clock.NewFake(now))
-	c, err := svc.Create(t.Context(), actor, with(func(d *Draft) { d.Weeks = 1; d.FirstWeekMinMeters = 0 }))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if c.EliminationFirstWeekMinMeters != 1000 || c.Categories[2].Type != CategoryElimination {
-		t.Fatalf("minimum of week 1 = %d m, categories %+v, want 1000 with the elimination", c.EliminationFirstWeekMinMeters, c.Categories)
 	}
 }
 
@@ -512,7 +507,7 @@ func TestServiceCreateOptionalCategories(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			repo := &fakeRepository{}
-			svc := NewService(repo, fakeProfiles{complete: true}, fakeCatalogue{}, fakeStandings{}, clock.NewFake(now))
+			svc := NewService(repo, fakeProfiles{complete: true}, fakeCatalogue{factors: suggested()}, fakeStandings{}, clock.NewFake(now))
 			c, err := svc.Create(t.Context(), actor, tt.draft)
 			if err != nil {
 				t.Fatal(err)
@@ -529,37 +524,56 @@ func TestServiceCreateOptionalCategories(t *testing.T) {
 }
 
 // TestServiceCreatePoints: the settings of the points category are frozen,
-// the minimum session in seconds, without any distance factor, with the
-// longest distance or not.
+// the minimum session in seconds, and the factors only with the longest
+// distance, the same as those of the cumulative distance.
 func TestServiceCreatePoints(t *testing.T) {
+	ridden := map[string]float64{"run": 1, "walk": 1, "ride": 0.25, "other": 1}
 	tests := []struct {
-		name     string
-		distance bool
-		criteria []string
+		name        string
+		draft       Draft
+		wantFactors map[string]float64
 	}{
-		{name: "longest distance without the cumulative distance", criteria: []string{scoring.CriterionLongestDistance, scoring.CriterionSessionCount}},
-		{name: "longest distance with the cumulative distance", distance: true, criteria: []string{scoring.CriterionLongestDistance, scoring.CriterionSessionCount}},
-		{name: "without the longest distance", distance: true, criteria: []string{scoring.CriterionLongestDuration, scoring.CriterionSessionCount}},
+		{
+			name: "longest distance without the cumulative distance",
+			draft: with(func(d *Draft) {
+				d.Distance = false
+				d.Points = &PointsDraft{Criteria: []string{scoring.CriterionLongestDistance, scoring.CriterionSessionCount}, Podium: 10, MinSessionMinutes: minutes(30)}
+				d.DistanceFactors = map[string]float64{"ride": 0.25}
+			}),
+			wantFactors: ridden,
+		},
+		{
+			name: "longest distance with the cumulative distance",
+			draft: with(func(d *Draft) {
+				d.Points = &PointsDraft{Criteria: []string{scoring.CriterionLongestDistance, scoring.CriterionSessionCount}, Podium: 10, MinSessionMinutes: minutes(30)}
+				d.DistanceFactors = map[string]float64{"ride": 0.25}
+			}),
+			wantFactors: ridden,
+		},
+		{
+			name: "no factors without the longest distance",
+			draft: with(func(d *Draft) {
+				d.Points = &PointsDraft{Criteria: []string{scoring.CriterionLongestDuration, scoring.CriterionSessionCount}, Podium: 10, MinSessionMinutes: minutes(30)}
+			}),
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			repo := &fakeRepository{}
-			svc := NewService(repo, fakeProfiles{complete: true}, fakeCatalogue{}, fakeStandings{}, clock.NewFake(now))
-			draft := with(func(d *Draft) {
-				d.Distance = tt.distance
-				d.Points = &PointsDraft{Criteria: tt.criteria, Podium: 10, MinSessionMinutes: minutes(30)}
-			})
-			if _, err := svc.Create(t.Context(), actor, draft); err != nil {
+			svc := NewService(repo, fakeProfiles{complete: true}, fakeCatalogue{factors: suggested()}, fakeStandings{}, clock.NewFake(now))
+			if _, err := svc.Create(t.Context(), actor, tt.draft); err != nil {
 				t.Fatal(err)
 			}
 			cats := repo.created.Categories
-			pointsCategory := cats[len(cats)-1]
-			want := Params{Criteria: tt.criteria, Podium: 10, MinSessionSeconds: 1800}
-			if pointsCategory.Type != CategoryPoints || !reflect.DeepEqual(pointsCategory.Params, want) {
-				t.Fatalf("points category %+v, want params %+v", pointsCategory, want)
+			p := cats[len(cats)-1].Params
+			if cats[len(cats)-1].Type != CategoryPoints || !slices.Equal(p.Criteria, tt.draft.Points.Criteria) || p.Podium != 10 || p.MinSessionSeconds != 1800 {
+				t.Fatalf("points category %+v, want the criteria, a top 10 and 1800 s", cats[len(cats)-1])
 			}
-			if tt.distance && !reflect.DeepEqual(cats[1].Params, Params{}) {
-				t.Fatalf("cumulative distance params %+v, want none", cats[1].Params)
+			if !maps.Equal(p.Factors, tt.wantFactors) {
+				t.Fatalf("points factors %v, want %v", p.Factors, tt.wantFactors)
+			}
+			if tt.wantFactors != nil && tt.draft.Distance && !maps.Equal(cats[1].Params.Factors, p.Factors) {
+				t.Fatalf("distance factors %v and points factors %v, want the same", cats[1].Params.Factors, p.Factors)
 			}
 		})
 	}
@@ -569,7 +583,7 @@ func TestServiceCreatePoints(t *testing.T) {
 // points category counts the sessions of 20 min.
 func TestServiceCreatePointsDefaultSession(t *testing.T) {
 	repo := &fakeRepository{}
-	svc := NewService(repo, fakeProfiles{complete: true}, fakeCatalogue{}, fakeStandings{}, clock.NewFake(now))
+	svc := NewService(repo, fakeProfiles{complete: true}, fakeCatalogue{factors: suggested()}, fakeStandings{}, clock.NewFake(now))
 	if _, err := svc.Create(t.Context(), actor, with(func(d *Draft) { d.Points = points(scoring.CriterionSessionCount) })); err != nil {
 		t.Fatal(err)
 	}
@@ -579,25 +593,37 @@ func TestServiceCreatePointsDefaultSession(t *testing.T) {
 	}
 }
 
-// TestServiceCreateWithAReferenceSport: the elimination is run in the
-// reference, and the cumulative distance freezes no factor for it.
+// TestServiceCreateWithAReferenceSport: the suggestions are brought back to
+// the reference, the creator's factors replace them, and the elimination is
+// run in the reference.
 func TestServiceCreateWithAReferenceSport(t *testing.T) {
-	for _, reference := range []string{"ride", "rowing"} {
-		t.Run(reference, func(t *testing.T) {
+	catalogue := map[string]float64{"run": 1, "walk": 1, "ride": 0.3, "rowing": 0.5, "other": 1}
+	tests := []struct {
+		name      string
+		reference string
+		factors   map[string]float64
+		want      map[string]float64
+	}{
+		{name: "ride", reference: "ride", want: map[string]float64{"run": 1, "walk": 1, "ride": 1, "rowing": 1, "other": 1}},
+		{name: "rowing", reference: "rowing", want: map[string]float64{"run": 1, "walk": 1, "ride": 0.6, "rowing": 1, "other": 1}},
+		{name: "run changed under ride", reference: "ride", factors: map[string]float64{"run": 0.5}, want: map[string]float64{"run": 0.5, "walk": 1, "ride": 1, "rowing": 1, "other": 1}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
 			repo := &fakeRepository{}
-			svc := NewService(repo, fakeProfiles{complete: true}, fakeCatalogue{}, fakeStandings{}, clock.NewFake(now))
-			c, err := svc.Create(t.Context(), actor, with(func(d *Draft) { d.ReferenceSport = sportCode(reference) }))
+			svc := NewService(repo, fakeProfiles{complete: true}, fakeCatalogue{factors: catalogue}, fakeStandings{}, clock.NewFake(now))
+			c, err := svc.Create(t.Context(), actor, with(func(d *Draft) { d.ReferenceSport = sportCode(tt.reference); d.DistanceFactors = tt.factors }))
 			if err != nil {
 				t.Fatal(err)
 			}
-			if c.ReferenceSport != reference || repo.created.ReferenceSport != reference {
-				t.Errorf("reference %q, stored %q, want %s", c.ReferenceSport, repo.created.ReferenceSport, reference)
+			if c.ReferenceSport != tt.reference || repo.created.ReferenceSport != tt.reference {
+				t.Errorf("reference %q, stored %q, want %s", c.ReferenceSport, repo.created.ReferenceSport, tt.reference)
 			}
-			if p := c.Categories[1].Params; !reflect.DeepEqual(p, Params{}) {
-				t.Errorf("cumulative distance params %+v, want none", p)
+			if got := c.Categories[1].Params.Factors; !maps.Equal(got, tt.want) {
+				t.Errorf("factors %v, want %v", got, tt.want)
 			}
-			if p := c.Categories[2].Params; p.Sport != reference {
-				t.Errorf("elimination in %s, want %s", p.Sport, reference)
+			if p := c.Categories[2].Params; p.Sport != tt.reference {
+				t.Errorf("elimination in %s, want %s", p.Sport, tt.reference)
 			}
 		})
 	}
@@ -610,7 +636,7 @@ func TestServiceCreateRefusesTheReference(t *testing.T) {
 	for _, reference := range []string{"other", "quidditch", ""} {
 		t.Run(reference, func(t *testing.T) {
 			repo := &fakeRepository{}
-			svc := NewService(repo, fakeProfiles{complete: true}, fakeCatalogue{}, fakeStandings{}, clock.NewFake(now))
+			svc := NewService(repo, fakeProfiles{complete: true}, fakeCatalogue{factors: suggested()}, fakeStandings{}, clock.NewFake(now))
 			_, err := svc.Create(t.Context(), actor, with(func(d *Draft) { d.ReferenceSport = sportCode(reference) }))
 			var appErr *apperr.Error
 			if !errors.As(err, &appErr) || appErr.Code != apperr.CodeValidationFailed || appErr.Params[apperr.FieldsParam] != "reference_sport" {
@@ -623,15 +649,45 @@ func TestServiceCreateRefusesTheReference(t *testing.T) {
 	}
 }
 
+func TestServiceCreateFreezesRunAtOne(t *testing.T) {
+	// A catalogue that suggests another factor for run, or none at all.
+	for name, catalogue := range map[string]map[string]float64{
+		"run suggested at 0.8": {"run": 0.8, "ride": 0.3},
+		"run missing":          {"ride": 0.3},
+	} {
+		t.Run(name, func(t *testing.T) {
+			svc := NewService(&fakeRepository{}, fakeProfiles{complete: true}, fakeCatalogue{factors: catalogue}, fakeStandings{}, clock.NewFake(now))
+			c, err := svc.Create(t.Context(), actor, valid())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if f := c.Categories[1].Params.Factors["run"]; f != 1 {
+				t.Fatalf("run frozen at %v, want 1", f)
+			}
+		})
+	}
+}
+
 func TestServiceCreateEmptyDescriptionIsNone(t *testing.T) {
 	repo := &fakeRepository{}
 	empty := ""
-	if _, err := NewService(repo, fakeProfiles{complete: true}, fakeCatalogue{}, fakeStandings{}, clock.NewFake(now)).
+	if _, err := NewService(repo, fakeProfiles{complete: true}, fakeCatalogue{factors: suggested()}, fakeStandings{}, clock.NewFake(now)).
 		Create(t.Context(), actor, with(func(d *Draft) { d.Description = &empty })); err != nil {
 		t.Fatal(err)
 	}
 	if repo.created.Description != nil {
 		t.Fatalf("description %q stored, want none", *repo.created.Description)
+	}
+}
+
+func TestServiceCreateDoesNotChangeTheCatalogue(t *testing.T) {
+	catalogue := suggested()
+	svc := NewService(&fakeRepository{}, fakeProfiles{complete: true}, fakeCatalogue{factors: catalogue}, fakeStandings{}, clock.NewFake(now))
+	if _, err := svc.Create(t.Context(), actor, with(func(d *Draft) { d.DistanceFactors = map[string]float64{"ride": 0.5} })); err != nil {
+		t.Fatal(err)
+	}
+	if catalogue["ride"] != 0.3 {
+		t.Fatalf("catalogue changed: ride = %v", catalogue["ride"])
 	}
 }
 
@@ -648,11 +704,13 @@ func TestServiceCreateRefusals(t *testing.T) {
 		wantFields string
 		wantErr    error
 	}{
-		{name: "incomplete profile", profiles: fakeProfiles{}, catalogue: fakeCatalogue{}, draft: valid(), wantCode: apperr.CodeProfileIncomplete, wantStatus: http.StatusUnprocessableEntity},
-		{name: "invalid draft", profiles: fakeProfiles{complete: true}, catalogue: fakeCatalogue{}, draft: with(func(d *Draft) { d.Weeks = 0 }), wantCode: apperr.CodeValidationFailed, wantStatus: http.StatusBadRequest, wantFields: "weeks"},
-		{name: "profile lookup fails", profiles: fakeProfiles{err: storage}, catalogue: fakeCatalogue{}, draft: valid(), wantErr: storage},
+		{name: "incomplete profile", profiles: fakeProfiles{}, catalogue: fakeCatalogue{factors: suggested()}, draft: valid(), wantCode: apperr.CodeProfileIncomplete, wantStatus: http.StatusUnprocessableEntity},
+		{name: "invalid draft", profiles: fakeProfiles{complete: true}, catalogue: fakeCatalogue{factors: suggested()}, draft: with(func(d *Draft) { d.Weeks = 0 }), wantCode: apperr.CodeValidationFailed, wantStatus: http.StatusBadRequest, wantFields: "weeks"},
+		{name: "factor out of range", profiles: fakeProfiles{complete: true}, catalogue: fakeCatalogue{factors: suggested()}, draft: with(func(d *Draft) { d.DistanceFactors = map[string]float64{"ride": 3} }), wantCode: apperr.CodeValidationFailed, wantStatus: http.StatusBadRequest, wantFields: "distance_factors.ride"},
+		{name: "factor of a sport outside the catalogue", profiles: fakeProfiles{complete: true}, catalogue: fakeCatalogue{factors: suggested()}, draft: with(func(d *Draft) { d.DistanceFactors = map[string]float64{"yoga": 1} }), wantCode: apperr.CodeValidationFailed, wantStatus: http.StatusBadRequest, wantFields: "distance_factors"},
+		{name: "profile lookup fails", profiles: fakeProfiles{err: storage}, catalogue: fakeCatalogue{factors: suggested()}, draft: valid(), wantErr: storage},
 		{name: "catalogue fails", profiles: fakeProfiles{complete: true}, catalogue: fakeCatalogue{err: storage}, draft: valid(), wantErr: storage},
-		{name: "storage fails", profiles: fakeProfiles{complete: true}, catalogue: fakeCatalogue{}, repoErr: storage, draft: valid(), wantErr: storage},
+		{name: "storage fails", profiles: fakeProfiles{complete: true}, catalogue: fakeCatalogue{factors: suggested()}, repoErr: storage, draft: valid(), wantErr: storage},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -680,7 +738,7 @@ func TestServiceCreateUsesTheClock(t *testing.T) {
 	// The draft starts on 2026-03-04: valid at 10:00 local that day, past
 	// once the clock moves to the next local day.
 	clk := clock.NewFake(now)
-	svc := NewService(&fakeRepository{}, fakeProfiles{complete: true}, fakeCatalogue{}, fakeStandings{}, clk)
+	svc := NewService(&fakeRepository{}, fakeProfiles{complete: true}, fakeCatalogue{factors: suggested()}, fakeStandings{}, clk)
 	if _, err := svc.Create(t.Context(), actor, valid()); err != nil {
 		t.Fatalf("start today refused: %v", err)
 	}
@@ -780,11 +838,8 @@ func TestServiceListStandings(t *testing.T) {
 	ongoing := func(id string, status *string) Summary {
 		return Summary{ID: id, Timezone: "America/Toronto", MyStatus: status, StartsAt: now.Add(-day), EndsAt: now.Add(13 * day)}
 	}
-	// The minimum of week 1 frozen on a challenge goes with it (SC-API-447).
-	judged := ongoing("running", &active)
-	judged.EliminationFirstWeekMinMeters, judged.CreatedAt = 1000, now.Add(-day)
 	items := []Summary{
-		judged,
+		ongoing("running", &active),
 		ongoing("abandoned", &abandoned),
 		ongoing("creator only", nil),
 		{ID: "upcoming", MyStatus: &active, StartsAt: now.Add(day), EndsAt: now.Add(15 * day)},
@@ -807,7 +862,7 @@ func TestServiceListStandings(t *testing.T) {
 		t.Fatalf("categories read for %v, want %v", repo.categoriesAsked, want)
 	}
 	want := []Challenge{
-		{ID: "running", Timezone: "America/Toronto", StartsAt: items[0].StartsAt, EndsAt: items[0].EndsAt, EliminationFirstWeekMinMeters: 1000, CreatedAt: now.Add(-day), Categories: cats},
+		{ID: "running", Timezone: "America/Toronto", StartsAt: items[0].StartsAt, EndsAt: items[0].EndsAt, Categories: cats},
 		{ID: "also running", Timezone: "America/Toronto", StartsAt: items[5].StartsAt, EndsAt: items[5].EndsAt, Categories: cats},
 	}
 	if !reflect.DeepEqual(asked, want) {
@@ -1674,15 +1729,15 @@ func TestServiceMemberships(t *testing.T) {
 	}
 }
 
-// TestServiceActivitiesScopeWithoutDistanceCategory: no cumulative distance,
-// never an error, so an activity there brings its duration only.
+// TestServiceActivitiesScopeWithoutDistanceCategory: no factors, never an
+// error, so an activity there brings its duration only.
 func TestServiceActivitiesScopeWithoutDistanceCategory(t *testing.T) {
 	c := stored(VisibilityPublic)
 	c.Categories = []Category{{Type: CategoryCumulativeTime, Position: 1}}
 	repo := &fakeRepository{challenge: c, membership: active}
 	got, err := NewService(repo, fakeProfiles{}, fakeCatalogue{}, fakeStandings{}, clock.NewFake(now)).ActivitiesScope(t.Context(), auth.Actor{ID: actor}, "c", actor)
-	if err != nil || got.ID != c.ID || got.CumulativeDistance {
-		t.Fatalf("ActivitiesScope() = %+v, %v, want the challenge without the cumulative distance", got, err)
+	if err != nil || got.ID != c.ID || got.Factors != nil {
+		t.Fatalf("ActivitiesScope() = %+v, %v, want the challenge with no factors", got, err)
 	}
 }
 
@@ -1709,10 +1764,11 @@ func TestServiceActivitiesScope(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			factors := map[string]float64{"run": 1, "ride": 0.3}
 			c := stored(tt.visibility)
 			c.Categories = []Category{
 				{Type: CategoryCumulativeTime, Position: 1},
-				{Type: CategoryCumulativeDistance, Position: 2},
+				{Type: CategoryCumulativeDistance, Position: 2, Params: Params{Factors: factors}},
 				{Type: CategoryElimination, Position: 3, Params: Params{Sport: "run", StepMeters: 1000}},
 			}
 			repo := &fakeRepository{challenge: c, membership: tt.actor, others: tt.others}
@@ -1723,7 +1779,7 @@ func TestServiceActivitiesScope(t *testing.T) {
 				}
 				return
 			}
-			want := UserChallenge{ID: c.ID, Title: c.Title, Timezone: c.Timezone, StartsAt: c.StartsAt, EndsAt: c.EndsAt, CumulativeDistance: true, Membership: tt.wantMember}
+			want := UserChallenge{ID: c.ID, Title: c.Title, Timezone: c.Timezone, StartsAt: c.StartsAt, EndsAt: c.EndsAt, Factors: factors, Membership: tt.wantMember}
 			if err != nil || !reflect.DeepEqual(got, want) {
 				t.Fatalf("ActivitiesScope() = %+v, %v, want %+v", got, err, want)
 			}
@@ -1762,10 +1818,11 @@ func TestServiceAllActivitiesScope(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			factors := map[string]float64{"run": 1, "ride": 0.3}
 			c := stored(tt.visibility)
 			c.Categories = []Category{
 				{Type: CategoryCumulativeTime, Position: 1},
-				{Type: CategoryCumulativeDistance, Position: 2},
+				{Type: CategoryCumulativeDistance, Position: 2, Params: Params{Factors: factors}},
 			}
 			repo := &fakeRepository{challenge: c, membership: tt.actor, members: members}
 			got, gotMembers, err := NewService(repo, fakeProfiles{}, fakeCatalogue{}, fakeStandings{}, clock.NewFake(now)).AllActivitiesScope(t.Context(), auth.Actor{ID: actor, Admin: tt.admin}, "c")
@@ -1775,7 +1832,7 @@ func TestServiceAllActivitiesScope(t *testing.T) {
 				}
 				return
 			}
-			want := UserChallenge{ID: c.ID, Title: c.Title, Timezone: c.Timezone, StartsAt: c.StartsAt, EndsAt: c.EndsAt, CumulativeDistance: true}
+			want := UserChallenge{ID: c.ID, Title: c.Title, Timezone: c.Timezone, StartsAt: c.StartsAt, EndsAt: c.EndsAt, Factors: factors}
 			if err != nil || !reflect.DeepEqual(got, want) || !reflect.DeepEqual(gotMembers, members) {
 				t.Fatalf("AllActivitiesScope() = %+v, %+v, %v, want %+v, %+v", got, gotMembers, err, want, members)
 			}

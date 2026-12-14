@@ -51,7 +51,7 @@ func (s *Service) Weeks(ctx context.Context, actor auth.Actor, id string) (Weeks
 	if err != nil {
 		return Weeks{}, err
 	}
-	points := scoring.Points{Criteria: cat.Criteria, Podium: cat.Podium}
+	points := scoring.Points{Criteria: cat.Criteria, Podium: cat.Podium, Factors: cat.Factors}
 	breakdown := points.Breakdown(w, byChallenge[id], activitiesOf[id])
 	out.Points = make(map[string]map[int]int, len(breakdown))
 	for user, weeks := range breakdown {

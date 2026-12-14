@@ -9,8 +9,6 @@ import (
 	"io"
 	"log/slog"
 	"reflect"
-	"slices"
-	"strings"
 	"testing"
 	"time"
 
@@ -140,21 +138,19 @@ func TestCloseWeeksFromTheDatabase(t *testing.T) {
 	s.exec(`INSERT INTO participants (challenge_id, user_id, status, joined_at, abandoned_at) VALUES ($1, $2, 'abandoned', $3, $4)`,
 		challengeID, quitter, start, inWeek(1))
 	s.exec(`INSERT INTO participants (challenge_id, user_id, joined_at) VALUES ($1, $2, $3), ($1, $4, $3)`, deletedID, a, start, b)
-	// a runs 500 (under the 1000 of week 1) then 1999 (under its double,
-	// 2000); b misses week 2 (6999 under 7000), its double week 3 comes
-	// later; the quitter ran nothing that counts; the stranger is in no
-	// challenge.
-	s.run(a, inWeek(1), 500)
-	s.run(a, inWeek(2), 1999)
+	// a runs 5000 then 6999 (under 7000); b keeps up; the quitter ran nothing
+	// that counts; the stranger is in no challenge.
+	s.run(a, inWeek(1), 5000)
+	s.run(a, inWeek(2), 6999)
 	s.run(b, inWeek(1), 5000)
-	s.run(b, inWeek(2), 6999)
+	s.run(b, inWeek(2), 7000)
 	s.run(quitter, inWeek(1), 100)
 	s.run(stranger, inWeek(1), 100)
 
 	service := func(now time.Time) *Service {
 		return NewService(NewRepository(gdb), leaderboard.NewRepository(gdb), clock.NewFake(now), slog.New(slog.NewJSONHandler(io.Discard, nil)))
 	}
-	want := []recordedElimination{{User: a, Week: 2, Run: 1999, Min: 2000}}
+	want := []recordedElimination{{User: a, Week: 2, Run: 6999, Min: 7000}}
 
 	t.Run("nothing happens at the end of week 1, before it locks", func(t *testing.T) {
 		for _, now := range []time.Time{weekEnd(1), locked(1).Add(-time.Nanosecond)} {
@@ -208,7 +204,7 @@ func TestCloseWeeksFromTheDatabase(t *testing.T) {
 	})
 
 	t.Run("the next week is judged on its own", func(t *testing.T) {
-		s.run(b, inWeek(3), 13999) // under twice 7000
+		s.run(b, inWeek(3), 8999) // under 7000 + 2000
 		got, err := service(locked(3)).CloseWeeks(t.Context())
 		if err != nil {
 			t.Fatal(err)
@@ -216,7 +212,7 @@ func TestCloseWeeksFromTheDatabase(t *testing.T) {
 		if want := (Result{Challenges: 1, Weeks: 1, Eliminations: 1}); got != want {
 			t.Fatalf("result = %+v, want %+v", got, want)
 		}
-		wantAll := append(append([]recordedElimination(nil), want...), recordedElimination{User: b, Week: 3, Run: 13999, Min: 14000})
+		wantAll := append(append([]recordedElimination(nil), want...), recordedElimination{User: b, Week: 3, Run: 8999, Min: 9000})
 		if got := s.eliminations(challengeID); !reflect.DeepEqual(got, wantAll) {
 			t.Fatalf("eliminations = %+v, want %+v", got, wantAll)
 		}
@@ -235,6 +231,7 @@ func TestCloseWeeksFromTheDatabase(t *testing.T) {
 	t.Run("a challenge over before the worker came is caught up", func(t *testing.T) {
 		lateID, _ := s.challenge(a, start, false)
 		s.exec(`INSERT INTO participants (challenge_id, user_id, joined_at) VALUES ($1, $2, $3)`, lateID, a, start)
+		s.run(a, inWeek(1), 5000)
 		got, err := service(start.AddDate(0, 0, 60)).CloseWeeks(t.Context())
 		if err != nil {
 			t.Fatal(err)
@@ -289,15 +286,14 @@ func TestCloseWeeksOfAParticipantWhoAbandonedAfterTheLock(t *testing.T) {
 	challengeID, _ := s.challenge(runner, start, false)
 	s.exec(`INSERT INTO participants (challenge_id, user_id, status, joined_at, abandoned_at) VALUES ($1, $2, 'abandoned', $3, $4)`,
 		challengeID, runner, start, locked(2).Add(time.Hour))
-	// Under the 1000 of week 1, then under its double, 2000.
-	s.run(runner, start.Add(time.Hour), 500)
-	s.run(runner, start.AddDate(0, 0, 7).Add(time.Hour), 1999)
+	s.run(runner, start.Add(time.Hour), 5000)
+	s.run(runner, start.AddDate(0, 0, 7).Add(time.Hour), 6999)
 
 	service := NewService(NewRepository(gdb), leaderboard.NewRepository(gdb), clock.NewFake(locked(3)), slog.New(slog.NewJSONHandler(io.Discard, nil)))
 	if _, err := service.CloseWeeks(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	want := []recordedElimination{{User: runner, Week: 2, Run: 1999, Min: 2000}}
+	want := []recordedElimination{{User: runner, Week: 2, Run: 6999, Min: 7000}}
 	if got := s.eliminations(challengeID); !reflect.DeepEqual(got, want) {
 		t.Fatalf("eliminations = %+v, want %+v: judged in the week locked before leaving", got, want)
 	}
@@ -454,19 +450,11 @@ func TestFinalizeChallengesFromTheDatabase(t *testing.T) {
 				t.Fatalf("snapshot %d = %s at %v, want %s at the instant of the clock", i, snap.Type, snap.CreatedAt, wantTypes[i])
 			}
 		}
-		// Week 1 is the base week; a and b tie in weeks 2 and 3 (ordered by
-		// ID), a is eliminated in week 4; quitter left before the first lock.
-		tied := func(week, value int) []payloadPodium {
-			lines := []payloadPodium{{week, a, 1, value}, {week, b, 1, value}}
-			slices.SortFunc(lines, func(first, second payloadPodium) int { return strings.Compare(first.UserID, second.UserID) })
-			return lines
-		}
-		podiums := slices.Concat(tied(2, 2000), tied(3, 4000), []payloadPodium{{4, b, 1, 6000}})
 		want := payload{Entries: []payloadEntry{
-			{UserID: b, Rank: 1, Value: 32000, ProgressMeters: &[]int{12000}[0]}, // 2 + 4 + 6 km over week 1
+			{UserID: b, Rank: 1, Value: 32000},
 			{UserID: a, Rank: 2, Value: 31000, EliminatedWeek: 4},
 			{UserID: quitter, Abandoned: true},
-		}, WeekPodiums: &podiums}
+		}}
 		if !reflect.DeepEqual(snaps[2].Payload, want) {
 			t.Fatalf("elimination ranking = %+v, want %+v", snaps[2].Payload, want)
 		}
@@ -504,7 +492,7 @@ func TestFinalizeChallengesFromTheDatabase(t *testing.T) {
 			Categories: []leaderboard.Category{
 				{Type: leaderboard.CategoryCumulativeTime},
 				{Type: leaderboard.CategoryCumulativeDistance},
-				{Type: leaderboard.CategoryElimination, Sport: "run", StepMeters: 2000, ProgressRanking: true},
+				{Type: leaderboard.CategoryElimination, Sport: "run", StepMeters: 2000},
 			},
 		}
 		board := func(repo interface {
@@ -527,10 +515,6 @@ func TestFinalizeChallengesFromTheDatabase(t *testing.T) {
 		}
 		frozen := board(leaderboard.NewRepository(gdb))
 		computed := board(withoutSnapshots{leaderboard.NewRepository(gdb)})
-		// Not empty: the weekly medals are compared too.
-		if len(frozen.Overall) == 0 || !slices.ContainsFunc(frozen.Overall[0].Medals, func(medal scoring.Medal) bool { return medal.Week > 0 }) {
-			t.Fatalf("frozen overall ranking %+v, want weekly medals on its first line", frozen.Overall)
-		}
 		if !reflect.DeepEqual(frozen, computed) {
 			t.Fatalf("served from the snapshots = %+v, want what is computed %+v", frozen, computed)
 		}
@@ -726,8 +710,7 @@ func TestChallengeWithoutElimination(t *testing.T) {
 			t.Fatalf("result = %+v, err = %v, want 1 challenge", got, err)
 		}
 		snaps := s.snapshots(id)
-		podiums := []payloadPodium{{1, a, 1, 3600}, {1, b, 2, 1800}, {2, b, 1, 1800}, {3, b, 1, 1800}, {4, b, 1, 1800}}
-		want := payload{Entries: []payloadEntry{{UserID: b, Rank: 1, Value: 7200}, {UserID: a, Rank: 2, Value: 3600}}, WeekPodiums: &podiums}
+		want := payload{Entries: []payloadEntry{{UserID: b, Rank: 1, Value: 7200}, {UserID: a, Rank: 2, Value: 3600}}}
 		if len(snaps) != 1 || snaps[0].Type != "cumulative_time" || !reflect.DeepEqual(snaps[0].Payload, want) {
 			t.Fatalf("snapshots %+v, want the cumulative time alone, %+v", snaps, want)
 		}
@@ -750,8 +733,8 @@ type deletedAfterReading struct {
 	done bool
 }
 
-func (d *deletedAfterReading) Activities(ctx context.Context, challengeID string, w scoring.Window, weeklySport string, minSessionSeconds int, elevation, everyWeek bool) ([]scoring.Activity, error) {
-	out, err := d.Repository.Activities(ctx, challengeID, w, weeklySport, minSessionSeconds, elevation, everyWeek)
+func (d *deletedAfterReading) Activities(ctx context.Context, challengeID string, w scoring.Window, weeklySport string, minSessionSeconds int, elevation bool) ([]scoring.Activity, error) {
+	out, err := d.Repository.Activities(ctx, challengeID, w, weeklySport, minSessionSeconds, elevation)
 	if !d.done {
 		d.done = true
 		d.s.exec(`DELETE FROM activities WHERE user_id = $1`, d.user)
@@ -975,11 +958,9 @@ func TestChallengeWithElevation(t *testing.T) {
 		t.Fatalf("result = %+v, err = %v, want 1 challenge", got, err)
 	}
 	snaps := s.snapshots(id)
-	// quitter left after the lock of week 1: on its podium, not on week 2's.
-	podiums := []payloadPodium{{1, quitter, 1, 5000}, {1, b, 2, 1100}, {1, a, 3, 300}, {2, a, 1, 900}}
 	want := payload{Entries: []payloadEntry{
 		{UserID: a, Rank: 1, Value: 1200}, {UserID: b, Rank: 2, Value: 1100}, {UserID: c, Rank: 3}, {UserID: quitter, Abandoned: true},
-	}, WeekPodiums: &podiums}
+	}}
 	if len(snaps) != 2 || snaps[1].Type != "cumulative_elevation" || !reflect.DeepEqual(snaps[1].Payload, want) {
 		t.Fatalf("snapshots %+v, want the elevation %+v", snaps, want)
 	}

@@ -38,24 +38,15 @@ type Challenge struct {
 	Visibility       string
 	MembersCanInvite bool
 	Timezone         string
-	// ReferenceSport is the sport the elimination is run in, frozen at
-	// creation.
+	// ReferenceSport is the sport the distances are brought back to and the
+	// elimination is run in, frozen at creation.
 	ReferenceSport string
 	StartsAt       time.Time
 	EndsAt         time.Time
-	// EliminationFirstWeekMinMeters is the minimum of week 1 of the
-	// elimination, frozen at creation whatever the categories and never
-	// changed since; 0 when week 1 is not judged (a challenge started before
-	// SC-API-447, README §2.3).
-	EliminationFirstWeekMinMeters int
-	CreatedBy                     string
-	DeletedAt                     *time.Time
-	CreatedAt                     time.Time `gorm:"->"`
-	UpdatedAt                     time.Time `gorm:"->"`
-	// EliminationProgressRanking ranks the survivors of the elimination by
-	// total progress, false by cumulative distance (a challenge finished
-	// before it, README §2.3): set by the database, never written since.
-	EliminationProgressRanking bool `gorm:"->"`
+	CreatedBy      string
+	DeletedAt      *time.Time
+	CreatedAt      time.Time `gorm:"->"`
+	UpdatedAt      time.Time `gorm:"->"`
 	// Categories are not a column: the repository loads them alongside.
 	Categories []Category `gorm:"-"`
 	// ParticipantCount is not a column either: the repository counts every
@@ -76,6 +67,9 @@ type Category struct {
 
 // Params are the frozen settings of a category (column categories.params).
 type Params struct {
+	// Factors is the distance factor by sport code (cumulative_distance,
+	// and points with the longest distance criterion).
+	Factors map[string]float64 `json:"factors,omitempty"`
 	// Sport and StepMeters are the elimination settings.
 	Sport      string `json:"sport,omitempty"`
 	StepMeters int    `json:"step_meters,omitempty"`
@@ -164,20 +158,14 @@ type Position struct {
 
 // Summary is a challenge in a listing.
 type Summary struct {
-	ID             string
-	Title          string
-	Visibility     string
-	Timezone       string
-	ReferenceSport string
-	StartsAt       time.Time
-	EndsAt         time.Time
-	// EliminationFirstWeekMinMeters, EliminationProgressRanking and
-	// CreatedAt are those of the challenge, for its standings in the
-	// elimination.
-	EliminationFirstWeekMinMeters int
-	EliminationProgressRanking    bool
-	CreatedAt                     time.Time
-	ParticipantCount              int
+	ID               string
+	Title            string
+	Visibility       string
+	Timezone         string
+	ReferenceSport   string
+	StartsAt         time.Time
+	EndsAt           time.Time
+	ParticipantCount int
 	// MyStatus is the actor's participation, nil when not a participant.
 	MyStatus *string
 	// Creator and Invited are the rest of the actor's membership, read by
@@ -280,9 +268,9 @@ type UserChallenge struct {
 	Timezone string
 	StartsAt time.Time
 	EndsAt   time.Time
-	// CumulativeDistance is true when the challenge has the cumulative
-	// distance category: an activity brings its real distance to it.
-	CumulativeDistance bool
+	// Factors are those of the cumulative distance category: what an
+	// activity brings to it.
+	Factors map[string]float64
 	Membership
 }
 

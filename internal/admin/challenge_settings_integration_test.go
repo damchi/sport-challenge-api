@@ -71,7 +71,7 @@ func TestChallengeCorrectionsUpdateSettingsFromTheDatabase(t *testing.T) {
 	for _, a := range []struct {
 		user         string
 		week, meters int
-	}{{ann, 1, 5000}, {bob, 1, 500}, {ann, 2, 7000}, {bob, 2, 1500}} {
+	}{{ann, 1, 5000}, {bob, 1, 5000}, {ann, 2, 7000}, {bob, 2, 6000}} {
 		exec(t, pool, `INSERT INTO activities (user_id, sport_code, started_at, duration_seconds, distance_meters) VALUES ($1, 'run', $2, 1800, $3)`,
 			a.user, start.AddDate(0, 0, 7*(a.week-1)).Add(10*time.Hour), a.meters)
 	}
@@ -137,8 +137,7 @@ func TestChallengeCorrectionsUpdateSettingsFromTheDatabase(t *testing.T) {
 		return s
 	}
 	actor := auth.Actor{ID: ann, Admin: true}
-	// Bob misses week 1 (500 < 1000), then its double (1500 < 2000).
-	bobOut := []EliminationRow{{User: UserRef{ID: bob}, WeekNumber: 2, DistanceMeters: 1500, RequiredMeters: 2000}}
+	bobOut := []EliminationRow{{User: UserRef{ID: bob}, WeekNumber: 2, DistanceMeters: 6000, RequiredMeters: 7000}}
 	before := read()
 	if before.Snapshots != 3 || before.Closures != 2 || !reflect.DeepEqual(before.Eliminations, bobOut) {
 		t.Fatalf("state before %+v, want the results frozen and bob eliminated in week 2", before)
@@ -243,15 +242,6 @@ func TestChallengeCorrectionsUpdateSettingsFromTheDatabase(t *testing.T) {
 		}
 		if !reflect.DeepEqual(got.Expiries, before.Expiries) {
 			t.Fatalf("expiries %v, want them as they were: week 1 did not move", got.Expiries)
-		}
-		// The factors frozen before SC-API-529 are gone from the params
-		// written again.
-		var withFactors int
-		if err := pool.QueryRow(t.Context(), `SELECT count(*) FROM categories WHERE challenge_id = $1 AND params ? 'factors'`, id).Scan(&withFactors); err != nil {
-			t.Fatal(err)
-		}
-		if withFactors != 0 {
-			t.Fatalf("%d categories with factors, want none", withFactors)
 		}
 		actions, err := r.ListActions(t.Context(), ActionQuery{Limit: 10})
 		if err != nil {

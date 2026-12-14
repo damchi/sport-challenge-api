@@ -370,11 +370,11 @@ func (s *Service) OfParticipant(ctx context.Context, actor auth.Actor, challenge
 
 // OfChallenge returns a page of the activities of all the participants of
 // challenge challengeID (abandoned ones included, deleted accounts left
-// out) started in its window, most recent first, each with its author and
-// its week, for actor: the participants of the challenge, its creators and
-// the admins only, as module challenge decides (Challenges). Where each one
-// counts and whether it is locked are read from this challenge alone, with
-// the participation of its author, as OfParticipant reads them.
+// out) started in its window, most recent first, each with its author, for
+// actor: the participants of the challenge, its creators and the admins
+// only, as module challenge decides (Challenges). Where each one counts and whether
+// it is locked are read from this challenge alone, with the participation
+// of its author, as OfParticipant reads them.
 func (s *Service) OfChallenge(ctx context.Context, actor auth.Actor, challengeID string, limit int, after *Position) (AuthoredPage, error) {
 	if limit < 1 {
 		return AuthoredPage{}, apperr.InvalidFields(nil, "limit")
@@ -413,7 +413,7 @@ func (s *Service) OfChallenge(ctx context.Context, actor auth.Actor, challengeID
 		if !ok {
 			continue
 		}
-		out.Items = append(out.Items, Authored{Recorded: rec, Author: name, Week: window(c).WeekOf(rec.StartedAt)})
+		out.Items = append(out.Items, Authored{Recorded: rec, Author: name})
 	}
 	return out, nil
 }

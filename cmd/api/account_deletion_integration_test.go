@@ -24,7 +24,6 @@ import (
 	"github.com/damchi/sport-challenge-api/internal/platform/clock"
 	"github.com/damchi/sport-challenge-api/internal/platform/db"
 	"github.com/damchi/sport-challenge-api/internal/platform/db/testdb"
-	"github.com/damchi/sport-challenge-api/internal/scoring"
 	"github.com/damchi/sport-challenge-api/internal/user"
 )
 
@@ -130,7 +129,7 @@ func newErasureFixture(t *testing.T) erasureFixture {
 	run(f.alice, finishedStart, 5, 7, 9)
 	run(f.bob, finishedStart, 4, 6, 8)
 	run(f.carol, finishedStart, 3, 4)
-	run(f.gone, finishedStart, 1, 0, 1) // third of week 3 in time and distance: on its podium
+	run(f.gone, finishedStart, 1)
 	// An activity gone deleted is erased too.
 	f.exec(`INSERT INTO activities (user_id, sport_code, started_at, duration_seconds, distance_meters, deleted_at)
 		VALUES ($1, 'run', $2, 600, 1000, $3)`, f.gone, finishedStart.Add(30*time.Hour), finishedStart.Add(31*time.Hour))
@@ -139,9 +138,7 @@ func newErasureFixture(t *testing.T) erasureFixture {
 	f.ongoing = insertChallenge("private", ongoingStart, f.alice, f.alice, f.gone)
 	join(f.ongoing, ongoingStart, f.alice, f.gone, f.dave)
 	run(f.alice, ongoingStart, 5, 6)
-	// dave keeps 3 km in week 2: ahead of gone, who ran nothing (in its
-	// double-or-nothing week 2, not eliminated yet).
-	run(f.dave, ongoingStart, 3, 3)
+	run(f.dave, ongoingStart, 3)
 	f.other = insertChallenge("private", ongoingStart, f.alice, f.alice)
 	join(f.other, ongoingStart, f.alice)
 
@@ -202,8 +199,6 @@ func (f erasureFixture) rowsOf(userID string) map[string]int {
 		"invitation_recipients": f.count("SELECT count(*) FROM invitation_recipients WHERE user_id = $1", userID),
 		"result_snapshot": f.count(`SELECT count(*) FROM result_snapshot rs, jsonb_array_elements(rs.payload->'entries') e
 			WHERE e->>'user_id' = $1`, userID),
-		"result_snapshot week_podiums": f.count(`SELECT count(*) FROM result_snapshot rs, jsonb_array_elements(rs.payload->'week_podiums') e
-			WHERE e->>'user_id' = $1`, userID),
 	}
 }
 
@@ -246,9 +241,8 @@ func (f erasureFixture) leaderboard(challengeID string) leaderboard.Leaderboard 
 	return got
 }
 
-// without returns the categories of lb with the entries of userID left out,
-// and no longer counted where it was ranked; the overall ranking, derived
-// from them, is left out.
+// without returns lb with the entries of userID left out, and no longer
+// counted where it was ranked.
 func without(lb leaderboard.Leaderboard, userID string) leaderboard.Leaderboard {
 	out := leaderboard.Leaderboard{ComputedAt: lb.ComputedAt}
 	for _, c := range lb.Categories {
@@ -350,26 +344,12 @@ func TestAccountDeletionErasesEveryRow(t *testing.T) {
 			t.Errorf("%s frozen entries = %v, want %v", typ, snapshotAfter[typ], want)
 		}
 	}
-	// In the overall ranking, the others keep the medals of the frozen weekly
-	// podiums: nobody moves up in them (README §2.6).
-	medalsOf := func(lb leaderboard.Leaderboard) map[string][]scoring.Medal {
-		out := map[string][]scoring.Medal{}
-		for _, line := range lb.Overall {
-			if line.UserID != f.gone {
-				out[line.UserID] = line.Medals
-			}
-		}
-		return out
-	}
-	if got, want := medalsOf(f.leaderboard(f.finished)), medalsOf(finishedBefore); !reflect.DeepEqual(got, want) {
-		t.Errorf("medals of the others = %+v, want %+v", got, want)
-	}
 	// The rankings the others see do not change.
 	// gone is counted no more: 3 ranked in the finished one, 2 in the other.
-	if got, want := without(f.leaderboard(f.finished), f.gone), without(finishedBefore, f.gone); !reflect.DeepEqual(got, want) || got.Categories[0].RankedCount != 3 {
+	if got, want := f.leaderboard(f.finished), without(finishedBefore, f.gone); !reflect.DeepEqual(got, want) || got.Categories[0].RankedCount != 3 {
 		t.Errorf("finished leaderboard = %+v, want %+v", got, want)
 	}
-	if got, want := without(f.leaderboard(f.ongoing), f.gone), without(ongoingBefore, f.gone); !reflect.DeepEqual(got, want) {
+	if got, want := f.leaderboard(f.ongoing), without(ongoingBefore, f.gone); !reflect.DeepEqual(got, want) {
 		t.Errorf("ongoing leaderboard = %+v, want %+v", got, want)
 	}
 }

@@ -104,10 +104,10 @@ func serveAs(t *testing.T, svc *Service, token, method, target, body string) (*h
 
 func newTestService(profileComplete bool) (*Service, *fakeRepository) {
 	repo := &fakeRepository{}
-	return NewService(repo, fakeProfiles{complete: profileComplete}, fakeCatalogue{}, fakeStandings{}, clock.NewFake(now)), repo
+	return NewService(repo, fakeProfiles{complete: profileComplete}, fakeCatalogue{factors: suggested()}, fakeStandings{}, clock.NewFake(now)), repo
 }
 
-const validBody = `{"title":"Spring run","visibility":"public","timezone":"America/Toronto","start_date":"2026-03-04","weeks":6,"categories":{"cumulative_distance":{},"elimination":{"step_meters":2000}}}`
+const validBody = `{"title":"Spring run","visibility":"public","timezone":"America/Toronto","start_date":"2026-03-04","weeks":6,"categories":{"cumulative_distance":{},"elimination":{"step_meters":2000}},"distance_factors":{"ride":0.25}}`
 
 func TestCreateChallenge(t *testing.T) {
 	svc, repo := newTestService(true)
@@ -119,19 +119,13 @@ func TestCreateChallenge(t *testing.T) {
 	if out["title"] != "Spring run" || out["starts_at"] != "2026-03-04T05:00:00Z" || out["members_can_invite"] != false {
 		t.Fatalf("body %v, want the created challenge", out)
 	}
-	if out["elimination_first_week_minimum_meters"] != 1000.0 {
-		t.Fatalf("minimum of week 1 = %v, want 1000 (SC-API-447)", out["elimination_first_week_minimum_meters"])
-	}
-	// A new challenge ranks the survivors by total progress (README §2.3).
-	if out["elimination_ranking"] != "total_progress" {
-		t.Fatalf("elimination ranking = %v, want total_progress", out["elimination_ranking"])
-	}
 	cats, _ := out["categories"].([]any)
 	if len(cats) != 3 {
 		t.Fatalf("categories %v, want 3", out["categories"])
 	}
-	if params := cats[1].(map[string]any)["params"].(map[string]any); params["factors"] != nil {
-		t.Fatalf("distance params %v, want no factors", params)
+	distance, _ := cats[1].(map[string]any)["params"].(map[string]any)["factors"].(map[string]any)
+	if distance["ride"] != 0.25 || distance["walk"] != 1.0 {
+		t.Fatalf("frozen factors %v, want ride 0.25 and the suggestions", distance)
 	}
 	if repo.created == nil || repo.created.CreatedBy != actor {
 		t.Fatalf("stored %+v, want a challenge created by the actor from the token", repo.created)
@@ -185,7 +179,7 @@ func TestCreateChallengeOptionalCategories(t *testing.T) {
 
 // TestCreateChallengePoints: the settings of the points category are passed
 // on, the minimum session of 20 min by default, and the answer carries them,
-// the minimum in seconds, and no factors.
+// the minimum in seconds and the factors of the longest distance.
 func TestCreateChallengePoints(t *testing.T) {
 	tests := []struct {
 		name         string
@@ -204,16 +198,17 @@ func TestCreateChallengePoints(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			svc, repo := newTestService(true)
 			body := `{"title":"Spring run","visibility":"public","timezone":"America/Toronto","start_date":"2026-03-04","weeks":6,` +
-				`"categories":{"points":` + tt.points + `}}`
+				`"categories":{"points":` + tt.points + `},"distance_factors":{"ride":0.25}}`
 			rec, out := post(t, svc, body)
 			if rec.Code != http.StatusCreated {
 				t.Fatalf("status %d, want 201: %s", rec.Code, rec.Body)
 			}
 			cats, _ := out["categories"].([]any)
 			params, _ := cats[len(cats)-1].(map[string]any)["params"].(map[string]any)
+			factors, _ := params["factors"].(map[string]any)
 			criteria, _ := params["criteria"].([]any)
-			if !reflect.DeepEqual(criteria, tt.wantCriteria) || params["podium"] != 10.0 || params["min_session_seconds"] != tt.wantSecond || params["factors"] != nil {
-				t.Fatalf("points params %v, want the criteria, a top 10, %v s and no factors", params, tt.wantSecond)
+			if !reflect.DeepEqual(criteria, tt.wantCriteria) || params["podium"] != 10.0 || params["min_session_seconds"] != tt.wantSecond || factors["ride"] != 0.25 {
+				t.Fatalf("points params %v, want the criteria, a top 10, %v s and ride at 0.25", params, tt.wantSecond)
 			}
 			if p := repo.created.Categories[len(repo.created.Categories)-1].Params; p.MinSessionSeconds != int(tt.wantSecond) {
 				t.Fatalf("stored %d s, want %v", p.MinSessionSeconds, tt.wantSecond)
@@ -222,27 +217,36 @@ func TestCreateChallengePoints(t *testing.T) {
 	}
 }
 
-// TestCreateChallengeWithAReferenceSport: the reference is passed on and the
-// answer carries it.
+// TestCreateChallengeWithAReferenceSport: the reference is passed on, its
+// factor refused, and the answer carries it.
 func TestCreateChallengeWithAReferenceSport(t *testing.T) {
 	svc, repo := newTestService(true)
-	rec, out := post(t, svc, strings.Replace(validBody, `"weeks":6`, `"weeks":6,"reference_sport":"ride"`, 1))
+	rec, out := post(t, svc, strings.Replace(validBody, `"distance_factors":{"ride":0.25}`, `"reference_sport":"ride","distance_factors":{"run":0.5}`, 1))
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("status %d, want 201: %s", rec.Code, rec.Body)
 	}
 	cats, _ := out["categories"].([]any)
+	distance, _ := cats[1].(map[string]any)["params"].(map[string]any)["factors"].(map[string]any)
 	elimination, _ := cats[2].(map[string]any)["params"].(map[string]any)
-	if out["reference_sport"] != "ride" || repo.created.ReferenceSport != "ride" || elimination["sport"] != "ride" {
-		t.Fatalf("body %v, want ride as the reference and the elimination in ride", out)
+	if out["reference_sport"] != "ride" || repo.created.ReferenceSport != "ride" || distance["ride"] != 1.0 || distance["run"] != 0.5 || elimination["sport"] != "ride" {
+		t.Fatalf("body %v, want ride as the reference, ×1, run at 0.5 and the elimination in ride", out)
 	}
 
 	// An empty code is not run.
 	svc, repo = newTestService(true)
-	rec, out = post(t, svc, strings.Replace(validBody, `"weeks":6`, `"weeks":6,"reference_sport":""`, 1))
+	rec, out = post(t, svc, strings.Replace(validBody, `"distance_factors":{"ride":0.25}`, `"reference_sport":""`, 1))
 	e, _ := out["error"].(map[string]any)
 	params, _ := e["params"].(map[string]any)
 	if rec.Code != http.StatusBadRequest || params["fields"] != "reference_sport" || repo.created != nil {
 		t.Fatalf("got %d %v, want 400 validation_failed on reference_sport", rec.Code, out)
+	}
+
+	svc, repo = newTestService(true)
+	rec, out = post(t, svc, strings.Replace(validBody, `"distance_factors":{"ride":0.25}`, `"reference_sport":"ride","distance_factors":{"ride":1}`, 1))
+	e, _ = out["error"].(map[string]any)
+	params, _ = e["params"].(map[string]any)
+	if rec.Code != http.StatusBadRequest || e["code"] != "validation_failed" || params["fields"] != "distance_factors.ride" || repo.created != nil {
+		t.Fatalf("got %d %v, want 400 validation_failed on distance_factors.ride", rec.Code, out)
 	}
 }
 
@@ -258,11 +262,12 @@ func TestCreateChallengeRefusals(t *testing.T) {
 		{name: "incomplete profile", body: validBody, wantStatus: 422, wantCode: "profile_incomplete"},
 		{name: "rule broken (start in the past)", complete: true, body: strings.Replace(validBody, "2026-03-04", "2026-03-01", 1), wantStatus: 400, wantCode: "validation_failed", wantFields: "start_date"},
 		{name: "contract broken (53 weeks, other visibility)", complete: true, body: strings.Replace(strings.Replace(validBody, `"weeks":6`, `"weeks":53`, 1), `"public"`, `"friends"`, 1), wantStatus: 400, wantCode: "validation_failed", wantFields: "visibility,weeks"},
+		{name: "one week with an elimination", complete: true, body: strings.Replace(validBody, `"weeks":6`, `"weeks":1`, 1), wantStatus: 400, wantCode: "validation_failed", wantFields: "categories.elimination"},
 		{name: "null members_can_invite", complete: true, body: strings.Replace(validBody, `"weeks":6`, `"weeks":6,"members_can_invite":null`, 1), wantStatus: 400, wantCode: "validation_failed", wantFields: "members_can_invite"},
 		{name: "null reference sport", complete: true, body: strings.Replace(validBody, `"weeks":6`, `"weeks":6,"reference_sport":null`, 1), wantStatus: 400, wantCode: "validation_failed", wantFields: "reference_sport"},
 		{name: "reference sport over 32 characters", complete: true, body: strings.Replace(validBody, `"weeks":6`, `"weeks":6,"reference_sport":"`+strings.Repeat("a", 33)+`"`, 1), wantStatus: 400, wantCode: "validation_failed", wantFields: "reference_sport"},
-		// Every km counts one km (README §2.4): the field left the contract.
-		{name: "former distance_factors", complete: true, body: strings.Replace(validBody, `"weeks":6`, `"weeks":6,"distance_factors":{"ride":0.25}`, 1), wantStatus: 400, wantCode: "validation_failed"},
+		{name: "factor of an unknown sport: the key is not echoed", complete: true, body: strings.Replace(validBody, `"ride":0.25`, `"<script>":"x"`, 1), wantStatus: 400, wantCode: "validation_failed", wantFields: "distance_factors"},
+		{name: "factor out of range", complete: true, body: strings.Replace(validBody, `"ride":0.25`, `"ride":0.123`, 1), wantStatus: 400, wantCode: "validation_failed", wantFields: "distance_factors.ride"},
 		{name: "missing title", complete: true, body: strings.Replace(validBody, `"title":"Spring run",`, "", 1), wantStatus: 400, wantCode: "validation_failed", wantFields: "title"},
 		{name: "NUL in the title: 400, not a 500 from the database", complete: true, body: strings.Replace(validBody, `"Spring run"`, `"Spring\u0000run"`, 1), wantStatus: 400, wantCode: "validation_failed", wantFields: "title"},
 		{name: "categories as a list", complete: true, body: strings.Replace(validBody, `"categories":{"cumulative_distance":{},"elimination":{"step_meters":2000}}`, `"categories":[]`, 1), wantStatus: 400, wantCode: "validation_failed", wantFields: "categories"},
@@ -299,7 +304,10 @@ func TestCreateChallengeRefusals(t *testing.T) {
 		{name: "points session of 0 min", complete: true, body: strings.Replace(validBody, `"elimination":{"step_meters":2000}`, `"points":{"criteria":["session_count"],"podium":5,"min_session_minutes":0}`, 1), wantStatus: 400, wantCode: "validation_failed", wantFields: "categories.points.min_session_minutes"},
 		{name: "points session over 180 min", complete: true, body: strings.Replace(validBody, `"elimination":{"step_meters":2000}`, `"points":{"criteria":["session_count"],"podium":5,"min_session_minutes":181}`, 1), wantStatus: 400, wantCode: "validation_failed", wantFields: "categories.points.min_session_minutes"},
 		{name: "null points", complete: true, body: strings.Replace(validBody, `"elimination":{"step_meters":2000}`, `"points":null`, 1), wantStatus: 400, wantCode: "validation_failed", wantFields: "categories.points"},
+		{name: "factors for points without the longest distance", complete: true, body: strings.Replace(validBody, `"cumulative_distance":{},"elimination":{"step_meters":2000}`, `"points":{"criteria":["session_count"],"podium":5}`, 1), wantStatus: 400, wantCode: "validation_failed", wantFields: "distance_factors"},
+		{name: "factors without the cumulative distance", complete: true, body: strings.Replace(validBody, `"cumulative_distance":{},`, "", 1), wantStatus: 400, wantCode: "validation_failed", wantFields: "distance_factors"},
 		{name: "former elimination_step_meters", complete: true, body: strings.Replace(validBody, `"weeks":6`, `"weeks":6,"elimination_step_meters":2000`, 1), wantStatus: 400, wantCode: "validation_failed"},
+		{name: "factor over 2: refused by the contract, key not echoed", complete: true, body: strings.Replace(validBody, `"ride":0.25`, `"ride":3`, 1), wantStatus: 400, wantCode: "validation_failed", wantFields: "distance_factors"},
 		{name: "description over 2000 characters", complete: true, body: strings.Replace(validBody, `"weeks":6`, `"weeks":6,"description":"`+strings.Repeat("é", 2001)+`"`, 1), wantStatus: 400, wantCode: "validation_failed", wantFields: "description"},
 		{name: "not JSON", complete: true, body: "title=Spring", wantStatus: 400, wantCode: "validation_failed"},
 		{name: "unknown field", complete: true, body: strings.Replace(validBody, `"weeks":6`, `"weeks":6,"created_by":"someone"`, 1), wantStatus: 400, wantCode: "validation_failed"},
@@ -375,7 +383,7 @@ func TestListChallenges(t *testing.T) {
 func TestListChallengesMyWeek(t *testing.T) {
 	active := string(ParticipantActive)
 	weekEnd := now.Add(48 * time.Hour)
-	minimum, provisional, progress := 7000, 12, 1000
+	minimum, provisional := 7000, 12
 	running := Summary{
 		ID: "11111111-1111-1111-1111-111111111111", Title: "A", Visibility: "public", Timezone: "UTC",
 		StartsAt: now.AddDate(0, 0, -8), EndsAt: now.AddDate(0, 0, 13), ParticipantCount: 8, MyStatus: &active,
@@ -386,8 +394,7 @@ func TestListChallengesMyWeek(t *testing.T) {
 		{Type: CategoryCumulativeTime, Rank: 1, RankedCount: 7},
 		{Type: CategoryCumulativeDistance, Rank: 5, RankedCount: 7},
 		{Type: CategoryElimination, Rank: 3, RankedCount: 7, Progress: &scoring.Progress{
-			Status: scoring.StatusAtRisk, MinimumMeters: &minimum, DistanceMeters: 6000, WeekEndsAt: weekEnd, ProgressMeters: &progress,
-			DoubleOrNothing: true,
+			Status: scoring.StatusAtRisk, MinimumMeters: &minimum, DistanceMeters: 6000, WeekEndsAt: weekEnd,
 		}},
 		{Type: CategoryPoints, Rank: 2, RankedCount: 7, Provisional: &provisional},
 		{Type: CategoryElevation, Rank: 4, RankedCount: 7},
@@ -408,7 +415,7 @@ func TestListChallengesMyWeek(t *testing.T) {
 	want := `{"rankings":[` +
 		`{"elimination":null,"provisional_points":null,"rank":1,"ranked_count":7,"type":"cumulative_time"},` +
 		`{"elimination":null,"provisional_points":null,"rank":5,"ranked_count":7,"type":"cumulative_distance"},` +
-		`{"elimination":{"distance_meters":6000,"double_or_nothing":true,"eliminated_week":null,"minimum_meters":7000,"progress_meters":1000,"status":"at_risk","week_ends_at":"` + weekEnd.UTC().Format(time.RFC3339) + `"},"provisional_points":null,"rank":3,"ranked_count":7,"type":"elimination"},` +
+		`{"elimination":{"distance_meters":6000,"eliminated_week":null,"minimum_meters":7000,"status":"at_risk","week_ends_at":"` + weekEnd.UTC().Format(time.RFC3339) + `"},"provisional_points":null,"rank":3,"ranked_count":7,"type":"elimination"},` +
 		`{"elimination":null,"provisional_points":12,"rank":2,"ranked_count":7,"type":"points"},` +
 		`{"elimination":null,"provisional_points":null,"rank":4,"ranked_count":7,"type":"cumulative_elevation"}` +
 		`],"week":2,"week_ends_at":"` + weekEnd.UTC().Format(time.RFC3339) + `"}`
@@ -673,7 +680,6 @@ func TestGetChallenge(t *testing.T) {
 	repo := &fakeRepository{challenge: stored(VisibilityPublic), membership: Membership{Participant: ParticipantAbandoned}}
 	repo.challenge.Categories = []Category{{Type: CategoryCumulativeTime, Position: 1}}
 	repo.challenge.ParticipantCount = 4
-	repo.challenge.EliminationFirstWeekMinMeters = 1000
 	clk := clock.NewFake(time.Date(2026, 3, 5, 12, 0, 0, 0, time.UTC))
 	rec, out := serve(t, NewService(repo, fakeProfiles{}, fakeCatalogue{}, fakeStandings{}, clk), http.MethodGet, "/api/v1/challenges/11111111-1111-1111-1111-111111111111", "")
 
@@ -684,9 +690,6 @@ func TestGetChallenge(t *testing.T) {
 		"my_role": "abandoned", "my_status": "abandoned", "status": "ongoing", "can_join": false,
 		"current_week": 1.0, "week_ends_at": "2026-03-09T04:00:00Z", "registration_deadline": "2026-03-09T04:00:00Z",
 		"participant_count": 4.0, "week_count": 3.0,
-		// A challenge finished before the progress ranking; the rule is given
-		// even without the elimination category.
-		"elimination_first_week_minimum_meters": 1000.0, "has_overall": true, "elimination_ranking": "cumulative_distance",
 	}
 	for k, v := range want {
 		if out[k] != v {
@@ -768,51 +771,6 @@ func TestGetChallengeOutsideTheWindowHasNoWeek(t *testing.T) {
 	}
 }
 
-// TestGetChallengeHasOverall checks has_overall against the contract
-// whatever the status: a challenge without CrossFit categories has an
-// overall ranking.
-func TestGetChallengeHasOverall(t *testing.T) {
-	repo := &fakeRepository{challenge: stored(VisibilityPublic)}
-	repo.challenge.Categories = []Category{{Type: CategoryCumulativeTime, Position: 1}, {Type: CategoryPoints, Position: 4}}
-	for status, at := range map[string]time.Time{
-		"upcoming": time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC),
-		"ongoing":  time.Date(2026, 3, 5, 12, 0, 0, 0, time.UTC),
-		"finished": time.Date(2026, 4, 1, 0, 0, 0, 0, time.UTC),
-	} {
-		rec, out := serve(t, NewService(repo, fakeProfiles{}, fakeCatalogue{}, fakeStandings{}, clock.NewFake(at)), http.MethodGet, "/api/v1/challenges/11111111-1111-1111-1111-111111111111", "")
-		if rec.Code != http.StatusOK || out["status"] != status || out["has_overall"] != true {
-			t.Errorf("%s: got %d, status %v, has_overall %v, want 200 and true", status, rec.Code, out["status"], out["has_overall"])
-		}
-	}
-}
-
-// TestToDetailHasOverall checks the rule of the leaderboard
-// (scoring.HasOverall): no overall ranking in a CrossFit challenge. Its
-// categories are not in the contract of this branch yet, hence no request.
-func TestToDetailHasOverall(t *testing.T) {
-	tests := []struct {
-		name       string
-		categories []Category
-		want       bool
-	}{
-		{name: "cumulative time", categories: []Category{{Type: CategoryCumulativeTime, Position: 1}}, want: true},
-		{name: "CrossFit", categories: []Category{{Type: scoring.CategoryAttendance, Position: 1}, {Type: scoring.CategoryWOD, Position: 2}}, want: false},
-	}
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			challenge := stored(VisibilityPublic)
-			challenge.Categories = test.categories
-			out, err := toDetail(Detail{Challenge: *challenge})
-			if err != nil {
-				t.Fatal(err)
-			}
-			if out.HasOverall != test.want {
-				t.Errorf("has_overall = %v, want %v", out.HasOverall, test.want)
-			}
-		})
-	}
-}
-
 func TestGetChallengeBadID(t *testing.T) {
 	rec, out := serve(t, NewService(&fakeRepository{}, fakeProfiles{}, fakeCatalogue{}, fakeStandings{}, clock.NewFake(now)), http.MethodGet, "/api/v1/challenges/not-a-uuid", "")
 	e, _ := out["error"].(map[string]any)
@@ -837,7 +795,6 @@ func TestUpdateChallenge(t *testing.T) {
 		{name: "frozen fields", membership: creator, body: `{"title":"New title","weeks":8,"visibility":"private"}`, wantStatus: 422, wantCode: "field_not_editable", wantFields: "visibility,weeks"},
 		{name: "frozen reference sport", membership: creator, body: `{"title":"New title","reference_sport":"ride"}`, wantStatus: 422, wantCode: "field_not_editable", wantFields: "reference_sport"},
 		{name: "unknown field", membership: creator, body: `{"titel":"New title"}`, wantStatus: 400, wantCode: "validation_failed"},
-		{name: "former distance_factors", membership: creator, body: `{"title":"New title","distance_factors":{"ride":0.5}}`, wantStatus: 400, wantCode: "validation_failed"},
 		{name: "null title", membership: creator, body: `{"title":null}`, wantStatus: 400, wantCode: "validation_failed", wantFields: "title"},
 		{name: "null description", membership: creator, body: `{"description":null}`, wantStatus: 400, wantCode: "validation_failed", wantFields: "description"},
 		{name: "description over 2000 characters", membership: creator, body: `{"description":"` + strings.Repeat("é", 2001) + `"}`, wantStatus: 400, wantCode: "validation_failed", wantFields: "description"},
@@ -875,7 +832,7 @@ func TestUpdateChallenge(t *testing.T) {
 func TestUpdateChallengeFrozenFieldNull(t *testing.T) {
 	const target = "/api/v1/challenges/11111111-1111-1111-1111-111111111111"
 	for _, field := range []string{
-		"categories", "elimination_step_meters", "ends_at",
+		"categories", "distance_factors", "elimination_step_meters", "ends_at",
 		"members_can_invite", "reference_sport", "start_date", "starts_at",
 		"timezone", "visibility", "weeks",
 	} {

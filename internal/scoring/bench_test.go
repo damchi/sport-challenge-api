@@ -6,17 +6,17 @@ import (
 	"time"
 )
 
-// benchChallenge is a challenge of 5,000 participants over weeks weeks, one
+// benchChallenge is a challenge of 5,000 participants over 52 weeks, one
 // group of sessions per participant, week and sport (3 sports): 780,000
-// groups over 52 weeks, as the repository gives them to the points category.
-// Its window is read at the end, every week locked.
-func benchChallenge(b *testing.B, weeks int) (Window, []Participant, []Activity) {
+// groups, as the repository gives them to the points category. Its window
+// is read at the end, every week locked.
+func benchChallenge(b *testing.B) (Window, []Participant, []Activity) {
 	b.Helper()
 	loc, err := time.LoadLocation("America/Toronto")
 	if err != nil {
 		b.Fatal(err)
 	}
-	const users = 5000
+	const users, weeks = 5000, 52
 	start := StartOfDay(2026, 1, 5, loc)
 	w := Window{Start: start, End: StartOfDay(2026, 1, 5+7*weeks, loc), Location: loc}
 	w.Now = w.End.Add(24 * time.Hour)
@@ -44,7 +44,7 @@ func benchChallenge(b *testing.B, weeks int) (Window, []Participant, []Activity)
 // leaderboard): the points and elimination categories cut the weeks, the
 // cumulative time does not and is the reference.
 func BenchmarkScore5000(b *testing.B) {
-	w, participants, activities := benchChallenge(b, 52)
+	w, participants, activities := benchChallenge(b)
 	scorers := []struct {
 		name   string
 		scorer Scorer
@@ -52,6 +52,7 @@ func BenchmarkScore5000(b *testing.B) {
 		{"cumulative time", Duration{}},
 		{"points", Points{
 			Criteria: []string{CriterionLongestDuration, CriterionLongestDistance, CriterionSessionCount}, Podium: 10,
+			Factors: map[string]float64{"run": 1, "ride": 0.3, "swim": 1},
 		}},
 		{"elimination", Elimination{Sport: "run", StepMeters: 100}},
 	}
@@ -60,51 +61,6 @@ func BenchmarkScore5000(b *testing.B) {
 			for b.Loop() {
 				s.scorer.Score(w, participants, activities)
 			}
-		})
-	}
-}
-
-// BenchmarkWeekRankings5000 measures what the overall ranking adds to one
-// leaderboard read (README §5.5), over 12 and 52 weeks: for each kind of
-// category, its final ranking (Score) against the rankings of its weeks
-// (WeekRankingsOf), then the overall ranking of the three with all their
-// weeks.
-func BenchmarkWeekRankings5000(b *testing.B) {
-	points := Points{Criteria: []string{CriterionLongestDuration, CriterionLongestDistance, CriterionSessionCount}, Podium: 10}
-	scorers := []struct {
-		name   string
-		scorer Scorer
-	}{
-		{"cumulative time", Duration{}},
-		{"points", points},
-		{"elimination", Elimination{Sport: "run", StepMeters: 100}},
-	}
-	for _, duration := range []int{12, 52} {
-		b.Run(strconv.Itoa(duration)+" weeks", func(b *testing.B) {
-			w, participants, activities := benchChallenge(b, duration)
-			for _, category := range scorers {
-				b.Run(category.name+", final", func(b *testing.B) {
-					for b.Loop() {
-						category.scorer.Score(w, participants, activities)
-					}
-				})
-				b.Run(category.name+", every week", func(b *testing.B) {
-					for b.Loop() {
-						WeekRankingsOf(category.scorer, w, participants, activities)
-					}
-				})
-			}
-			b.Run("overall of the three, every week", func(b *testing.B) {
-				finals := make([][]Entry, len(scorers))
-				weeks := make([][][]Entry, len(scorers))
-				for index, category := range scorers {
-					finals[index] = category.scorer.Score(w, participants, activities)
-					weeks[index] = WeekRankingsOf(category.scorer, w, participants, activities)
-				}
-				for b.Loop() {
-					Overall(participants, finals, weeks)
-				}
-			})
 		})
 	}
 }

@@ -64,11 +64,11 @@ func TestCorrectionsRunFromTheDatabase(t *testing.T) {
 		}
 		return id
 	}
-	// Bob misses week 1 (500 < 1000), then runs exactly its double in week 2.
-	run(ann, 1, 5000)
-	run(bob, 1, 500)
+	for _, user := range []string{ann, bob} {
+		run(user, 1, 5000)
+	}
 	run(ann, 2, 7000)
-	bobWeek2 := run(bob, 2, 2000)
+	bobWeek2 := run(bob, 2, 7000)
 
 	gdb := r.db
 	logger := slog.New(slog.NewJSONHandler(io.Discard, nil))
@@ -94,15 +94,15 @@ func TestCorrectionsRunFromTheDatabase(t *testing.T) {
 		s.Eliminations = state.Eliminations
 		return s
 	}
-	// Bob runs 1999 m in week 2 instead of 2000: his double missed, eliminated in week 2.
+	// Bob runs 6999 m in week 2 instead of 7000: eliminated in week 2.
 	shorten := func(dryRun bool) Correction {
 		return Correction{
 			Touched: func(context.Context) ([]string, error) { return []string{challenge}, nil },
 			Apply: func(ctx context.Context) (Entry, error) {
-				err := db.Conn(ctx, gdb).Exec(`UPDATE activities SET distance_meters = 1999 WHERE id = ?`, bobWeek2).Error
+				err := db.Conn(ctx, gdb).Exec(`UPDATE activities SET distance_meters = 6999 WHERE id = ?`, bobWeek2).Error
 				return Entry{
 					Action: "activity.update", TargetType: TargetActivity, TargetID: bobWeek2,
-					OldValue: map[string]any{"distance_meters": 2000}, NewValue: map[string]any{"distance_meters": 1999},
+					OldValue: map[string]any{"distance_meters": 7000}, NewValue: map[string]any{"distance_meters": 6999},
 				}, err
 			},
 			Reason: "Distance mal saisie",
@@ -111,10 +111,10 @@ func TestCorrectionsRunFromTheDatabase(t *testing.T) {
 	}
 	actor := auth.Actor{ID: ann, Admin: true}
 	before := read()
-	if before.Meters != 2000 || before.Actions != 0 || len(before.Eliminations) != 0 || before.Weeks != 2 {
+	if before.Meters != 7000 || before.Actions != 0 || len(before.Eliminations) != 0 || before.Weeks != 2 {
 		t.Fatalf("state before %+v, want weeks 1 and 2 judged, nobody eliminated", before)
 	}
-	bobOut := EliminationRow{User: UserRef{ID: bob, Pseudo: nil}, WeekNumber: 2, DistanceMeters: 1999, RequiredMeters: 2000}
+	bobOut := EliminationRow{User: UserRef{ID: bob, Pseudo: nil}, WeekNumber: 2, DistanceMeters: 6999, RequiredMeters: 7000}
 
 	t.Run("a preview changes nothing", func(t *testing.T) {
 		previews, err := corrections.Run(t.Context(), actor, shorten(true))
@@ -134,7 +134,7 @@ func TestCorrectionsRunFromTheDatabase(t *testing.T) {
 			t.Fatal(err)
 		}
 		got := read()
-		if got.Meters != 1999 || got.Actions != 1 || got.Weeks != 2 || !reflect.DeepEqual(got.Eliminations, []EliminationRow{bobOut}) {
+		if got.Meters != 6999 || got.Actions != 1 || got.Weeks != 2 || !reflect.DeepEqual(got.Eliminations, []EliminationRow{bobOut}) {
 			t.Fatalf("state %+v, want the change, its line and bob eliminated in week 2", got)
 		}
 		actions, err := r.ListActions(t.Context(), ActionQuery{Limit: 10})

@@ -65,7 +65,7 @@ func TestChallengeCorrectionsDeleteAndRestoreFromTheDatabase(t *testing.T) {
 	for _, a := range []struct {
 		user         string
 		week, meters int
-	}{{ann, 1, 5000}, {bob, 1, 500}, {dan, 1, 5000}, {ann, 2, 7000}, {bob, 2, 1500}, {dan, 2, 6000}, {ann, 3, 9000}} {
+	}{{ann, 1, 5000}, {bob, 1, 5000}, {dan, 1, 5000}, {ann, 2, 7000}, {bob, 2, 6000}, {dan, 2, 6000}, {ann, 3, 9000}} {
 		exec(t, pool, `INSERT INTO activities (user_id, sport_code, started_at, duration_seconds, distance_meters) VALUES ($1, 'run', $2, 1800, $3)`,
 			a.user, start.AddDate(0, 0, 7*(a.week-1)).Add(10*time.Hour), a.meters)
 	}
@@ -183,8 +183,7 @@ func TestChallengeCorrectionsDeleteAndRestoreFromTheDatabase(t *testing.T) {
 			t.Fatal(err)
 		}
 		got := read()
-		// Bob misses week 1 (500 < 1000), then its double (1500 < 2000).
-		bobOut := []EliminationRow{{User: UserRef{ID: bob}, WeekNumber: 2, DistanceMeters: 1500, RequiredMeters: 2000}}
+		bobOut := []EliminationRow{{User: UserRef{ID: bob}, WeekNumber: 2, DistanceMeters: 6000, RequiredMeters: 7000}}
 		if got.Deleted || got.Closures != 3 || got.Actions != 2 || !reflect.DeepEqual(got.Eliminations, bobOut) {
 			t.Fatalf("state after the restore %+v, want it restored, weeks 1 to 3 judged, bob eliminated in week 2", got)
 		}

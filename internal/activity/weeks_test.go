@@ -98,19 +98,9 @@ func TestLoadZone(t *testing.T) {
 		ok   bool
 	}{
 		{name: "America/Toronto", ok: true},
-		{name: "Europe/Paris", ok: true},
 		{name: "UTC", ok: true},
 		{name: ""},
 		{name: "Local"},
-		{name: "CET"},
-		{name: "EET"},
-		{name: "WET"},
-		{name: "MET"},
-		{name: "EST"},
-		{name: "GMT"},
-		{name: "utc"},
-		{name: "EST5EDT"},
-		{name: "Etc/GMT+5", ok: true},
 		{name: "Mars/Olympus_Mons"},
 		{name: "../etc/passwd"},
 	}

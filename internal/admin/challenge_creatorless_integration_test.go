@@ -30,13 +30,6 @@ func (p incompleteProfiles) ProfileComplete(_ context.Context, id string) (bool,
 	return !p[id], nil
 }
 
-func (p incompleteProfiles) MissingProfileFields(_ context.Context, id string) ([]string, error) {
-	if p[id] {
-		return []string{"first_name", "last_name"}, nil
-	}
-	return nil, nil
-}
-
 func (incompleteProfiles) Names(context.Context, []string) (map[string]challenge.Name, error) {
 	return nil, nil
 }

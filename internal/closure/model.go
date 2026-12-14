@@ -19,11 +19,6 @@ type Challenge struct {
 	CategoryID string
 	Sport      string
 	StepMeters int
-	// FirstWeekMinMeters is the minimum of week 1 frozen on the challenge,
-	// 0 when week 1 is not judged; CreatedAt is when the challenge was
-	// created (who joined by then was there at its start).
-	FirstWeekMinMeters int
-	CreatedAt          time.Time
 }
 
 // Result counts what a run of the task did, for the log.
@@ -50,17 +45,12 @@ type EndedChallenge struct {
 type Category struct {
 	ID   string
 	Type string
-	// Sport and StepMeters are the elimination settings, and
-	// FirstWeekMinMeters the minimum of its week 1 frozen on the challenge,
-	// 0 when week 1 is not judged, and ChallengeCreatedAt when the challenge
-	// was created (who joined by then was there at its start);
-	// ProgressRanking ranks the survivors by total progress, frozen on the
-	// challenge.
-	Sport              string
-	StepMeters         int
-	FirstWeekMinMeters int
-	ProgressRanking    bool
-	ChallengeCreatedAt time.Time
+	// Factors is the distance factor by sport code (cumulative_distance,
+	// and points with the longest distance criterion).
+	Factors map[string]float64
+	// Sport and StepMeters are the elimination settings.
+	Sport      string
+	StepMeters int
 	// Criteria, Podium and MinSessionSeconds are the points settings.
 	Criteria          []string
 	Podium            int

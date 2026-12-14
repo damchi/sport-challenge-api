@@ -272,10 +272,7 @@ const (
 // UserQuery selects a page of accounts: Search "" keeps every account.
 type UserQuery struct {
 	Search string
-	// NotInChallengeID, when set, leaves out the accounts already in this
-	// challenge: its participants, active or not, and its creators.
-	NotInChallengeID string
-	Limit            int
+	Limit  int
 	// After is the position of the last account of the previous page.
 	After *Position
 }
