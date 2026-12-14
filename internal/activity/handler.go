@@ -406,18 +406,19 @@ func ToWODResults(results []WODResult) ([]api.WODResult, error) {
 			return nil, fmt.Errorf("result wod id: %w", err)
 		}
 		out = append(out, api.WODResult{
-			ChallengeId: challengeID,
-			WodId:       wodID,
-			WodTitle:    result.WODTitle,
-			Day:         openapi_types.Date{Time: result.Day},
-			Format:      api.WODFormat(result.Format),
-			Variant:     (*api.WODVariant)(result.Variant),
-			Scoring:     api.WODScoring(result.Scoring),
-			Rx:          result.Rx,
-			TimeSeconds: result.TimeSeconds,
-			Rounds:      result.Rounds,
-			Reps:        result.Reps,
-			MaxValue:    result.MaxValue,
+			ChallengeId:     challengeID,
+			WodId:           wodID,
+			WodTitle:        result.WODTitle,
+			Day:             openapi_types.Date{Time: result.Day},
+			Format:          api.WODFormat(result.Format),
+			Variant:         (*api.WODVariant)(result.Variant),
+			DurationSeconds: result.DurationSeconds,
+			Scoring:         api.WODScoring(result.Scoring),
+			Rx:              result.Rx,
+			TimeSeconds:     result.TimeSeconds,
+			Rounds:          result.Rounds,
+			Reps:            result.Reps,
+			MaxValue:        result.MaxValue,
 		})
 	}
 	return out, nil
