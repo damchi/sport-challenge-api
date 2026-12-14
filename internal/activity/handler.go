@@ -419,6 +419,7 @@ func ToWODResults(results []WODResult) ([]api.WODResult, error) {
 			Rounds:          result.Rounds,
 			Reps:            result.Reps,
 			MaxValue:        result.MaxValue,
+			MaxUnit:         (*api.WODMaxUnit)(result.MaxUnit),
 		})
 	}
 	return out, nil

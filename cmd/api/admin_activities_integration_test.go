@@ -661,7 +661,7 @@ func TestAdminCorrectsWODResults(t *testing.T) {
 		}
 	}
 	result := func(seconds int) string {
-		return `[{"wod_id": "` + wodID + `", "scoring": "time", "variant": null, "rx": true, "time_seconds": ` + strconv.Itoa(seconds) + `, "rounds": null, "reps": null, "max_value": null}]`
+		return `[{"wod_id": "` + wodID + `", "scoring": "time", "variant": null, "rx": true, "time_seconds": ` + strconv.Itoa(seconds) + `, "rounds": null, "reps": null, "max_value": null, "max_unit": null}]`
 	}
 	journaled("Résultat oublié", nil, `{"sport_code": "crossfit", "sport_label": null, "started_at": "2026-06-02T22:00:00Z", "duration_seconds": 3600,
 		"distance_meters": null, "elevation_gain_meters": null, "wod_results": `+result(300)+`}`)

@@ -159,9 +159,10 @@ func TestResultsFilters(t *testing.T) {
 	}
 }
 
-// TestResultsDuration reads, with each result, the duration of its WOD: the
-// time given of an AMRAP or an EMOM, none for a For Time.
-func TestResultsDuration(t *testing.T) {
+// TestResultsOfWOD reads, with each result, the duration and the unit of its
+// WOD: the time given of an AMRAP or an EMOM, the unit of a Max, none for a
+// For Time.
+func TestResultsOfWOD(t *testing.T) {
 	f := setupRecord(t)
 	activityID := f.insert(f.user, toronto(t, 2026, 6, 3, 7), false)
 	var challengeID string
@@ -170,26 +171,34 @@ func TestResultsDuration(t *testing.T) {
 		toronto(t, 2026, 6, 1, 0), toronto(t, 2026, 6, 15, 0), f.user).Scan(&challengeID); err != nil {
 		t.Fatal(err)
 	}
-	want := map[string]*int{}
+	type wodValues struct {
+		duration *int
+		unit     *string
+	}
+	want := map[string]wodValues{}
 	for _, wod := range []struct {
 		format, variant              string
 		duration, time, rounds, reps *int
+		unit                         *string
+		maxValue                     *float64
 	}{
 		{format: "amrap", duration: new(900), rounds: new(5), reps: new(3)},
 		{format: "emom", variant: "max_reps", duration: new(720), reps: new(40)},
 		{format: "for_time", time: new(300)},
+		{format: "max", unit: new("kg"), maxValue: new(112.5)},
 	} {
 		var wodID string
-		if err := f.pool.QueryRow(t.Context(), `INSERT INTO wods (challenge_id, day, description, created_by, format, variant, duration_seconds)
-			VALUES ($1, '2026-06-03', 'WOD', $2, $3, NULLIF($4, ''), $5) RETURNING id`,
-			challengeID, f.user, wod.format, wod.variant, wod.duration).Scan(&wodID); err != nil {
+		if err := f.pool.QueryRow(t.Context(), `INSERT INTO wods (challenge_id, day, description, created_by, format, variant, duration_seconds, max_unit)
+			VALUES ($1, '2026-06-03', 'WOD', $2, $3, NULLIF($4, ''), $5, $6) RETURNING id`,
+			challengeID, f.user, wod.format, wod.variant, wod.duration, wod.unit).Scan(&wodID); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := f.pool.Exec(t.Context(), `INSERT INTO wod_results (activity_id, user_id, wod_id, rx, time_seconds, rounds, reps)
-			VALUES ($1, $2, $3, true, $4, $5, $6)`, activityID, f.user, wodID, wod.time, wod.rounds, wod.reps); err != nil {
+		// A Max has no Rx: rx is false (migration 000049).
+		if _, err := f.pool.Exec(t.Context(), `INSERT INTO wod_results (activity_id, user_id, wod_id, rx, time_seconds, rounds, reps, max_value)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`, activityID, f.user, wodID, wod.maxValue == nil, wod.time, wod.rounds, wod.reps, wod.maxValue); err != nil {
 			t.Fatal(err)
 		}
-		want[wodID] = wod.duration
+		want[wodID] = wodValues{duration: wod.duration, unit: wod.unit}
 	}
 	got, err := NewRepository(f.gdb).Results(t.Context(), []string{activityID}, nil)
 	if err != nil {
@@ -199,8 +208,8 @@ func TestResultsDuration(t *testing.T) {
 		t.Fatalf("Results() = %d results, want %d", len(got), len(want))
 	}
 	for _, result := range got {
-		if wantDuration := want[result.WODID]; !reflect.DeepEqual(result.DurationSeconds, wantDuration) {
-			t.Errorf("%s: duration %v, want %v", result.Format, result.DurationSeconds, wantDuration)
+		if wantValues := want[result.WODID]; !reflect.DeepEqual(result.DurationSeconds, wantValues.duration) || !reflect.DeepEqual(result.MaxUnit, wantValues.unit) {
+			t.Errorf("%s: duration %v and unit %v, want %v and %v", result.Format, result.DurationSeconds, result.MaxUnit, wantValues.duration, wantValues.unit)
 		}
 	}
 }

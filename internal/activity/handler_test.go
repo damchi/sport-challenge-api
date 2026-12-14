@@ -183,6 +183,8 @@ func (r *recordedResults) Scoring(format, variant string) string {
 		return "rounds_reps"
 	case format == "for_time" && variant == "":
 		return "time"
+	case format == "max" && variant == "":
+		return "max"
 	}
 	return ""
 }
@@ -775,10 +777,11 @@ func TestListChallengeActivities(t *testing.T) {
 
 // The activities of their author, of a participant and of a challenge show
 // their results of typed WODs, an empty list without any, with the way each
-// WOD counts.
+// WOD counts and the unit of a Max.
 func TestListsShowResults(t *testing.T) {
 	c1 := challengeOf(t, "8a0c2f4e-1b3d-4e5f-9a7b-6c8d0e2f4a6b")
 	const wodID = "2b8d4f6a-1c3e-4d5f-8a7b-9c0d1e2f3a4b"
+	const maxWODID = "3c9e5a7b-2d4f-4e6a-9b8c-0d1e2f3a4b5c"
 	rounds, reps, variant, duration := 7, 3, "death_by", 720
 	run := storedRun(t)
 	run.UserID = participant
@@ -787,13 +790,19 @@ func TestListsShowResults(t *testing.T) {
 	repo := &fakeRepository{listing: []Activity{run, bare}, results: []WODResult{{
 		ActivityID: activityID, ChallengeID: c1.ChallengeID, WODID: wodID, Day: time.Date(2026, 6, 9, 0, 0, 0, 0, time.UTC),
 		Format: "emom", Variant: &variant, DurationSeconds: &duration, Rx: ptr(true), Rounds: &rounds, Reps: &reps,
+	}, {
+		ActivityID: activityID, ChallengeID: c1.ChallengeID, WODID: maxWODID, Day: time.Date(2026, 6, 9, 0, 0, 0, 0, time.UTC),
+		Format: "max", MaxUnit: ptr("kg"), Rx: ptr(false), MaxValue: ptr(112.5),
 	}}}
 	scope := fakeChallenges{scope: c1, members: map[string]Participation{participant: c1}}
 	profiles := fakeProfiles{names: map[string]Name{participant: {}}}
 	svc := NewService(repo, profiles, catalogue, fakeParticipations{}, scope, &recordedResults{}, clock.NewFake(recordNow))
 	want := []any{map[string]any{
 		"challenge_id": c1.ChallengeID, "wod_id": wodID, "wod_title": nil, "day": "2026-06-09", "format": "emom", "variant": "death_by", "duration_seconds": 720.0,
-		"scoring": "rounds_reps", "rx": true, "time_seconds": nil, "rounds": 7.0, "reps": 3.0, "max_value": nil,
+		"scoring": "rounds_reps", "rx": true, "time_seconds": nil, "rounds": 7.0, "reps": 3.0, "max_value": nil, "max_unit": nil,
+	}, map[string]any{
+		"challenge_id": c1.ChallengeID, "wod_id": maxWODID, "wod_title": nil, "day": "2026-06-09", "format": "max", "variant": nil, "duration_seconds": nil,
+		"scoring": "max", "rx": nil, "time_seconds": nil, "rounds": nil, "reps": nil, "max_value": 112.5, "max_unit": "kg",
 	}}
 	for _, target := range []string{"/api/v1/me/activities", participantActivities, challengeActivities} {
 		rec, body := serve(t, svc, http.MethodGet, target, "", nil)
