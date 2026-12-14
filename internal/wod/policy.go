@@ -148,8 +148,8 @@ type CountedResult struct {
 // moves into a locked week (422 week_locked). Before, once a result counts,
 // the WOD stays in its week, keeping them (Q-H), keeps its format, variant,
 // duration and time cap, and no part is added or removed (422 wod_scored);
-// the title, the descriptions, the order of the parts and their names, kinds
-// and coach notes still change (Q-H).
+// the title, the descriptions, the kind and coach note of the WOD, the order
+// of the parts and their names, kinds and coach notes still change (Q-H).
 // It moves to today or a later day only (400 validation_failed on day), but
 // may keep a past one.
 func ChangeRefusal(w scoring.Window, stored StoredWOD, parts []PartDraft, draft Draft) error {

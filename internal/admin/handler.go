@@ -265,7 +265,7 @@ func (h *Handler) CreateAdminWod(ctx context.Context, req api.CreateAdminWodRequ
 	// here as one without its reason, once the permission is checked.
 	body := bodyOrEmpty(req.Body)
 	draft := wod.DraftOf(api.WODCreate{
-		Day: body.Day, Title: body.Title, Description: body.Description, Parts: body.Parts,
+		Day: body.Day, Title: body.Title, Description: body.Description, Kind: body.Kind, CoachNote: body.CoachNote, Parts: body.Parts,
 		Format: body.Format, Variant: body.Variant, DurationSeconds: body.DurationSeconds, TimeCapSeconds: body.TimeCapSeconds,
 	})
 	dryRun := isDryRun(body.DryRun)
@@ -290,7 +290,7 @@ func (h *Handler) UpdateAdminWod(ctx context.Context, req api.UpdateAdminWodRequ
 	// Without a body: as CreateAdminWod.
 	body := bodyOrEmpty(req.Body)
 	draft := wod.ChangeDraftOf(api.WODUpdate{
-		Day: body.Day, Title: body.Title, Description: body.Description, Parts: body.Parts,
+		Day: body.Day, Title: body.Title, Description: body.Description, Kind: body.Kind, CoachNote: body.CoachNote, Parts: body.Parts,
 		Format: body.Format, Variant: body.Variant, DurationSeconds: body.DurationSeconds, TimeCapSeconds: body.TimeCapSeconds,
 	})
 	dryRun := isDryRun(body.DryRun)

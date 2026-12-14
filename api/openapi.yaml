@@ -1343,15 +1343,15 @@ paths:
       summary: Change a WOD
       description: |
         Replaces every field of a WOD of a CrossFit challenge, as its creation
-        sets them: an omitted title or description is removed, the parts are
+        sets them: an omitted title, description, kind or coach note is removed, the parts are
         matched by their ids (README §2.5): one without an id is new, those left out are
         removed, and reordering keeps each score on its part. Creators only,
         even after abandoning. Once a result of it counts (its author ranked
         in the week of the WOD: an active participant, or one who left at or
         after that week locked), it moves within its week only, keeping its
         results, and keeps its format, variant, duration, time cap and list
-        of parts (422 `wod_scored`, Q-H). Its title, its descriptions, the
-        order of its parts and their names, kinds and coach notes change
+        of parts (422 `wod_scored`, Q-H). Its title, its descriptions, its kind
+        and coach note, the order of its parts and their names, kinds and coach notes change
         until its week is locked. Results that no longer
         count go with a day in another week, or with a format, variant,
         duration or time cap they are no longer valid for, and stay
@@ -2608,7 +2608,7 @@ paths:
       description: |
         Admin only (404 `not_found` otherwise). Replaces every field of a WOD
         at any time, scored or in a locked week included (README §2.12): an
-        omitted title or description is removed. A part with the `id` of a part of the WOD is
+        omitted title, description, kind or coach note is removed. A part with the `id` of a part of the WOD is
         that part; one without is new; those left out are removed. Preview
         it with `dry_run`, whose answer shows who would lose points. A day in another week
         deletes the results that do not count in its former week,
@@ -4221,6 +4221,17 @@ components:
           $ref: "#/components/schemas/WODTitle"
         description:
           $ref: "#/components/schemas/WODDescription"
+        kind:
+          type: string
+          nullable: true
+          description: The nature of the WOD, displayed only; optional, absent or `null` for none (README §2.5, Q-N).
+          allOf:
+            - $ref: "#/components/schemas/WODKind"
+        coach_note:
+          type: string
+          maxLength: 1000
+          nullable: true
+          description: The note of the coach, displayed only; optional, absent or `null` for none; something visible, 500 characters at most, no hidden character but line breaks and tabs (checked by the service).
         format:
           $ref: "#/components/schemas/WODFormat"
         variant:
@@ -4253,6 +4264,17 @@ components:
           $ref: "#/components/schemas/WODTitle"
         description:
           $ref: "#/components/schemas/WODDescription"
+        kind:
+          type: string
+          nullable: true
+          description: The nature of the WOD, displayed only; optional, absent or `null` for none (README §2.5, Q-N).
+          allOf:
+            - $ref: "#/components/schemas/WODKind"
+        coach_note:
+          type: string
+          maxLength: 1000
+          nullable: true
+          description: The note of the coach, displayed only; optional, absent or `null` for none; something visible, 500 characters at most, no hidden character but line breaks and tabs (checked by the service).
         format:
           $ref: "#/components/schemas/WODFormat"
         variant:
@@ -5049,6 +5071,17 @@ components:
           $ref: "#/components/schemas/WODTitle"
         description:
           $ref: "#/components/schemas/WODDescription"
+        kind:
+          type: string
+          nullable: true
+          description: The nature of the WOD, displayed only; optional, absent or `null` for none (README §2.5, Q-N).
+          allOf:
+            - $ref: "#/components/schemas/WODKind"
+        coach_note:
+          type: string
+          maxLength: 1000
+          nullable: true
+          description: The note of the coach, displayed only; optional, absent or `null` for none; something visible, 500 characters at most, no hidden character but line breaks and tabs (checked by the service).
         format:
           $ref: "#/components/schemas/WODFormat"
         variant:
@@ -5073,6 +5106,17 @@ components:
           $ref: "#/components/schemas/WODTitle"
         description:
           $ref: "#/components/schemas/WODDescription"
+        kind:
+          type: string
+          nullable: true
+          description: The nature of the WOD, displayed only; optional, absent or `null` for none (README §2.5, Q-N).
+          allOf:
+            - $ref: "#/components/schemas/WODKind"
+        coach_note:
+          type: string
+          maxLength: 1000
+          nullable: true
+          description: The note of the coach, displayed only; optional, absent or `null` for none; something visible, 500 characters at most, no hidden character but line breaks and tabs (checked by the service).
         format:
           $ref: "#/components/schemas/WODFormat"
         variant:

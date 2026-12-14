@@ -93,7 +93,8 @@ func (s *Service) Create(ctx context.Context, actorID, challengeID string, draft
 // challengeID, created by userID, each part with the id of its draft.
 func newWOD(challengeID, userID string, draft Draft) WOD {
 	built := WOD{
-		ChallengeID: challengeID, Day: draft.Day, Title: draft.Title, Description: draft.Description, CreatedBy: userID,
+		ChallengeID: challengeID, Day: draft.Day, Title: draft.Title, Description: draft.Description,
+		Kind: draft.Kind, CoachNote: draft.CoachNote, CreatedBy: userID,
 		Format: draft.Format, Variant: draft.Variant, DurationSeconds: draft.DurationSeconds, TimeCapSeconds: draft.TimeCapSeconds,
 	}
 	for index, part := range draft.Parts {
