@@ -463,7 +463,8 @@ func (s *Service) frozen(ctx context.Context, c Challenge, w scoring.Window, sco
 // deleted since left out without anybody moving up (README §2.6); computed
 // from the activities in window w when they were frozen before them, every
 // category then (the freeze writes them all at once), a deleted account no
-// longer read and the others moving up in them (the 🟡 of README §2.6).
+// longer read and the others moving up in them (README §2.6, decision of
+// 2026-12-13).
 func (s *Service) frozenWeeks(ctx context.Context, c Challenge, w scoring.Window, scorers []scoring.Scorer, rankings []frozenRanking, deleted map[string]bool) ([][][]scoring.Entry, error) {
 	scope := scopeOf(c.ID, c.Categories, w)
 	if !scope.EveryWeek {
