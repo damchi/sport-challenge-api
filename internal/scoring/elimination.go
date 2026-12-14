@@ -263,9 +263,9 @@ type judgement struct {
 // minimum is enough): a first miss in week s, not the last one, gives the
 // double-or-nothing week s+1, at twice the missed minimum; reached, the
 // minimum of week s+2 is the missed one plus the step, whatever was run. A
-// double missed, a second miss or a miss in the last week eliminates. A
-// week not judged yet keeps the rule of the minimum: its distance plus the
-// step makes the minimum of the next one, provisional.
+// double missed, a second miss, a miss in the last week or a miss at 0 km
+// eliminates. A week not judged yet keeps the rule of the minimum: its
+// distance plus the step makes the minimum of the next one, provisional.
 func (e Elimination) judge(distances []int, judged, firstWeekMinimum int) judgement {
 	weeks := len(distances) - 1
 	out := judgement{minimums: make([]int, weeks+1)}
@@ -283,7 +283,7 @@ func (e Elimination) judge(distances []int, judged, firstWeekMinimum int) judgem
 		if week > judged || distances[week] >= out.minimums[week] {
 			continue
 		}
-		if out.doubleWeek == 0 && week < weeks {
+		if out.doubleWeek == 0 && week < weeks && distances[week] > 0 {
 			out.doubleWeek = week + 1
 			continue
 		}

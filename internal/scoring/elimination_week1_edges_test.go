@@ -63,8 +63,8 @@ func TestEliminationsFirstWeekEdges(t *testing.T) {
 				run("a", beforeMidnight, meters(1000)), run("a", afterMidnight.Add(24*time.Hour), meters(3000)),
 				run("b", afterMidnight, meters(1000)),
 			},
-			// b misses week 1, then its double of 2000 m in week 2.
-			want: []Eliminated{out("b", 2, 1000, 2000)},
+			// b misses week 1 at 0 km: eliminated at once (no double).
+			want: []Eliminated{out("b", 1, 0, 1000)},
 		},
 		{
 			name:         "week 1 minimum: the last second of week 1 counts for week 1",
@@ -83,15 +83,15 @@ func TestEliminationsFirstWeekEdges(t *testing.T) {
 			name:         "late arrival: week 2 minimum is the step when week 1 is empty, exactly the step is enough",
 			now:          period.WeekLocksAt(3),
 			participants: []Participant{{UserID: "a", JoinedAt: late}, {UserID: "b", JoinedAt: late}},
-			activities:   slices.Concat(weeklyRuns(period, "a", 0, 2000), weeklyRuns(period, "b", 0, 1999)),
-			want:         []Eliminated{out("b", 3, 0, 4000)},
+			activities:   slices.Concat(weeklyRuns(period, "a", 0, 2000, 1), weeklyRuns(period, "b", 0, 1999, 1)),
+			want:         []Eliminated{out("b", 3, 1, 4000)},
 		},
 		{
 			name:         "late arrival: week 2 minimum is week 1 distance plus the step, even below 1 km",
 			now:          period.WeekLocksAt(3),
 			participants: []Participant{{UserID: "a", JoinedAt: late}, {UserID: "b", JoinedAt: late}},
-			activities:   slices.Concat(weeklyRuns(period, "a", 500, 2500), weeklyRuns(period, "b", 500, 2499)),
-			want:         []Eliminated{out("b", 3, 0, 5000)},
+			activities:   slices.Concat(weeklyRuns(period, "a", 500, 2500, 1), weeklyRuns(period, "b", 500, 2499, 1)),
+			want:         []Eliminated{out("b", 3, 1, 5000)},
 		},
 		{
 			name:         "late arrival: week 1 distance above 1 km raises the week 2 minimum like for anyone",
@@ -101,10 +101,10 @@ func TestEliminationsFirstWeekEdges(t *testing.T) {
 			want:         []Eliminated{out("a", 3, 0, 14000)},
 		},
 		{
-			name:         "late arrival joined in week 3: week 1 not judged, week 2 judged from an empty week 1",
+			name:         "late arrival joined in week 3: week 1 not judged, week 2 judged from an empty week 1, at 0 km without a double",
 			now:          period.WeekLocksAt(3),
 			participants: []Participant{{UserID: "a", JoinedAt: period.Start.Add(15 * 24 * time.Hour)}},
-			want:         []Eliminated{out("a", 3, 0, 4000)},
+			want:         []Eliminated{out("a", 2, 0, 2000)},
 		},
 		{
 			name:         "late arrival: not judged before week 2 locks",
@@ -120,6 +120,7 @@ func TestEliminationsFirstWeekEdges(t *testing.T) {
 			name:         "late arrival abandoned before the lock of its double week 3: not judged in it, at the lock: judged",
 			now:          period.WeekLocksAt(3),
 			participants: []Participant{abandonedAt("a", late, period.WeekLocksAt(3).Add(-time.Nanosecond)), abandonedAt("b", late, period.WeekLocksAt(3))},
+			activities:   slices.Concat(weeklyRuns(period, "a", 0, 1), weeklyRuns(period, "b", 0, 1)),
 			want:         []Eliminated{out("b", 3, 0, 4000)},
 		},
 		{

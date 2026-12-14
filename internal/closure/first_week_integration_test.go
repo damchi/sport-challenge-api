@@ -22,7 +22,8 @@ import (
 // minimum frozen on the challenge (README §2.3, SC-API-447), by the worker
 // and by a recompute alike. A participant there at the start under 1 km gets
 // a double-or-nothing week 2 at 2 km (SC-API-715), and is eliminated at its
-// lock without a run; one who joined after the start is not judged in week
+// lock under 2 km; one at 0 km in week 1 is eliminated in week 1, without a
+// double (SC-API-732); one who joined after the start is not judged in week
 // 1; a challenge under the former rule (minimum 0) judges nobody in week 1,
 // even judged again; a one-week challenge, whose week 1 is the last one,
 // eliminates at once, by the finalization; in a challenge created on its
@@ -47,6 +48,10 @@ func TestFirstWeekOfTheEliminationFromTheDatabase(t *testing.T) {
 	// The runs count in every challenge of their author.
 	s.run(short, start.Add(time.Hour), 999)
 	s.run(enough, start.Add(time.Hour), 1000)
+	// Week 2: everyone reaches their minimum but short, under its double.
+	for user, meters := range map[string]int{idle: 2000, short: 1000, enough: 3000, late: 2000} {
+		s.run(user, start.AddDate(0, 0, 7).Add(time.Hour), meters)
+	}
 	join := func(challengeID string) {
 		t.Helper()
 		s.exec(`INSERT INTO participants (challenge_id, user_id, joined_at) VALUES ($1, $2, $6), ($1, $3, $6), ($1, $4, $6), ($1, $5, $7)`,
@@ -84,14 +89,17 @@ func TestFirstWeekOfTheEliminationFromTheDatabase(t *testing.T) {
 	// sameDay were created before their start.
 	s.exec(`UPDATE challenges SET created_at = $1 WHERE id <> $2`, start.AddDate(0, 0, -1), sameDay)
 	s.exec(`UPDATE challenges SET created_at = $1 WHERE id = $2`, start.Add(time.Second), sameDay)
-	wantSameDay := []recordedElimination{{User: idle, Week: 2, Run: 0, Min: 2000}, {User: late, Week: 2, Run: 0, Min: 2000}, {User: short, Week: 2, Run: 0, Min: 2000}}
-	slices.SortFunc(wantSameDay, func(first, second recordedElimination) int { return cmp.Compare(first.User, second.User) })
+	// As seed.eliminations reads them: by week, then user id.
+	byUser := func(first, second recordedElimination) int { return cmp.Compare(first.User, second.User) }
+	doubleMissed := recordedElimination{User: short, Week: 2, Run: 1000, Min: 2000}
+	wantSameDayWeek1 := []recordedElimination{{User: idle, Week: 1, Run: 0, Min: 1000}, {User: late, Week: 1, Run: 0, Min: 1000}}
+	slices.SortFunc(wantSameDayWeek1, byUser)
+	wantSameDay := append(slices.Clone(wantSameDayWeek1), doubleMissed)
+	wantWeek1 := []recordedElimination{{User: idle, Week: 1, Run: 0, Min: 1000}}
+	wantWeek2 := append(slices.Clone(wantWeek1), doubleMissed)
 
 	want := []recordedElimination{{User: idle, Week: 1, Run: 0, Min: 1000}, {User: short, Week: 1, Run: 999, Min: 1000}}
-	wantWeek2 := []recordedElimination{{User: idle, Week: 2, Run: 0, Min: 2000}, {User: short, Week: 2, Run: 0, Min: 2000}}
-	// As seed.eliminations reads them: by week, then user id.
-	slices.SortFunc(want, func(first, second recordedElimination) int { return cmp.Compare(first.User, second.User) })
-	slices.SortFunc(wantWeek2, func(first, second recordedElimination) int { return cmp.Compare(first.User, second.User) })
+	slices.SortFunc(want, byUser)
 	check := func(step, challengeID string, want []recordedElimination) {
 		t.Helper()
 		got := s.eliminations(challengeID)
@@ -117,10 +125,10 @@ func TestFirstWeekOfTheEliminationFromTheDatabase(t *testing.T) {
 	if _, err := service(lockOfWeek1).FinalizeChallenges(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	check("worker, week 1 missed: a double-or-nothing week, no elimination", judged, nil)
+	check("worker, week 1 missed: a double-or-nothing week, at 0 km an elimination", judged, wantWeek1)
 	check("worker, former rule", former, nil)
 	check("finalization of a one-week challenge", oneWeek, want)
-	check("worker, created on its first day, week 1", sameDay, nil)
+	check("worker, created on its first day, week 1", sameDay, wantSameDayWeek1)
 
 	if _, err := service(lockOfWeek2).CloseWeeks(t.Context()); err != nil {
 		t.Fatal(err)
