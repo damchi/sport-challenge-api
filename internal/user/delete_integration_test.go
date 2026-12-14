@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -271,7 +272,7 @@ func TestServiceDeleteRecordsTheAuth0Deletion(t *testing.T) {
 			t.Fatalf("%d pending, want 1", n)
 		}
 		identities := &flakyIdentities{}
-		res, err := NewService(repo, nil, nil, identities, nil, discard).RetryAuth0Deletions(t.Context())
+		res, err := NewService(repo, nil, nil, identities, clock.Real{}, discard).RetryAuth0Deletions(t.Context())
 		if err != nil || res != (RetryResult{Deleted: 1}) || !slices.Equal(identities.calls, []string{"email|iris"}) {
 			t.Fatalf("run = %+v, %v, Auth0 calls %v, want the deletion replayed", res, err, identities.calls)
 		}
@@ -303,7 +304,7 @@ func TestPendingAuth0DeletionsReplay(t *testing.T) {
 	}
 
 	identities := &flakyIdentities{failing: map[string]bool{"email|first": true}}
-	svc := NewService(repo, nil, nil, identities, nil, discard)
+	svc := NewService(repo, nil, nil, identities, clock.Real{}, discard)
 	if res, err := svc.RetryAuth0Deletions(ctx); err == nil || res != (RetryResult{Deleted: 1, Failed: 1}) {
 		t.Fatalf("first run = %+v, %v, want 1 deleted, 1 failed and an error", res, err)
 	}
@@ -322,7 +323,7 @@ func TestPendingAuth0DeletionsReplay(t *testing.T) {
 		t.Fatalf("second run = %+v, %v, want the last one done", res, err)
 	}
 	// Removing a record already removed is not an error (run at the same time).
-	if err := repo.RemovePendingAuth0Deletion(ctx, "email|first"); err != nil {
+	if err := repo.RemovePendingAuth0Deletion(ctx, "email|first", deletionTime); err != nil {
 		t.Fatalf("RemovePendingAuth0Deletion() = %v, want nil", err)
 	}
 	if res, err := svc.RetryAuth0Deletions(ctx); err != nil || res != (RetryResult{}) {
@@ -346,7 +347,7 @@ func TestPendingAuth0DeletionsBlocked(t *testing.T) {
 	}
 
 	identities := &flakyIdentities{refused: map[string]bool{"email|refused": true}}
-	svc := NewService(repo, nil, nil, identities, nil, discard)
+	svc := NewService(repo, nil, nil, identities, clock.Real{}, discard)
 	for run := 1; run <= 2; run++ {
 		if res, err := svc.RetryAuth0Deletions(ctx); err != nil || res != (RetryResult{Blocked: 1}) {
 			t.Fatalf("run %d = %+v, %v, want 1 blocked and no error", run, res, err)
@@ -363,5 +364,40 @@ func TestPendingAuth0DeletionsBlocked(t *testing.T) {
 	}
 	if n := count(t, pool, "SELECT count(*) FROM pending_auth0_deletions WHERE attempts = 3 AND last_error_code = 'auth0_status_503' AND NOT blocked"); n != 1 {
 		t.Fatalf("%d rows unblocked, want 1", n)
+	}
+}
+
+func TestPurgeDeletedSubjects(t *testing.T) {
+	repo, pool := newRepository(t)
+	ctx := t.Context()
+	for _, subject := range []string{"email|old", "email|recent", "email|pending"} {
+		u := namedUser(t, repo, subject, strings.TrimPrefix(subject, "email|")+"_1")
+		if _, err := repo.Delete(ctx, u.ID, deletionTime, noErasure); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The identity of recent ends at Auth0 two hours later: its fingerprint is
+	// dated again, and its retention counts from there.
+	later := deletionTime.Add(2 * time.Hour)
+	if err := repo.RemovePendingAuth0Deletion(ctx, "email|old", deletionTime); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.RemovePendingAuth0Deletion(ctx, "email|recent", later); err != nil {
+		t.Fatal(err)
+	}
+	// pending is still pending at Auth0 past the retention: its fingerprint stays.
+	svc := NewService(repo, nil, nil, nil, clock.NewFake(deletionTime.Add(subjectRetention+time.Hour)), discard)
+	if purged, err := svc.PurgeDeletedSubjects(ctx); err != nil || purged != 1 {
+		t.Fatalf("PurgeDeletedSubjects() = %d, %v, want 1 purged", purged, err)
+	}
+	if n := count(t, pool, "SELECT count(*) FROM deleted_subjects WHERE fingerprint = decode($1, 'hex')", subjectFingerprint(testSubjectKey, "email|pending")); n != 1 {
+		t.Fatalf("%d fingerprints of the pending deletion, want it kept", n)
+	}
+	var deletedAt time.Time
+	if err := pool.QueryRow(ctx, "SELECT deleted_at FROM deleted_subjects WHERE fingerprint = decode($1, 'hex')", subjectFingerprint(testSubjectKey, "email|recent")).Scan(&deletedAt); err != nil || !deletedAt.Equal(later) {
+		t.Fatalf("recent fingerprint deleted at %v, %v, want kept and dated %v", deletedAt, err, later)
+	}
+	if purged, err := svc.PurgeDeletedSubjects(ctx); err != nil || purged != 0 {
+		t.Fatalf("second run = %d, %v, want nothing purged", purged, err)
 	}
 }

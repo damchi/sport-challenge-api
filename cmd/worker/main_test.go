@@ -25,6 +25,7 @@ func TestParseTask(t *testing.T) {
 		{name: "close-weeks", args: []string{"close-weeks"}, want: "close-weeks"},
 		{name: "finalize-challenges", args: []string{"finalize-challenges"}, want: "finalize-challenges"},
 		{name: "retry-auth0-deletions", args: []string{"retry-auth0-deletions"}, want: "retry-auth0-deletions"},
+		{name: "purge-deleted-subjects", args: []string{"purge-deleted-subjects"}, want: "purge-deleted-subjects"},
 		{name: "no task", wantErr: errUsage},
 		{name: "unknown task", args: []string{"sync"}, wantErr: errUsage},
 		{name: "two tasks", args: []string{"close-weeks", "close-weeks"}, wantErr: errUsage},
@@ -148,13 +149,19 @@ func (f *fakeServices) RetryAuth0Deletions(context.Context) (user.RetryResult, e
 	return user.RetryResult{}, nil
 }
 
+func (f *fakeServices) PurgeDeletedSubjects(context.Context) (int64, error) {
+	f.called = append(f.called, "PurgeDeletedSubjects")
+	return 0, nil
+}
+
 // TestTaskRuns: each task runs its own service, and only it; every task has
 // a run, and parseTask accepts those tasks only.
 func TestTaskRuns(t *testing.T) {
 	want := map[string]string{
-		taskCloseWeeks:          "CloseWeeks",
-		taskFinalizeChallenges:  "FinalizeChallenges",
-		taskRetryAuth0Deletions: "RetryAuth0Deletions",
+		taskCloseWeeks:           "CloseWeeks",
+		taskFinalizeChallenges:   "FinalizeChallenges",
+		taskRetryAuth0Deletions:  "RetryAuth0Deletions",
+		taskPurgeDeletedSubjects: "PurgeDeletedSubjects",
 	}
 	runs := taskRuns()
 	if len(runs) != len(want) {

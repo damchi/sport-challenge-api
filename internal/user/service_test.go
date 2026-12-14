@@ -80,7 +80,9 @@ func (f fakeRepository) RecordAuth0DeletionFailure(context.Context, string, stri
 	return f.err
 }
 
-func (f fakeRepository) RemovePendingAuth0Deletion(_ context.Context, subject string) error {
+func (fakeRepository) PurgeDeletedSubjects(context.Context, time.Time) (int64, error) { return 0, nil }
+
+func (f fakeRepository) RemovePendingAuth0Deletion(_ context.Context, subject string, _ time.Time) error {
 	if f.removeErr != nil {
 		return f.removeErr
 	}
@@ -562,7 +564,7 @@ type deadlineRepository struct {
 	hasDeadline bool
 }
 
-func (d *deadlineRepository) RemovePendingAuth0Deletion(ctx context.Context, _ string) error {
+func (d *deadlineRepository) RemovePendingAuth0Deletion(ctx context.Context, _ string, _ time.Time) error {
 	d.called = true
 	d.ctxErr = ctx.Err()
 	d.deadline, d.hasDeadline = ctx.Deadline()
@@ -624,7 +626,7 @@ func (p *pendingRepository) PendingAuth0Deletions(context.Context) ([]PendingDel
 	return append([]PendingDeletion(nil), p.pending...), p.listErr
 }
 
-func (p *pendingRepository) RemovePendingAuth0Deletion(_ context.Context, subject string) error {
+func (p *pendingRepository) RemovePendingAuth0Deletion(_ context.Context, subject string, _ time.Time) error {
 	if p.removeErr != nil {
 		return p.removeErr
 	}
@@ -684,7 +686,7 @@ func TestServiceRetryAuth0Deletions(t *testing.T) {
 	t.Run("success removes every pending deletion", func(t *testing.T) {
 		repo := &pendingRepository{pending: pendingOf("email|1", "email|2")}
 		identities := &flakyIdentities{}
-		got, err := NewService(repo, nil, nil, identities, nil, discard).RetryAuth0Deletions(t.Context())
+		got, err := NewService(repo, nil, nil, identities, clock.Real{}, discard).RetryAuth0Deletions(t.Context())
 		if err != nil || got != (RetryResult{Deleted: 2}) {
 			t.Fatalf("result = %+v, err = %v, want 2 deleted", got, err)
 		}
@@ -696,7 +698,7 @@ func TestServiceRetryAuth0Deletions(t *testing.T) {
 	t.Run("a failure stays pending, then the next run succeeds", func(t *testing.T) {
 		repo := &pendingRepository{pending: pendingOf("email|1", "email|2")}
 		identities := &flakyIdentities{failing: map[string]bool{"email|1": true}}
-		svc := NewService(repo, nil, nil, identities, nil, discard)
+		svc := NewService(repo, nil, nil, identities, clock.Real{}, discard)
 		got, err := svc.RetryAuth0Deletions(t.Context())
 		if err == nil || got != (RetryResult{Deleted: 1, Failed: 1}) {
 			t.Fatalf("result = %+v, err = %v, want 1 deleted, 1 failed and an error", got, err)
@@ -723,7 +725,7 @@ func TestServiceRetryAuth0Deletions(t *testing.T) {
 		repo := &pendingRepository{pending: pendingOf("email|1", "email|2")}
 		identities := &flakyIdentities{refused: map[string]bool{"email|1": true}}
 		var logs bytes.Buffer
-		svc := NewService(repo, nil, nil, identities, nil, slog.New(slog.NewJSONHandler(&logs, nil)))
+		svc := NewService(repo, nil, nil, identities, clock.Real{}, slog.New(slog.NewJSONHandler(&logs, nil)))
 		got, err := svc.RetryAuth0Deletions(t.Context())
 		if err != nil || got != (RetryResult{Deleted: 1, Blocked: 1}) {
 			t.Fatalf("result = %+v, err = %v, want 1 deleted, 1 blocked and no error", got, err)
@@ -754,7 +756,7 @@ func TestServiceRetryAuth0Deletions(t *testing.T) {
 	t.Run("a transient failure still fails the run beside a blocked one", func(t *testing.T) {
 		repo := &pendingRepository{pending: pendingOf("email|1", "email|2")}
 		identities := &flakyIdentities{refused: map[string]bool{"email|1": true}, failing: map[string]bool{"email|2": true}}
-		got, err := NewService(repo, nil, nil, identities, nil, discard).RetryAuth0Deletions(t.Context())
+		got, err := NewService(repo, nil, nil, identities, clock.Real{}, discard).RetryAuth0Deletions(t.Context())
 		if err == nil || got != (RetryResult{Failed: 1, Blocked: 1}) {
 			t.Fatalf("result = %+v, err = %v, want 1 failed, 1 blocked and an error", got, err)
 		}
@@ -766,7 +768,7 @@ func TestServiceRetryAuth0Deletions(t *testing.T) {
 	t.Run("an error without a status is transient", func(t *testing.T) {
 		repo := &pendingRepository{pending: pendingOf("email|1")}
 		identities := &identitiesFunc{err: errors.New("auth0 delete user: token request: status 401")}
-		got, err := NewService(repo, nil, nil, identities, nil, discard).RetryAuth0Deletions(t.Context())
+		got, err := NewService(repo, nil, nil, identities, clock.Real{}, discard).RetryAuth0Deletions(t.Context())
 		if err == nil || got != (RetryResult{Failed: 1}) {
 			t.Fatalf("result = %+v, err = %v, want 1 failed and an error", got, err)
 		}
@@ -779,7 +781,7 @@ func TestServiceRetryAuth0Deletions(t *testing.T) {
 		repo := &pendingRepository{pending: pendingOf("email|1", "email|2")}
 		ctx, cancel := context.WithCancel(t.Context())
 		identities := &identitiesFunc{err: errors.New("auth0 delete user: context canceled"), before: cancel}
-		got, err := NewService(repo, nil, nil, identities, nil, discard).RetryAuth0Deletions(ctx)
+		got, err := NewService(repo, nil, nil, identities, clock.Real{}, discard).RetryAuth0Deletions(ctx)
 		if err == nil || got != (RetryResult{}) || len(repo.failures) != 0 || identities.calls != 1 {
 			t.Fatalf("result = %+v, err = %v, failures %v, calls %d, want an error, nothing counted or recorded, one call", got, err, repo.failures, identities.calls)
 		}
@@ -788,7 +790,7 @@ func TestServiceRetryAuth0Deletions(t *testing.T) {
 	t.Run("a failure that cannot be recorded is an error", func(t *testing.T) {
 		repo := &pendingRepository{pending: pendingOf("email|1"), recordErr: storageErr}
 		identities := &flakyIdentities{refused: map[string]bool{"email|1": true}}
-		_, err := NewService(repo, nil, nil, identities, nil, discard).RetryAuth0Deletions(t.Context())
+		_, err := NewService(repo, nil, nil, identities, clock.Real{}, discard).RetryAuth0Deletions(t.Context())
 		if !errors.Is(err, storageErr) {
 			t.Fatalf("err = %v, want the storage error", err)
 		}
@@ -797,7 +799,7 @@ func TestServiceRetryAuth0Deletions(t *testing.T) {
 	t.Run("running again with nothing pending does nothing", func(t *testing.T) {
 		repo := &pendingRepository{}
 		identities := &flakyIdentities{}
-		got, err := NewService(repo, nil, nil, identities, nil, discard).RetryAuth0Deletions(t.Context())
+		got, err := NewService(repo, nil, nil, identities, clock.Real{}, discard).RetryAuth0Deletions(t.Context())
 		if err != nil || got != (RetryResult{}) || len(identities.calls) != 0 {
 			t.Fatalf("result = %+v, err = %v, calls %v, want nothing", got, err, identities.calls)
 		}
@@ -805,7 +807,7 @@ func TestServiceRetryAuth0Deletions(t *testing.T) {
 
 	t.Run("a record that cannot be removed is an error", func(t *testing.T) {
 		repo := &pendingRepository{pending: pendingOf("email|1"), removeErr: storageErr}
-		got, err := NewService(repo, nil, nil, &flakyIdentities{}, nil, discard).RetryAuth0Deletions(t.Context())
+		got, err := NewService(repo, nil, nil, &flakyIdentities{}, clock.Real{}, discard).RetryAuth0Deletions(t.Context())
 		if !errors.Is(err, storageErr) || got != (RetryResult{Failed: 1}) {
 			t.Fatalf("result = %+v, err = %v, want 1 failed with the storage error", got, err)
 		}
@@ -814,7 +816,7 @@ func TestServiceRetryAuth0Deletions(t *testing.T) {
 	t.Run("storage failure when listing", func(t *testing.T) {
 		repo := &pendingRepository{listErr: storageErr}
 		identities := &flakyIdentities{}
-		_, err := NewService(repo, nil, nil, identities, nil, discard).RetryAuth0Deletions(t.Context())
+		_, err := NewService(repo, nil, nil, identities, clock.Real{}, discard).RetryAuth0Deletions(t.Context())
 		if !errors.Is(err, storageErr) || len(identities.calls) != 0 {
 			t.Fatalf("err = %v, calls %v, want the storage error and no call", err, identities.calls)
 		}
