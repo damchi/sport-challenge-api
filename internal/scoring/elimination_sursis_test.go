@@ -72,11 +72,12 @@ func TestEliminationScoreSursis(t *testing.T) {
 			},
 		},
 		{
-			// README §2.3, SC-API-732: 0 km in week 2 is out at once, a meter is a sursis.
-			name:         "0 km in a missed week ranks with the eliminated, behind a sursis at 1 m",
+			// README §2.3, SC-API-736: having run, 0 km in week 2 is a sursis like 1 m;
+			// both miss their double in week 3, the cumulative distance decides.
+			name:         "0 km in a missed week after having run is a sursis, like 1 m",
 			participants: users("z", "m"),
-			activities:   slices.Concat(weeklyRuns(period, "z", 10000, 0, 5000), weeklyRuns(period, "m", 10000, 1, 5000)),
-			want:         []rankLine{{"m", 1, 15001}, {"z", 2, 10000}},
+			activities:   slices.Concat(weeklyRuns(period, "z", 10000, 0, 6000), weeklyRuns(period, "m", 10000, 1, 5000)),
+			want:         []rankLine{{"z", 1, 16000}, {"m", 2, 15001}},
 		},
 		{
 			name:         "12 km of 20 ahead of 14 km of 28",
