@@ -113,22 +113,12 @@ func toAPI(w WOD) (api.WOD, error) {
 		return api.WOD{}, fmt.Errorf("wod day %q: %w", w.Day, err)
 	}
 	out := api.WOD{
-		Id: id, Day: openapi_types.Date{Time: day}, Title: w.Title, Description: w.Description, Kind: (*api.WODKind)(w.Kind), CoachNote: w.CoachNote, Parts: []api.WODPart{}, Editable: w.Editable, HasCountingResult: w.HasCountingResult,
+		Id: id, Day: openapi_types.Date{Time: day}, Title: w.Title, Description: w.Description, Kind: (*api.WODKind)(w.Kind), CoachNote: w.CoachNote, Editable: w.Editable, HasCountingResult: w.HasCountingResult,
 		Format: api.WODFormat(w.Format), Variant: (*api.WODVariant)(w.Variant), DurationSeconds: w.DurationSeconds, TimeCapSeconds: w.TimeCapSeconds,
 		Scoring: api.WODScoring(Scoring(w.Format, valueOf(w.Variant))),
 	}
 	if out.Scoring == "" {
 		return api.WOD{}, fmt.Errorf("wod %s: no way of counting for format %q, variant %q", w.ID, w.Format, valueOf(w.Variant))
-	}
-	for _, p := range w.Parts {
-		partID, err := uuid.Parse(p.ID)
-		if err != nil {
-			return api.WOD{}, fmt.Errorf("wod part id %q: %w", p.ID, err)
-		}
-		out.Parts = append(out.Parts, api.WODPart{
-			Id: partID, Position: p.Position, Description: p.Description, Editable: p.Editable,
-			Name: p.Name, Kind: (*api.WODPartKind)(p.Kind), CoachNote: p.CoachNote,
-		})
 	}
 	return out, nil
 }

@@ -2,7 +2,7 @@ package wod
 
 import "time"
 
-// WOD is a row of the wods table, with its parts in order. Day is the local
+// WOD is a row of the wods table. Day is the local
 // day of the challenge, YYYY-MM-DD.
 type WOD struct {
 	ID          string `gorm:"->"`
@@ -20,8 +20,6 @@ type WOD struct {
 	DurationSeconds *int
 	TimeCapSeconds  *int
 	CreatedBy       string
-	// Parts are rows of the wod_parts table, stored before Q-N: read, never written.
-	Parts []Part `gorm:"-"`
 	// Editable tells whether its creators may still change it (ChangeRefusal:
 	// its week not locked), set by the service.
 	Editable bool `gorm:"-"`
@@ -37,22 +35,6 @@ type WOD struct {
 type ResultAuthors struct {
 	Active     bool
 	LastLeftAt *time.Time
-}
-
-// Part is a row of the wod_parts table; Position starts at 1. It only
-// describes exercises of its WOD.
-type Part struct {
-	ID          string `gorm:"->"`
-	WODID       string `gorm:"column:wod_id"`
-	Position    int
-	Description string
-	// Name, Kind and CoachNote are displayed only, nil without one.
-	Name      *string
-	Kind      *string
-	CoachNote *string
-	// Editable tells whether its creators may still change it (ChangeRefusal:
-	// its week not locked), set by the service.
-	Editable bool `gorm:"-"`
 }
 
 // ResultEntry is a result a participant enters for WOD WODID; Rx unchecked
@@ -75,9 +57,6 @@ type StoredResult struct {
 
 // TableName maps WOD to its table: GORM would name it w_o_ds.
 func (WOD) TableName() string { return "wods" }
-
-// TableName maps Part to its table.
-func (Part) TableName() string { return "wod_parts" }
 
 // TableName maps StoredResult to its table.
 func (StoredResult) TableName() string { return "wod_results" }

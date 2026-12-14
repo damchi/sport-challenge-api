@@ -79,7 +79,7 @@ func TestCreate(t *testing.T) {
 	draft := valid()
 	draft.Title = ptr(" Fran ")
 	w, err := svc.Create(t.Context(), users["creator"], ids[0], draft)
-	if err != nil || w.ID == "" || len(w.Parts) != 0 || *w.Title != "Fran" {
+	if err != nil || w.ID == "" || *w.Title != "Fran" {
 		t.Fatalf("Create() = %+v, %v", w, err)
 	}
 	var stored string
@@ -238,21 +238,14 @@ func TestList(t *testing.T) {
 		actor auth.Actor
 		want  string
 	}{
-		{auth.Actor{ID: users["creator"]}, "2026-03-02:true,true 2026-03-04:true,true 2026-03-10:true,true"},
-		{auth.Actor{ID: users["outsider"], Admin: true}, "2026-03-02:true,true 2026-03-04:true,true 2026-03-10:true,true"},
-		{auth.Actor{ID: users["participant"]}, "2026-03-02:true,true 2026-03-04:true,true"},
+		{auth.Actor{ID: users["creator"]}, "2026-03-02:true 2026-03-04:true 2026-03-10:true"},
+		{auth.Actor{ID: users["outsider"], Admin: true}, "2026-03-02:true 2026-03-04:true 2026-03-10:true"},
+		{auth.Actor{ID: users["participant"]}, "2026-03-02:true 2026-03-04:true"},
 	} {
 		wods, err := svc.List(t.Context(), tt.actor, ids[0])
 		var got []string
 		for _, w := range wods {
-			var parts []string
-			for i, p := range w.Parts {
-				if p.Position != i+1 || p.WODID != w.ID {
-					t.Errorf("part %+v of wod %s out of order", p, w.ID)
-				}
-				parts = append(parts, fmt.Sprint(p.Editable))
-			}
-			got = append(got, w.Day+":"+strings.Join(parts, ","))
+			got = append(got, fmt.Sprintf("%s:%t", w.Day, w.Editable))
 		}
 		if err != nil || strings.Join(got, " ") != tt.want {
 			t.Errorf("List(%+v) = %q, %v, want %q", tt.actor, strings.Join(got, " "), err, tt.want)
@@ -344,9 +337,7 @@ func create(t *testing.T, svc *Service, creator, c, day string) WOD {
 	return createDraft(t, svc, creator, c, draft)
 }
 
-// createDraft stores draft in challenge challengeID as create does, with the
-// two parts of a WOD stored before Q-N: they stay, and are read until
-// SC-API-700.
+// createDraft stores draft in challenge challengeID as create does.
 func createDraft(t *testing.T, svc *Service, creator, challengeID string, draft Draft) WOD {
 	t.Helper()
 	fake := svc.clock.(*clock.FakeClock)
@@ -356,15 +347,6 @@ func createDraft(t *testing.T, svc *Service, creator, challengeID string, draft 
 	if err != nil {
 		t.Fatal(err)
 	}
-	repo := svc.repo.(*Repository)
-	if err := repo.db.Exec("INSERT INTO wod_parts (wod_id, position, description) VALUES (?, 1, '21-15-9'), (?, 2, 'Back squat')", w.ID, w.ID).Error; err != nil {
-		t.Fatal(err)
-	}
-	stored, _, err := repo.ByID(t.Context(), challengeID, w.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	w.Parts = stored.Parts
 	return w
 }
 
@@ -388,8 +370,8 @@ func TestDelete(t *testing.T) {
 			t.Errorf("%s: Delete() = %v, want %s", tt.name, err, tt.want)
 		}
 	}
-	if wods, parts := counts(t, pool); wods != 3 || parts != 6 {
-		t.Fatalf("stored %d wods, %d parts after the refusals, want 3 and 6", wods, parts)
+	if wods, parts := counts(t, pool); wods != 3 || parts != 0 {
+		t.Fatalf("stored %d wods, %d parts after the refusals, want 3 and 0", wods, parts)
 	}
 	// Its result gone, a WOD is deleted again (the lock by WOD, Q-H), its
 	// parts with it.
@@ -401,8 +383,8 @@ func TestDelete(t *testing.T) {
 			t.Errorf("Delete(%s) = %v", w.Day, err)
 		}
 	}
-	if wods, parts := counts(t, pool); wods != 1 || parts != 2 {
-		t.Errorf("stored %d wods, %d parts, want only the other challenge's: 1 and 2", wods, parts)
+	if wods, parts := counts(t, pool); wods != 1 || parts != 0 {
+		t.Errorf("stored %d wods, %d parts, want only the other challenge's: 1 and 0", wods, parts)
 	}
 }
 
@@ -430,8 +412,8 @@ func TestDeleteRace(t *testing.T) {
 	if err := <-done; code(err) != apperr.CodeWODScored {
 		t.Errorf("Delete() = %v, want wod_scored", err)
 	}
-	if wods, parts := counts(t, pool); wods != 1 || parts != 2 {
-		t.Errorf("stored %d wods, %d parts, want 1 and 2", wods, parts)
+	if wods, parts := counts(t, pool); wods != 1 || parts != 0 {
+		t.Errorf("stored %d wods, %d parts, want 1 and 0", wods, parts)
 	}
 }
 
@@ -471,13 +453,13 @@ func TestUpdate(t *testing.T) {
 	if _, err := svc.Update(t.Context(), users["creator"], ids[2], free.ID, draft("2026-03-04", same)); code(err) != apperr.CodeChallengeNotFound {
 		t.Errorf("Update() in a deleted challenge = %v, want challenge_not_found", err)
 	}
-	// A result counting, its description changes (the lock by WOD, Q-H), its
-	// stored parts as they are (Q-N); a WOD without a result changes entirely.
+	// A result counting, its description changes (the lock by WOD, Q-H); a
+	// WOD without a result changes entirely.
 	got, err := svc.Update(t.Context(), users["creator"], ids[0], scored.ID, draft("2026-03-05", func(changed *Draft) {
 		changed.Description = ptr("Fran")
 	}))
-	if err != nil || len(got.Parts) != 2 || got.Parts[0].ID != scored.Parts[0].ID || !got.Parts[0].Editable || !got.Parts[1].Editable {
-		t.Errorf("Update(scored) = %+v, %v, want its parts kept and editable", got, err)
+	if err != nil || !got.Editable || *got.Description != "Fran" {
+		t.Errorf("Update(scored) = %+v, %v, want it changed and editable", got, err)
 	}
 	var results int
 	if err := pool.QueryRow(t.Context(), "SELECT count(*) FROM wod_results WHERE wod_id = $1", scored.ID).Scan(&results); err != nil || results != 1 {
@@ -486,7 +468,7 @@ func TestUpdate(t *testing.T) {
 	if free, err = svc.Update(t.Context(), users["creator"], ids[0], free.ID, draft("2026-03-06", same)); err != nil {
 		t.Errorf("Update(free) = %v", err)
 	}
-	if l, err := svc.List(t.Context(), auth.Actor{ID: users["creator"]}, ids[0]); err != nil || len(l) != 2 || l[1].Day != "2026-03-06" || len(l[1].Parts) != 2 || *l[0].Description != "Fran" {
+	if l, err := svc.List(t.Context(), auth.Actor{ID: users["creator"]}, ids[0]); err != nil || len(l) != 2 || l[1].Day != "2026-03-06" || *l[0].Description != "Fran" {
 		t.Errorf("List() = %+v, %v, want the changes stored", l, err)
 	}
 	// A scored WOD moves within its week, keeping its results (Q-H), to a day
@@ -527,33 +509,6 @@ func TestRequiredDescription(t *testing.T) {
 	var kept string
 	if err := pool.QueryRow(t.Context(), "SELECT description FROM wods").Scan(&kept); err != nil || kept != *valid().Description {
 		t.Errorf("stored description %q, %v, want it unchanged", kept, err)
-	}
-}
-
-// The parts of a WOD stored before Q-N are read with their name, kind and
-// coach note, nil without one, and a change of the WOD keeps them as they
-// are (README §2.5).
-func TestStoredPartsKept(t *testing.T) {
-	svc, pool, users, ids := setup(t, "crossfit", "crossfit")
-	stored := create(t, svc, users["creator"], ids[0], "2026-03-04")
-	if _, err := pool.Exec(t.Context(), "UPDATE wod_parts SET name = 'Part A', kind = 'strength_skill', coach_note = 'Heavy' WHERE position = 1"); err != nil {
-		t.Fatal(err)
-	}
-	draft := withoutScoreType("2026-03-04")
-	draft.Description = ptr("Fran")
-	if _, err := svc.Update(t.Context(), users["creator"], ids[0], stored.ID, draft); err != nil {
-		t.Fatal(err)
-	}
-	listed, err := svc.List(t.Context(), auth.Actor{ID: users["creator"]}, ids[0])
-	if err != nil || len(listed) != 1 || len(listed[0].Parts) != 2 || *listed[0].Description != "Fran" {
-		t.Fatalf("List() = %+v, %v, want the wod changed, with its parts", listed, err)
-	}
-	labeled, plain := listed[0].Parts[0], listed[0].Parts[1]
-	if labeled.ID != stored.Parts[0].ID || !reflect.DeepEqual([]*string{labeled.Name, labeled.Kind, labeled.CoachNote}, []*string{ptr("Part A"), ptr("strength_skill"), ptr("Heavy")}) {
-		t.Errorf("part 1 = %+v, want it kept with its name, kind and coach note", labeled)
-	}
-	if plain.ID != stored.Parts[1].ID || plain.Description != "Back squat" || plain.Name != nil || plain.Kind != nil || plain.CoachNote != nil {
-		t.Errorf("part 2 = %+v, want it kept, without label", plain)
 	}
 }
 
@@ -1066,19 +1021,16 @@ func TestAdminFirstDayJudgesSessionsThatCount(t *testing.T) {
 	}
 }
 
-// An admin change keeps the stored parts of a WOD as they are (Q-N), and its
-// journal shows no change of them.
-func TestAdminUpdateKeepsParts(t *testing.T) {
+// The journal of an admin change speaks of no part (Q-N).
+func TestAdminUpdateJournalWithoutParts(t *testing.T) {
 	svc, _, users, ids := setup(t, "crossfit", "crossfit")
 	stored := create(t, svc, users["creator"], ids[0], "2026-03-04")
 	draft := valid()
 	draft.Day, draft.Description = "2026-03-04", ptr("Fran")
 	former, updated, err := svc.AdminUpdate(t.Context(), auth.Actor{ID: users["outsider"], Admin: true}, ids[0], stored.ID, draft)
-	if _, journaled := updated["parts"]; err != nil || journaled || former["description"] == nil {
-		t.Errorf("AdminUpdate() journal %v, %v, %v, want the description changed, not the parts", former, updated, err)
-	}
-	if kept, err := svc.stored(t.Context(), ids[0], stored.ID); err != nil || !reflect.DeepEqual(kept.Parts, stored.Parts) {
-		t.Errorf("parts %+v, %v, want them unchanged %+v", kept.Parts, err, stored.Parts)
+	_, formerParts := former["parts"]
+	if _, updatedParts := updated["parts"]; err != nil || formerParts || updatedParts || former["description"] == nil {
+		t.Errorf("AdminUpdate() journal %v, %v, %v, want the description changed, no part", former, updated, err)
 	}
 }
 
@@ -1375,9 +1327,8 @@ func newActivity(ctx context.Context, t *testing.T, gdb *gorm.DB, userID string)
 	return activity
 }
 
-// TestByIDAndDays: a WOD is read by its id in its challenge only, with its
-// parts in order, and the days of the WODs of a challenge come without
-// their parts.
+// TestByIDAndDays: a WOD is read by its id in its challenge only, and the
+// days of the WODs of a challenge come in order.
 func TestByIDAndDays(t *testing.T) {
 	svc, _, users, ids := setup(t, "crossfit", "crossfit", "crossfit")
 	first := create(t, svc, users["creator"], ids[0], "2026-03-04")
@@ -1386,13 +1337,8 @@ func TestByIDAndDays(t *testing.T) {
 	repo := svc.repo
 
 	got, found, err := repo.ByID(t.Context(), ids[0], first.ID)
-	if err != nil || !found || got.ID != first.ID || got.Day != "2026-03-04" || len(got.Parts) != len(first.Parts) {
-		t.Fatalf("ByID(present) = %+v, %v, %v, want the WOD of 2026-03-04 with its parts", got, found, err)
-	}
-	for index, part := range got.Parts {
-		if part.Position != index+1 || part.WODID != first.ID {
-			t.Errorf("part %+v out of order", part)
-		}
+	if err != nil || !found || got.ID != first.ID || got.Day != "2026-03-04" {
+		t.Fatalf("ByID(present) = %+v, %v, %v, want the WOD of 2026-03-04", got, found, err)
 	}
 	for name, wodID := range map[string]string{"absent": "1b2c3d4e-0000-4000-8000-000000000000", "of another challenge": other.ID} {
 		if _, found, err := repo.ByID(t.Context(), ids[0], wodID); err != nil || found {

@@ -72,8 +72,8 @@ func (r *Repository) Create(ctx context.Context, build func(ctx context.Context)
 	return w, nil
 }
 
-// List returns the WODs of challenge challengeID by day, then creation, each with its parts
-// in order, in one query; only those of a day before before (YYYY-MM-DD),
+// List returns the WODs of challenge challengeID by day, then creation,
+// in one query; only those of a day before before (YYYY-MM-DD),
 // unless it is "".
 func (r *Repository) List(ctx context.Context, challengeID, before string) ([]WOD, error) {
 	return r.list(ctx, challengeID, func(q *gorm.DB) *gorm.DB {
@@ -84,7 +84,7 @@ func (r *Repository) List(ctx context.Context, challengeID, before string) ([]WO
 	})
 }
 
-// ByID returns WOD wodID of challenge challengeID with its parts in order;
+// ByID returns WOD wodID of challenge challengeID;
 // false when the challenge has none of that id.
 func (r *Repository) ByID(ctx context.Context, challengeID, wodID string) (WOD, bool, error) {
 	wods, err := r.list(ctx, challengeID, func(q *gorm.DB) *gorm.DB { return q.Where("w.id = ?", wodID) })
@@ -95,8 +95,7 @@ func (r *Repository) ByID(ctx context.Context, challengeID, wodID string) (WOD, 
 }
 
 // Days returns the days (YYYY-MM-DD) of the WODs of challenge challengeID,
-// in order, in the transaction ctx carries; their parts are not read (a WOD
-// counts with or without them).
+// in order, in the transaction ctx carries.
 func (r *Repository) Days(ctx context.Context, challengeID string) ([]string, error) {
 	var days []string
 	if err := db.Conn(ctx, r.db).Raw(`SELECT to_char(day, 'YYYY-MM-DD') FROM wods WHERE challenge_id = ? ORDER BY day`, challengeID).
@@ -107,50 +106,34 @@ func (r *Repository) Days(ctx context.Context, challengeID string) ([]string, er
 }
 
 // list returns the WODs of challenge challengeID that filter keeps, by day,
-// then creation,
-// each with its parts in order and the authors of its results, in one query.
+// then creation, each with the authors of its results, in one query.
 func (r *Repository) list(ctx context.Context, challengeID string, filter func(q *gorm.DB) *gorm.DB) ([]WOD, error) {
 	var rows []struct {
 		ID, Day, Format                 string
 		Title, Description, Variant     *string
 		WodKind, WodCoachNote           *string
 		DurationSeconds, TimeCapSeconds *int
-		PartID, PartDescription         *string // nil for a WOD without parts (Q-N)
-		Position                        int
-		Name, Kind, CoachNote           *string
 		Active                          bool
 		LastLeftAt                      *time.Time
 	}
 	q := db.Conn(ctx, r.db).Table("wods w").
 		Select(`w.id, to_char(w.day, 'YYYY-MM-DD') AS day, w.title, w.description, w.kind AS wod_kind, w.coach_note AS wod_coach_note,
 			w.format, w.variant, w.duration_seconds, w.time_cap_seconds,
-			p.id AS part_id, COALESCE(p.position, 0) AS position, p.description AS part_description, p.name, p.kind, p.coach_note,
 			authors.active, authors.last_left_at`).
 		// An aggregate gives one row, with or without a result.
 		Joins(`CROSS JOIN LATERAL (SELECT COALESCE(bool_or(pa.status = 'active'), false) AS active, max(pa.abandoned_at) AS last_left_at
 			FROM wod_results r JOIN participants pa ON pa.challenge_id = w.challenge_id AND pa.user_id = r.user_id
 			WHERE r.wod_id = w.id) authors`).
-		Joins("LEFT JOIN wod_parts p ON p.wod_id = w.id").
 		Where("w.challenge_id = ?", challengeID)
-	if err := filter(q).Order("w.day, w.created_at, w.id, p.position").Scan(&rows).Error; err != nil {
+	if err := filter(q).Order("w.day, w.created_at, w.id").Scan(&rows).Error; err != nil {
 		return nil, fmt.Errorf("list wods: %w", err)
 	}
 	var wods []WOD
 	for _, row := range rows {
-		if len(wods) == 0 || wods[len(wods)-1].ID != row.ID {
-			wods = append(wods, WOD{
-				ID: row.ID, ChallengeID: challengeID, Day: row.Day, Title: row.Title, Description: row.Description, Kind: row.WodKind, CoachNote: row.WodCoachNote,
-				Format: row.Format, Variant: row.Variant, DurationSeconds: row.DurationSeconds, TimeCapSeconds: row.TimeCapSeconds,
-				Authors: ResultAuthors{Active: row.Active, LastLeftAt: row.LastLeftAt},
-			})
-		}
-		if row.PartID == nil {
-			continue
-		}
-		w := &wods[len(wods)-1]
-		w.Parts = append(w.Parts, Part{
-			ID: *row.PartID, WODID: row.ID, Position: row.Position, Description: *row.PartDescription,
-			Name: row.Name, Kind: row.Kind, CoachNote: row.CoachNote,
+		wods = append(wods, WOD{
+			ID: row.ID, ChallengeID: challengeID, Day: row.Day, Title: row.Title, Description: row.Description, Kind: row.WodKind, CoachNote: row.WodCoachNote,
+			Format: row.Format, Variant: row.Variant, DurationSeconds: row.DurationSeconds, TimeCapSeconds: row.TimeCapSeconds,
+			Authors: ResultAuthors{Active: row.Active, LastLeftAt: row.LastLeftAt},
 		})
 	}
 	return wods, nil
@@ -175,7 +158,7 @@ func (r *Repository) Sessions(ctx context.Context, challengeID string) ([]challe
 	return sessions, nil
 }
 
-// Delete deletes WOD id of challenge challengeID, and its parts, if authorize
+// Delete deletes WOD id of challenge challengeID if authorize
 // then decide allow it, in one transaction: the week lock taken shared first,
 // as an activity write does (db.ShareWeekLock), then what authorize locks (the
 // account of a creator, then the challenge: challenge.Service.LockWithMembership),
@@ -238,14 +221,13 @@ func resultCounted(tx *gorm.DB, challengeID, id string) (bool, error) {
 // Update replaces WOD id of challenge challengeID, its day, texts and format,
 // with the WOD w decide gives from the one stored, locked as Delete is:
 // decide sees a result written at the same time and refuses the change with
-// an error. Its stored parts stay as they are (Q-N).
+// an error.
 // A result counts when its author is active or left at or after
 // countingFrom; with nil, only an active author counts: decide sees those
 // (StoredWOD.CountedResults). Those that do not count go: when the WOD
 // changes week, so that none is separated from its session; otherwise, those
 // w makes invalid (deleteStaleResults, README §2.5).
-// It returns w with its stored parts in order. A WOD of another challenge gives
-// errWODNotFound.
+// It returns w. A WOD of another challenge gives errWODNotFound.
 func (r *Repository) Update(ctx context.Context, challengeID, id string, countingFrom *time.Time, authorize func(ctx context.Context) error, decide func(stored StoredWOD) (changed WOD, movedWeek bool, err error)) (WOD, error) {
 	var w WOD
 	err := db.InTx(ctx, r.db, func(ctx context.Context) error {
@@ -277,14 +259,7 @@ func (r *Repository) Update(ctx context.Context, challengeID, id string, countin
 		if err := tx.Model(&w).Where("challenge_id = ?", w.ChallengeID).Select(columns).Updates(&w).Error; err != nil {
 			return fmt.Errorf("update wod: %w", err)
 		}
-		if err := deleteStaleResults(tx, challengeID, w, movedWeek, countingFrom); err != nil {
-			return err
-		}
-		// shortcut: still reads the parts stored before Q-N, dropped by SC-API-700.
-		if err := tx.Where("wod_id = ?", id).Order("position").Find(&w.Parts).Error; err != nil {
-			return fmt.Errorf("read wod parts: %w", err)
-		}
-		return nil
+		return deleteStaleResults(tx, challengeID, w, movedWeek, countingFrom)
 	})
 	if err != nil {
 		return WOD{}, fmt.Errorf("store wod change: %w", err)
