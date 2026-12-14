@@ -96,10 +96,11 @@ type Name struct {
 }
 
 // Authored is an activity in the list of a challenge, with the public name
-// of its author.
+// of its author and the week of the challenge it started in, from 1.
 type Authored struct {
 	Recorded
 	Author Name
+	Week   int
 }
 
 // AuthoredPage is a page of the activities of a challenge; Next is nil on
