@@ -2,7 +2,6 @@
 package wod
 
 import (
-	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -17,8 +16,6 @@ import (
 const (
 	maxTitle       = 80
 	maxDescription = 2000
-	maxParts       = 10
-	maxPartName    = 60
 	maxCoachNote   = 500
 	maxTimeCap     = 4 * 60 * 60 // seconds
 	// The duration of an AMRAP or an EMOM, in seconds (Q-I).
@@ -41,11 +38,11 @@ const (
 	VariantLowestInterval = "lowest_interval"
 )
 
-// Draft is a WOD as a creator describes it: a local day of the challenge
-// (YYYY-MM-DD), an optional title and description, an optional kind and
-// coach note, displayed only (Q-N; nil without one), its format, required (""
-// without one), with its variant, duration or time cap (nil without one), and
-// its parts.
+// Draft is a WOD as a creator describes it, without parts (Q-N): a local day
+// of the challenge (YYYY-MM-DD), an optional title, its description, required
+// (nil without one), an optional kind and coach note, displayed only (nil
+// without one), its format, required ("" without one), with its variant,
+// duration or time cap (nil without one).
 type Draft struct {
 	Day             string
 	Title           *string
@@ -56,22 +53,10 @@ type Draft struct {
 	Variant         *string
 	DurationSeconds *int
 	TimeCapSeconds  *int
-	Parts           []PartDraft
 }
 
-// The kinds of a WOD and of a part (README §2.5, Q-N), displayed only.
-var partKinds = []string{"strength_skill", "metcon", "other"}
-
-// PartDraft is a part of a WOD, which only describes its exercises (README
-// §2.5). ID is that of the stored part, for a change only (matchParts), empty
-// for a new one. Name, Kind and CoachNote are displayed only, nil without one.
-type PartDraft struct {
-	ID          string
-	Description string
-	Name        *string
-	Kind        *string
-	CoachNote   *string
-}
+// The kinds of a WOD (README §2.5, Q-N), displayed only.
+var kinds = []string{"strength_skill", "metcon", "other"}
 
 // Validate checks draft as validateDraft does; then a valid WOD on a day
 // whose week is locked at w.Now, where nobody could score it, answers
@@ -108,8 +93,7 @@ func pastDay(w scoring.Window, day string) bool {
 
 // validateDraft checks draft for the challenge of window w, whatever the
 // time, and returns it with its title trimmed. Invalid fields answer
-// validation_failed, naming them (those of a part as
-// parts.<index from 0>.<field>), a day out of the challenge included (before
+// validation_failed, naming them, a day out of the challenge included (before
 // its start is allowed, Q7). An admin adds a WOD with no other check (§2.12).
 func validateDraft(draft Draft, w scoring.Window) (Draft, error) {
 	var fields []string
@@ -120,10 +104,10 @@ func validateDraft(draft Draft, w scoring.Window) (Draft, error) {
 		}
 		draft.Title = &trimmed
 	}
-	if d := draft.Description; d != nil && !validText(*d, maxDescription) {
+	if d := draft.Description; d == nil || !validText(*d, maxDescription) {
 		fields = append(fields, "description")
 	}
-	if kind := draft.Kind; kind != nil && !slices.Contains(partKinds, *kind) {
+	if kind := draft.Kind; kind != nil && !slices.Contains(kinds, *kind) {
 		fields = append(fields, "kind")
 	}
 	if note := draft.CoachNote; note != nil && !validText(*note, maxCoachNote) {
@@ -134,16 +118,6 @@ func validateDraft(draft Draft, w scoring.Window) (Draft, error) {
 		draft.Variant = &total
 	}
 	fields = append(fields, invalidFormat(draft)...)
-	if len(draft.Parts) == 0 || len(draft.Parts) > maxParts {
-		fields = append(fields, "parts") // its parts not listed: a bounded answer
-	} else {
-		draft.Parts = slices.Clone(draft.Parts) // names trimmed below, not those of the caller
-		for index := range draft.Parts {
-			for _, field := range invalidPart(&draft.Parts[index]) {
-				fields = append(fields, fmt.Sprintf("parts.%d.%s", index, field))
-			}
-		}
-	}
 	week := weekOf(w, draft.Day)
 	if week == 0 {
 		fields = append(fields, "day")
@@ -153,30 +127,6 @@ func validateDraft(draft Draft, w scoring.Window) (Draft, error) {
 		return Draft{}, apperr.InvalidFields(nil, fields...)
 	}
 	return draft, nil
-}
-
-// invalidPart returns the invalid fields of part, trimming its name: a
-// description; an optional name on one line, as the title; a known kind; an
-// optional coach note, as a description (README §2.5).
-func invalidPart(part *PartDraft) []string {
-	var fields []string
-	if !validText(part.Description, maxDescription) {
-		fields = append(fields, "description")
-	}
-	if name := part.Name; name != nil {
-		trimmed := strings.TrimSpace(*name)
-		if textx.VisibleLen(trimmed) == 0 || utf8.RuneCountInString(trimmed) > maxPartName || textx.HasHidden(*name, "") {
-			fields = append(fields, "name")
-		}
-		part.Name = &trimmed
-	}
-	if kind := part.Kind; kind != nil && !slices.Contains(partKinds, *kind) {
-		fields = append(fields, "kind")
-	}
-	if note := part.CoachNote; note != nil && !validText(*note, maxCoachNote) {
-		fields = append(fields, "coach_note")
-	}
-	return fields
 }
 
 // weekOf is the week of the challenge of window w that day, YYYY-MM-DD,
@@ -266,7 +216,7 @@ func Scoring(format, variant string) string {
 	return ""
 }
 
-// validText checks a description of a WOD or of a part, or a coach note:
+// validText checks a description or a coach note of a WOD:
 // something visible (textx.VisibleLen), maxLength characters at most, no
 // hidden character except line breaks and tabs.
 func validText(text string, maxLength int) bool {

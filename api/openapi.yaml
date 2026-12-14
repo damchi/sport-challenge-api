@@ -1293,9 +1293,9 @@ paths:
       operationId: createWod
       summary: Publish a WOD
       description: |
-        Adds a WOD to a CrossFit challenge (README §2.5). Creators only, even
-        after abandoning; one WOD per local day of the challenge, today or a
-        later day. A past day of a week not locked answers
+        Adds a WOD to a CrossFit challenge (README §2.5), without parts (Q-N):
+        its description is required. Creators only, even after abandoning;
+        several WODs a day (Q-M), today or a later day. A past day of a week not locked answers
         `validation_failed` (`params.fields` = `day`); one of a locked week,
         422 `week_locked`.
       tags: [wods]
@@ -1314,7 +1314,7 @@ paths:
               $ref: "#/components/schemas/WODCreate"
       responses:
         "201":
-          description: The WOD, with its parts in order.
+          description: The WOD, without parts.
           content:
             application/json:
               schema:
@@ -1343,15 +1343,13 @@ paths:
       summary: Change a WOD
       description: |
         Replaces every field of a WOD of a CrossFit challenge, as its creation
-        sets them: an omitted title, description, kind or coach note is removed, the parts are
-        matched by their ids (README §2.5): one without an id is new, those left out are
-        removed, and reordering keeps each score on its part. Creators only,
+        sets them: an omitted title, kind or coach note is removed (README §2.5).
+        It has no parts any more (Q-N): those stored stay as they are. Creators only,
         even after abandoning. Once a result of it counts (its author ranked
         in the week of the WOD: an active participant, or one who left at or
         after that week locked), it moves within its week only, keeping its
-        results, and keeps its format, variant, duration, time cap and list
-        of parts (422 `wod_scored`, Q-H). Its title, its descriptions, its kind
-        and coach note, the order of its parts and their names, kinds and coach notes change
+        results, and keeps its format, variant, duration and time cap
+        (422 `wod_scored`, Q-H). Its title, description, kind and coach note change
         until its week is locked. Results that no longer
         count go with a day in another week, or with a format, variant,
         duration or time cap they are no longer valid for, and stay
@@ -1365,8 +1363,7 @@ paths:
         the rights (404 `challenge_not_found`, 403 `forbidden`, 422
         `not_crossfit_challenge`), the WOD (404 `wod_not_found`, as for its
         deletion), the body (400 `validation_failed`, 422 `week_locked` for a
-        day of a locked week), then the locks (400
-        `validation_failed` for an unknown or repeated part id, 422
+        day of a locked week), then the locks (422
         `week_locked`, then, once a result counts, `wod_scored`, then 400
         `validation_failed` for a new past day). A day takes several WODs.
       tags: [wods]
@@ -1388,10 +1385,10 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/WODUpdate"
+              $ref: "#/components/schemas/WODCreate"
       responses:
         "200":
-          description: The WOD as changed, with its parts in order.
+          description: The WOD as changed, with the parts stored before (README §5.4).
           content:
             application/json:
               schema:
@@ -1409,7 +1406,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
         "422":
-          description: Not a CrossFit challenge (`not_crossfit_challenge`), the week of the WOD or of its new day is locked (`week_locked`), or a result of the WOD counts and the day leaves its week, the format, variant, duration or time cap changes, or a part is added or removed (`wod_scored`).
+          description: Not a CrossFit challenge (`not_crossfit_challenge`), the week of the WOD or of its new day is locked (`week_locked`), or a result of the WOD counts and the day leaves its week, the format, variant, duration or time cap changes (`wod_scored`).
           content:
             application/json:
               schema:
@@ -2608,8 +2605,8 @@ paths:
       description: |
         Admin only (404 `not_found` otherwise). Replaces every field of a WOD
         at any time, scored or in a locked week included (README §2.12): an
-        omitted title, description, kind or coach note is removed. A part with the `id` of a part of the WOD is
-        that part; one without is new; those left out are removed. Preview
+        omitted title, kind or coach note is removed; the description is
+        required and the parts stored stay as they are (Q-N). Preview
         it with `dry_run`, whose answer shows who would lose points. A day in another week
         deletes the results that do not count in its former week,
         and a format, variant, duration or time cap the results that do not
@@ -2619,8 +2616,7 @@ paths:
         or time cap that makes it invalid answers 422 `wod_scored`, and a day
         that takes it out of the week of the session of such a result 422
         `wod_session_separated`. The
-        activities stay. An unknown or repeated `id` answers 400
-        `validation_failed` on `parts.<i>.id`. Judged again, journal and
+        activities stay. Judged again, journal and
         `dry_run` as for `POST …/participants`.
       tags: [admin]
       parameters:
@@ -2641,7 +2637,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/AdminWODUpdate"
+              $ref: "#/components/schemas/AdminWODCreate"
       responses:
         "200":
           description: What the change did, or would do with `dry_run`.
@@ -4199,10 +4195,10 @@ components:
           description: As in `ActivityCreate`, without the week lock; on a change, leaving it out removes them (see `updateAdminActivity`).
     AdminWODCreate:
       type: object
-      required: [day, format, parts]
+      required: [day, format, description]
       additionalProperties: false
       description: |
-        A WOD added by an admin: the fields of `WODCreate`, with their bounds
+        A WOD added or changed by an admin: the fields of `WODCreate`, with their bounds
         and rules, and the reason of the change.
       properties:
         reason:
@@ -4220,99 +4216,26 @@ components:
         title:
           $ref: "#/components/schemas/WODTitle"
         description:
-          $ref: "#/components/schemas/WODDescription"
-        kind:
-          type: string
-          nullable: true
-          description: The nature of the WOD, displayed only; optional, absent or `null` for none (README §2.5, Q-N).
-          allOf:
-            - $ref: "#/components/schemas/WODKind"
-        coach_note:
-          type: string
-          maxLength: 1000
-          nullable: true
-          description: The note of the coach, displayed only; optional, absent or `null` for none; something visible, 500 characters at most, no hidden character but line breaks and tabs (checked by the service).
-        format:
-          $ref: "#/components/schemas/WODFormat"
-        variant:
-          $ref: "#/components/schemas/WODVariant"
-        duration_seconds:
-          $ref: "#/components/schemas/WODDuration"
-        time_cap_seconds:
-          $ref: "#/components/schemas/WODTimeCap"
-        parts:
-          $ref: "#/components/schemas/WODCreateParts"
-    AdminWODUpdate:
-      type: object
-      required: [day, format, parts]
-      additionalProperties: false
-      description: A WOD changed by an admin, as `AdminWODCreate`, its parts found by their ids.
-      properties:
-        reason:
-          allOf:
-            - $ref: "#/components/schemas/AdminReason"
-          description: Required, except with `dry_run` (a preview writes nothing); checked whenever present.
-          x-go-type-skip-optional-pointer: true
-        dry_run:
-          type: boolean
-          description: Preview the change, writing nothing. `false` when absent.
-        day:
-          type: string
-          format: date
-          description: Any local day of the challenge, past ones included.
-        title:
-          $ref: "#/components/schemas/WODTitle"
-        description:
-          $ref: "#/components/schemas/WODDescription"
-        kind:
-          type: string
-          nullable: true
-          description: The nature of the WOD, displayed only; optional, absent or `null` for none (README §2.5, Q-N).
-          allOf:
-            - $ref: "#/components/schemas/WODKind"
-        coach_note:
-          type: string
-          maxLength: 1000
-          nullable: true
-          description: The note of the coach, displayed only; optional, absent or `null` for none; something visible, 500 characters at most, no hidden character but line breaks and tabs (checked by the service).
-        format:
-          $ref: "#/components/schemas/WODFormat"
-        variant:
-          $ref: "#/components/schemas/WODVariant"
-        duration_seconds:
-          $ref: "#/components/schemas/WODDuration"
-        time_cap_seconds:
-          $ref: "#/components/schemas/WODTimeCap"
-        parts:
-          $ref: "#/components/schemas/WODUpdateParts"
-    WODPartUpdate:
-      type: object
-      required: [description]
-      additionalProperties: false
-      description: A part as in `WODPartCreate`, and the part of the WOD it is.
-      properties:
-        id:
-          type: string
-          format: uuid
-          description: The part of the WOD kept; absent for a new part.
-        description:
           $ref: "#/components/schemas/WODText"
-        name:
-          type: string
-          maxLength: 200
-          nullable: true
-          description: As in `WODPartCreate`.
         kind:
           type: string
           nullable: true
-          description: As in `WODPartCreate`.
+          description: The nature of the WOD, displayed only; optional, absent or `null` for none (README §2.5, Q-N).
           allOf:
-            - $ref: "#/components/schemas/WODPartKind"
+            - $ref: "#/components/schemas/WODKind"
         coach_note:
           type: string
           maxLength: 1000
           nullable: true
-          description: As in `WODPartCreate`.
+          description: The note of the coach, displayed only; optional, absent or `null` for none; something visible, 500 characters at most, no hidden character but line breaks and tabs (checked by the service).
+        format:
+          $ref: "#/components/schemas/WODFormat"
+        variant:
+          $ref: "#/components/schemas/WODVariant"
+        duration_seconds:
+          $ref: "#/components/schemas/WODDuration"
+        time_cap_seconds:
+          $ref: "#/components/schemas/WODTimeCap"
     AdminReason:
       type: string
       minLength: 1
@@ -5060,8 +4983,9 @@ components:
             sport without distance.
     WODCreate:
       type: object
-      required: [day, format, parts]
+      required: [day, format, description]
       additionalProperties: false
+      description: A WOD published or changed by its creators, without parts (README §2.5, Q-N).
       properties:
         day:
           type: string
@@ -5070,7 +4994,7 @@ components:
         title:
           $ref: "#/components/schemas/WODTitle"
         description:
-          $ref: "#/components/schemas/WODDescription"
+          $ref: "#/components/schemas/WODText"
         kind:
           type: string
           nullable: true
@@ -5090,54 +5014,11 @@ components:
           $ref: "#/components/schemas/WODDuration"
         time_cap_seconds:
           $ref: "#/components/schemas/WODTimeCap"
-        parts:
-          $ref: "#/components/schemas/WODCreateParts"
-    WODUpdate:
-      type: object
-      required: [day, format, parts]
-      additionalProperties: false
-      description: A WOD changed, as `WODCreate`, its parts found by their ids.
-      properties:
-        day:
-          type: string
-          format: date
-          description: As in `WODCreate`.
-        title:
-          $ref: "#/components/schemas/WODTitle"
-        description:
-          $ref: "#/components/schemas/WODDescription"
-        kind:
-          type: string
-          nullable: true
-          description: The nature of the WOD, displayed only; optional, absent or `null` for none (README §2.5, Q-N).
-          allOf:
-            - $ref: "#/components/schemas/WODKind"
-        coach_note:
-          type: string
-          maxLength: 1000
-          nullable: true
-          description: The note of the coach, displayed only; optional, absent or `null` for none; something visible, 500 characters at most, no hidden character but line breaks and tabs (checked by the service).
-        format:
-          $ref: "#/components/schemas/WODFormat"
-        variant:
-          $ref: "#/components/schemas/WODVariant"
-        duration_seconds:
-          $ref: "#/components/schemas/WODDuration"
-        time_cap_seconds:
-          $ref: "#/components/schemas/WODTimeCap"
-        parts:
-          $ref: "#/components/schemas/WODUpdateParts"
     WODTitle:
       type: string
       maxLength: 200
       nullable: true
       description: Optional, 80 characters at most once trimmed (checked by the service).
-    WODDescription:
-      type: string
-      allOf:
-        - $ref: "#/components/schemas/WODText"
-      nullable: true
-      description: Optional, absent or `null` for none; when present, as `WODText`.
     WODDuration:
       type: integer
       maximum: 14400
@@ -5146,47 +5027,6 @@ components:
       type: integer
       maximum: 14400
       description: Optional time cap of a `for_time`, 1 to 14400, refused otherwise (README §2.5, Q-D, Q-I).
-    WODCreateParts:
-      type: array
-      minItems: 1
-      maxItems: 10
-      items:
-        $ref: "#/components/schemas/WODPartCreate"
-    WODUpdateParts:
-      type: array
-      description: Those kept with their `id`, in their new order, a new part without one (omitted, never `null`); an `id` that is not one of a part of this WOD, or repeated, answers `validation_failed` on `parts.<index>.id`.
-      minItems: 1
-      maxItems: 10
-      items:
-        $ref: "#/components/schemas/WODPartUpdate"
-    WODPartCreate:
-      type: object
-      required: [description]
-      additionalProperties: false
-      description: |
-        A part of a WOD, which only describes its exercises (README §2.5,
-        Q-A): its description, with an optional name, kind and coach note,
-        displayed only; no score per part. An invalid field answers
-        `validation_failed` on `parts.<index>.<field>`.
-      properties:
-        description:
-          $ref: "#/components/schemas/WODText"
-        name:
-          type: string
-          maxLength: 200
-          nullable: true
-          description: Optional, absent or `null` for none; 1 to 60 characters once surrounding spaces are removed, on one line, no hidden character (checked by the service), kept trimmed.
-        kind:
-          type: string
-          nullable: true
-          description: Optional, absent or `null` for none.
-          allOf:
-            - $ref: "#/components/schemas/WODPartKind"
-        coach_note:
-          type: string
-          maxLength: 1000
-          nullable: true
-          description: Optional, absent or `null` for none; something visible, 500 characters at most, no hidden character but line breaks and tabs (checked by the service).
     WODPartKind:
       type: string
       enum: [strength_skill, metcon, other]
