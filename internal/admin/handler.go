@@ -267,6 +267,7 @@ func (h *Handler) CreateAdminWod(ctx context.Context, req api.CreateAdminWodRequ
 	draft := wod.DraftOf(api.WODCreate{
 		Day: body.Day, Title: body.Title, Description: body.Description, Kind: body.Kind, CoachNote: body.CoachNote,
 		Format: body.Format, Variant: body.Variant, DurationSeconds: body.DurationSeconds, TimeCapSeconds: body.TimeCapSeconds,
+		MaxUnit: body.MaxUnit,
 	})
 	dryRun := isDryRun(body.DryRun)
 	previews, err := h.wods.Create(ctx, actor, req.ChallengeId.String(), draft, body.Reason, dryRun)
@@ -292,6 +293,7 @@ func (h *Handler) UpdateAdminWod(ctx context.Context, req api.UpdateAdminWodRequ
 	draft := wod.DraftOf(api.WODCreate{
 		Day: body.Day, Title: body.Title, Description: body.Description, Kind: body.Kind, CoachNote: body.CoachNote,
 		Format: body.Format, Variant: body.Variant, DurationSeconds: body.DurationSeconds, TimeCapSeconds: body.TimeCapSeconds,
+		MaxUnit: body.MaxUnit,
 	})
 	dryRun := isDryRun(body.DryRun)
 	previews, err := h.wods.Update(ctx, actor, req.ChallengeId.String(), req.WodId.String(), draft, body.Reason, dryRun)

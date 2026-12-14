@@ -30,6 +30,7 @@ const (
 	FormatForTime = "for_time"
 	FormatEMOM    = "emom"
 	FormatTabata  = "tabata"
+	FormatMax     = "max"
 
 	VariantMaxReps        = "max_reps"
 	VariantDeathBy        = "death_by"
@@ -42,7 +43,7 @@ const (
 // of the challenge (YYYY-MM-DD), an optional title, its description, required
 // (nil without one), an optional kind and coach note, displayed only (nil
 // without one), its format, required ("" without one), with its variant,
-// duration or time cap (nil without one).
+// duration, time cap or unit (nil without one).
 type Draft struct {
 	Day             string
 	Title           *string
@@ -53,7 +54,11 @@ type Draft struct {
 	Variant         *string
 	DurationSeconds *int
 	TimeCapSeconds  *int
+	MaxUnit         *string
 }
+
+// The units of a Max (README §2.5, Q-O): a load in kg or lbs, a height in cm.
+var maxUnits = []string{"kg", "lbs", "cm"}
 
 // The kinds of a WOD (README §2.5, Q-N), displayed only.
 var kinds = []string{"strength_skill", "metcon", "other"}
@@ -148,14 +153,15 @@ func weekLocked(w scoring.Window, day string) bool {
 }
 
 // invalidFormat returns the invalid fields among the format of draft, its
-// variant, its duration and its time cap (README §2.5, Q-A, Q-B, Q-I): the
-// format, required, so a typed WOD stays typed (README §5.4); an EMOM and a
-// Tabata have a variant of their own, an AMRAP and an EMOM a duration (an
-// EMOM in whole minutes), a For Time an optional time cap.
+// variant, its duration, its time cap and its unit (README §2.5, Q-A, Q-B,
+// Q-I, Q-O): the format, required, so a typed WOD stays typed (README §5.4);
+// an EMOM and a Tabata have a variant of their own, an AMRAP and an EMOM a
+// duration (an EMOM in whole minutes), a For Time an optional time cap, a
+// Max a unit.
 func invalidFormat(draft Draft) []string {
 	var variants []string
 	switch draft.Format {
-	case FormatAMRAP, FormatForTime:
+	case FormatAMRAP, FormatForTime, FormatMax:
 	case FormatEMOM:
 		variants = []string{VariantMaxReps, VariantDeathBy, VariantCumulativeTime}
 	case FormatTabata:
@@ -174,6 +180,9 @@ func invalidFormat(draft Draft) []string {
 	}
 	if timeCap := draft.TimeCapSeconds; timeCap != nil && (format != FormatForTime || *timeCap < 1 || *timeCap > maxTimeCap) {
 		fields = append(fields, "time_cap_seconds")
+	}
+	if unit := draft.MaxUnit; (unit != nil) != (format == FormatMax) || (unit != nil && !slices.Contains(maxUnits, *unit)) {
+		fields = append(fields, "max_unit")
 	}
 	return fields
 }
@@ -202,7 +211,8 @@ func validDuration(format string, duration *int) bool {
 }
 
 // Scoring is the way a WOD of format and variant counts: a time, rounds and
-// reps, or reps (README §2.3, Q-C); "" for a combination Validate refuses.
+// reps, reps, or a Max value (README §2.3, Q-C, Q-O); "" for a combination
+// Validate refuses.
 func Scoring(format, variant string) string {
 	switch {
 	case format == FormatForTime && variant == "", format == FormatEMOM && variant == VariantCumulativeTime:
@@ -212,6 +222,8 @@ func Scoring(format, variant string) string {
 	case format == FormatEMOM && variant == VariantMaxReps,
 		format == FormatTabata && (variant == VariantTotal || variant == VariantLowestInterval):
 		return scoring.ScoreReps
+	case format == FormatMax && variant == "":
+		return scoring.ScoreMax
 	}
 	return ""
 }

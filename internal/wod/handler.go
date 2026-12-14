@@ -99,6 +99,7 @@ func DraftOf(body api.WODCreate) Draft {
 	return Draft{
 		Day: body.Day.String(), Title: body.Title, Description: &body.Description, Kind: (*string)(body.Kind), CoachNote: body.CoachNote,
 		Format: string(body.Format), Variant: (*string)(body.Variant), DurationSeconds: body.DurationSeconds, TimeCapSeconds: body.TimeCapSeconds,
+		MaxUnit: (*string)(body.MaxUnit),
 	}
 }
 
@@ -115,7 +116,7 @@ func toAPI(w WOD) (api.WOD, error) {
 	out := api.WOD{
 		Id: id, Day: openapi_types.Date{Time: day}, Title: w.Title, Description: w.Description, Kind: (*api.WODKind)(w.Kind), CoachNote: w.CoachNote, Editable: w.Editable, HasCountingResult: w.HasCountingResult,
 		Format: api.WODFormat(w.Format), Variant: (*api.WODVariant)(w.Variant), DurationSeconds: w.DurationSeconds, TimeCapSeconds: w.TimeCapSeconds,
-		Scoring: api.WODScoring(Scoring(w.Format, valueOf(w.Variant))),
+		MaxUnit: (*api.WODMaxUnit)(w.MaxUnit), Scoring: api.WODScoring(Scoring(w.Format, valueOf(w.Variant))),
 	}
 	if out.Scoring == "" {
 		return api.WOD{}, fmt.Errorf("wod %s: no way of counting for format %q, variant %q", w.ID, w.Format, valueOf(w.Variant))

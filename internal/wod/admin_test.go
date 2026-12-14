@@ -56,7 +56,7 @@ func TestAdminCreate(t *testing.T) {
 			}
 			want := map[string]any{
 				"day": "2026-03-10", "title": (*string)(nil), "description": ptr("Fran, then a heavy squat"), "kind": (*string)(nil), "coach_note": (*string)(nil),
-				"format": FormatForTime, "variant": (*string)(nil), "duration_seconds": (*int)(nil), "time_cap_seconds": ptr(600),
+				"format": FormatForTime, "variant": (*string)(nil), "duration_seconds": (*int)(nil), "time_cap_seconds": ptr(600), "max_unit": (*string)(nil),
 			}
 			if !reflect.DeepEqual(journal, want) {
 				t.Errorf("AdminCreate() journal = %v, want %v", journal, want)

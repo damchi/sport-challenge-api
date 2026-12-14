@@ -113,12 +113,13 @@ func (r *Repository) list(ctx context.Context, challengeID string, filter func(q
 		Title, Description, Variant     *string
 		WodKind, WodCoachNote           *string
 		DurationSeconds, TimeCapSeconds *int
+		MaxUnit                         *string
 		Active                          bool
 		LastLeftAt                      *time.Time
 	}
 	q := db.Conn(ctx, r.db).Table("wods w").
 		Select(`w.id, to_char(w.day, 'YYYY-MM-DD') AS day, w.title, w.description, w.kind AS wod_kind, w.coach_note AS wod_coach_note,
-			w.format, w.variant, w.duration_seconds, w.time_cap_seconds,
+			w.format, w.variant, w.duration_seconds, w.time_cap_seconds, w.max_unit,
 			authors.active, authors.last_left_at`).
 		// An aggregate gives one row, with or without a result.
 		Joins(`CROSS JOIN LATERAL (SELECT COALESCE(bool_or(pa.status = 'active'), false) AS active, max(pa.abandoned_at) AS last_left_at
@@ -132,7 +133,7 @@ func (r *Repository) list(ctx context.Context, challengeID string, filter func(q
 	for _, row := range rows {
 		wods = append(wods, WOD{
 			ID: row.ID, ChallengeID: challengeID, Day: row.Day, Title: row.Title, Description: row.Description, Kind: row.WodKind, CoachNote: row.WodCoachNote,
-			Format: row.Format, Variant: row.Variant, DurationSeconds: row.DurationSeconds, TimeCapSeconds: row.TimeCapSeconds,
+			Format: row.Format, Variant: row.Variant, DurationSeconds: row.DurationSeconds, TimeCapSeconds: row.TimeCapSeconds, MaxUnit: row.MaxUnit,
 			Authors: ResultAuthors{Active: row.Active, LastLeftAt: row.LastLeftAt},
 		})
 	}
@@ -239,7 +240,7 @@ func (r *Repository) Update(ctx context.Context, challengeID, id string, countin
 			return err
 		}
 		var locked []StoredWOD
-		err := tx.Raw("SELECT to_char(day, 'YYYY-MM-DD') AS day, format, variant, duration_seconds, time_cap_seconds FROM wods WHERE id = ? AND challenge_id = ? FOR UPDATE", id, challengeID).Scan(&locked).Error
+		err := tx.Raw("SELECT to_char(day, 'YYYY-MM-DD') AS day, format, variant, duration_seconds, time_cap_seconds, max_unit FROM wods WHERE id = ? AND challenge_id = ? FOR UPDATE", id, challengeID).Scan(&locked).Error
 		if err != nil {
 			return fmt.Errorf("lock wod: %w", err)
 		}
@@ -255,7 +256,7 @@ func (r *Repository) Update(ctx context.Context, challengeID, id string, countin
 			return err
 		}
 		w.ID, w.ChallengeID = id, challengeID
-		columns := []string{"day", "title", "description", "kind", "coach_note", "format", "variant", "duration_seconds", "time_cap_seconds"}
+		columns := []string{"day", "title", "description", "kind", "coach_note", "format", "variant", "duration_seconds", "time_cap_seconds", "max_unit"}
 		if err := tx.Model(&w).Where("challenge_id = ?", w.ChallengeID).Select(columns).Updates(&w).Error; err != nil {
 			return fmt.Errorf("update wod: %w", err)
 		}

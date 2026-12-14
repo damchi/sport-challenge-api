@@ -163,6 +163,7 @@ func TestChangeRefusalOnResults(t *testing.T) {
 	during := time.Date(2026, 3, 5, 17, 0, 0, 0, time.UTC)
 	emom := StoredWOD{Day: storedDay, Format: FormatEMOM, Variant: ptr(VariantMaxReps), DurationSeconds: ptr(600)}
 	forTime := StoredWOD{Day: storedDay, Format: FormatForTime, TimeCapSeconds: ptr(600)}
+	maxKg := StoredWOD{Day: storedDay, Format: FormatMax, MaxUnit: ptr("kg")}
 	for _, tt := range []struct {
 		name   string
 		stored StoredWOD
@@ -179,6 +180,7 @@ func TestChangeRefusalOnResults(t *testing.T) {
 		{"another time cap", forTime, func(draft *Draft) { draft.TimeCapSeconds = ptr(900) }, apperr.CodeWODScored},
 		{"the time cap removed", forTime, func(draft *Draft) { draft.TimeCapSeconds = nil }, apperr.CodeWODScored},
 		{"moved to another week", emom, func(draft *Draft) { draft.Day = "2026-03-10" }, apperr.CodeWODScored},
+		{"another unit", maxKg, func(draft *Draft) { draft.MaxUnit = ptr("lbs") }, apperr.CodeWODScored},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			for _, counted := range []bool{true, false} {
@@ -186,6 +188,7 @@ func TestChangeRefusalOnResults(t *testing.T) {
 				stored.ResultCounted = counted
 				draft := Draft{
 					Day: storedDay, Description: ptr("10 burpees"), Format: stored.Format, Variant: stored.Variant, DurationSeconds: stored.DurationSeconds, TimeCapSeconds: stored.TimeCapSeconds,
+					MaxUnit: stored.MaxUnit,
 				}
 				tt.change(&draft)
 				want := map[bool]apperr.Code{true: tt.want}[counted] // none counts: everything changes
@@ -350,6 +353,7 @@ func TestAdminChangeRefusalOfACountedResult(t *testing.T) {
 	tabata := StoredWOD{Format: FormatTabata, Variant: ptr(VariantTotal)}
 	cumulative := StoredWOD{Format: FormatEMOM, Variant: ptr(VariantCumulativeTime), DurationSeconds: ptr(600)}
 	deathBy := StoredWOD{Format: FormatEMOM, Variant: ptr(VariantDeathBy), DurationSeconds: ptr(600)}
+	maxKg := StoredWOD{Format: FormatMax, MaxUnit: ptr("kg")}
 	for _, tt := range []struct {
 		name    string
 		stored  StoredWOD
@@ -371,6 +375,8 @@ func TestAdminChangeRefusalOfACountedResult(t *testing.T) {
 		{"the time cap kept, reps at the cap", forTime, []ResultDraft{{Reps: ptr(40)}}, func(*Draft) {}, ""},
 		{"a variant set where none was", forTime, []ResultDraft{{TimeSeconds: ptr(300)}}, func(changed *Draft) { changed.Variant = ptr(VariantTotal) }, apperr.CodeWODScored},
 		{"several results, only one under the time cap", forTime, []ResultDraft{{TimeSeconds: ptr(200)}, {TimeSeconds: ptr(300)}}, func(changed *Draft) { changed.TimeCapSeconds = ptr(250) }, apperr.CodeWODScored},
+		{"another unit", maxKg, []ResultDraft{{}}, func(changed *Draft) { changed.MaxUnit = ptr("cm") }, apperr.CodeWODScored},
+		{"another unit, no result counted", maxKg, nil, func(changed *Draft) { changed.MaxUnit = ptr("cm") }, ""},
 		{"a duration at the minutes done", deathBy, []ResultDraft{{Rounds: ptr(10), Reps: ptr(3)}}, func(changed *Draft) { changed.DurationSeconds = ptr(600) }, ""},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -380,7 +386,7 @@ func TestAdminChangeRefusalOfACountedResult(t *testing.T) {
 			tt.stored.Day = storedDay
 			draft := valid()
 			draft.Day = storedDay
-			draft.Format, draft.Variant, draft.DurationSeconds, draft.TimeCapSeconds = tt.stored.Format, tt.stored.Variant, tt.stored.DurationSeconds, tt.stored.TimeCapSeconds
+			draft.Format, draft.Variant, draft.DurationSeconds, draft.TimeCapSeconds, draft.MaxUnit = tt.stored.Format, tt.stored.Variant, tt.stored.DurationSeconds, tt.stored.TimeCapSeconds, tt.stored.MaxUnit
 			tt.change(&draft)
 			if got := code(AdminChangeRefusal(window(t, time.Time{}), tt.stored, draft)); got != tt.want {
 				t.Errorf("AdminChangeRefusal() = %q, want %q", got, tt.want)
