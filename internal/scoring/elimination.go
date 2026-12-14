@@ -2,6 +2,7 @@ package scoring
 
 import (
 	"cmp"
+	"maps"
 	"slices"
 	"time"
 )
@@ -46,8 +47,10 @@ var _ Scorer = Elimination{}
 
 // Score ranks the survivors first, by cumulative distance whatever their
 // base, or with ProgressRanking by total progress over their base week then
-// cumulative distance; then the eliminated, the last one eliminated first,
-// then by cumulative distance up to their elimination.
+// cumulative distance; then the participants in a double-or-nothing week, by
+// how far they are towards their double, then cumulative distance; then the
+// eliminated, the last one eliminated first, then by cumulative distance up
+// to their elimination.
 func (e Elimination) Score(w Window, participants []Participant, activities []Activity) []Entry {
 	weeks := w.Weeks()
 	weekly := e.weeklyDistances(w, participants, activities)
@@ -61,16 +64,27 @@ func (e Elimination) Score(w Window, participants []Participant, activities []Ac
 	}
 	progress := make(map[string]*Progress, len(participants))
 	values := make(map[string]int, len(participants))
-	// scores stays empty without ProgressRanking: the value alone ranks.
+	// scores ranks the survivors only with ProgressRanking (else the value
+	// alone ranks them), and the participants in a double-or-nothing week by
+	// how far they are towards their double (scoreTowardsDouble, which
+	// replaces their progress).
 	scores := make(map[string]int, len(participants))
-	// A survivor is in the tier above every week of elimination.
+	// Tiers, highest first: the survivors, the participants in a
+	// double-or-nothing week, then the eliminated by week.
+	survivorTier, sursisTier := weeks+2, weeks+1
 	tiers := make(map[string]int, len(participants))
+	towards := make(map[string]fraction, len(participants))
 	for _, participant := range participants {
 		user, distances := participant.UserID, weekly[participant.UserID]
 		judgement := e.judge(distances, judged, e.firstWeekMinimum(w, participant))
-		last, tier := weeks, weeks+1
-		if n := judgement.eliminatedWeek; n > 0 {
-			last, tier = n, n
+		last, tier := weeks, survivorTier
+		switch {
+		case judgement.eliminatedWeek > 0:
+			last, tier = judgement.eliminatedWeek, judgement.eliminatedWeek
+		case judgement.inSursis(judged):
+			tier = sursisTier
+			double := judgement.doubleWeek
+			towards[user] = fraction{distances[double], judgement.minimums[double]}
 		}
 		progress[user] = e.progress(distances, judgement, week, weekEnd, w.Now)
 		for _, d := range distances[1 : last+1] {
@@ -85,6 +99,7 @@ func (e Elimination) Score(w Window, participants []Participant, activities []Ac
 		}
 		tiers[user] = tier
 	}
+	scoreTowardsDouble(towards, scores)
 	entries := rankByTier(participants, values, scores, tiers)
 	for i := range entries {
 		if !entries[i].Abandoned {
@@ -109,6 +124,35 @@ func progressScore(distances []int, base, last int) int {
 		score += distances[week] - distances[base]
 	}
 	return score
+}
+
+// fraction is how far a participant is towards their double: the distance
+// of the double-or-nothing week over its minimum.
+type fraction struct {
+	distance, minimum int
+}
+
+// compareFractions orders two fractions exactly, by cross products: their
+// minimums are above 0, a week judged at 0 never being missed.
+func compareFractions(first, second fraction) int {
+	return cmp.Compare(first.distance*second.minimum, second.distance*first.minimum)
+}
+
+// scoreTowardsDouble gives each participant in a double-or-nothing week a
+// score in scores that ranks them by how far they are towards their double,
+// equal fractions sharing a score.
+func scoreTowardsDouble(towards map[string]fraction, scores map[string]int) {
+	users := slices.Sorted(maps.Keys(towards))
+	slices.SortStableFunc(users, func(first, second string) int {
+		return compareFractions(towards[first], towards[second])
+	})
+	score := 0
+	for index, user := range users {
+		if index == 0 || compareFractions(towards[users[index-1]], towards[user]) != 0 {
+			score++
+		}
+		scores[user] = score
+	}
 }
 
 // Eliminated is a participant eliminated from the category: the first week
@@ -240,6 +284,12 @@ func (e Elimination) judge(distances []int, judged, firstWeekMinimum int) judgem
 		break
 	}
 	return out
+}
+
+// inSursis reports whether, judged weeks locked, the participant is in their
+// double-or-nothing week: from the lock of the missed week to its own lock.
+func (path judgement) inSursis(judged int) bool {
+	return path.doubleWeek > judged
 }
 
 // progress is the live situation of a participant on their path while
