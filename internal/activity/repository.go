@@ -274,7 +274,7 @@ func (r *Repository) List(ctx context.Context, q ListQuery) ([]Activity, error) 
 // for the service.
 func (r *Repository) Results(ctx context.Context, ids []string, challengeID *string) ([]WODResult, error) {
 	var rows []WODResult
-	err := db.Conn(ctx, r.db).Raw(`SELECT result.activity_id, w.challenge_id, w.id AS wod_id, w.title AS wod_title, w.day, w.format, w.variant, w.duration_seconds,
+	err := db.Conn(ctx, r.db).Raw(`SELECT result.activity_id, w.challenge_id, w.id AS wod_id, w.title AS wod_title, w.day, w.format, w.variant, w.duration_seconds, w.max_unit,
 			result.rx, result.time_seconds, result.rounds, result.reps, result.max_value
 		FROM wod_results result
 		JOIN wods w ON w.id = result.wod_id

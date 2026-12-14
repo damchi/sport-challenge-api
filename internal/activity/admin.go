@@ -259,8 +259,8 @@ func journalFields(a Activity) map[string]any {
 // journalValues are the journal fields of a (journalFields) with its WOD
 // results, as the transaction of ctx reads them (Repository.Results): those
 // of a deleted challenge left out, as the lists leave them out. Each result
-// keeps the way its WOD counts at that instant (scoring and variant), for a
-// WOD whose type changes or that is deleted afterwards.
+// keeps the way its WOD counts at that instant (scoring, variant and unit of
+// a max), for a WOD whose type changes or that is deleted afterwards.
 func (s *Service) journalValues(ctx context.Context, a Activity) (map[string]any, error) {
 	results, err := s.repo.Results(ctx, []string{a.ID}, nil)
 	if err != nil {
@@ -272,6 +272,7 @@ func (s *Service) journalValues(ctx context.Context, a Activity) (map[string]any
 		entered[index] = map[string]any{
 			"wod_id": result.WODID, "scoring": result.Scoring, "variant": deref(result.Variant), "rx": deref(result.Rx),
 			"time_seconds": deref(result.TimeSeconds), "rounds": deref(result.Rounds), "reps": deref(result.Reps), "max_value": deref(result.MaxValue),
+			"max_unit": deref(result.MaxUnit),
 		}
 	}
 	values := journalFields(a)
