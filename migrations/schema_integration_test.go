@@ -198,7 +198,6 @@ func TestConstraints(t *testing.T) {
 		{name: "wods the same day in two challenges", sql: otherChallengeFixture + wod + wodRow("DEFAULT", otherChallengeID, "2026-12-01", "NULL", "'Again'", userID)},
 		{name: "empty wod title", sql: wodRow("DEFAULT", challengeID, "2026-12-01", "''", "'For time'", userID), constraint: "wods_title_check"},
 		{name: "wod title of 81 characters", sql: wodRow("DEFAULT", challengeID, "2026-12-01", "repeat('a', 81)", "'For time'", userID), constraint: "wods_title_check"},
-		{name: "wod without description (000041)", sql: wodRow("DEFAULT", challengeID, "2026-12-01", "NULL", "NULL", userID)},
 		{name: "empty wod description", sql: wodRow("DEFAULT", challengeID, "2026-12-01", "NULL", "''", userID), constraint: "wods_description_check"},
 		{name: "wod description of 2001 characters", sql: wodRow("DEFAULT", challengeID, "2026-12-01", "NULL", "repeat('a', 2001)", userID), constraint: "wods_description_check"},
 		{name: "wod of an unknown challenge", sql: wodRow("DEFAULT", deadID, "2026-12-01", "NULL", "'For time'", userID), constraint: "wods_challenge_id_fkey"},
@@ -424,7 +423,8 @@ func TestConstraints(t *testing.T) {
 }
 
 // TestNotNull checks the columns the service must always set: the join
-// date, without a default (set from platform/clock).
+// date, without a default (set from platform/clock), and the description of
+// a WOD.
 func TestNotNull(t *testing.T) {
 	pool := testdb.New(t)
 	tests := []struct {
@@ -433,6 +433,7 @@ func TestNotNull(t *testing.T) {
 		column string
 	}{
 		{name: "participation without a join date", sql: `INSERT INTO participants (challenge_id, user_id) VALUES ('` + challengeID + `', '` + userID + `')`, column: "joined_at"},
+		{name: "wod without description (000048)", sql: wodRow("DEFAULT", challengeID, "2026-12-01", "NULL", "NULL", userID), column: "description"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -737,10 +738,10 @@ func TestAddWODFormatsDownKeepsData(t *testing.T) {
 	}
 }
 
-// TestWODDescriptionOptionalDown rolls 000041 back once a WOD has no
-// description: refused, the WOD kept without one.
+// TestWODDescriptionOptionalDown rolls 000041 back, on the schema before
+// 000048, once a WOD has no description: refused, the WOD kept without one.
 func TestWODDescriptionOptionalDown(t *testing.T) {
-	pool := testdb.New(t)
+	pool := upTo(t, "000048_require_wod_description.up.sql")
 	if _, err := pool.Exec(t.Context(), fixture+wodRow("DEFAULT", challengeID, "2026-12-01", "NULL", "NULL", userID)); err != nil {
 		t.Fatal(err)
 	}
@@ -750,6 +751,26 @@ func TestWODDescriptionOptionalDown(t *testing.T) {
 	}
 	if _, err := pool.Exec(t.Context(), string(sql)); err == nil || !strings.Contains(err.Error(), `"description"`) {
 		t.Fatalf("rollback error %v, want one on description", err)
+	}
+	var rows int
+	if err := pool.QueryRow(t.Context(), `SELECT count(*) FROM wods WHERE description IS NULL`).Scan(&rows); err != nil || rows != 1 {
+		t.Fatalf("%d WODs without description kept after the refusal (%v), want 1", rows, err)
+	}
+}
+
+// TestRequireWODDescriptionRefusesData applies 000048 on a WOD without a
+// description: refused, the WOD kept without one.
+func TestRequireWODDescriptionRefusesData(t *testing.T) {
+	pool := upTo(t, "000048_require_wod_description.up.sql")
+	if _, err := pool.Exec(t.Context(), fixture+wodRow("DEFAULT", challengeID, "2026-12-01", "NULL", "NULL", userID)); err != nil {
+		t.Fatal(err)
+	}
+	sql, err := os.ReadFile("000048_require_wod_description.up.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(t.Context(), string(sql)); err == nil || !strings.Contains(err.Error(), "a WOD has no description") {
+		t.Fatalf("migration error %v, want one with a WOD has no description", err)
 	}
 	var rows int
 	if err := pool.QueryRow(t.Context(), `SELECT count(*) FROM wods WHERE description IS NULL`).Scan(&rows); err != nil || rows != 1 {
