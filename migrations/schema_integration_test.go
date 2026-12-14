@@ -40,6 +40,9 @@ const (
 	caloriesPartID       = "00000000-0000-0000-0000-0000000000e4"
 	loadPartID           = "00000000-0000-0000-0000-0000000000e5"
 	heightDistancePartID = "00000000-0000-0000-0000-0000000000e6"
+	// Two teams.
+	teamID      = "00000000-0000-0000-0000-0000000000f1"
+	otherTeamID = "00000000-0000-0000-0000-0000000000f2"
 )
 
 // fixture is a user and a two-week challenge the cases build on.
@@ -59,6 +62,16 @@ INSERT INTO participants VALUES ('` + challengeID + `', '` + userID + `', 'activ
 const otherChallengeFixture = `
 INSERT INTO challenges (id, title, visibility, timezone, starts_at, ends_at, created_by)
 VALUES ('` + otherChallengeID + `', 'Autumn', 'public', 'UTC', '2026-12-01Z', '2026-12-15Z', '` + userID + `');`
+
+// teamRow is the insertion of a team led by the fixture user.
+func teamRow(id, challenge, name string) string {
+	return `INSERT INTO teams (id, challenge_id, name, leader_id, created_at) VALUES ('` + id + `', '` + challenge + `', '` + name + `', '` + userID + `', '2026-12-02Z');`
+}
+
+// memberRow is the insertion of a member of a team.
+func memberRow(team, challenge, user string) string {
+	return `INSERT INTO team_members VALUES ('` + team + `', '` + challenge + `', '` + user + `', '2026-12-02Z');`
+}
 
 // snapshotRow is the insertion of the snapshot of a category.
 func snapshotRow(category, challenge, categoryType string) string {
@@ -138,6 +151,18 @@ func TestConstraints(t *testing.T) {
 		{name: "teams of 1 place", sql: `UPDATE challenges SET team_size = 1`, constraint: "challenges_team_size_check"},
 		{name: "teams of 11 places", sql: `UPDATE challenges SET team_size = 11`, constraint: "challenges_team_size_check"},
 		{name: "teams enabled without size", sql: `UPDATE challenges SET teams_enabled = true`, constraint: "challenges_team_size_when_enabled"},
+
+		// teams (000050)
+		{name: "team and its member", sql: teamRow(teamID, challengeID, "Rockets") + memberRow(teamID, challengeID, userID)},
+		{name: "same name in another challenge", sql: otherChallengeFixture + teamRow(teamID, challengeID, "Rockets") + teamRow(otherTeamID, otherChallengeID, "Rockets")},
+		{name: "same name in another case", sql: teamRow(teamID, challengeID, "Rockets") + teamRow(otherTeamID, challengeID, "ROCKETS"), constraint: "teams_challenge_id_name_key"},
+		{name: "team of an unknown challenge", sql: teamRow(teamID, deadID, "Rockets"), constraint: "teams_challenge_id_fkey"},
+		{name: "team led by an unknown user", sql: `INSERT INTO teams (challenge_id, name, leader_id, created_at) VALUES ('` + challengeID + `', 'Rockets', '` + deadID + `', '2026-12-02Z')`, constraint: "teams_leader_id_fkey"},
+		{name: "member of two teams of a challenge", sql: teamRow(teamID, challengeID, "Rockets") + teamRow(otherTeamID, challengeID, "Comets") + memberRow(teamID, challengeID, userID) + memberRow(otherTeamID, challengeID, userID), constraint: "team_members_challenge_id_user_id_key"},
+		{name: "member of teams of two challenges", sql: otherChallengeFixture + teamRow(teamID, challengeID, "Rockets") + teamRow(otherTeamID, otherChallengeID, "Comets") + memberRow(teamID, challengeID, userID) + memberRow(otherTeamID, otherChallengeID, userID)},
+		{name: "member in another challenge than their team", sql: otherChallengeFixture + teamRow(teamID, challengeID, "Rockets") + memberRow(teamID, otherChallengeID, userID), constraint: "team_members_team_fkey"},
+		{name: "unknown member", sql: teamRow(teamID, challengeID, "Rockets") + memberRow(teamID, challengeID, deadID), constraint: "team_members_user_id_fkey"},
+		{name: "deleting a team with members", sql: teamRow(teamID, challengeID, "Rockets") + memberRow(teamID, challengeID, userID) + `DELETE FROM teams WHERE id = '` + teamID + `'`, constraint: "team_members_team_fkey"},
 
 		// participants division (000028)
 		{name: "participation divisions", sql: `INSERT INTO participants VALUES ('` + challengeID + `', '` + userID + `', 'active', '2026-12-02Z', NULL, 'men'); UPDATE participants SET division = 'women'; UPDATE participants SET division = NULL`},
@@ -343,6 +368,7 @@ func TestConstraints(t *testing.T) {
 		// No cascade: a challenge is only soft-deleted, and the rows of a deleted
 		// account are erased by the code, never by the database.
 		{name: "deleting a challenge with participants", sql: `INSERT INTO participants VALUES ('` + challengeID + `', '` + userID + `', 'active', '2026-12-02Z', NULL); DELETE FROM challenges WHERE id = '` + challengeID + `'`, constraint: "participants_challenge_id_fkey"},
+		{name: "deleting a challenge with a team", sql: teamRow(teamID, challengeID, "Rockets") + `DELETE FROM challenges WHERE id = '` + challengeID + `'`, constraint: "teams_challenge_id_fkey"},
 		{name: "deleting a user who created a challenge", sql: `DELETE FROM users WHERE id = '` + userID + `'`, constraint: "challenges_created_by_fkey"},
 		{name: "deleting a challenge with a wod", sql: wod + `DELETE FROM challenges WHERE id = '` + challengeID + `'`, constraint: "wods_challenge_id_fkey"},
 		{name: "deleting a user who published a wod", sql: `INSERT INTO users (id, auth_subject) VALUES ('` + otherUserID + `', 'schema|2');` + wodRow("DEFAULT", challengeID, "2026-12-01", "NULL", "'For time'", otherUserID) + `DELETE FROM users WHERE id = '` + otherUserID + `'`, constraint: "wods_created_by_fkey"},
@@ -364,13 +390,27 @@ func TestConstraints(t *testing.T) {
 	}
 }
 
-// TestNotNull checks the columns the service must always set.
+// TestNotNull checks the instants the service must always set, from
+// platform/clock: none has a default.
 func TestNotNull(t *testing.T) {
 	pool := testdb.New(t)
-	err := inRolledBackTx(t, pool, fixture+`INSERT INTO participants (challenge_id, user_id) VALUES ('`+challengeID+`', '`+userID+`')`)
-	var pgErr *pgconn.PgError
-	if !errors.As(err, &pgErr) || pgErr.Code != "23502" || pgErr.ColumnName != "joined_at" {
-		t.Fatalf("error = %v, want joined_at NOT NULL (no default: set from platform/clock)", err)
+	tests := []struct {
+		name   string
+		sql    string
+		column string
+	}{
+		{name: "participant", sql: `INSERT INTO participants (challenge_id, user_id) VALUES ('` + challengeID + `', '` + userID + `')`, column: "joined_at"},
+		{name: "team", sql: `INSERT INTO teams (challenge_id, name, leader_id) VALUES ('` + challengeID + `', 'Rockets', '` + userID + `')`, column: "created_at"},
+		{name: "team member", sql: teamRow(teamID, challengeID, "Rockets") + `INSERT INTO team_members (team_id, challenge_id, user_id) VALUES ('` + teamID + `', '` + challengeID + `', '` + userID + `')`, column: "joined_at"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := inRolledBackTx(t, pool, fixture+tt.sql)
+			var pgErr *pgconn.PgError
+			if !errors.As(err, &pgErr) || pgErr.Code != "23502" || pgErr.ColumnName != tt.column {
+				t.Fatalf("error = %v, want %s NOT NULL", err, tt.column)
+			}
+		})
 	}
 }
 
@@ -417,6 +457,8 @@ func TestQueryIndexes(t *testing.T) {
 		{name: "admin list of accounts", query: "SELECT id FROM users ORDER BY created_at DESC, id DESC LIMIT 51", index: "users_created_at_id_idx"},
 		// The leaderboard of a WOD (SC-API-269), the cascade from wod_parts.
 		{name: "scores of a wod part", query: "SELECT user_id FROM wod_scores WHERE wod_part_id = '" + timePartID + "'", index: "wod_scores_wod_part_user_key"},
+		// The deletion of an account (SC-API-373).
+		{name: "team memberships", query: "DELETE FROM team_members WHERE user_id = '" + userID + "'", index: "team_members_user_id_idx"},
 		// The check of one WOD per day (SC-API-282), from the activities of the
 		// day, and the cascade from activities.
 		{name: "scores of an activity", query: "SELECT wod_part_id FROM wod_scores WHERE activity_id = '" + activityID + "'", index: "wod_scores_pkey"},
