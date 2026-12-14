@@ -240,10 +240,11 @@ func TestRecomputeAfterAChange(t *testing.T) {
 		if reflect.DeepEqual(got.Payloads, before.Payloads) {
 			t.Fatal("frozen results unchanged, want them frozen again with the change")
 		}
-		// The weekly podiums are frozen again too: b, eliminated in week 3, is
-		// on no podium of the elimination from week 3 on.
+		// The weekly podiums are frozen again too: before, b is on the podium
+		// of week 2 (2 km over week 1); after, week 2 is the week it missed,
+		// out of the weekly elimination podiums (README §2.3).
 		onPodium := func(frozen payload, user string) bool {
-			return slices.ContainsFunc(*frozen.WeekPodiums, func(line payloadPodium) bool { return line.UserID == user && line.Week >= 3 })
+			return slices.ContainsFunc(*frozen.WeekPodiums, func(line payloadPodium) bool { return line.UserID == user && line.Week == 2 })
 		}
 		if !onPodium(before.Payloads["elimination"], f.b) || onPodium(got.Payloads["elimination"], f.b) {
 			t.Fatalf("weekly podiums %+v, want b on them before the change, not after", *got.Payloads["elimination"].WeekPodiums)

@@ -212,9 +212,10 @@ func TestEliminationWeekRankings(t *testing.T) {
 		want         [][]Entry
 	}{
 		{
-			// b misses week 3 then its double: eliminated in week 4, ranked up
-			// to week 3. c joined in week 2 (its base), d ties a on the
-			// progress of each week with less cumulative distance.
+			// b misses week 3 then its double: eliminated in week 4, ranked in
+			// week 2 only (weeks 3 and 4 are around its double). c joined in
+			// week 2 (its base), d ties a on the progress of each week with
+			// less cumulative distance.
 			name:         "week progress over the base week, cumulative distance breaking ties",
 			now:          period.End.Add(24 * time.Hour),
 			participants: []Participant{{UserID: "a"}, {UserID: "b"}, {UserID: "c", JoinedAt: weekStart(2).Add(time.Hour)}, {UserID: "d"}},
@@ -225,7 +226,7 @@ func TestEliminationWeekRankings(t *testing.T) {
 			want: [][]Entry{
 				{},
 				{line("b", 1, 3000), line("a", 2, 2000), line("d", 3, 2000)},
-				{line("a", 1, 4000), line("d", 2, 4000), line("c", 3, 4000), line("b", 4, 3000)},
+				{line("a", 1, 4000), line("d", 2, 4000), line("c", 3, 4000)},
 				{line("c", 1, 7000), line("a", 2, 6000), line("d", 3, 6000)},
 			},
 		},
@@ -276,6 +277,118 @@ func TestEliminationWeekRankings(t *testing.T) {
 			now:          period.Start.Add(-time.Second),
 			participants: users("a"),
 			want:         nil,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			period := period
+			period.Now = tc.now
+			if got := category.WeekRankings(period, tc.participants, tc.activities); !reflect.DeepEqual(got, tc.want) {
+				t.Errorf("WeekRankings() =\n%v\nwant\n%v", got, tc.want)
+			}
+		})
+	}
+}
+
+// TestEliminationWeekRankingsAroundADouble: the missed week and the
+// double-or-nothing week rank nobody once the missed week is locked, and a
+// missed base week counts the progress from its minimum (README §2.3).
+func TestEliminationWeekRankingsAroundADouble(t *testing.T) {
+	period := window(t, "America/Toronto", [3]int{2026, 3, 2}, 6)
+	weekStart := func(week int) time.Time { start, _ := period.WeekBounds(week); return start }
+	category := Elimination{Sport: "run", StepMeters: 2000, FirstWeekMinMeters: 1000}
+	line := func(user string, rank, value int) Entry { return Entry{UserID: user, Rank: rank, Value: value} }
+	reference := weeklyRuns(period, "a", 10000, 12000, 14000, 16000, 18000, 20000)
+	tests := []struct {
+		name         string
+		now          time.Time
+		participants []Participant
+		activities   []Activity
+		want         [][]Entry
+	}{
+		{
+			// b misses 14 km in week 3, runs its 28 km in week 4, then 16 km
+			// (14 + 2) and 18 km.
+			name:         "double reached: ranked again from the week after the double",
+			now:          period.End.Add(24 * time.Hour),
+			participants: users("a", "b"),
+			activities:   slices.Concat(reference, weeklyRuns(period, "b", 10000, 12000, 10000, 28000, 16000, 18000)),
+			want: [][]Entry{
+				{},
+				{line("a", 1, 2000), line("b", 1, 2000)},
+				{line("a", 1, 4000)},
+				{line("a", 1, 6000)},
+				{line("a", 1, 8000), line("b", 2, 6000)},
+				{line("a", 1, 10000), line("b", 2, 8000)},
+			},
+		},
+		{
+			name:         "double missed: eliminated in week 4, ranked before week 3 only",
+			now:          period.End.Add(24 * time.Hour),
+			participants: users("a", "b"),
+			activities:   slices.Concat(reference, weeklyRuns(period, "b", 10000, 12000, 10000, 20000, 30000, 30000)),
+			want: [][]Entry{
+				{},
+				{line("a", 1, 2000), line("b", 1, 2000)},
+				{line("a", 1, 4000)},
+				{line("a", 1, 6000)},
+				{line("a", 1, 8000)},
+				{line("a", 1, 10000)},
+			},
+		},
+		{
+			name:         "before the lock of the missed week, still ranked in it",
+			now:          weekStart(4).Add(time.Hour),
+			participants: users("a", "b"),
+			activities:   slices.Concat(weeklyRuns(period, "a", 10000, 12000, 14000), weeklyRuns(period, "b", 10000, 12000, 10000)),
+			want: [][]Entry{
+				{},
+				{line("a", 1, 2000), line("b", 1, 2000)},
+				{line("a", 1, 4000), line("b", 2, 0)},
+				{line("a", 1, -10000), line("b", 2, -10000)},
+			},
+		},
+		{
+			name:         "after the lock of the missed week, out of it and of the double",
+			now:          period.WeekLocksAt(3).Add(time.Hour),
+			participants: users("a", "b"),
+			activities:   slices.Concat(weeklyRuns(period, "a", 10000, 12000, 14000), weeklyRuns(period, "b", 10000, 12000, 10000)),
+			want: [][]Entry{
+				{},
+				{line("a", 1, 2000), line("b", 1, 2000)},
+				{line("a", 1, 4000)},
+				{line("a", 1, -10000)},
+			},
+		},
+		{
+			name:         "left during the double: out of the missed week too",
+			now:          period.End.Add(24 * time.Hour),
+			participants: []Participant{{UserID: "a"}, {UserID: "z", Abandoned: true, AbandonedAt: at(weekStart(4).Add(48 * time.Hour))}},
+			activities:   slices.Concat(reference, weeklyRuns(period, "z", 10000, 12000, 10000, 28000)),
+			want: [][]Entry{
+				{},
+				{line("a", 1, 2000), line("z", 1, 2000)},
+				{line("a", 1, 4000)},
+				{line("a", 1, 6000)},
+				{line("a", 1, 8000)},
+				{line("a", 1, 10000)},
+			},
+		},
+		{
+			// b runs 0.3 km of its 1 km in week 1, its 2 km in week 2, then
+			// 3 km (1 + 2) and more: its progress counts from 1 km.
+			name:         "week 1 missed then its double: progress from the missed minimum",
+			now:          period.End.Add(24 * time.Hour),
+			participants: users("a", "b"),
+			activities:   slices.Concat(reference, weeklyRuns(period, "b", 300, 2000, 3000, 5000, 7000, 9000)),
+			want: [][]Entry{
+				{},
+				{line("a", 1, 2000)},
+				{line("a", 1, 4000), line("b", 2, 2000)},
+				{line("a", 1, 6000), line("b", 2, 4000)},
+				{line("a", 1, 8000), line("b", 2, 6000)},
+				{line("a", 1, 10000), line("b", 2, 8000)},
+			},
 		},
 	}
 	for _, tc := range tests {
