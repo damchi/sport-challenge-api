@@ -1,16 +1,55 @@
 package scoring
 
+import (
+	"slices"
+	"sort"
+	"time"
+)
+
 // WeekRankings ranks the participants week by week with scorer, a category
 // that sums the activities of its window (Duration, Distance, Elevation):
 // the ranking at index n-1 is that of week n, on the activities started in
 // it alone, for each week started at Now (the current one live, none before
 // the start). A participant who left is ranked, as active, in the weeks
 // locked before they left (rankedIn), so that nobody moves up in them, and
-// is not in the others (README §2.3, overall podium).
+// is not in the others (README §2.3, overall podium). The activities are
+// sorted into their weeks once, so that each week reads its own alone.
 func WeekRankings(scorer Scorer, w Window, participants []Participant, activities []Activity) [][]Entry {
+	// starts[n-1] is the start of week n. An activity of the window is in
+	// the week after the last start at or before it: instants compared,
+	// without converting each to the time zone of the challenge.
+	starts := make([]time.Time, w.Weeks())
+	for index := range starts {
+		starts[index], _ = w.WeekBounds(index + 1)
+	}
+	weekOf := make([]int, len(activities))
+	// offsets[n] is where the activities of week n start in order, sorted by
+	// week (a counting sort: two passes, nothing grown).
+	offsets := make([]int, len(starts)+2)
+	for position, activity := range activities {
+		if w.Contains(activity.StartedAt) {
+			weekOf[position] = sort.Search(len(starts), func(index int) bool { return starts[index].After(activity.StartedAt) })
+			offsets[weekOf[position]+1]++
+		}
+	}
+	for week := 1; week < len(offsets); week++ {
+		offsets[week] += offsets[week-1]
+	}
+	order, cursor := make([]int, offsets[len(offsets)-1]), slices.Clone(offsets)
+	for position, week := range weekOf {
+		if week > 0 {
+			order[cursor[week]] = position
+			cursor[week]++
+		}
+	}
+	var ofTheWeek []Activity
 	return eachStartedWeek(w, participants, func(week int, inWeek []Participant) []Entry {
+		ofTheWeek = ofTheWeek[:0]
+		for _, position := range order[offsets[week]:offsets[week+1]] {
+			ofTheWeek = append(ofTheWeek, activities[position])
+		}
 		start, end := w.WeekBounds(week)
-		return scorer.Score(Window{Start: start, End: end, Location: w.Location, Now: w.Now}, inWeek, activities)
+		return scorer.Score(Window{Start: start, End: end, Location: w.Location, Now: w.Now}, inWeek, ofTheWeek)
 	})
 }
 
