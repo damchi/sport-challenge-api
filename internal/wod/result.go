@@ -39,8 +39,9 @@ type ResultDraft struct {
 //     of 1 to 500 cm, a whole number (Q-O).
 //
 // Missing, extra or out-of-bounds values answer validation_failed, naming
-// them. A stored format and variant without a way of counting, or an EMOM
-// Temps cumulé or Death by without a duration, are an error.
+// them. A stored format and variant without a way of counting, an EMOM
+// Temps cumulé or Death by without a duration, or a Max without a known
+// unit, are an error.
 func ValidateResult(wod WOD, result ResultDraft) error {
 	var fields []string
 	// within names value unless it is set and in [lower, upper].
@@ -85,9 +86,14 @@ func ValidateResult(wod WOD, result ResultDraft) error {
 		within(fieldReps, result.Reps, 0, maxCount)
 	case scoring.ScoreMax:
 		accepted = []string{fieldMax}
-		lower, upper, step := 0.5, 1000.0, 0.5
-		if valueOf(wod.MaxUnit) == "cm" {
+		var lower, upper, step float64
+		switch unit := valueOf(wod.MaxUnit); unit {
+		case "kg", "lbs":
+			lower, upper, step = 0.5, 1000, 0.5
+		case "cm":
 			lower, upper, step = 1, 500, 1
+		default:
+			return fmt.Errorf("wod: max without a known unit %q", unit)
 		}
 		if value := result.MaxValue; value == nil || *value < lower || *value > upper || math.Mod(*value, step) != 0 {
 			fields = append(fields, fieldMax)
