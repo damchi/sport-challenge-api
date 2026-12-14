@@ -238,6 +238,13 @@ func TestConstraints(t *testing.T) {
 		{name: "tabata with a duration", sql: wod + typed("'tabata'", "'total'", "240", "NULL"), constraint: "wods_duration_by_format"},
 		{name: "unknown format", sql: wod + typed("'chipper'", "NULL", "NULL", "NULL"), constraint: "wods_format_check"},
 
+		// max wods and their unit (000047)
+		{name: "max in kg, lbs and cm", sql: wod + `UPDATE wods SET format = 'max', max_unit = 'kg'; UPDATE wods SET max_unit = 'lbs'; UPDATE wods SET max_unit = 'cm'`},
+		{name: "max without a unit", sql: wod + `UPDATE wods SET format = 'max'`, constraint: "wods_max_unit_by_format"},
+		{name: "unit of a for time", sql: wod + `UPDATE wods SET max_unit = 'kg'`, constraint: "wods_max_unit_by_format"},
+		{name: "unknown max unit", sql: wod + `UPDATE wods SET format = 'max', max_unit = 'm'`, constraint: "wods_max_unit_check"},
+		{name: "max with a duration", sql: wod + `UPDATE wods SET format = 'max', max_unit = 'kg', duration_seconds = 600`, constraint: "wods_duration_by_format"},
+
 		// names, kinds and coach notes of the parts (000042)
 		{name: "part labels at their bounds", sql: wod + labeledPart("1", "repeat('a', 60)", "'strength_skill'", "repeat('a', 500)") + labeledPart("2", "'a'", "'metcon'", "'a'") + labeledPart("3", "NULL", "'other'", "E'Heavy\\nthen light'")},
 		{name: "empty part name", sql: wod + labeledPart("1", "''", "NULL", "NULL"), constraint: "wod_parts_name_check"},
@@ -850,6 +857,26 @@ func TestMoveWODPartsIntoWODsRefusesData(t *testing.T) {
 	var columns int
 	if err := pool.QueryRow(t.Context(), `SELECT count(*) FROM information_schema.columns WHERE table_name = 'wods' AND column_name = 'kind'`).Scan(&columns); err != nil || columns != 0 {
 		t.Fatalf("%d kind columns after the refusal (%v), want 0", columns, err)
+	}
+}
+
+// TestAddMaxWODsDown rolls 000047 back once a WOD is a Max: refused, the WOD
+// kept with its unit.
+func TestAddMaxWODsDown(t *testing.T) {
+	pool := testdb.New(t)
+	if _, err := pool.Exec(t.Context(), fixture+wod+`UPDATE wods SET format = 'max', max_unit = 'kg'`); err != nil {
+		t.Fatal(err)
+	}
+	sql, err := os.ReadFile("000047_add_max_wods.down.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(t.Context(), string(sql)); err == nil || !strings.Contains(err.Error(), "a WOD is a Max") {
+		t.Fatalf("rollback error %v, want one with a WOD is a Max", err)
+	}
+	var unit string
+	if err := pool.QueryRow(t.Context(), `SELECT max_unit FROM wods WHERE format = 'max'`).Scan(&unit); err != nil || unit != "kg" {
+		t.Fatalf("max unit %q after the refusal (%v), want kg", unit, err)
 	}
 }
 
