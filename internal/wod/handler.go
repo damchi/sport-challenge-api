@@ -49,7 +49,7 @@ func (h *Handler) UpdateWod(ctx context.Context, req api.UpdateWodRequestObject)
 	if !ok {
 		return nil, apperr.New(apperr.CodeUnauthenticated, nil)
 	}
-	updated, err := h.service.Update(ctx, actorID, req.ChallengeId.String(), req.WodId.String(), ChangeDraftOf(*req.Body))
+	updated, err := h.service.Update(ctx, actorID, req.ChallengeId.String(), req.WodId.String(), DraftOf(*req.Body))
 	if err != nil {
 		return nil, err
 	}
@@ -93,35 +93,13 @@ func (h *Handler) ListWods(ctx context.Context, req api.ListWodsRequestObject) (
 	return api.ListWods200JSONResponse(out), nil
 }
 
-// DraftOf converts a request body to a Draft, not validated yet.
+// DraftOf converts the body of a creation or a change to a Draft, not
+// validated yet.
 func DraftOf(body api.WODCreate) Draft {
-	draft := Draft{
-		Day: body.Day.String(), Title: body.Title, Description: body.Description, Kind: (*string)(body.Kind), CoachNote: body.CoachNote,
+	return Draft{
+		Day: body.Day.String(), Title: body.Title, Description: &body.Description, Kind: (*string)(body.Kind), CoachNote: body.CoachNote,
 		Format: string(body.Format), Variant: (*string)(body.Variant), DurationSeconds: body.DurationSeconds, TimeCapSeconds: body.TimeCapSeconds,
 	}
-	for _, part := range body.Parts {
-		draft.Parts = append(draft.Parts, PartDraft{
-			Description: part.Description, Name: part.Name, Kind: (*string)(part.Kind), CoachNote: part.CoachNote,
-		})
-	}
-	return draft
-}
-
-// ChangeDraftOf converts the body of a change to a Draft, not validated yet,
-// each part with the id of the stored part it is, empty for a new one.
-func ChangeDraftOf(body api.WODUpdate) Draft {
-	draft := DraftOf(api.WODCreate{
-		Day: body.Day, Title: body.Title, Description: body.Description, Kind: body.Kind, CoachNote: body.CoachNote,
-		Format: body.Format, Variant: body.Variant, DurationSeconds: body.DurationSeconds, TimeCapSeconds: body.TimeCapSeconds,
-	})
-	for _, part := range body.Parts {
-		changed := PartDraft{Description: part.Description, Name: part.Name, Kind: (*string)(part.Kind), CoachNote: part.CoachNote}
-		if part.Id != nil {
-			changed.ID = part.Id.String()
-		}
-		draft.Parts = append(draft.Parts, changed)
-	}
-	return draft
 }
 
 // toAPI gives w in the shape of the contract.

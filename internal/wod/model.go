@@ -20,7 +20,7 @@ type WOD struct {
 	DurationSeconds *int
 	TimeCapSeconds  *int
 	CreatedBy       string
-	// Parts are rows of the wod_parts table, written with the WOD.
+	// Parts are rows of the wod_parts table, stored before Q-N: read, never written.
 	Parts []Part `gorm:"-"`
 	// Editable tells whether its creators may still change it (ChangeRefusal:
 	// its week not locked), set by the service.

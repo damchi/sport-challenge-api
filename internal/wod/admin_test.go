@@ -3,7 +3,6 @@ package wod
 import (
 	"context"
 	"errors"
-	"fmt"
 	"reflect"
 	"testing"
 	"time"
@@ -34,7 +33,7 @@ func TestAdminCreate(t *testing.T) {
 		{"a creator, not an admin", auth.Actor{ID: "creator"}, fakeChallenges{c: crossFit, m: challenge.Membership{Creator: true}}, nil, func(*Draft) {}, apperr.CodeNotFound},
 		{"not a crossfit challenge", admin, fakeChallenges{c: running}, nil, func(*Draft) {}, apperr.CodeNotCrossFitChallenge},
 		{"an unknown challenge", admin, fakeChallenges{err: apperr.New(apperr.CodeChallengeNotFound, nil)}, nil, func(*Draft) {}, apperr.CodeChallengeNotFound},
-		{"an invalid wod", admin, fakeChallenges{c: crossFit}, nil, func(draft *Draft) { draft.Parts = nil }, apperr.CodeValidationFailed},
+		{"a wod without a description (Q-N)", admin, fakeChallenges{c: crossFit}, nil, func(draft *Draft) { draft.Description = nil }, apperr.CodeValidationFailed},
 		{"a wod without a format", admin, fakeChallenges{c: crossFit}, nil, func(draft *Draft) { draft.Format, draft.TimeCapSeconds = "", nil }, apperr.CodeValidationFailed},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -57,9 +56,7 @@ func TestAdminCreate(t *testing.T) {
 			}
 			want := map[string]any{
 				"day": "2026-03-10", "title": (*string)(nil), "description": ptr("Fran, then a heavy squat"), "kind": (*string)(nil), "coach_note": (*string)(nil),
-				"format": FormatForTime, "variant": (*string)(nil), "duration_seconds": (*int)(nil), "time_cap_seconds": ptr(600), "parts": []map[string]any{
-					partFields("21-15-9", nil, nil, nil), partFields("Back squat\n5 x 3", nil, nil, nil),
-				},
+				"format": FormatForTime, "variant": (*string)(nil), "duration_seconds": (*int)(nil), "time_cap_seconds": ptr(600), "parts": []map[string]any{},
 			}
 			if !reflect.DeepEqual(journal, want) {
 				t.Errorf("AdminCreate() journal = %v, want %v", journal, want)
@@ -75,14 +72,12 @@ func TestAdminUpdateChangedFields(t *testing.T) {
 	crossFit := challenge.Challenge{ID: "c1", ReferenceSport: "crossfit", Timezone: "America/Toronto", StartsAt: week.Start, EndsAt: week.End}
 	stored := newWOD("c1", "creator", valid())
 	stored.ID = "w1"
-	for index := range stored.Parts { // the ids fakeRepository gives
-		stored.Parts[index].ID = fmt.Sprintf("c81e728d-9d4c-4f63-ae5b-0c0b6b9b6c0%d", index)
+	stored.Parts = []Part{ // the parts fakeRepository keeps
+		{ID: "c81e728d-9d4c-4f63-ae5b-0c0b6b9b6c00", Position: 1, Description: "Thrusters"},
+		{ID: "c81e728d-9d4c-4f63-ae5b-0c0b6b9b6c01", Position: 2, Description: "Max deadlift"},
 	}
 	repo := fakeRepository{day: stored.Day, wods: func() []WOD { return []WOD{stored} }}
 	svc := NewService(fakeChallenges{c: crossFit}, repo, clock.NewFake(week.Now))
-	parts := func(squat string, name, kind, coachNote *string) []map[string]any {
-		return []map[string]any{partFields("21-15-9", nil, nil, nil), partFields(squat, name, kind, coachNote)}
-	}
 	for _, tt := range []struct {
 		name, wodID     string
 		change          func(*Draft)
@@ -91,12 +86,9 @@ func TestAdminUpdateChangedFields(t *testing.T) {
 	}{
 		{"without effect", "w1", func(*Draft) {}, map[string]any{}, map[string]any{}, ""},
 		{"the title", "w1", func(d *Draft) { d.Title = ptr("Fran") }, map[string]any{"title": (*string)(nil)}, map[string]any{"title": ptr("Fran")}, ""},
-		{"the description removed (Q-K)", "w1", func(d *Draft) { d.Description = nil }, map[string]any{"description": ptr("Fran, then a heavy squat")}, map[string]any{"description": (*string)(nil)}, ""},
+		{"the description", "w1", func(d *Draft) { d.Description = ptr("Fran") }, map[string]any{"description": ptr("Fran, then a heavy squat")}, map[string]any{"description": ptr("Fran")}, ""},
+		{"without a description (Q-N)", "w1", func(d *Draft) { d.Description = nil }, nil, nil, apperr.CodeValidationFailed},
 		{"the kind and coach note of the WOD (Q-N)", "w1", func(d *Draft) { d.Kind, d.CoachNote = ptr("metcon"), ptr("Heavy") }, map[string]any{"kind": (*string)(nil), "coach_note": (*string)(nil)}, map[string]any{"kind": ptr("metcon"), "coach_note": ptr("Heavy")}, ""},
-		{"a part", "w1", func(draft *Draft) { draft.Parts[1].Description = "Front squat" }, map[string]any{"parts": parts("Back squat\n5 x 3", nil, nil, nil)}, map[string]any{"parts": parts("Front squat", nil, nil, nil)}, ""},
-		{"the name, kind and coach note of a part, its week locked", "w1", func(draft *Draft) {
-			draft.Parts[1].Name, draft.Parts[1].Kind, draft.Parts[1].CoachNote = ptr(" Partie B "), ptr("strength_skill"), ptr("Heavy")
-		}, map[string]any{"parts": parts("Back squat\n5 x 3", nil, nil, nil)}, map[string]any{"parts": parts("Back squat\n5 x 3", ptr("Partie B"), ptr("strength_skill"), ptr("Heavy"))}, ""},
 		{"without a format: a typed WOD stays typed", "w1", func(d *Draft) { d.Format, d.TimeCapSeconds = "", nil }, nil, nil, apperr.CodeValidationFailed},
 		{"an unknown wod", "w2", func(*Draft) {}, nil, nil, apperr.CodeWODNotFound},
 	} {
@@ -111,11 +103,6 @@ func TestAdminUpdateChangedFields(t *testing.T) {
 	}
 }
 
-// partFields are the fields of a part the journal keeps.
-func partFields(description string, name, kind, coachNote *string) map[string]any {
-	return map[string]any{"description": description, "name": name, "kind": kind, "coach_note": coachNote}
-}
-
 // vanishingRepository reads the WOD of wods, then lost it to Delete and
 // Update, as a WOD deleted between the read and the change would be.
 type vanishingRepository struct{ fakeRepository }
@@ -124,7 +111,7 @@ func (vanishingRepository) Delete(context.Context, string, string, func(context.
 	return errWODNotFound
 }
 
-func (vanishingRepository) Update(context.Context, string, string, *time.Time, func(context.Context) error, func(StoredWOD, []PartDraft) (WOD, bool, error)) (WOD, error) {
+func (vanishingRepository) Update(context.Context, string, string, *time.Time, func(context.Context) error, func(StoredWOD) (WOD, bool, error)) (WOD, error) {
 	return WOD{}, errWODNotFound
 }
 

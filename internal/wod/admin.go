@@ -91,12 +91,12 @@ func (s *Service) AdminUpdate(ctx context.Context, actor auth.Actor, challengeID
 	// The day read is the one Update reads: admin.Corrections holds the week
 	// lock exclusively, so no other change of the WOD runs; read out of it,
 	// countsFrom would judge another week: an internal error, never expected.
-	changed, err := s.repo.Update(ctx, crossFit.ID, wodID, countsFrom(window, stored.Day), func(context.Context) error { return nil }, func(locked StoredWOD, parts []PartDraft) (WOD, bool, error) {
+	changed, err := s.repo.Update(ctx, crossFit.ID, wodID, countsFrom(window, stored.Day), func(context.Context) error { return nil }, func(locked StoredWOD) (WOD, bool, error) {
 		day := locked.Day
 		if day != stored.Day {
 			return WOD{}, false, fmt.Errorf("wod moved from %s to %s since its read", stored.Day, day)
 		}
-		if err := AdminChangeRefusal(window, locked, parts, checked); err != nil {
+		if err := AdminChangeRefusal(window, locked, checked); err != nil {
 			return WOD{}, false, err
 		}
 		// its creator is not written
@@ -109,8 +109,6 @@ func (s *Service) AdminUpdate(ctx context.Context, actor auth.Actor, challengeID
 		return nil, nil, fmt.Errorf("admin update wod: %w", err)
 	}
 	former, updated = journalFields(stored), journalFields(changed)
-	// A part replaced by the same one, or swapped with it, shows by its id.
-	former["part_ids"], updated["part_ids"] = partIDs(stored), partIDs(changed)
 	for name, value := range former {
 		if reflect.DeepEqual(value, updated[name]) {
 			delete(former, name)
@@ -118,15 +116,6 @@ func (s *Service) AdminUpdate(ctx context.Context, actor auth.Actor, challengeID
 		}
 	}
 	return former, updated, nil
-}
-
-// partIDs are the ids of the parts of wod, in order.
-func partIDs(wod WOD) []string {
-	ids := make([]string, len(wod.Parts))
-	for index, part := range wod.Parts {
-		ids[index] = part.ID
-	}
-	return ids
 }
 
 // stored is WOD wodID of challenge challengeID: 404 wod_not_found.

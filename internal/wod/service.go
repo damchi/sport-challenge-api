@@ -23,7 +23,7 @@ type repository interface {
 	Days(ctx context.Context, challengeID string) ([]string, error)
 	Sessions(ctx context.Context, challengeID string) ([]challenge.WODSession, error)
 	Delete(ctx context.Context, challengeID, id string, authorize func(ctx context.Context) error, decide func(stored StoredWOD) error) error
-	Update(ctx context.Context, challengeID, id string, countingFrom *time.Time, authorize func(ctx context.Context) error, decide func(stored StoredWOD, parts []PartDraft) (changed WOD, movedWeek bool, err error)) (WOD, error)
+	Update(ctx context.Context, challengeID, id string, countingFrom *time.Time, authorize func(ctx context.Context) error, decide func(stored StoredWOD) (changed WOD, movedWeek bool, err error)) (WOD, error)
 	DeleteResults(ctx context.Context, activityID string) error
 	WODTargets(ctx context.Context, ids []string) ([]WOD, error)
 	PeekWODTargets(ctx context.Context, ids []string) ([]WOD, error)
@@ -77,10 +77,6 @@ func (s *Service) Create(ctx context.Context, actorID, challengeID string, draft
 		}
 		built := newWOD(current.ID, actorID, checked)
 		built.Editable = true
-		for index := range built.Parts {
-			// A new part has no score, in a week Validate found not locked.
-			built.Parts[index].Editable = true
-		}
 		return built, nil
 	})
 	if err != nil {
@@ -90,20 +86,13 @@ func (s *Service) Create(ctx context.Context, actorID, challengeID string, draft
 }
 
 // newWOD is the WOD draft, already validated, describes for challenge
-// challengeID, created by userID, each part with the id of its draft.
+// challengeID, created by userID.
 func newWOD(challengeID, userID string, draft Draft) WOD {
-	built := WOD{
+	return WOD{
 		ChallengeID: challengeID, Day: draft.Day, Title: draft.Title, Description: draft.Description,
 		Kind: draft.Kind, CoachNote: draft.CoachNote, CreatedBy: userID,
 		Format: draft.Format, Variant: draft.Variant, DurationSeconds: draft.DurationSeconds, TimeCapSeconds: draft.TimeCapSeconds,
 	}
-	for index, part := range draft.Parts {
-		built.Parts = append(built.Parts, Part{
-			ID: part.ID, Position: index + 1, Description: part.Description,
-			Name: part.Name, Kind: part.Kind, CoachNote: part.CoachNote,
-		})
-	}
-	return built
 }
 
 // Delete deletes WOD wodID of challenge challengeID on behalf of actorID.
@@ -132,11 +121,10 @@ func (s *Service) Delete(ctx context.Context, actorID, challengeID, wodID string
 }
 
 // Update replaces WOD wodID of challenge challengeID with draft on behalf of
-// actorID, its parts matched by their ids. Checks, in this order: the rights
+// actorID; its stored parts stay as they are (Q-N). Checks, in this order: the rights
 // as Create does, the WOD itself as Delete does (404 wod_not_found), the draft
 // (Validate: 400 validation_failed, 422 week_locked for a day of a locked
-// week), ChangeRefusal (400 validation_failed for an unknown or repeated part
-// id, 422 week_locked, then wod_scored once a result counts, then 400
+// week), ChangeRefusal (422 week_locked, then wod_scored once a result counts, then 400
 // validation_failed for a new past day) under the same locks as Delete. Moved to another week, it loses the
 // results that no longer count, and changed, the results that no longer
 // count and that it makes invalid (README §2.5). The rights are checked
@@ -152,12 +140,12 @@ func (s *Service) Update(ctx context.Context, actorID, challengeID, wodID string
 	wod, err := s.repo.Update(ctx, found.ID, wodID, nil, func(ctx context.Context) (err error) {
 		_, window, err = s.writable(ctx, s.challenges.LockWithMembership, actorID, challengeID)
 		return err
-	}, func(stored StoredWOD, parts []PartDraft) (WOD, bool, error) {
+	}, func(stored StoredWOD) (WOD, bool, error) {
 		checked, err := Validate(draft, window)
 		if err != nil {
 			return WOD{}, false, err
 		}
-		if err := ChangeRefusal(window, stored, parts, checked); err != nil {
+		if err := ChangeRefusal(window, stored, checked); err != nil {
 			return WOD{}, false, err
 		}
 		changed := newWOD(found.ID, "", checked) // its creator is not written

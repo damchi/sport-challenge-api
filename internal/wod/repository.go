@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
@@ -43,8 +42,8 @@ func NewRepository(gdb *gorm.DB) *Repository {
 	return &Repository{db: gdb}
 }
 
-// Create inserts the WOD build gives, and its parts, in one transaction and
-// returns them with their ids. The week lock is taken shared first, as Delete
+// Create inserts the WOD build gives, without parts (Q-N), and returns it
+// with its id. The week lock is taken shared first, as Delete
 // does, so that build, given the context of the transaction, reads the clock
 // and the challenge and judges the week of the WOD while neither the worker
 // nor an admin change can until the WOD is written; an error of build
@@ -64,12 +63,6 @@ func (r *Repository) Create(ctx context.Context, build func(ctx context.Context)
 		// come back as an instant.
 		if err := tx.Clauses(clause.Returning{Columns: []clause.Column{{Name: "id"}}}).Create(&w).Error; err != nil {
 			return fmt.Errorf("insert wod: %w", err)
-		}
-		for i := range w.Parts {
-			w.Parts[i].WODID = w.ID
-		}
-		if err := tx.Clauses(clause.Returning{Columns: []clause.Column{{Name: "id"}}}).Create(&w.Parts).Error; err != nil {
-			return fmt.Errorf("insert wod parts: %w", err)
 		}
 		return nil
 	})
@@ -122,7 +115,7 @@ func (r *Repository) list(ctx context.Context, challengeID string, filter func(q
 		Title, Description, Variant     *string
 		WodKind, WodCoachNote           *string
 		DurationSeconds, TimeCapSeconds *int
-		PartID, PartDescription         string
+		PartID, PartDescription         *string // nil for a WOD without parts (Q-N)
 		Position                        int
 		Name, Kind, CoachNote           *string
 		Active                          bool
@@ -131,13 +124,13 @@ func (r *Repository) list(ctx context.Context, challengeID string, filter func(q
 	q := db.Conn(ctx, r.db).Table("wods w").
 		Select(`w.id, to_char(w.day, 'YYYY-MM-DD') AS day, w.title, w.description, w.kind AS wod_kind, w.coach_note AS wod_coach_note,
 			w.format, w.variant, w.duration_seconds, w.time_cap_seconds,
-			p.id AS part_id, p.position, p.description AS part_description, p.name, p.kind, p.coach_note,
+			p.id AS part_id, COALESCE(p.position, 0) AS position, p.description AS part_description, p.name, p.kind, p.coach_note,
 			authors.active, authors.last_left_at`).
 		// An aggregate gives one row, with or without a result.
 		Joins(`CROSS JOIN LATERAL (SELECT COALESCE(bool_or(pa.status = 'active'), false) AS active, max(pa.abandoned_at) AS last_left_at
 			FROM wod_results r JOIN participants pa ON pa.challenge_id = w.challenge_id AND pa.user_id = r.user_id
 			WHERE r.wod_id = w.id) authors`).
-		Joins("JOIN wod_parts p ON p.wod_id = w.id").
+		Joins("LEFT JOIN wod_parts p ON p.wod_id = w.id").
 		Where("w.challenge_id = ?", challengeID)
 	if err := filter(q).Order("w.day, w.created_at, w.id, p.position").Scan(&rows).Error; err != nil {
 		return nil, fmt.Errorf("list wods: %w", err)
@@ -151,9 +144,12 @@ func (r *Repository) list(ctx context.Context, challengeID string, filter func(q
 				Authors: ResultAuthors{Active: row.Active, LastLeftAt: row.LastLeftAt},
 			})
 		}
+		if row.PartID == nil {
+			continue
+		}
 		w := &wods[len(wods)-1]
 		w.Parts = append(w.Parts, Part{
-			ID: row.PartID, WODID: row.ID, Position: row.Position, Description: row.PartDescription,
+			ID: *row.PartID, WODID: row.ID, Position: row.Position, Description: *row.PartDescription,
 			Name: row.Name, Kind: row.Kind, CoachNote: row.CoachNote,
 		})
 	}
@@ -239,20 +235,18 @@ func resultCounted(tx *gorm.DB, challengeID, id string) (bool, error) {
 	return counted, nil
 }
 
-// Update replaces WOD id of challenge challengeID, its day, title,
-// description and parts, with the WOD w decide gives from those stored, locked
-// as Delete is: decide sees a result written at the same time, the stored WOD
-// and its parts in order, and refuses the change with an error. A part with
-// the id of a stored one is that part, one without is new, those left out are
-// deleted.
+// Update replaces WOD id of challenge challengeID, its day, texts and format,
+// with the WOD w decide gives from the one stored, locked as Delete is:
+// decide sees a result written at the same time and refuses the change with
+// an error. Its stored parts stay as they are (Q-N).
 // A result counts when its author is active or left at or after
 // countingFrom; with nil, only an active author counts: decide sees those
 // (StoredWOD.CountedResults). Those that do not count go: when the WOD
 // changes week, so that none is separated from its session; otherwise, those
 // w makes invalid (deleteStaleResults, README §2.5).
-// It returns w with the ids of its parts. A WOD of another challenge gives
+// It returns w with its stored parts in order. A WOD of another challenge gives
 // errWODNotFound.
-func (r *Repository) Update(ctx context.Context, challengeID, id string, countingFrom *time.Time, authorize func(ctx context.Context) error, decide func(stored StoredWOD, parts []PartDraft) (changed WOD, movedWeek bool, err error)) (WOD, error) {
+func (r *Repository) Update(ctx context.Context, challengeID, id string, countingFrom *time.Time, authorize func(ctx context.Context) error, decide func(stored StoredWOD) (changed WOD, movedWeek bool, err error)) (WOD, error) {
 	var w WOD
 	err := db.InTx(ctx, r.db, func(ctx context.Context) error {
 		tx := db.Conn(ctx, r.db)
@@ -274,13 +268,8 @@ func (r *Repository) Update(ctx context.Context, challengeID, id string, countin
 			return err
 		}
 		locked[0].ResultCounted = len(locked[0].CountedResults) > 0
-		var stored []PartDraft
-		err = tx.Raw("SELECT id, description FROM wod_parts WHERE wod_id = ? ORDER BY position", id).Scan(&stored).Error
-		if err != nil {
-			return fmt.Errorf("read wod parts: %w", err)
-		}
 		var movedWeek bool
-		if w, movedWeek, err = decide(locked[0], stored); err != nil {
+		if w, movedWeek, err = decide(locked[0]); err != nil {
 			return err
 		}
 		w.ID, w.ChallengeID = id, challengeID
@@ -291,33 +280,9 @@ func (r *Repository) Update(ctx context.Context, challengeID, id string, countin
 		if err := deleteStaleResults(tx, challengeID, w, movedWeek, countingFrom); err != nil {
 			return err
 		}
-		// The positions are checked once every part has its own.
-		if err := tx.Exec("SET CONSTRAINTS wod_parts_wod_position_key DEFERRED").Error; err != nil {
-			return fmt.Errorf("defer wod part positions: %w", err)
-		}
-		for _, part := range stored {
-			if !slices.ContainsFunc(w.Parts, func(kept Part) bool { return kept.ID == part.ID }) {
-				if err := tx.Exec("DELETE FROM wod_parts WHERE id = ?", part.ID).Error; err != nil {
-					return fmt.Errorf("delete wod part: %w", err)
-				}
-			}
-		}
-		for i := range w.Parts {
-			p := &w.Parts[i]
-			p.WODID = w.ID
-			if p.ID != "" {
-				err = tx.Model(p).Where("wod_id = ?", w.ID).Updates(map[string]any{
-					"position": p.Position, "description": p.Description, "name": p.Name, "kind": p.Kind, "coach_note": p.CoachNote,
-				}).Error
-			} else {
-				err = tx.Clauses(clause.Returning{Columns: []clause.Column{{Name: "id"}}}).Create(p).Error
-			}
-			if err != nil {
-				return fmt.Errorf("write wod part %d: %w", p.Position, err)
-			}
-		}
-		if err := tx.Exec("SET CONSTRAINTS wod_parts_wod_position_key IMMEDIATE").Error; err != nil {
-			return fmt.Errorf("check wod part positions: %w", err)
+		// shortcut: still reads the parts stored before Q-N, dropped by SC-API-700.
+		if err := tx.Where("wod_id = ?", id).Order("position").Find(&w.Parts).Error; err != nil {
+			return fmt.Errorf("read wod parts: %w", err)
 		}
 		return nil
 	})

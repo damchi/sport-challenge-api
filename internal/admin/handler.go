@@ -265,7 +265,7 @@ func (h *Handler) CreateAdminWod(ctx context.Context, req api.CreateAdminWodRequ
 	// here as one without its reason, once the permission is checked.
 	body := bodyOrEmpty(req.Body)
 	draft := wod.DraftOf(api.WODCreate{
-		Day: body.Day, Title: body.Title, Description: body.Description, Kind: body.Kind, CoachNote: body.CoachNote, Parts: body.Parts,
+		Day: body.Day, Title: body.Title, Description: body.Description, Kind: body.Kind, CoachNote: body.CoachNote,
 		Format: body.Format, Variant: body.Variant, DurationSeconds: body.DurationSeconds, TimeCapSeconds: body.TimeCapSeconds,
 	})
 	dryRun := isDryRun(body.DryRun)
@@ -280,8 +280,8 @@ func (h *Handler) CreateAdminWod(ctx context.Context, req api.CreateAdminWodRequ
 	return api.CreateAdminWod200JSONResponse(out), nil
 }
 
-// UpdateAdminWod replaces a WOD of a challenge, its parts found by their ids,
-// at any time, or previews it with dry_run.
+// UpdateAdminWod replaces a WOD of a challenge at any time, or previews it
+// with dry_run.
 func (h *Handler) UpdateAdminWod(ctx context.Context, req api.UpdateAdminWodRequestObject) (api.UpdateAdminWodResponseObject, error) {
 	actor, ok := auth.ActorFrom(ctx)
 	if !ok {
@@ -289,8 +289,8 @@ func (h *Handler) UpdateAdminWod(ctx context.Context, req api.UpdateAdminWodRequ
 	}
 	// Without a body: as CreateAdminWod.
 	body := bodyOrEmpty(req.Body)
-	draft := wod.ChangeDraftOf(api.WODUpdate{
-		Day: body.Day, Title: body.Title, Description: body.Description, Kind: body.Kind, CoachNote: body.CoachNote, Parts: body.Parts,
+	draft := wod.DraftOf(api.WODCreate{
+		Day: body.Day, Title: body.Title, Description: body.Description, Kind: body.Kind, CoachNote: body.CoachNote,
 		Format: body.Format, Variant: body.Variant, DurationSeconds: body.DurationSeconds, TimeCapSeconds: body.TimeCapSeconds,
 	})
 	dryRun := isDryRun(body.DryRun)

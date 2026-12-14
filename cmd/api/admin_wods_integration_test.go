@@ -126,7 +126,7 @@ func TestAdminAddsAWOD(t *testing.T) {
 		{"the addition, in a locked week", id, "2026-06-04", "WOD oublié", false, "", "2 1"},
 		{"a second WOD the same day (Q-M)", id, "2026-06-04", "WOD oublié", false, "", "3 2"},
 	} {
-		draft := wod.Draft{Day: tt.day, Description: new("Cindy"), Kind: new("metcon"), CoachNote: new("Unbroken"), Format: wod.FormatAMRAP, DurationSeconds: new(1200), Parts: []wod.PartDraft{{Description: "AMRAP"}}}
+		draft := wod.Draft{Day: tt.day, Description: new("Cindy"), Kind: new("metcon"), CoachNote: new("Unbroken"), Format: wod.FormatAMRAP, DurationSeconds: new(1200)}
 		previews, err := svc.wodCorrections.Create(t.Context(), adminActor, tt.challenge, draft, tt.reason, tt.dryRun)
 		refusal, _ := errors.AsType[*apperr.Error](err)
 		if tt.want == "" && (err != nil || len(previews) != 1 || previews[0].Results != admin.ResultsRefrozen || len(previews[0].Points) != 0) || tt.want != "" && (refusal == nil || refusal.Code != tt.want) {
@@ -136,7 +136,7 @@ func TestAdminAddsAWOD(t *testing.T) {
 		if err := fixture.pool.QueryRow(t.Context(), `SELECT concat_ws(' ', (SELECT count(*) FROM wods WHERE challenge_id = $1),
 			(SELECT count(*) FROM admin_actions a JOIN wods w ON w.id = a.target_id WHERE a.action = 'wod.create' AND a.target_type = 'wod'
 				AND a.challenge_ids = ARRAY[$1::uuid] AND a.old_value IS NULL AND a.new_value = $2))`, id, `{"day": "2026-06-04", "title": null, "description": "Cindy", "kind": "metcon", "coach_note": "Unbroken",
-			"format": "amrap", "variant": null, "duration_seconds": 1200, "time_cap_seconds": null, "parts": [{"description": "AMRAP", "name": null, "kind": null, "coach_note": null}]}`).Scan(&stored); err != nil || stored != tt.stored {
+			"format": "amrap", "variant": null, "duration_seconds": 1200, "time_cap_seconds": null, "parts": []}`).Scan(&stored); err != nil || stored != tt.stored {
 			t.Errorf("%s: stored %s, %v, want %s", tt.name, stored, err, tt.stored)
 		}
 	}
@@ -197,7 +197,7 @@ func TestAdminChangesACountedWOD(t *testing.T) {
 		if _, err := fixture.pool.Exec(t.Context(), tt.sql); err != nil {
 			t.Fatal(err)
 		}
-		draft := wod.Draft{Day: tt.day, Description: new("Fran"), Format: tt.format, Parts: []wod.PartDraft{{ID: parts[0], Description: "21-15-9"}}}
+		draft := wod.Draft{Day: tt.day, Description: new("Fran"), Format: tt.format}
 		if tt.format == wod.FormatAMRAP {
 			draft.DurationSeconds = new(1200)
 		} else {
