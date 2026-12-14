@@ -1009,8 +1009,8 @@ func TestChallengeWithElevation(t *testing.T) {
 }
 
 // TestChallengeWithCrossFit: finalize-challenges freezes the attendance and
-// the WOD of a CrossFit challenge, once; a recompute erases and freezes them
-// again, the same (README §2.6, §2.12).
+// the WOD of a CrossFit challenge, once, a max with its value; a recompute
+// erases and freezes them again, the same (README §2.6, §2.12, Q-O).
 func TestChallengeWithCrossFit(t *testing.T) {
 	pool := testdb.New(t)
 	gdb, err := db.NewGorm(pool, slog.New(slog.NewJSONHandler(io.Discard, nil)))
@@ -1025,17 +1025,20 @@ func TestChallengeWithCrossFit(t *testing.T) {
 	start := time.Date(2026, 3, 2, 0, 0, 0, 0, loc)
 	lock := time.Date(2026, 3, 16, 7, 0, 0, 0, loc).UTC() // the last of 2 weeks
 	m, w, n := s.user("m"), s.user("w"), s.user("n")
-	var id, wod string
+	var id, wod, maxWOD string
 	s.scan(&id, `INSERT INTO challenges (title, visibility, timezone, reference_sport, starts_at, ends_at, created_by)
 		VALUES ('WOD', 'public', 'America/Toronto', 'crossfit', $1, $2, $3) RETURNING id`, start, start.AddDate(0, 0, 14), m)
 	s.exec(`INSERT INTO categories (challenge_id, type, position) VALUES ($1, 'attendance', 6), ($1, 'wod', 7)`, id)
 	s.exec(`INSERT INTO participants (challenge_id, user_id, division, joined_at) VALUES ($1, $2, 'men', $5), ($1, $3, 'women', $5), ($1, $4, NULL, $5)`, id, m, w, n, start)
 	s.scan(&wod, `INSERT INTO wods (challenge_id, day, description, created_by, format) VALUES ($1, '2026-03-02', 'Fran', $2, 'for_time') RETURNING id`, id, m)
 	s.exec(`INSERT INTO wod_parts (wod_id, position, description) VALUES ($1, 1, '21-15-9')`, wod)
+	s.scan(&maxWOD, `INSERT INTO wods (challenge_id, day, description, created_by, format, max_unit) VALUES ($1, '2026-03-03', 'Deadlift', $2, 'max', 'kg') RETURNING id`, id, m)
+	maxValues := map[string]float64{m: 100, w: 100, n: 80}
 	for user, seconds := range map[string]int{m: 300, w: 400, n: 350} {
 		var activity string
 		s.scan(&activity, `INSERT INTO activities (user_id, sport_code, started_at, duration_seconds) VALUES ($1, 'crossfit', $2, 3600) RETURNING id`, user, start.Add(18*time.Hour))
 		s.exec(`INSERT INTO wod_results (activity_id, user_id, wod_id, time_seconds, rx) VALUES ($1, $2, $3, $4, true)`, activity, user, wod, seconds)
+		s.exec(`INSERT INTO wod_results (activity_id, user_id, wod_id, max_value, rx) VALUES ($1, $2, $3, $4, false)`, activity, user, maxWOD, maxValues[user])
 	}
 	s.exec(`INSERT INTO activities (user_id, sport_code, started_at, duration_seconds) VALUES ($1, 'crossfit', $2, 600)`, m, start.AddDate(0, 0, 8))
 
@@ -1087,15 +1090,20 @@ func TestChallengeWithCrossFit(t *testing.T) {
 	if first := (payloadEntry{UserID: m, Rank: 1, Value: 2}); len(attendance) != 3 || attendance[0] != first {
 		t.Fatalf("attendance %+v, want 3 lines, %+v first", attendance, first)
 	}
-	if want := "men:m#1 women:w#1 scratch:m#1 scratch:n#2 scratch:w#3 "; rankings != want {
+	// Fran ranks m, n, w; the max m and w first, ex aequo, then n.
+	if want := "men:m#1 women:w#1 scratch:m#1 scratch:w#2 scratch:n#3 "; rankings != want {
 		t.Fatalf("WOD rankings %q, want %q", rankings, want)
 	}
-	// The detail of each line, by week and WOD: m first of the men in Fran.
+	// The detail of each line, by week and WOD: m first of the men in Fran
+	// and in the max, with its value.
 	var detail []byte
 	s.scan(&detail, `SELECT payload->'rankings'->0->'entries'->0->'wod_weeks' FROM result_snapshot WHERE challenge_id = $1 AND category_type = 'wod'`, id)
 	var weeks []wodWeek
 	if err := json.Unmarshal(detail, &weeks); err != nil || !reflect.DeepEqual(weeks, []wodWeek{
-		{Week: 1, Points: 25, WODs: []wodOfAWeek{{WODID: wod, Rank: 1, Points: 25, Result: &wodResult{Rx: true, TimeSeconds: 300}}}},
+		{Week: 1, Points: 50, WODs: []wodOfAWeek{
+			{WODID: wod, Rank: 1, Points: 25, Result: &wodResult{Rx: true, TimeSeconds: 300}},
+			{WODID: maxWOD, Rank: 1, Points: 25, Result: &wodResult{MaxValue: 100}},
+		}},
 		{Week: 2, Points: 0, WODs: []wodOfAWeek{}},
 	}) {
 		t.Fatalf("frozen detail of m = %s, %v", detail, err)
@@ -1110,6 +1118,14 @@ func TestChallengeWithCrossFit(t *testing.T) {
 	if err != nil || !page.ComputedAt.Equal(lock) || len(page.Categories) != 1 || page.Categories[0].Me == nil || page.Categories[0].Me.Rank != 1 {
 		t.Fatalf("women's WOD page = %+v, %v; want w first, frozen at %s", page, err, lock)
 	}
+	// The max read frozen: its value, no Rx, its unit.
+	maxPage, err := board().WODPage(t.Context(), auth.Actor{ID: w}, id, maxWOD, leaderboard.PageRequest{Division: scoring.RankingScratch})
+	if err != nil || maxPage.WOD == nil || maxPage.WOD.MaxUnit != "kg" || len(maxPage.Categories) != 1 {
+		t.Fatalf("max page = %+v, %v; want the scratch of a max in kg", maxPage, err)
+	}
+	if last := maxPage.Categories[0].Entries[2]; last.UserID != n || last.Rank != 3 || last.Score == nil || last.Score.Rx != nil || *last.Score.MaxValue != 80 {
+		t.Fatalf("frozen max, last line %+v, want n third with 80 and no Rx", last)
+	}
 
 	s.exec(`UPDATE result_snapshot SET payload = '{"rankings": []}' WHERE challenge_id = $1 AND category_type = 'wod'`, id)
 	err = db.InTx(t.Context(), gdb, func(ctx context.Context) error {
@@ -1123,6 +1139,11 @@ func TestChallengeWithCrossFit(t *testing.T) {
 	}
 	if again, rerankings := frozen(); !reflect.DeepEqual(again, attendance) || rerankings != rankings {
 		t.Fatalf("recomputed %+v %q, want the results frozen by the worker", again, rerankings)
+	}
+	var redetail []byte
+	s.scan(&redetail, `SELECT payload->'rankings'->0->'entries'->0->'wod_weeks' FROM result_snapshot WHERE challenge_id = $1 AND category_type = 'wod'`, id)
+	if string(redetail) != string(detail) {
+		t.Fatalf("recomputed detail of m = %s, want %s, the value of the max frozen again", redetail, detail)
 	}
 }
 

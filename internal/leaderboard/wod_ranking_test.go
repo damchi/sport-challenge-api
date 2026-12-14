@@ -8,19 +8,22 @@ import (
 )
 
 // TestWODSettingsEntered: a result is given back as it was entered, the
-// values the way its WOD counts does not take null (README §2.3, Q-C).
+// values the way its WOD counts does not take null, and Rx null for a max
+// (README §2.3, Q-C, Q-T).
 func TestWODSettingsEntered(t *testing.T) {
 	number := func(value int) *int { return &value }
+	rx, scaled, value := true, false, 102.5
 	for _, tt := range []struct {
 		name, scoreType string
 		score           scoring.WODResult
 		want            Score
 	}{
-		{"a time", scoring.ScoreTime, scoring.WODResult{Rx: true, TimeSeconds: 300}, Score{Rx: true, TimeSeconds: number(300)}},
-		{"stopped at the cap", scoring.ScoreTime, scoring.WODResult{Reps: 50}, Score{Reps: number(50)}},
-		{"rounds without more reps", scoring.ScoreRoundsReps, scoring.WODResult{Rounds: 5}, Score{Rounds: number(5), Reps: number(0)}},
-		{"reps before a full round", scoring.ScoreRoundsReps, scoring.WODResult{Reps: 7}, Score{Rounds: number(0), Reps: number(7)}},
-		{"reps", scoring.ScoreReps, scoring.WODResult{Reps: 30}, Score{Reps: number(30)}},
+		{"a time", scoring.ScoreTime, scoring.WODResult{Rx: true, TimeSeconds: 300}, Score{Rx: &rx, TimeSeconds: number(300)}},
+		{"stopped at the cap", scoring.ScoreTime, scoring.WODResult{Reps: 50}, Score{Rx: &scaled, Reps: number(50)}},
+		{"rounds without more reps", scoring.ScoreRoundsReps, scoring.WODResult{Rounds: 5}, Score{Rx: &scaled, Rounds: number(5), Reps: number(0)}},
+		{"reps before a full round", scoring.ScoreRoundsReps, scoring.WODResult{Reps: 7}, Score{Rx: &scaled, Rounds: number(0), Reps: number(7)}},
+		{"reps", scoring.ScoreReps, scoring.WODResult{Reps: 30}, Score{Rx: &scaled, Reps: number(30)}},
+		{"a max: its value, no Rx", scoring.ScoreMax, scoring.WODResult{MaxValue: 102.5}, Score{MaxValue: &value}},
 	} {
 		settings := WODSettings{ScoreType: tt.scoreType}
 		if got := settings.entered(tt.score); !reflect.DeepEqual(*got, tt.want) {

@@ -2,6 +2,7 @@ package scoring
 
 import (
 	"cmp"
+	"math"
 	"slices"
 	"time"
 )
@@ -32,6 +33,8 @@ type WODResult struct {
 	Rounds      int
 	// Reps of a WOD for reps or rounds and reps, or done at the cap.
 	Reps int
+	// MaxValue is the load or the height of a max, in steps of 0.5 (Q-O).
+	MaxValue float64
 }
 
 // WODLine is the line of a participant in a ranking of a WOD.
@@ -47,13 +50,13 @@ type WODRankings struct {
 }
 
 // RankWOD ranks the results of a typed WOD by the way it counts, counting
-// (ScoreTime, ScoreRoundsReps or ScoreReps, README §2.3, Q-C), in the men,
-// the women and the scratch rankings, and gives the points of the top 10, 25
-// to 1 (Q-F). Rx always comes before Scaled; then for time the fastest
-// first, and those who did not finish a For Time within its cap
-// (TimeSeconds 0) behind all who finished, by the most reps (Q-D); for
-// rounds and reps the most rounds, then the most reps; for reps the most
-// reps. Equal results share the rank and the points (1, 1, 3), at the edge
+// (ScoreTime, ScoreRoundsReps, ScoreReps or ScoreMax, README §2.3, Q-C,
+// Q-O), in the men, the women and the scratch rankings, and gives the points
+// of the top 10, 25 to 1 (Q-F). Rx comes before Scaled, but in a max, which
+// has no Rx (Q-T); then for time the fastest first, and those who did not
+// finish a For Time within its cap (TimeSeconds 0) behind all who finished,
+// by the most reps (Q-D); for rounds and reps the most rounds, then the most
+// reps; for reps the most reps; for a max the highest value. Equal results share the rank and the points (1, 1, 3), at the edge
 // of the top too. A participant without a result is neither ranked nor
 // scores; without a division, they are in the scratch only (Q16). Any other
 // counting compares Rx only.
@@ -87,6 +90,9 @@ func keyOf(scoreType string, s WODResult) resultKey {
 		return resultKey{rx, s.Rounds, s.Reps}
 	case ScoreReps:
 		return resultKey{rx, s.Reps}
+	case ScoreMax:
+		// In tenths: the steps of 0.5 compare exactly.
+		return resultKey{int(math.Round(s.MaxValue * 10))}
 	}
 	// No other counting is a case of the product (its callers refuse one):
 	// nothing but Rx is compared, rather than another way's values.

@@ -402,10 +402,11 @@ type frozenWOD struct {
 	Rank   int    `json:"rank"`
 	Points int    `json:"points"`
 	Result *struct {
-		Rx          bool `json:"rx"`
-		TimeSeconds int  `json:"time_seconds"`
-		Rounds      int  `json:"rounds"`
-		Reps        int  `json:"reps"`
+		Rx          bool    `json:"rx"`
+		TimeSeconds int     `json:"time_seconds"`
+		Rounds      int     `json:"rounds"`
+		Reps        int     `json:"reps"`
+		MaxValue    float64 `json:"max_value"`
 	} `json:"result"`
 }
 

@@ -87,6 +87,10 @@ func toLeaderboard(page Page) (api.Leaderboard, error) {
 			variant := api.WODVariant(page.WOD.Variant)
 			out.Wod.Variant = &variant
 		}
+		if page.WOD.MaxUnit != "" {
+			unit := api.WODMaxUnit(page.WOD.MaxUnit)
+			out.Wod.MaxUnit = &unit
+		}
 	}
 	for _, category := range page.Categories {
 		ranking, err := toRanking(category)
@@ -360,7 +364,7 @@ func toEntry(r Ranked) (api.LeaderboardEntry, error) {
 	}
 	if r.Score != nil {
 		entry.Score = &api.WODScore{
-			Rx: r.Score.Rx, TimeSeconds: r.Score.TimeSeconds, Rounds: r.Score.Rounds, Reps: r.Score.Reps,
+			Rx: r.Score.Rx, TimeSeconds: r.Score.TimeSeconds, Rounds: r.Score.Rounds, Reps: r.Score.Reps, MaxValue: r.Score.MaxValue,
 		}
 	}
 	return entry, nil

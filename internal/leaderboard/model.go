@@ -70,10 +70,11 @@ type Ranked struct {
 }
 
 // Score is the result of a participant on a WOD as it was entered: the
-// values the way it counts takes, the others nil.
+// values the way it counts takes, the others nil; Rx is nil for a max.
 type Score struct {
-	Rx                        bool
+	Rx                        *bool
 	TimeSeconds, Rounds, Reps *int
+	MaxValue                  *float64
 }
 
 // TypedWOD is a WOD of a challenge as its ranking needs it: its day, as its
@@ -83,6 +84,8 @@ type TypedWOD struct {
 	Day     time.Time
 	Format  string
 	Variant string
+	// MaxUnit is the unit of a max, empty for the other formats.
+	MaxUnit string
 }
 
 // WODSettings is what the results of a WOD are given back with: the way it
@@ -208,10 +211,12 @@ type Page struct {
 }
 
 // PageWOD is the WOD of the rankings of a Page: its format, its variant
-// (empty without one) and the way its results count (scoring.RankWOD).
+// and the unit of a max (each empty without one) and the way its results
+// count (scoring.RankWOD).
 type PageWOD struct {
 	Format   string
 	Variant  string
+	MaxUnit  string
 	Counting string
 }
 

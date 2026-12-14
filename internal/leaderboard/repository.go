@@ -345,6 +345,7 @@ func (r *Repository) WODsOf(ctx context.Context, scopes []Scope) (map[string][]s
 		UserID                              *string
 		Rx                                  bool
 		TimeSeconds, Rounds, Reps           int
+		MaxValue                            float64
 	}
 	// One line per WOD and result that counts, one per WOD without any. A
 	// result has only the values of the way its WOD counts, the others read
@@ -352,7 +353,7 @@ func (r *Repository) WODsOf(ctx context.Context, scopes []Scope) (map[string][]s
 	err = db.Conn(ctx, r.db).Raw(
 		`SELECT w.challenge_id, d.id AS wod_id, d.day, d.format, COALESCE(d.variant, '') AS variant,
 			res.user_id, COALESCE(res.rx, false) AS rx, COALESCE(res.time_seconds, 0) AS time_seconds,
-			COALESCE(res.rounds, 0) AS rounds, COALESCE(res.reps, 0) AS reps
+			COALESCE(res.rounds, 0) AS rounds, COALESCE(res.reps, 0) AS reps, COALESCE(res.max_value, 0) AS max_value
 		FROM jsonb_to_recordset(CAST(@windows AS jsonb)) AS w(challenge_id uuid, from_at timestamptz, to_at timestamptz)
 		JOIN wods d ON d.challenge_id = w.challenge_id
 		LEFT JOIN LATERAL (
@@ -389,7 +390,7 @@ func (r *Repository) WODsOf(ctx context.Context, scopes []Scope) (map[string][]s
 		if row.UserID != nil {
 			workout := &workouts[len(workouts)-1]
 			workout.Results = append(workout.Results, scoring.WODResult{
-				UserID: *row.UserID, Rx: row.Rx, TimeSeconds: row.TimeSeconds, Rounds: row.Rounds, Reps: row.Reps,
+				UserID: *row.UserID, Rx: row.Rx, TimeSeconds: row.TimeSeconds, Rounds: row.Rounds, Reps: row.Reps, MaxValue: row.MaxValue,
 			})
 		}
 		out[row.ChallengeID] = workouts
@@ -401,11 +402,11 @@ func (r *Repository) WODsOf(ctx context.Context, scopes []Scope) (map[string][]s
 // time zone of window w, or false when the challenge has no such WOD.
 func (r *Repository) TypedWOD(ctx context.Context, challengeID, wodID string, w scoring.Window) (TypedWOD, bool, error) {
 	var rows []struct {
-		Day             time.Time
-		Format, Variant string
+		Day                      time.Time
+		Format, Variant, MaxUnit string
 	}
 	err := db.Conn(ctx, r.db).Raw(
-		`SELECT day, format, COALESCE(variant, '') AS variant
+		`SELECT day, format, COALESCE(variant, '') AS variant, COALESCE(max_unit, '') AS max_unit
 		FROM wods WHERE id = @wod AND challenge_id = @challenge`,
 		map[string]any{"wod": wodID, "challenge": challengeID},
 	).Scan(&rows).Error
@@ -421,6 +422,7 @@ func (r *Repository) TypedWOD(ctx context.Context, challengeID, wodID string, w 
 		Day:     scoring.StartOfDay(day.Year(), day.Month(), day.Day(), w.Location),
 		Format:  rows[0].Format,
 		Variant: rows[0].Variant,
+		MaxUnit: rows[0].MaxUnit,
 	}, true, nil
 }
 

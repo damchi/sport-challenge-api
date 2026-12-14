@@ -40,6 +40,10 @@ func TestRankWOD(t *testing.T) {
 		{"rounds and reps: zero rounds ranked by reps", ScoreRoundsReps, []WODResult{{UserID: "a", Reps: 5}, {UserID: "b", Reps: 9}}, "b:1:25 a:2:18"},
 		{"rounds and reps: 0 rounds and 0 reps is still ranked, last", ScoreRoundsReps, []WODResult{{UserID: "a"}, {UserID: "b", Reps: 1}}, "b:1:25 a:2:18"},
 		{"reps: 0 reps is still ranked, last", ScoreReps, []WODResult{{UserID: "a"}, {UserID: "b", Reps: 1}}, "b:1:25 a:2:18"},
+		{"max: the highest value first, a tie (1, 1, 3)", ScoreMax, []WODResult{{UserID: "a", MaxValue: 100}, {UserID: "b", MaxValue: 102.5}, {UserID: "c", MaxValue: 102.5}, {UserID: "d", MaxValue: 0.5}}, "b:1:25 c:1:25 a:3:15 d:4:12"},
+		{"max: half a unit apart is no tie", ScoreMax, []WODResult{{UserID: "a", MaxValue: 60}, {UserID: "b", MaxValue: 60.5}}, "b:1:25 a:2:18"},
+		{"max: no Rx group, a value read with Rx counts as any other", ScoreMax, []WODResult{rx(WODResult{UserID: "a", MaxValue: 80}), {UserID: "b", MaxValue: 90}}, "b:1:25 a:2:18"},
+		{"max: without a result, nobody is ranked", ScoreMax, nil, ""},
 		{"without a result, nobody is ranked", ScoreReps, nil, ""},
 		{"an unknown counting: Rx only, never the reps", "calories", []WODResult{{UserID: "a", Reps: 90}, rx(WODResult{UserID: "b", Reps: 10}), rx(WODResult{UserID: "c", Reps: 40})}, "b:1:25 c:1:25 a:3:15"},
 	}
