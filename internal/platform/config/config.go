@@ -2,6 +2,7 @@
 package config
 
 import (
+	"encoding/hex"
 	"errors"
 	"log/slog"
 	"net/netip"
@@ -45,6 +46,11 @@ type Config struct {
 	// delete:users only). Secrets: never log them.
 	Auth0MgmtClientID     string
 	Auth0MgmtClientSecret string
+	// SubjectHMACKey keys the fingerprint of the subject of a deleted account
+	// (SUBJECT_HMAC_KEY, 64 hexadecimal characters). Optional here, as the
+	// worker computes no fingerprint: the API refuses to start without it.
+	// Secret: never log it.
+	SubjectHMACKey []byte
 	// CORSAllowedOrigins are the web origins allowed to call the API from a
 	// browser (scheme://host[:port], lowercase). Empty: no browser origin.
 	CORSAllowedOrigins []string
@@ -168,6 +174,14 @@ func Load(getenv func(string) string) (Config, error) {
 	}
 	if cfg.Auth0MgmtClientSecret = get("AUTH0_MGMT_CLIENT_SECRET"); cfg.Auth0MgmtClientSecret == "" {
 		problems = append(problems, "AUTH0_MGMT_CLIENT_SECRET is required")
+	}
+
+	if raw := get("SUBJECT_HMAC_KEY"); raw != "" {
+		if key, err := hex.DecodeString(raw); err != nil || len(key) != 32 {
+			problems = append(problems, "SUBJECT_HMAC_KEY must be 64 hexadecimal characters")
+		} else {
+			cfg.SubjectHMACKey = key
+		}
 	}
 
 	if origins, ok := parseOrigins(get("CORS_ALLOWED_ORIGINS")); !ok {

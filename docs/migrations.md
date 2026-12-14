@@ -59,6 +59,8 @@ Une migration qui échoue en route laisse la base marquée `dirty` : `up` et `do
 
 4. Corriger la migration, puis relancer `migrate up`. Une migration qu'aucun environnement n'a appliquée en entier peut se corriger sur place ; dès qu'elle a été appliquée quelque part, la correction va **dans une nouvelle migration** (une migration appliquée ne se modifie jamais).
 
+`000050` (SC-API-742) vide `deleted_subjects` : les empreintes deviennent des HMAC à clé, et les anciennes (SHA-256) ne se convertissent pas. Revenir à une révision d'avant SC-API-742 ne refuse plus aucun compte supprimé : le code d'avant cherche un SHA-256 et ne lit pas `pending_auth0_deletions`. Seul un access token encore valide (15 min) d'un compte supprimé pourrait alors en recréer un ; revenir à la révision suivante rétablit les refus. Pendant le déploiement, `sc-migrate` passe avant que `sc-api` change de révision : une suppression de compte faite par l'ancienne révision dans cet intervalle écrit une empreinte SHA-256 que le nouveau code ne retrouve pas (même effet, purgée par SC-API-743). Un `down` puis un `up` de `000050` vide aussi les empreintes HMAC déjà écrites.
+
 ## Retour arrière
 
 Du plus sûr au plus risqué :

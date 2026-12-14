@@ -43,7 +43,7 @@ func TestAdminActivityCorrections(t *testing.T) {
 	// frozen at now.
 	now := toronto(t, 2026, 5, 20, 12)
 	clk := clock.NewFake(now)
-	svc := wire(gdb, clk, logger, deletedAtAuth0{}, 24*time.Hour, buildinfo.Get())
+	svc := wire(gdb, clk, logger, deletedAtAuth0{}, 24*time.Hour, buildinfo.Get(), testSubjectKey)
 	users, activities, corrections := svc.users, svc.activities, svc.activityCorrections
 	// The admin journal and the weeks are read and judged as the worker
 	// (cmd/worker) does, beside the services.
@@ -489,7 +489,7 @@ func TestAdminActivityCorrections(t *testing.T) {
 // writes nothing.
 func TestAdminCorrectsWODResults(t *testing.T) {
 	fixture := newRecording(t)
-	svc := wire(fixture.gdb, fixture.clock, slog.New(slog.NewJSONHandler(io.Discard, nil)), deletedAtAuth0{}, 24*time.Hour, buildinfo.Get())
+	svc := wire(fixture.gdb, fixture.clock, slog.New(slog.NewJSONHandler(io.Discard, nil)), deletedAtAuth0{}, 24*time.Hour, buildinfo.Get(), testSubjectKey)
 	// Week 1, which holds the WOD of 2026-06-02, is locked at recordNow.
 	parts := fixture.crossFit([3]int{2026, 6, 1}, 3, "active", "2026-06-02")
 	var challengeID, wodID string

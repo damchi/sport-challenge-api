@@ -253,6 +253,7 @@ jobs:
             -e DATABASE_URL='postgres://sport:sport@127.0.0.1:5432/sport_challenge?sslmode=disable' \
             -e AUTH0_DOMAIN=ci.invalid -e AUTH0_AUDIENCE=https://api.test \
             -e AUTH0_MGMT_CLIENT_ID=ci -e AUTH0_MGMT_CLIENT_SECRET=ci \
+            -e SUBJECT_HMAC_KEY=0000000000000000000000000000000000000000000000000000000000000000 \
             sport-challenge-api:local)
           # Whatever happens next, show what the API said and remove it.
           trap 'docker logs "$container" 2>&1 | tail -n 20; docker rm -f "$container" >/dev/null' EXIT

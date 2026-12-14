@@ -51,7 +51,7 @@ func newRecording(t *testing.T) recording {
 		t.Fatal(err)
 	}
 	clk := clock.NewFake(recordNow)
-	activities := wire(gdb, clk, logger, deletedAtAuth0{}, 24*time.Hour, buildinfo.Get()).activities
+	activities := wire(gdb, clk, logger, deletedAtAuth0{}, 24*time.Hour, buildinfo.Get(), testSubjectKey).activities
 
 	var id string
 	if err := pool.QueryRow(t.Context(), "INSERT INTO users (auth_subject, pseudo, first_name, last_name, division) VALUES ('email|runner', 'runner', 'Rose', 'Runner', 'women') RETURNING id").Scan(&id); err != nil {

@@ -60,7 +60,7 @@ func TestAChallengeOfMoreParticipantsThanQueryParameters(t *testing.T) {
 		t.Fatal(err)
 	}
 	clk := clock.NewFake(recordNow)
-	activities := wire(gdb, clk, logger, deletedAtAuth0{}, 24*time.Hour, buildinfo.Get()).activities
+	activities := wire(gdb, clk, logger, deletedAtAuth0{}, 24*time.Hour, buildinfo.Get(), testSubjectKey).activities
 
 	feed, err := activities.OfChallenge(t.Context(), auth.Actor{ID: f.runner}, f.public, 10, nil)
 	if err != nil {

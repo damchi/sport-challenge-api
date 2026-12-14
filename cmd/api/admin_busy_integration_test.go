@@ -40,7 +40,7 @@ func TestAdminChangeAnswersBusyBeforeTheRequestDeadline(t *testing.T) {
 		t.Fatal(err)
 	}
 	clk := clock.NewFake(recordNow)
-	svc := wire(gdb, clk, logger, deletedAtAuth0{}, 24*time.Hour, buildinfo.Get())
+	svc := wire(gdb, clk, logger, deletedAtAuth0{}, 24*time.Hour, buildinfo.Get(), testSubjectKey)
 
 	var alice, id string
 	if err := pool.QueryRow(t.Context(), "INSERT INTO users (auth_subject, first_name, last_name) VALUES ('alice', 'Test', 'User') RETURNING id").Scan(&alice); err != nil {

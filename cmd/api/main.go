@@ -68,6 +68,10 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	// Required here only: the worker shares the configuration but computes no fingerprint.
+	if cfg.SubjectHMACKey == nil {
+		return errors.New("invalid configuration: SUBJECT_HMAC_KEY is required")
+	}
 
 	if err := checkTrustedProxies(cfg.Env, cfg.TrustedProxies); err != nil {
 		return err
@@ -108,7 +112,7 @@ func run() error {
 		return err
 	}
 	management := auth.NewAuth0Management(cfg.Auth0MgmtDomain, cfg.Auth0MgmtClientID, cfg.Auth0MgmtClientSecret, clk)
-	svc := wire(gdb, clk, logger, management, cfg.AtRiskThreshold, build)
+	svc := wire(gdb, clk, logger, management, cfg.AtRiskThreshold, build, cfg.SubjectHMACKey)
 	challengeHandler := challenge.NewHandler(svc.challenges)
 	handlers := server{
 		Handler:            health.NewHandler(pool, logger, build),

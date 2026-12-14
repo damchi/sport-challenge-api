@@ -24,8 +24,11 @@ func newRepository(t *testing.T) (*Repository, *pgxpool.Pool) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return NewRepository(gdb), pool
+	return NewRepository(gdb, testSubjectKey), pool
 }
+
+// testSubjectKey keys the fingerprints of deleted subjects in the tests.
+var testSubjectKey = []byte("test subject key")
 
 func countUsers(t *testing.T, pool *pgxpool.Pool, subject string) int {
 	t.Helper()
