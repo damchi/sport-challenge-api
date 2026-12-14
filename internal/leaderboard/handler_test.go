@@ -749,6 +749,9 @@ func TestGetParticipantWeeks(t *testing.T) {
 		if rec.Code != http.StatusOK {
 			t.Fatalf("status %d (%s), want 200", rec.Code, rec.Body)
 		}
+		if scopes := svc.repo.(*fakeRepo).scopes; len(scopes) != 1 || scopes[0].UserID != ann || !scopes[0].EveryWeek {
+			t.Fatalf("activities read for %+v, want ann alone, every week", scopes)
+		}
 		_, board := get(t, svc, "/api/v1/challenges/"+challengeID+"/leaderboard", true)
 		value := board["categories"].([]any)[0].(map[string]any)["entries"].([]any)[0].(map[string]any)["value"]
 		weeks := body["weeks"].([]any)
