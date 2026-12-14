@@ -18,6 +18,9 @@ func TestValidateResult(t *testing.T) {
 	maxReps := WOD{Format: FormatEMOM, Variant: ptr(VariantMaxReps), DurationSeconds: ptr(600)}
 	tabata := WOD{Format: FormatTabata, Variant: ptr(VariantTotal)}
 	lowest := WOD{Format: FormatTabata, Variant: ptr(VariantLowestInterval)}
+	kg := WOD{Format: FormatMax, MaxUnit: ptr("kg")}
+	lbs := WOD{Format: FormatMax, MaxUnit: ptr("lbs")}
+	cm := WOD{Format: FormatMax, MaxUnit: ptr("cm")}
 	tests := []struct {
 		name   string
 		wod    WOD
@@ -95,6 +98,22 @@ func TestValidateResult(t *testing.T) {
 		{"a Tabata Pire intervalle, too many reps", lowest, ResultDraft{Reps: ptr(10001)}, "reps"},
 		{"a Tabata Pire intervalle without reps", lowest, ResultDraft{}, "reps"},
 		{"a Tabata Pire intervalle with rounds", lowest, ResultDraft{Reps: ptr(10), Rounds: ptr(8)}, "rounds"},
+		{"a Max in kg, 0.5", kg, ResultDraft{MaxValue: ptr(0.5)}, ""},
+		{"a Max in kg, 1000", kg, ResultDraft{MaxValue: ptr(1000.0)}, ""},
+		{"a Max in kg, 102.5", kg, ResultDraft{MaxValue: ptr(102.5)}, ""},
+		{"a Max in kg, 0", kg, ResultDraft{MaxValue: ptr(0.0)}, "max_value"},
+		{"a Max in kg, 1000.5", kg, ResultDraft{MaxValue: ptr(1000.5)}, "max_value"},
+		{"a Max in kg, not by 0.5", kg, ResultDraft{MaxValue: ptr(102.3)}, "max_value"},
+		{"a Max in lbs, 0.5", lbs, ResultDraft{MaxValue: ptr(0.5)}, ""},
+		{"a Max in lbs, 1000.5", lbs, ResultDraft{MaxValue: ptr(1000.5)}, "max_value"},
+		{"a Max in cm, 1", cm, ResultDraft{MaxValue: ptr(1.0)}, ""},
+		{"a Max in cm, 500", cm, ResultDraft{MaxValue: ptr(500.0)}, ""},
+		{"a Max in cm, 0.5", cm, ResultDraft{MaxValue: ptr(0.5)}, "max_value"},
+		{"a Max in cm, 501", cm, ResultDraft{MaxValue: ptr(501.0)}, "max_value"},
+		{"a Max in cm, not whole", cm, ResultDraft{MaxValue: ptr(60.5)}, "max_value"},
+		{"a Max without a value", kg, ResultDraft{}, "max_value"},
+		{"a Max with a time, rounds and reps", kg, ResultDraft{MaxValue: ptr(100.0), TimeSeconds: ptr(60), Rounds: ptr(1), Reps: ptr(1)}, "reps,rounds,time_seconds"},
+		{"a For Time with a max value", forTime, ResultDraft{TimeSeconds: ptr(300), MaxValue: ptr(100.0)}, "max_value"},
 		{"a Tabata without a variant, an internal error", WOD{Format: FormatTabata}, ResultDraft{Reps: ptr(10)}, `wod: no way of counting for format "tabata", variant ""`},
 		{"an EMOM Death by without a duration, an internal error", WOD{Format: FormatEMOM, Variant: ptr(VariantDeathBy)}, ResultDraft{Rounds: ptr(1), Reps: ptr(0)}, "wod: emom death_by without a duration"},
 		{"an EMOM Temps cumulé without a duration, an internal error", WOD{Format: FormatEMOM, Variant: ptr(VariantCumulativeTime)}, ResultDraft{TimeSeconds: ptr(60)}, "wod: emom cumulative_time without a duration"},

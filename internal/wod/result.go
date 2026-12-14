@@ -2,6 +2,7 @@ package wod
 
 import (
 	"fmt"
+	"math"
 	"slices"
 
 	"github.com/damchi/sport-challenge-api/internal/platform/apperr"
@@ -16,12 +17,14 @@ const (
 	fieldTime   = "time_seconds"
 	fieldRounds = "rounds"
 	fieldReps   = "reps"
+	fieldMax    = "max_value"
 )
 
 // ResultDraft is the result of a typed WOD as a participant enters it, each
 // value nil when not entered.
 type ResultDraft struct {
 	TimeSeconds, Rounds, Reps *int
+	MaxValue                  *float64
 }
 
 // ValidateResult checks result against the way wod counts (README §2.3,
@@ -31,7 +34,9 @@ type ResultDraft struct {
 //     Temps cumulé, at most its duration;
 //   - rounds_reps: rounds and reps of 0 to 10 000, the rounds of an EMOM
 //     Death by at most its minutes;
-//   - reps: reps of 0 to 10 000.
+//   - reps: reps of 0 to 10 000;
+//   - max: a value, a load in kg or lbs of 0.5 to 1 000 by 0.5, or a height
+//     of 1 to 500 cm, a whole number (Q-O).
 //
 // Missing, extra or out-of-bounds values answer validation_failed, naming
 // them. A stored format and variant without a way of counting, or an EMOM
@@ -79,12 +84,18 @@ func ValidateResult(wod WOD, result ResultDraft) error {
 		accepted = []string{fieldReps}
 		within(fieldReps, result.Reps, 0, maxCount)
 	case scoring.ScoreMax:
-		// shortcut: no Max value to enter yet, refused on its field; SC-API-702 adds it.
-		fields = append(fields, "max_value")
+		accepted = []string{fieldMax}
+		lower, upper, step := 0.5, 1000.0, 0.5
+		if valueOf(wod.MaxUnit) == "cm" {
+			lower, upper, step = 1, 500, 1
+		}
+		if value := result.MaxValue; value == nil || *value < lower || *value > upper || math.Mod(*value, step) != 0 {
+			fields = append(fields, fieldMax)
+		}
 	default:
 		return fmt.Errorf("wod: no way of counting for format %q, variant %q", wod.Format, variant)
 	}
-	entered := map[string]bool{fieldTime: result.TimeSeconds != nil, fieldRounds: result.Rounds != nil, fieldReps: result.Reps != nil}
+	entered := map[string]bool{fieldTime: result.TimeSeconds != nil, fieldRounds: result.Rounds != nil, fieldReps: result.Reps != nil, fieldMax: result.MaxValue != nil}
 	for name, set := range entered {
 		if set && !slices.Contains(accepted, name) {
 			fields = append(fields, name)
