@@ -27,11 +27,11 @@ func TestEliminationJudge(t *testing.T) {
 			wantMinimums: []int{0, 7000, 14000, 0}, wantDouble: 3, wantOut: 3,
 		},
 		{
-			name: "a missed week at 0 km gives no double", distances: []int{0, 0, 0, 0}, judged: 4,
+			name: "never run: out at the first judged week, without a double", distances: []int{0, 0, 0, 0}, judged: 4,
 			wantMinimums: []int{0, 2000, 0, 0}, wantOut: 2,
 		},
 		{
-			name: "week 1 judged at 0 km gives no double", distances: []int{0, 5000, 7000, 9000}, judged: 4, firstWeekMin: 1000,
+			name: "week 1 judged at 0 km, never run, gives no double", distances: []int{0, 5000, 7000, 9000}, judged: 4, firstWeekMin: 1000,
 			wantMinimums: []int{1000, 0, 0, 0}, wantOut: 1,
 		},
 		{
@@ -41,6 +41,19 @@ func TestEliminationJudge(t *testing.T) {
 		{
 			name: "0 km after a double reached eliminates at once", distances: []int{8000, 9000, 20000, 0, 30000, 30000}, judged: 6, firstWeekMin: 1000,
 			wantMinimums: []int{1000, 10000, 20000, 12000, 0, 0}, wantDouble: 3, wantOut: 4,
+		},
+		{
+			// README §2.3, SC-API-736: having run once is enough, even at 0 km in the missed week.
+			name: "0 km after having run gives the double, reached: then M + X", distances: []int{5000, 0, 14000, 16000}, judged: 4,
+			wantMinimums: []int{0, 7000, 14000, 9000}, wantDouble: 3,
+		},
+		{
+			name: "0 km after having run, double missed: out in the double week", distances: []int{5000, 0, 13999, 0}, judged: 4,
+			wantMinimums: []int{0, 7000, 14000, 0}, wantDouble: 3, wantOut: 3,
+		},
+		{
+			name: "1 m in a week 1 not judged, then 0 km, gives the double", distances: []int{1, 0, 0, 0}, judged: 4,
+			wantMinimums: []int{0, 2001, 4002, 0}, wantDouble: 3, wantOut: 3,
 		},
 		{
 			name: "a meter in the missed week gives the double", distances: []int{5000, 1, 0, 0}, judged: 4,

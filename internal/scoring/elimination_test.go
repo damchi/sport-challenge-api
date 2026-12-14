@@ -441,12 +441,18 @@ func TestEliminations(t *testing.T) {
 			activities:   runs("a", 5000, 1000),
 		},
 		{
-			// README §2.3, SC-API-732: no double-or-nothing after a week at 0 km.
-			name:         "a missed week at 0 km eliminates at once, at its lock",
+			// README §2.3, SC-API-736: having run, 0 km in the missed week gives the double.
+			name:         "a missed week at 0 km after having run is a double, not an elimination",
 			now:          locked(2),
-			participants: users("a", "b"),
-			activities:   slices.Concat(runs("a", 5000), runs("b", 5000, 1)),
-			want:         []Eliminated{{UserID: "a", Week: 2, DistanceMeters: 0, MinimumMeters: 7000}},
+			participants: users("a"),
+			activities:   runs("a", 5000),
+		},
+		{
+			name:         "a double missed after a week at 0 km eliminates in the double week",
+			now:          locked(3),
+			participants: users("a"),
+			activities:   runs("a", 5000, 0, 13999),
+			want:         []Eliminated{{UserID: "a", Week: 3, DistanceMeters: 13999, MinimumMeters: 14000}},
 		},
 		{
 			name:         "no run is not judged before the lock of its week",
