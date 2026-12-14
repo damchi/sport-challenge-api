@@ -206,9 +206,20 @@ func (h *Handler) ListParticipantActivities(ctx context.Context, req api.ListPar
 	if err != nil {
 		return nil, err
 	}
-	out, err := toPage(page)
-	if err != nil {
-		return nil, err
+	out := api.ParticipantActivityPage{Items: make([]api.ParticipantActivity, 0, len(page.Items))}
+	for _, item := range page.Items {
+		converted, err := toParticipantActivity(item)
+		if err != nil {
+			return nil, err
+		}
+		out.Items = append(out.Items, converted)
+	}
+	if page.Next != nil {
+		cursor, err := httpx.EncodeCursor(page.Next)
+		if err != nil {
+			return nil, err
+		}
+		out.NextCursor = &cursor
 	}
 	return api.ListParticipantActivities200JSONResponse(out), nil
 }
@@ -340,6 +351,30 @@ func toAPI(rec Recorded) (api.Activity, error) {
 		})
 	}
 	return out, nil
+}
+
+// toParticipantActivity is toAPI with the week of the activity in the
+// challenge.
+func toParticipantActivity(item InWeek) (api.ParticipantActivity, error) {
+	converted, err := toAPI(item.Recorded)
+	if err != nil {
+		return api.ParticipantActivity{}, err
+	}
+	return api.ParticipantActivity{
+		Id:                  converted.Id,
+		SportCode:           converted.SportCode,
+		SportLabel:          converted.SportLabel,
+		StartedAt:           converted.StartedAt,
+		DurationSeconds:     converted.DurationSeconds,
+		DistanceMeters:      converted.DistanceMeters,
+		ElevationGainMeters: converted.ElevationGainMeters,
+		Source:              api.ParticipantActivitySource(converted.Source),
+		SpeedMps:            converted.SpeedMps,
+		PaceSecondsPerKm:    converted.PaceSecondsPerKm,
+		Contributions:       converted.Contributions,
+		Locked:              converted.Locked,
+		Week:                item.Week,
+	}, nil
 }
 
 // toChallengeActivity is toAPI with the author of the activity. Avatar stays

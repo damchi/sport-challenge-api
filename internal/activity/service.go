@@ -349,23 +349,33 @@ func (s *Service) MyWeeks(ctx context.Context, actorID, tz string, sport *string
 }
 
 // OfParticipant returns a page of the activities of userID started in the
-// window of challenge challengeID, most recent first, for actor: the
-// participants of the challenge (abandoned ones included), its creators and
-// the admins only, as module challenge decides (Challenges). Where each one counts and
-// whether it is locked are read from this challenge alone: the other
-// challenges of userID, private ones maybe, never show through.
-func (s *Service) OfParticipant(ctx context.Context, actor auth.Actor, challengeID, userID string, limit int, after *Position) (Page, error) {
+// window of challenge challengeID, most recent first, each with its week,
+// for actor: the participants of the challenge (abandoned ones included),
+// its creators and the admins only, as module challenge decides
+// (Challenges). Where each one counts and whether it is locked are read
+// from this challenge alone: the other challenges of userID, private ones
+// maybe, never show through.
+func (s *Service) OfParticipant(ctx context.Context, actor auth.Actor, challengeID, userID string, limit int, after *Position) (InWeekPage, error) {
 	if limit < 1 {
-		return Page{}, apperr.InvalidFields(nil, "limit")
+		return InWeekPage{}, apperr.InvalidFields(nil, "limit")
 	}
 	c, err := s.challenges.ActivitiesScope(ctx, actor, challengeID, userID)
 	if err != nil {
-		return Page{}, fmt.Errorf("activities scope: %w", err)
+		return InWeekPage{}, fmt.Errorf("activities scope: %w", err)
 	}
 	q := ListQuery{UserIDs: []string{userID}, From: &c.StartsAt, To: &c.EndsAt, Limit: limit + 1, After: after}
-	return s.page(ctx, q, limit, &c.ChallengeID, func(context.Context) (func(string) []Participation, error) {
+	page, err := s.page(ctx, q, limit, &c.ChallengeID, func(context.Context) (func(string) []Participation, error) {
 		return func(string) []Participation { return []Participation{c} }, nil
 	})
+	if err != nil {
+		return InWeekPage{}, err
+	}
+	weeks := window(c)
+	out := InWeekPage{Items: make([]InWeek, 0, len(page.Items)), Next: page.Next}
+	for _, rec := range page.Items {
+		out.Items = append(out.Items, InWeek{Recorded: rec, Week: weeks.WeekOf(rec.StartedAt)})
+	}
+	return out, nil
 }
 
 // OfChallenge returns a page of the activities of all the participants of

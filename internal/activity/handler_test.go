@@ -510,6 +510,10 @@ func TestListParticipantActivities(t *testing.T) {
 	if ids := contributionIDs(first); len(ids) != 1 || ids[0] != c1.ChallengeID {
 		t.Fatalf("contributions %v, want [%s] only", first["contributions"], c1.ChallengeID)
 	}
+	// Wednesday 2026-06-10 is in week 2 of c1.
+	if first["week"] != float64(2) {
+		t.Fatalf("week %v, want 2", first["week"])
+	}
 }
 
 // TestListActivitiesPassTheAdminPermission: the actor asked for the scope

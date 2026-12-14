@@ -87,6 +87,20 @@ type Page struct {
 	Next  *Position
 }
 
+// InWeek is an activity in the list of a participant of a challenge, with
+// the week of the challenge it started in, from 1.
+type InWeek struct {
+	Recorded
+	Week int
+}
+
+// InWeekPage is a page of the activities of a participant of a challenge;
+// Next is nil on the last page.
+type InWeekPage struct {
+	Items []InWeek
+	Next  *Position
+}
+
 // Name is what a user shows the others: never the e-mail. Each field is nil
 // for a name not set yet.
 type Name struct {
