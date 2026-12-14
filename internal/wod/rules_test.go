@@ -109,6 +109,7 @@ func TestValidateFormat(t *testing.T) {
 		format            string
 		variant           *string
 		duration, timeCap *int
+		unit              *string
 		want              string // "" valid, or the fields of validation_failed
 		wantVariant       *string
 	}{
@@ -152,12 +153,21 @@ func TestValidateFormat(t *testing.T) {
 		{name: "unknown format", format: "chipper", variant: ptr(VariantTotal), duration: ptr(600), want: "format"},
 		{name: "unknown variant", format: FormatEMOM, variant: ptr("ladder"), duration: ptr(720), want: "variant"},
 		{name: "a variant, a duration and a time cap without a format: not judged", variant: ptr(VariantTotal), duration: ptr(600), timeCap: ptr(600), want: "format"},
+		{name: "max in kg", format: FormatMax, unit: ptr("kg")},
+		{name: "max in lbs", format: FormatMax, unit: ptr("lbs")},
+		{name: "max in cm", format: FormatMax, unit: ptr("cm")},
+		{name: "max without a unit", format: FormatMax, want: "max_unit"},
+		{name: "max of an unknown unit", format: FormatMax, unit: ptr("m"), want: "max_unit"},
+		{name: "max with a variant", format: FormatMax, unit: ptr("kg"), variant: ptr(VariantTotal), want: "variant"},
+		{name: "max with a duration", format: FormatMax, unit: ptr("kg"), duration: ptr(600), want: "duration_seconds"},
+		{name: "max with a time cap", format: FormatMax, unit: ptr("kg"), timeCap: ptr(600), want: "time_cap_seconds"},
+		{name: "for time with a unit", format: FormatForTime, unit: ptr("kg"), want: "max_unit"},
 		{name: "every invalid field, sorted", format: FormatAMRAP, variant: ptr(VariantTotal), timeCap: ptr(600), want: "duration_seconds,time_cap_seconds,variant"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			draft := valid()
-			draft.Format, draft.Variant, draft.DurationSeconds, draft.TimeCapSeconds = tt.format, tt.variant, tt.duration, tt.timeCap
+			draft.Format, draft.Variant, draft.DurationSeconds, draft.TimeCapSeconds, draft.MaxUnit = tt.format, tt.variant, tt.duration, tt.timeCap, tt.unit
 			got, err := Validate(draft, window(t, during))
 			if outcome(err) != tt.want {
 				t.Fatalf("Validate() = %v, want %q", err, tt.want)
@@ -169,7 +179,7 @@ func TestValidateFormat(t *testing.T) {
 	}
 }
 
-// Each format and variant counts in one of three ways (README §2.3, Q-C).
+// Each format and variant counts in one of four ways (README §2.3, Q-C, Q-O).
 func TestScoring(t *testing.T) {
 	tests := []struct {
 		format, variant, want string
@@ -181,7 +191,9 @@ func TestScoring(t *testing.T) {
 		{FormatEMOM, VariantCumulativeTime, scoring.ScoreTime},
 		{FormatTabata, VariantTotal, scoring.ScoreReps},
 		{FormatTabata, VariantLowestInterval, scoring.ScoreReps},
+		{FormatMax, "", scoring.ScoreMax},
 		{"", "", ""},
+		{FormatMax, VariantTotal, ""},
 		{FormatEMOM, "", ""},
 		{FormatEMOM, "ladder", ""},
 		{FormatTabata, VariantMaxReps, ""},

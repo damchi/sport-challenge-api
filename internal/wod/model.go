@@ -13,12 +13,13 @@ type WOD struct {
 	// Kind and CoachNote are displayed only, nil without one (README §2.5).
 	Kind      *string
 	CoachNote *string
-	// Format is always set (README §5.4); Variant, DurationSeconds and
-	// TimeCapSeconds are nil without one.
+	// Format is always set (README §5.4); Variant, DurationSeconds,
+	// TimeCapSeconds and MaxUnit are nil without one.
 	Format          string
 	Variant         *string
 	DurationSeconds *int
 	TimeCapSeconds  *int
+	MaxUnit         *string
 	CreatedBy       string
 	// Editable tells whether its creators may still change it (ChangeRefusal:
 	// its week not locked), set by the service.

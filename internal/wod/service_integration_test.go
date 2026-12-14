@@ -172,6 +172,27 @@ func TestPublishWithFormat(t *testing.T) {
 	}
 }
 
+// A Max is published with its unit, read back by List, and its unit changed
+// by the admin, kept in the journal (README §2.5, Q-O).
+func TestPublishMax(t *testing.T) {
+	svc, _, users, ids := setup(t, "crossfit", "crossfit")
+	draft := withoutScoreType("2026-03-10")
+	draft.Format, draft.MaxUnit = FormatMax, ptr("kg")
+	created, err := svc.Create(t.Context(), users["creator"], ids[0], draft)
+	if err != nil {
+		t.Fatal(err)
+	}
+	draft.MaxUnit = ptr("lbs")
+	former, updated, err := svc.AdminUpdate(t.Context(), auth.Actor{ID: users["outsider"], Admin: true}, ids[0], created.ID, draft)
+	if err != nil || *former["max_unit"].(*string) != "kg" || *updated["max_unit"].(*string) != "lbs" {
+		t.Fatalf("AdminUpdate() journal %+v, %+v, %v, want the unit changed from kg to lbs", former, updated, err)
+	}
+	listed, err := svc.List(t.Context(), auth.Actor{ID: users["creator"]}, ids[0])
+	if err != nil || len(listed) != 1 || listed[0].Format != FormatMax || valueOf(listed[0].MaxUnit) != "lbs" {
+		t.Errorf("List() = %+v, %v, want a Max in lbs", listed, err)
+	}
+}
+
 // A typed WOD stays typed, for its creator and the admin (README §5.4): its
 // format is required.
 func TestTypedWODStaysTyped(t *testing.T) {

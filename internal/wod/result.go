@@ -78,6 +78,9 @@ func ValidateResult(wod WOD, result ResultDraft) error {
 	case scoring.ScoreReps:
 		accepted = []string{fieldReps}
 		within(fieldReps, result.Reps, 0, maxCount)
+	case scoring.ScoreMax:
+		// shortcut: no Max value to enter yet, refused on its field; SC-API-702 adds it.
+		fields = append(fields, "max_value")
 	default:
 		return fmt.Errorf("wod: no way of counting for format %q, variant %q", wod.Format, variant)
 	}

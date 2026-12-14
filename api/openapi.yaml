@@ -1347,7 +1347,7 @@ paths:
         even after abandoning. Once a result of it counts (its author ranked
         in the week of the WOD: an active participant, or one who left at or
         after that week locked), it moves within its week only, keeping its
-        results, and keeps its format, variant, duration and time cap
+        results, and keeps its format, variant, duration, time cap and unit
         (422 `wod_scored`, Q-H). Its title, description, kind and coach note change
         until its week is locked. Results that no longer
         count go with a day in another week, or with a format, variant,
@@ -1405,7 +1405,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
         "422":
-          description: Not a CrossFit challenge (`not_crossfit_challenge`), the week of the WOD or of its new day is locked (`week_locked`), or a result of the WOD counts and the day leaves its week, the format, variant, duration or time cap changes (`wod_scored`).
+          description: Not a CrossFit challenge (`not_crossfit_challenge`), the week of the WOD or of its new day is locked (`week_locked`), or a result of the WOD counts and the day leaves its week, the format, variant, duration, time cap or unit changes (`wod_scored`).
           content:
             application/json:
               schema:
@@ -2611,7 +2611,7 @@ paths:
         and a format, variant, duration or time cap the results that do not
         count are no longer valid for deletes them. Once a result counts
         (its author ranked in the week of the WOD, README §2.5), another
-        format or variant, even with the same way of counting, or a duration
+        format, variant or unit, even with the same way of counting, or a duration
         or time cap that makes it invalid answers 422 `wod_scored`, and a day
         that takes it out of the week of the session of such a result 422
         `wod_session_separated`. The
@@ -4235,6 +4235,8 @@ components:
           $ref: "#/components/schemas/WODDuration"
         time_cap_seconds:
           $ref: "#/components/schemas/WODTimeCap"
+        max_unit:
+          $ref: "#/components/schemas/WODMaxUnit"
     AdminReason:
       type: string
       minLength: 1
@@ -5013,6 +5015,8 @@ components:
           $ref: "#/components/schemas/WODDuration"
         time_cap_seconds:
           $ref: "#/components/schemas/WODTimeCap"
+        max_unit:
+          $ref: "#/components/schemas/WODMaxUnit"
     WODTitle:
       type: string
       maxLength: 200
@@ -5032,23 +5036,27 @@ components:
       description: The nature of a WOD (Strength / Skill, Metcon or other), displayed only; not its format (README §2.5, Q-N).
     WODFormat:
       type: string
-      enum: [amrap, for_time, emom, tabata]
-      description: The format of the WOD, for all of it (README §2.3, Q-A). Required to create or change a WOD (400 `validation_failed` on `format` without it), so a typed WOD stays typed (README §5.4).
+      enum: [amrap, for_time, emom, tabata, max]
+      description: The format of the WOD, for all of it (README §2.3, Q-A, Q-O). Required to create or change a WOD (400 `validation_failed` on `format` without it), so a typed WOD stays typed (README §5.4).
     WODVariant:
       type: string
       enum: [max_reps, death_by, cumulative_time, total, lowest_interval]
       description: Required for an `emom` (`max_reps`, `death_by` or `cumulative_time`); for a `tabata`, `total` (the default when absent) or `lowest_interval`; refused otherwise (README §2.5, Q-B).
+    WODMaxUnit:
+      type: string
+      enum: [kg, lbs, cm]
+      description: The unit of a `max`, a load in `kg` or `lbs` or a height in `cm`; required for a `max` and refused otherwise (README §2.5, Q-O).
     WODScoring:
       type: string
-      enum: [time, rounds_reps, reps]
-      description: The way a WOD counts (README §2.3, Q-C).
+      enum: [time, rounds_reps, reps, max]
+      description: The way a WOD counts (README §2.3, Q-C, Q-O).
     WODText:
       type: string
       maxLength: 4000
       description: Something visible, 2000 characters at most, no hidden character but line breaks and tabs (checked by the service).
     WOD:
       type: object
-      required: [id, day, title, description, kind, coach_note, format, variant, duration_seconds, time_cap_seconds, scoring, editable, has_counting_result]
+      required: [id, day, title, description, kind, coach_note, format, variant, duration_seconds, time_cap_seconds, max_unit, scoring, editable, has_counting_result]
       additionalProperties: false
       properties:
         id:
@@ -5090,6 +5098,12 @@ components:
           type: integer
           nullable: true
           description: The time cap of a `for_time`; null without one, and for the other formats.
+        max_unit:
+          type: string
+          nullable: true
+          description: The unit of a `max`; null for the other formats.
+          allOf:
+            - $ref: "#/components/schemas/WODMaxUnit"
         scoring:
           description: What a participant enters and how the WOD ranks, from its format and variant (README §2.3, Q-C).
           allOf:
@@ -5104,8 +5118,8 @@ components:
             without a score; false from then on (README §2.5, SC-API-288, Q-H).
 
             It does not cover what a result of it that counts freezes before
-            that lock: its deletion, its week, its format, variant, duration
-            and time cap (422 `wod_scored`):
+            that lock: its deletion, its week, its format, variant, duration,
+            time cap and unit (422 `wod_scored`):
             `has_counting_result` does.
         has_counting_result:
           type: boolean
@@ -5114,8 +5128,8 @@ components:
             author is ranked in the week of the WOD, an active participant or
             one who left at or after the lock of that week (README §2.5, Q-H).
             Before that lock, its creators may then no longer delete it, move
-            it to another week, nor change its format, variant, duration or time
-            cap (422 `wod_scored`); false again once
+            it to another week, nor change its format, variant, duration, time
+            cap or unit (422 `wod_scored`); false again once
             none of its results counts any more. Always false for a WOD just
             created.
     WODList:
