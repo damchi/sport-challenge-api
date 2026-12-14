@@ -113,9 +113,9 @@ func TestListChallengeActivities(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		i := slices.IndexFunc(own.Items, func(o activity.Recorded) bool { return o.ID == it.ID })
-		if i < 0 || !reflect.DeepEqual(own.Items[i].Contributions, it.Contributions) || own.Items[i].Locked != it.Locked {
-			t.Errorf("activity %s: contributions %+v, locked %v, want those of the list of its author", it.ID, it.Contributions, it.Locked)
+		i := slices.IndexFunc(own.Items, func(item activity.InWeek) bool { return item.ID == it.ID })
+		if i < 0 || !reflect.DeepEqual(own.Items[i].Contributions, it.Contributions) || own.Items[i].Locked != it.Locked || own.Items[i].Week != it.Week {
+			t.Errorf("activity %s: contributions %+v, locked %v, week %d, want those of the list of its author", it.ID, it.Contributions, it.Locked, it.Week)
 		}
 		switch {
 		case it.UserID == quitter && len(it.Contributions) != 0:
