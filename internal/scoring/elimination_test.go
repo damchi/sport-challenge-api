@@ -262,22 +262,33 @@ func TestEliminationScore(t *testing.T) {
 	}
 }
 
-func TestIsEliminated(t *testing.T) {
+func TestEliminationJudge(t *testing.T) {
 	tests := []struct {
-		name              string
-		previous, current int
-		want              bool
+		name string
+		// distances of weeks 1 to 4.
+		distances    []int
+		judged       int
+		firstWeekMin int
+		wantMinimums []int
+		wantOut      int
 	}{
-		{name: "exactly the minimum", previous: 5000, current: 7000},
-		{name: "one meter below", previous: 5000, current: 6999, want: true},
-		{name: "above the minimum", previous: 5000, current: 10000},
-		{name: "no run after a run", previous: 5000, want: true},
-		{name: "no run after no run", previous: 0, current: 0, want: true},
+		{name: "exactly the minimum", distances: []int{5000, 7000, 9000, 11000}, judged: 4, wantMinimums: []int{0, 7000, 9000, 11000}},
+		{name: "one meter below", distances: []int{5000, 6999, 9000, 11000}, judged: 4, wantMinimums: []int{0, 7000, 0, 0}, wantOut: 2},
+		{name: "above the minimum raises the next one", distances: []int{5000, 10000, 12000, 14000}, judged: 4, wantMinimums: []int{0, 7000, 12000, 14000}},
+		{name: "no run after a run", distances: []int{5000, 0, 0, 0}, judged: 4, wantMinimums: []int{0, 7000, 0, 0}, wantOut: 2},
+		{name: "no run after no run", distances: []int{0, 0, 0, 0}, judged: 4, wantMinimums: []int{0, 2000, 0, 0}, wantOut: 2},
+		{name: "week 1 judged under its minimum", distances: []int{999, 0, 0, 0}, judged: 4, firstWeekMin: 1000, wantMinimums: []int{1000, 0, 0, 0}, wantOut: 1},
+		{
+			name:      "a week not judged yet eliminates nobody, its distance makes the next minimum",
+			distances: []int{5000, 3000, 0, 0}, judged: 1, firstWeekMin: 1000,
+			wantMinimums: []int{1000, 7000, 5000, 2000},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := isEliminated(tt.previous, tt.current, 2000); got != tt.want {
-				t.Fatalf("isEliminated(%d, %d) = %v, want %v", tt.previous, tt.current, got, tt.want)
+			got := Elimination{StepMeters: 2000}.judge(append([]int{0}, tt.distances...), tt.judged, tt.firstWeekMin)
+			if !reflect.DeepEqual(got.minimums[1:], tt.wantMinimums) || got.eliminatedWeek != tt.wantOut {
+				t.Fatalf("judge = minimums %v, out %d; want %v, %d", got.minimums[1:], got.eliminatedWeek, tt.wantMinimums, tt.wantOut)
 			}
 		})
 	}
