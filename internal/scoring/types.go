@@ -95,4 +95,7 @@ type Progress struct {
 	// (Elimination.ProgressRanking), the final one after the end; nil when
 	// eliminated, before the start, or ranked by cumulative distance.
 	ProgressMeters *int
+	// DoubleOrNothing is true from the lock of a missed week to the lock of
+	// the double-or-nothing week that follows it (README §2.3).
+	DoubleOrNothing bool
 }
