@@ -779,20 +779,20 @@ func TestListChallengeActivities(t *testing.T) {
 func TestListsShowResults(t *testing.T) {
 	c1 := challengeOf(t, "8a0c2f4e-1b3d-4e5f-9a7b-6c8d0e2f4a6b")
 	const wodID = "2b8d4f6a-1c3e-4d5f-8a7b-9c0d1e2f3a4b"
-	rounds, reps, variant := 7, 3, "death_by"
+	rounds, reps, variant, duration := 7, 3, "death_by", 720
 	run := storedRun(t)
 	run.UserID = participant
 	bare := run
 	bare.ID = "5f1e7c1a-0000-4000-8000-000000000003"
 	repo := &fakeRepository{listing: []Activity{run, bare}, results: []WODResult{{
 		ActivityID: activityID, ChallengeID: c1.ChallengeID, WODID: wodID, Day: time.Date(2026, 6, 9, 0, 0, 0, 0, time.UTC),
-		Format: "emom", Variant: &variant, Rx: ptr(true), Rounds: &rounds, Reps: &reps,
+		Format: "emom", Variant: &variant, DurationSeconds: &duration, Rx: ptr(true), Rounds: &rounds, Reps: &reps,
 	}}}
 	scope := fakeChallenges{scope: c1, members: map[string]Participation{participant: c1}}
 	profiles := fakeProfiles{names: map[string]Name{participant: {}}}
 	svc := NewService(repo, profiles, catalogue, fakeParticipations{}, scope, &recordedResults{}, clock.NewFake(recordNow))
 	want := []any{map[string]any{
-		"challenge_id": c1.ChallengeID, "wod_id": wodID, "wod_title": nil, "day": "2026-06-09", "format": "emom", "variant": "death_by",
+		"challenge_id": c1.ChallengeID, "wod_id": wodID, "wod_title": nil, "day": "2026-06-09", "format": "emom", "variant": "death_by", "duration_seconds": 720.0,
 		"scoring": "rounds_reps", "rx": true, "time_seconds": nil, "rounds": 7.0, "reps": 3.0, "max_value": nil,
 	}}
 	for _, target := range []string{"/api/v1/me/activities", participantActivities, challengeActivities} {

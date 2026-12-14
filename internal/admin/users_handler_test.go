@@ -235,7 +235,7 @@ func TestListAdminUserActivities(t *testing.T) {
 	rounds := 7
 	results := []activity.WODResult{{
 		ActivityID: inviteID, ChallengeID: challengeID, WODID: annID, Day: time.Date(2026, 11, 23, 0, 0, 0, 0, time.UTC),
-		Format: "amrap", Scoring: "rounds_reps", Rx: ptr(false), Rounds: &rounds,
+		Format: "amrap", DurationSeconds: ptr(900), Scoring: "rounds_reps", Rx: ptr(false), Rounds: &rounds,
 	}}
 	places := &fakePlaces{byID: map[string]activity.Recorded{inviteID: {Contributions: timeOnly, Locked: true, Results: results}}}
 	rec, got := serve(t, NewService(repo, places, clock.NewFake(listAt), buildinfo.Info{}), adminToken, userPath+"/activities?limit=3")
@@ -254,7 +254,7 @@ func TestListAdminUserActivities(t *testing.T) {
 				map[string]any{"challenge_id": bobID, "challenge_title": "Dénivelé", "distance_meters": nil, "duration_seconds": 1800.0},
 			},
 			"wod_results": []any{map[string]any{
-				"challenge_id": challengeID, "wod_id": annID, "wod_title": nil, "day": "2026-11-23", "format": "amrap", "variant": nil,
+				"challenge_id": challengeID, "wod_id": annID, "wod_title": nil, "day": "2026-11-23", "format": "amrap", "variant": nil, "duration_seconds": 900.0,
 				"scoring": "rounds_reps", "rx": false, "time_seconds": nil, "rounds": 7.0, "reps": nil, "max_value": nil,
 			}},
 			// The admin by its id only.

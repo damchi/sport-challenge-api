@@ -6547,13 +6547,13 @@ components:
             $ref: "#/components/schemas/WODResult"
     WODResult:
       type: object
-      required: [challenge_id, wod_id, wod_title, day, format, variant, scoring, rx, time_seconds, rounds, reps, max_value]
+      required: [challenge_id, wod_id, wod_title, day, format, variant, duration_seconds, scoring, rx, time_seconds, rounds, reps, max_value]
       additionalProperties: false
       description: |
         Result of a typed WOD, with the values of `WODResultCreate`, each
         null when not entered. To send it back as a `WODResultCreate`, leave
         out the null ones, `challenge_id`, `wod_title`, `day`, `format`,
-        `variant` and `scoring`.
+        `variant`, `duration_seconds` and `scoring`.
       properties:
         challenge_id:
           type: string
@@ -6577,6 +6577,10 @@ components:
           description: That of an `emom` or a `tabata`; null for the other formats.
           allOf:
             - $ref: "#/components/schemas/WODVariant"
+        duration_seconds:
+          type: integer
+          nullable: true
+          description: The time given of its WOD, an `amrap` or an `emom`; null otherwise.
         scoring:
           $ref: "#/components/schemas/WODScoring"
         rx:

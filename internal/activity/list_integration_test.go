@@ -3,6 +3,7 @@
 package activity
 
 import (
+	"reflect"
 	"slices"
 	"testing"
 	"time"
@@ -155,5 +156,51 @@ func TestResultsFilters(t *testing.T) {
 				t.Errorf("Results() challenges = %v, want %v", challenges, want)
 			}
 		})
+	}
+}
+
+// TestResultsDuration reads, with each result, the duration of its WOD: the
+// time given of an AMRAP or an EMOM, none for a For Time.
+func TestResultsDuration(t *testing.T) {
+	f := setupRecord(t)
+	activityID := f.insert(f.user, toronto(t, 2026, 6, 3, 7), false)
+	var challengeID string
+	if err := f.pool.QueryRow(t.Context(), `INSERT INTO challenges (title, visibility, timezone, starts_at, ends_at, created_by)
+		VALUES ('C', 'public', 'America/Toronto', $1, $2, $3) RETURNING id`,
+		toronto(t, 2026, 6, 1, 0), toronto(t, 2026, 6, 15, 0), f.user).Scan(&challengeID); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]*int{}
+	for _, wod := range []struct {
+		format, variant              string
+		duration, time, rounds, reps *int
+	}{
+		{format: "amrap", duration: new(900), rounds: new(5), reps: new(3)},
+		{format: "emom", variant: "max_reps", duration: new(720), reps: new(40)},
+		{format: "for_time", time: new(300)},
+	} {
+		var wodID string
+		if err := f.pool.QueryRow(t.Context(), `INSERT INTO wods (challenge_id, day, description, created_by, format, variant, duration_seconds)
+			VALUES ($1, '2026-06-03', 'WOD', $2, $3, NULLIF($4, ''), $5) RETURNING id`,
+			challengeID, f.user, wod.format, wod.variant, wod.duration).Scan(&wodID); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.pool.Exec(t.Context(), `INSERT INTO wod_results (activity_id, user_id, wod_id, rx, time_seconds, rounds, reps)
+			VALUES ($1, $2, $3, true, $4, $5, $6)`, activityID, f.user, wodID, wod.time, wod.rounds, wod.reps); err != nil {
+			t.Fatal(err)
+		}
+		want[wodID] = wod.duration
+	}
+	got, err := NewRepository(f.gdb).Results(t.Context(), []string{activityID}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != len(want) {
+		t.Fatalf("Results() = %d results, want %d", len(got), len(want))
+	}
+	for _, result := range got {
+		if wantDuration := want[result.WODID]; !reflect.DeepEqual(result.DurationSeconds, wantDuration) {
+			t.Errorf("%s: duration %v, want %v", result.Format, result.DurationSeconds, wantDuration)
+		}
 	}
 }

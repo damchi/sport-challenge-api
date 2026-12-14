@@ -50,14 +50,15 @@ type Recorded struct {
 }
 
 // WODResult is the result of a typed WOD an activity carries, as the lists
-// read it: its WOD (challenge, title, local day, format, variant and the
-// way it counts), each value nil when not set.
+// read it: its WOD (challenge, title, local day, format, variant, duration
+// and the way it counts), each value nil when not set.
 type WODResult struct {
 	ActivityID, ChallengeID, WODID string
 	WODTitle                       *string
 	Day                            time.Time
 	Format                         string
 	Variant                        *string
+	DurationSeconds                *int
 	Scoring                        string
 	Rx                             *bool
 	TimeSeconds, Rounds, Reps      *int
