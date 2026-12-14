@@ -1714,10 +1714,7 @@ paths:
             not count (`wod_part_unavailable`), whose day is not in the week
             of its challenge `started_at` is in (`wod_other_week`), or that
             the user already entered on another activity: a WOD is entered
-            once (`wod_already_entered`), or the activity would carry a
-            second WOD of a challenge that day: one WOD a day in each
-            challenge, the local day of the challenge the activity starts on
-            (`wod_day_already_entered`).
+            once (`wod_already_entered`).
             A refusal `wod_part_unavailable` or `wod_other_week` has the
             code of the first result refused and lists in `params.wods`
             every `wod_id` refused, for either of these codes, in the order
@@ -1791,7 +1788,7 @@ paths:
             when the user left a challenge (`week_locked`), or a result may
             not be carried by the activity as replaced, as at the creation
             (`scores_not_allowed`, `wod_part_unavailable`, `wod_other_week`,
-            `wod_already_entered`, `wod_day_already_entered`).
+            `wod_already_entered`).
             `params.wods` as at the creation.
           content:
             application/json:
@@ -3174,8 +3171,7 @@ paths:
             activity would overlap another of the account
             (`activity_overlap`), or a result is refused as in `POST
             /activities`, the week lock aside (`scores_not_allowed`,
-            `wod_part_unavailable`, `wod_other_week`, `wod_already_entered`,
-            `wod_day_already_entered`).
+            `wod_part_unavailable`, `wod_other_week`, `wod_already_entered`).
           content:
             application/json:
               schema:
@@ -3239,8 +3235,7 @@ paths:
             activity would overlap another of the account
             (`activity_overlap`), or a result is refused as in `POST
             /activities`, the week lock aside (`scores_not_allowed`,
-            `wod_part_unavailable`, `wod_other_week`, `wod_already_entered`,
-            `wod_day_already_entered`).
+            `wod_part_unavailable`, `wod_other_week`, `wod_already_entered`).
           content:
             application/json:
               schema:
@@ -3638,7 +3633,6 @@ components:
         - wod_scored
         - wod_not_found
         - wod_already_entered
-        - wod_day_already_entered
         - scores_not_allowed
         - wod_part_unavailable
         - wod_other_week
@@ -6546,7 +6540,9 @@ components:
       maxItems: 100
       description: |
         Results of WODs the activity carries, one per WOD (a WOD sent
-        twice is refused, `validation_failed`); `crossfit` only. On a
+        twice is refused, `validation_failed`); `crossfit` only. A session
+        carries any WODs of its challenges, several of one day included,
+        each of the week of the challenge it starts in. On a
         change, leaving it out removes them (see `updateActivity`). 100
         is a technical bound.
       items:

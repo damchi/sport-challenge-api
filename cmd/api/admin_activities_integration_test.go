@@ -601,6 +601,7 @@ func TestAdminCorrectsWODResults(t *testing.T) {
 		t.Fatal(err)
 	}
 	reps := 50
+	sameDay, sameDaySeconds := fixture.forTime(parts[0], "2026-06-02"), 270
 	for _, tt := range []struct {
 		name, sql string
 		draft     activity.Draft
@@ -609,6 +610,7 @@ func TestAdminCorrectsWODResults(t *testing.T) {
 	}{
 		{"reps for a WOD without a time cap", "SELECT 1", draft(activity.Result{WODID: wodID, Reps: &reps}), apperr.CodeValidationFailed, 300},
 		{"replaced", "SELECT 1", draft(timed(250)), "", 250},
+		{"two WODs of its day (Q-S)", "SELECT 1", draft(timed(250), activity.Result{WODID: sameDay.wodID, Rx: true, TimeSeconds: &sameDaySeconds}), "", 270},
 		{"its author left after the lock: still counted", `UPDATE participants SET status = 'abandoned', abandoned_at = '2026-06-09 12:00Z' WHERE user_id = '` + fixture.user + `'`, draft(timed(260)), "", 260},
 		{"left out: removed", "SELECT 1", draft(), "", 0},
 	} {

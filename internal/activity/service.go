@@ -21,7 +21,6 @@ type repository interface {
 	Delete(ctx context.Context, actorID, id string, at time.Time, decide func(ctx context.Context, current Activity) error) error
 	List(ctx context.Context, q ListQuery) ([]Activity, error)
 	Results(ctx context.Context, ids []string, challengeID *string) ([]WODResult, error)
-	CarriedWODs(ctx context.Context, candidate Activity) ([]CarriedWOD, error)
 	DayTotals(ctx context.Context, userID string, bounds []time.Time) ([]Totals, error)
 	SportCounts(ctx context.Context, userID string) ([]SportCount, int, error)
 	Weeks(ctx context.Context, q WeekQuery) ([]WeekTotals, error)
@@ -205,26 +204,18 @@ func (s *Service) recordWODs(ctx context.Context, stored Activity, draft Draft, 
 	if !replace && len(draft.Results) == 0 {
 		return nil
 	}
-	return s.wods.RecordResults(ctx, stored.ID, stored.UserID, draft.Results, s.resultsJudge(ctx, stored, draft.Results, challenges))
+	return s.wods.RecordResults(ctx, stored.ID, stored.UserID, draft.Results, s.resultsJudge(stored, draft.Results, challenges))
 }
 
-// resultsJudge judges the WODs results of candidate target: ScoresRefusal,
-// then WODDayRefusal on the WODs its author carries elsewhere, read in the
-// transaction of ctx under the lock of their activities.
-func (s *Service) resultsJudge(ctx context.Context, candidate Activity, results []Result, challenges []Participation) func(targets []*ScoreTarget) error {
+// resultsJudge judges the WODs results of candidate target by ScoresRefusal:
+// a session carries any WODs of its challenges, each once (README §2.5, Q-S).
+func (s *Service) resultsJudge(candidate Activity, results []Result, challenges []Participation) func(targets []*ScoreTarget) error {
 	wodIDs := make([]string, len(results))
 	for index, result := range results {
 		wodIDs[index] = result.WODID
 	}
 	return func(targets []*ScoreTarget) error {
-		if err := ScoresRefusal(candidate, wodIDs, targets, challenges); err != nil {
-			return err
-		}
-		carried, err := s.repo.CarriedWODs(ctx, candidate)
-		if err != nil {
-			return fmt.Errorf("judge results: %w", err)
-		}
-		return WODDayRefusal(candidate, targets, challenges, carried)
+		return ScoresRefusal(candidate, wodIDs, targets, challenges)
 	}
 }
 
