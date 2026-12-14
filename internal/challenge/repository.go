@@ -807,7 +807,8 @@ func (r *Repository) CategoriesOf(ctx context.Context, ids []string) (map[string
 		return out, nil
 	}
 	var cats []Category
-	if err := r.db.WithContext(ctx).Where("challenge_id IN ?", ids).Order("challenge_id, position").Find(&cats).Error; err != nil {
+	// shortcut: attendance rows stay until SC-API-672, drop this filter with them
+	if err := r.db.WithContext(ctx).Where("challenge_id IN ? AND type <> 'attendance'", ids).Order("challenge_id, position").Find(&cats).Error; err != nil {
 		return nil, fmt.Errorf("read categories: %w", err)
 	}
 	for _, c := range cats {
@@ -820,7 +821,8 @@ func (r *Repository) CategoriesOf(ctx context.Context, ids []string) (map[string
 // the transaction of ctx, if any (as Get).
 func (r *Repository) Categories(ctx context.Context, id string) ([]Category, error) {
 	var cats []Category
-	if err := db.Conn(ctx, r.db).Where("challenge_id = ?", id).Order("position").Find(&cats).Error; err != nil {
+	// shortcut: attendance rows stay until SC-API-672, drop this filter with them
+	if err := db.Conn(ctx, r.db).Where("challenge_id = ? AND type <> 'attendance'", id).Order("position").Find(&cats).Error; err != nil {
 		return nil, fmt.Errorf("read categories: %w", err)
 	}
 	return cats, nil

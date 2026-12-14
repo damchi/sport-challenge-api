@@ -258,6 +258,7 @@ func (r *Repository) readChallenges(ctx context.Context, where string, args map[
 			COALESCE((cat.params->>'min_session_seconds')::int, 0) AS min_session_seconds
 		FROM challenges c
 		JOIN categories cat ON cat.challenge_id = c.id
+			AND cat.type <> 'attendance' -- shortcut: attendance rows stay until SC-API-672, drop this filter with them
 		WHERE c.deleted_at IS NULL AND `+where+`
 		ORDER BY c.ends_at, c.id, cat.position`,
 		args,

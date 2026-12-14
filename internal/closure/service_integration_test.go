@@ -1028,7 +1028,9 @@ func TestChallengeWithCrossFit(t *testing.T) {
 	var id, wod, maxWOD string
 	s.scan(&id, `INSERT INTO challenges (title, visibility, timezone, reference_sport, starts_at, ends_at, created_by)
 		VALUES ('WOD', 'public', 'America/Toronto', 'crossfit', $1, $2, $3) RETURNING id`, start, start.AddDate(0, 0, 14), m)
-	s.exec(`INSERT INTO categories (challenge_id, type, position) VALUES ($1, 'wod', 7)`, id)
+	// The attendance row of a challenge created before SC-API-704, left until
+	// SC-API-672, is skipped.
+	s.exec(`INSERT INTO categories (challenge_id, type, position) VALUES ($1, 'attendance', 6), ($1, 'wod', 7)`, id)
 	s.exec(`INSERT INTO participants (challenge_id, user_id, division, joined_at) VALUES ($1, $2, 'men', $5), ($1, $3, 'women', $5), ($1, $4, NULL, $5)`, id, m, w, n, start)
 	s.scan(&wod, `INSERT INTO wods (challenge_id, day, description, created_by, format) VALUES ($1, '2026-03-02', 'Fran', $2, 'for_time') RETURNING id`, id, m)
 	s.exec(`INSERT INTO wod_parts (wod_id, position, description) VALUES ($1, 1, '21-15-9')`, wod)

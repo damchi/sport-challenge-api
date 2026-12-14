@@ -422,6 +422,35 @@ func TestMembershipsListsTheChallengesJoined(t *testing.T) {
 	}
 }
 
+// TestCategoriesSkipTheAttendanceLeft: a CrossFit challenge created before
+// SC-API-704 keeps its attendance row until SC-API-672; it is read with its
+// WOD alone (README §5.4, Q-U).
+func TestCategoriesSkipTheAttendanceLeft(t *testing.T) {
+	pseudo := "marie_92"
+	_, pool, userID := setup(t, &pseudo)
+	gdb, err := db.NewGorm(pool, slog.New(slog.NewJSONHandler(io.Discard, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var id string
+	if err := pool.QueryRow(t.Context(), `INSERT INTO challenges (title, visibility, timezone, reference_sport, starts_at, ends_at, created_by)
+		VALUES ('WOD', 'public', 'America/Toronto', 'crossfit', $1, $2, $3) RETURNING id`, now, now.AddDate(0, 0, 14), userID).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(t.Context(), `INSERT INTO categories (challenge_id, type, position) VALUES ($1, 'attendance', 6), ($1, 'wod', 7)`, id); err != nil {
+		t.Fatal(err)
+	}
+	repo := NewRepository(gdb)
+	cats, err := repo.Categories(t.Context(), id)
+	if err != nil || len(cats) != 1 || cats[0].Type != CategoryWOD {
+		t.Fatalf("Categories() = %+v, %v; want the WOD alone", cats, err)
+	}
+	byID, err := repo.CategoriesOf(t.Context(), []string{id})
+	if err != nil || len(byID[id]) != 1 || byID[id][0].Type != CategoryWOD {
+		t.Fatalf("CategoriesOf() = %+v, %v; want the WOD alone", byID, err)
+	}
+}
+
 // withoutAbandonedAt is m without its instant of abandon, compared apart
 // (sameInstant): a pointer to a time read back has another location.
 func withoutAbandonedAt(m Membership) Membership {
