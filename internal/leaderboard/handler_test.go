@@ -671,14 +671,14 @@ func TestGetParticipantPoints(t *testing.T) {
 }
 
 // TestGetLeaderboardGivesTheTotalProgress: in week 2 of a challenge ranked by
-// total progress, ann (5 then 4 km) is 1 km under her base week, bob (5 km
-// then none) 5 km (SC-API-558).
+// total progress, ann (5 then 4 km) and bob (5 km then none) are under their
+// base week: 0, never below (SC-API-558, SC-API-728).
 func TestGetLeaderboardGivesTheTotalProgress(t *testing.T) {
 	c := twoWeeks(t)
 	c.Categories[2].ProgressRanking = true
 	_, body := get(t, handlerService(t, &fakeChallenges{c: c}), "/api/v1/challenges/"+challengeID+"/leaderboard", true)
 	entries := body["categories"].([]any)[2].(map[string]any)["entries"].([]any)
-	for index, want := range []float64{-1000, -5000} {
+	for index, want := range []float64{0, 0} {
 		if got := entries[index].(map[string]any)["elimination"].(map[string]any)["progress_meters"]; got != want {
 			t.Errorf("entry %d: progress_meters = %v, want %v", index, got, want)
 		}
@@ -696,6 +696,41 @@ func TestOverallMedalWeekJSON(t *testing.T) {
 		encoded, err := json.Marshal(medal)
 		if err != nil || !strings.Contains(string(encoded), want) {
 			t.Errorf("json %s, err %v, want %s", encoded, err, want)
+		}
+	}
+}
+
+// TestGetLeaderboardFlagsTheDoubleOrNothingWeek: in week 2, gone ran 500 m in
+// week 1 (1 km minimum missed): in their double-or-nothing week, 2 km to run,
+// ranked after the survivors ann and bob (README §2.3).
+func TestGetLeaderboardFlagsTheDoubleOrNothingWeek(t *testing.T) {
+	c := twoWeeks(t)
+	c.Categories[2].FirstWeekMinMeters = 1000
+	loc := toronto(t)
+	run := func(user string, day, distance int) scoring.Activity {
+		return scoring.Activity{
+			UserID: user, SportCode: "run", StartedAt: time.Date(2026, 6, day, 7, 0, 0, 0, loc).UTC(),
+			DurationSeconds: 1800, DistanceMeters: meters(distance), LongestSeconds: 1800, Sessions: 1,
+		}
+	}
+	repo := &fakeRepo{
+		participants: []scoring.Participant{{UserID: ann}, {UserID: bob}, {UserID: gone}},
+		activities:   []scoring.Activity{run(ann, 2, 5000), run(ann, 9, 4000), run(bob, 2, 5000), run(gone, 2, 500), run(gone, 9, 600)},
+	}
+	profiles := fakeProfiles{names: map[string]Name{ann: annName, bob: bobName}}
+	svc := NewService(&fakeChallenges{c: c}, profiles, repo, clock.NewFake(c.EndsAt.Add(-36*time.Hour)), 24*time.Hour)
+
+	_, body := get(t, svc, "/api/v1/challenges/"+challengeID+"/leaderboard", true)
+	entries := body["categories"].([]any)[2].(map[string]any)["entries"].([]any)
+	for index, want := range []struct {
+		user    string
+		double  bool
+		minimum float64
+	}{{ann, false, 7000}, {bob, false, 7000}, {gone, true, 2000}} {
+		entry := entries[index].(map[string]any)
+		progress := entry["elimination"].(map[string]any)
+		if entry["user"].(map[string]any)["id"] != want.user || progress["double_or_nothing"] != want.double || progress["minimum_meters"] != want.minimum {
+			t.Errorf("entry %d: %v %v, want %s, double_or_nothing %v, minimum %v", index, entry["user"], progress, want.user, want.double, want.minimum)
 		}
 	}
 }

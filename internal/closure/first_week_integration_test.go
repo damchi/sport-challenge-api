@@ -20,12 +20,13 @@ import (
 
 // TestFirstWeekOfTheEliminationFromTheDatabase: week 1 is judged with the
 // minimum frozen on the challenge (README §2.3, SC-API-447), by the worker
-// and by a recompute alike. A participant there at the start under 1 km is
-// eliminated at the lock of week 1; one who joined after the start is not; a
-// challenge under the former rule (minimum 0) eliminates nobody in week 1,
-// even judged again; a one-week challenge is judged by the finalization; in
-// a challenge created on its first day, who joined by its creation was there
-// at the start.
+// and by a recompute alike. A participant there at the start under 1 km gets
+// a double-or-nothing week 2 at 2 km (SC-API-715), and is eliminated at its
+// lock without a run; one who joined after the start is not judged in week
+// 1; a challenge under the former rule (minimum 0) judges nobody in week 1,
+// even judged again; a one-week challenge, whose week 1 is the last one,
+// eliminates at once, by the finalization; in a challenge created on its
+// first day, who joined by its creation was there at the start.
 func TestFirstWeekOfTheEliminationFromTheDatabase(t *testing.T) {
 	pool := testdb.New(t)
 	logger := slog.New(slog.NewJSONHandler(io.Discard, nil))
@@ -40,6 +41,7 @@ func TestFirstWeekOfTheEliminationFromTheDatabase(t *testing.T) {
 	}
 	start := time.Date(2026, 3, 2, 0, 0, 0, 0, loc)
 	lockOfWeek1 := time.Date(2026, 3, 9, 7, 0, 0, 0, loc).UTC()
+	lockOfWeek2 := time.Date(2026, 3, 16, 7, 0, 0, 0, loc).UTC()
 
 	idle, short, enough, late := s.user("idle"), s.user("short"), s.user("enough"), s.user("late")
 	// The runs count in every challenge of their author.
@@ -82,12 +84,14 @@ func TestFirstWeekOfTheEliminationFromTheDatabase(t *testing.T) {
 	// sameDay were created before their start.
 	s.exec(`UPDATE challenges SET created_at = $1 WHERE id <> $2`, start.AddDate(0, 0, -1), sameDay)
 	s.exec(`UPDATE challenges SET created_at = $1 WHERE id = $2`, start.Add(time.Second), sameDay)
-	wantSameDay := []recordedElimination{{User: idle, Week: 1, Run: 0, Min: 1000}, {User: late, Week: 1, Run: 0, Min: 1000}, {User: short, Week: 1, Run: 999, Min: 1000}}
+	wantSameDay := []recordedElimination{{User: idle, Week: 2, Run: 0, Min: 2000}, {User: late, Week: 2, Run: 0, Min: 2000}, {User: short, Week: 2, Run: 0, Min: 2000}}
 	slices.SortFunc(wantSameDay, func(first, second recordedElimination) int { return cmp.Compare(first.User, second.User) })
 
 	want := []recordedElimination{{User: idle, Week: 1, Run: 0, Min: 1000}, {User: short, Week: 1, Run: 999, Min: 1000}}
+	wantWeek2 := []recordedElimination{{User: idle, Week: 2, Run: 0, Min: 2000}, {User: short, Week: 2, Run: 0, Min: 2000}}
 	// As seed.eliminations reads them: by week, then user id.
 	slices.SortFunc(want, func(first, second recordedElimination) int { return cmp.Compare(first.User, second.User) })
+	slices.SortFunc(wantWeek2, func(first, second recordedElimination) int { return cmp.Compare(first.User, second.User) })
 	check := func(step, challengeID string, want []recordedElimination) {
 		t.Helper()
 		got := s.eliminations(challengeID)
@@ -113,15 +117,22 @@ func TestFirstWeekOfTheEliminationFromTheDatabase(t *testing.T) {
 	if _, err := service(lockOfWeek1).FinalizeChallenges(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	check("worker", judged, want)
+	check("worker, week 1 missed: a double-or-nothing week, no elimination", judged, nil)
 	check("worker, former rule", former, nil)
 	check("finalization of a one-week challenge", oneWeek, want)
+	check("worker, created on its first day, week 1", sameDay, nil)
+
+	if _, err := service(lockOfWeek2).CloseWeeks(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	check("worker, the double missed", judged, wantWeek2)
+	check("worker, former rule, week 2", former, nil)
 	check("worker, created on its first day", sameDay, wantSameDay)
 
 	for _, id := range []string{judged, former, oneWeek, sameDay} {
-		recompute(id, lockOfWeek1)
+		recompute(id, lockOfWeek2)
 	}
-	check("recompute", judged, want)
+	check("recompute", judged, wantWeek2)
 	check("recompute, former rule", former, nil)
 	check("recompute of a one-week challenge", oneWeek, want)
 	check("recompute, created on its first day", sameDay, wantSameDay)

@@ -92,7 +92,11 @@ type Progress struct {
 	DistanceMeters int
 	WeekEndsAt     time.Time
 	// ProgressMeters is the total progress that ranks a survivor
-	// (Elimination.ProgressRanking), the final one after the end; nil when
-	// eliminated, before the start, or ranked by cumulative distance.
+	// (Elimination.ProgressRanking), never below 0, the final one after the
+	// end; nil when eliminated, before the start, or ranked by cumulative
+	// distance.
 	ProgressMeters *int
+	// DoubleOrNothing is true from the lock of a missed week to the lock of
+	// the double-or-nothing week that follows it (README §2.3).
+	DoubleOrNothing bool
 }

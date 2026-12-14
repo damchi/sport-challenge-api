@@ -914,13 +914,13 @@ func TestStandings(t *testing.T) {
 			}},
 		},
 		{
-			name: "week 3, eliminated in week 2: ranked after the survivor",
+			name: "week 3, week 2 missed: its double-or-nothing week, at twice the minimum",
 			now:  at(16, 12), participants: everyone, activities: append(week1, run("a", 9, 6000), run("b", 9, 7000)),
 			want: &Standing{Week: 3, WeekEndsAt: endOf(3), Categories: []Place{
 				{Type: CategoryCumulativeTime, Entry: scoring.Entry{UserID: "a", Rank: 1, Value: 7200}, RankedCount: 2},
 				{Type: CategoryCumulativeDistance, Entry: scoring.Entry{UserID: "a", Rank: 2, Value: 11000}, RankedCount: 2},
 				{Type: CategoryElimination, Entry: scoring.Entry{UserID: "a", Rank: 2, Value: 11000, Progress: &scoring.Progress{
-					Status: scoring.StatusEliminated, EliminatedWeek: 2,
+					Status: scoring.StatusInProgress, MinimumMeters: minimum(14000), WeekEndsAt: endOf(3), DoubleOrNothing: true,
 				}}, RankedCount: 2},
 			}},
 		},
@@ -957,13 +957,13 @@ func TestStandings(t *testing.T) {
 			}},
 		},
 		{
-			name: "at 7 am the day after week 2: eliminated",
+			name: "at 7 am the day after week 2: its miss judged, week 3 at twice the minimum",
 			now:  at(15, 7), participants: everyone, activities: append(week1, run("a", 9, 6000), run("b", 9, 7000)),
 			want: &Standing{Week: 3, WeekEndsAt: endOf(3), Categories: []Place{
 				{Type: CategoryCumulativeTime, Entry: scoring.Entry{UserID: "a", Rank: 1, Value: 7200}, RankedCount: 2},
 				{Type: CategoryCumulativeDistance, Entry: scoring.Entry{UserID: "a", Rank: 2, Value: 11000}, RankedCount: 2},
 				{Type: CategoryElimination, Entry: scoring.Entry{UserID: "a", Rank: 2, Value: 11000, Progress: &scoring.Progress{
-					Status: scoring.StatusEliminated, EliminatedWeek: 2,
+					Status: scoring.StatusInProgress, MinimumMeters: minimum(14000), WeekEndsAt: endOf(3), DoubleOrNothing: true,
 				}}, RankedCount: 2},
 			}},
 		},
