@@ -273,7 +273,7 @@ func (r *Repository) Update(ctx context.Context, challengeID, id string, countin
 // read once the WOD is locked FOR UPDATE, as resultCounted is (Update).
 func countedResults(tx *gorm.DB, challengeID, id string, countingFrom *time.Time) ([]CountedResult, error) {
 	var results []CountedResult
-	err := tx.Raw(`SELECT r.time_seconds, r.rounds, r.reps, a.started_at FROM wod_results r
+	err := tx.Raw(`SELECT r.time_seconds, r.rounds, r.reps, r.max_value, a.started_at FROM wod_results r
 		JOIN activities a ON a.id = r.activity_id
 		WHERE r.wod_id = @id
 		AND EXISTS (SELECT 1 FROM participants pa WHERE pa.challenge_id = @challenge AND pa.user_id = r.user_id AND (`+countsSince+`))`,
@@ -296,7 +296,7 @@ func deleteStaleResults(tx *gorm.DB, challengeID string, changed WOD, movedWeek 
 		UserID      string
 		ResultDraft `gorm:"embedded"`
 	}
-	err := tx.Raw(`SELECT r.user_id, r.time_seconds, r.rounds, r.reps FROM wod_results r WHERE r.wod_id = @id
+	err := tx.Raw(`SELECT r.user_id, r.time_seconds, r.rounds, r.reps, r.max_value FROM wod_results r WHERE r.wod_id = @id
 		AND NOT EXISTS (SELECT 1 FROM participants pa WHERE pa.challenge_id = @challenge AND pa.user_id = r.user_id AND (`+countsSince+`))`,
 		map[string]any{"id": changed.ID, "challenge": challengeID, "counts_from": countingFrom}).Scan(&results).Error
 	if err != nil {

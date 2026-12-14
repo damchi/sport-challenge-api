@@ -193,6 +193,51 @@ func TestPublishMax(t *testing.T) {
 	}
 }
 
+// The stored value of a Max result is read back on a change: a result that
+// counts locks the unit only, so the admin corrects the title, and a result
+// that no longer counts stays valid through a new description (README §2.5,
+// §2.12, Q-O).
+func TestMaxResultsKept(t *testing.T) {
+	svc, pool, users, ids := setup(t, "crossfit", "crossfit")
+	draft := withoutScoreType("2026-03-04")
+	draft.Format, draft.MaxUnit = FormatMax, ptr("kg")
+	wod := createDraft(t, svc, users["creator"], ids[0], draft)
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := pool.Exec(t.Context(), sql, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`WITH a AS (INSERT INTO activities (user_id, sport_code, started_at, duration_seconds)
+			VALUES ($1, 'crossfit', '2026-03-04 12:00Z', 1800) RETURNING id, user_id)
+		INSERT INTO wod_results (activity_id, user_id, wod_id, max_value, rx) SELECT a.id, a.user_id, $2, 100, false FROM a`, users["participant"], wod.ID)
+	kept := func(when string) {
+		t.Helper()
+		var results int
+		if err := pool.QueryRow(t.Context(), "SELECT count(*) FROM wod_results WHERE wod_id = $1 AND max_value = 100", wod.ID).Scan(&results); err != nil || results != 1 {
+			t.Errorf("%s: wod_results = %d, %v, want the Max result kept", when, results, err)
+		}
+	}
+	lbs := draft
+	lbs.MaxUnit = ptr("lbs")
+	if _, err := svc.Update(t.Context(), users["creator"], ids[0], wod.ID, lbs); code(err) != apperr.CodeWODScored {
+		t.Errorf("a result counting, another unit: Update() = %v, want wod_scored", err)
+	}
+	titled := draft
+	titled.Title = ptr("Deadlift 5x3")
+	if _, _, err := svc.AdminUpdate(t.Context(), auth.Actor{ID: users["outsider"], Admin: true}, ids[0], wod.ID, titled); err != nil {
+		t.Errorf("a result counting, the title: AdminUpdate() = %v, want accepted", err)
+	}
+	kept("the admin title")
+	exec("UPDATE participants SET status = 'abandoned', abandoned_at = '2026-03-03 11:00Z' WHERE user_id = $1", users["participant"])
+	described := titled
+	described.Description = ptr("Work up to a heavy triple")
+	if _, err := svc.Update(t.Context(), users["creator"], ids[0], wod.ID, described); err != nil {
+		t.Errorf("a result that no longer counts, the description: Update() = %v, want accepted", err)
+	}
+	kept("the creator description")
+}
+
 // A typed WOD stays typed, for its creator and the admin (README §5.4): its
 // format is required.
 func TestTypedWODStaysTyped(t *testing.T) {
