@@ -31,5 +31,7 @@ CREATE TABLE team_members (
     CONSTRAINT team_members_team_fkey FOREIGN KEY (team_id, challenge_id) REFERENCES teams (id, challenge_id)
 );
 
--- The deletion of an account reads and removes its memberships by user.
+-- The deletion of an account reads and removes its memberships by user. Its
+-- teams, led ones included (a leader is a member, README §2.13), are reached
+-- from them: no index on teams.leader_id.
 CREATE INDEX team_members_user_id_idx ON team_members (user_id);
