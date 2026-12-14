@@ -311,6 +311,14 @@ func TestConstraints(t *testing.T) {
 		{name: "same fingerprint twice", sql: `INSERT INTO deleted_subjects (fingerprint) VALUES (sha256('email|1'::bytea)), (sha256('email|1'::bytea))`, constraint: "deleted_subjects_pkey"},
 		{name: "same pending deletion twice", sql: `INSERT INTO pending_auth0_deletions (auth_subject) VALUES ('email|1'), ('email|1')`, constraint: "pending_auth0_deletions_pkey"},
 
+		// worker_runs.task (000016, 000052)
+		{name: "run of the purge task", sql: `INSERT INTO worker_runs (task, started_at) VALUES ('purge-deleted-subjects', '2026-12-14Z')`},
+		{name: "run of an unknown task", sql: `INSERT INTO worker_runs (task, started_at) VALUES ('sync', '2026-12-14Z')`, constraint: "worker_runs_task_check"},
+
+		// pending_auth0_deletions.fingerprint (000051)
+		{name: "pending deletion with its fingerprint", sql: `INSERT INTO pending_auth0_deletions (auth_subject, fingerprint) VALUES ('email|1', sha256('email|1'::bytea))`},
+		{name: "pending deletion fingerprint not 32 bytes", sql: `INSERT INTO pending_auth0_deletions (auth_subject, fingerprint) VALUES ('email|1', 'email|1'::bytea)`, constraint: "pending_auth0_deletions_fingerprint_check"},
+
 		// pending_auth0_deletions.user_id (000018)
 		{name: "pending deletion of an account", sql: `INSERT INTO pending_auth0_deletions (auth_subject, user_id) VALUES ('email|1', '` + userID + `')`},
 		{name: "pending deletions without an account", sql: `INSERT INTO pending_auth0_deletions (auth_subject) VALUES ('email|1'), ('email|2')`},

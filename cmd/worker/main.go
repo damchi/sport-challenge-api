@@ -4,6 +4,7 @@
 //	worker close-weeks
 //	worker finalize-challenges
 //	worker retry-auth0-deletions
+//	worker purge-deleted-subjects
 package main
 
 import (
@@ -42,13 +43,17 @@ const taskFinalizeChallenges = "finalize-challenges"
 // at Auth0 that failed.
 const taskRetryAuth0Deletions = "retry-auth0-deletions"
 
+// taskPurgeDeletedSubjects is the name of the task that purges the
+// fingerprints of deleted subjects once kept long enough.
+const taskPurgeDeletedSubjects = "purge-deleted-subjects"
+
 // poolSize is the number of database connections of a worker job. A task runs
 // its queries one after the other: one connection would do, the second is a
 // margin. Counted in the budget of docs/deploiement.md.
 const poolSize = 2
 
 // errUsage is returned for a missing or unknown task.
-var errUsage = errors.New("usage: worker close-weeks|finalize-challenges|retry-auth0-deletions")
+var errUsage = errors.New("usage: worker close-weeks|finalize-challenges|retry-auth0-deletions|purge-deleted-subjects")
 
 func main() {
 	if err := run(os.Args[1:]); err != nil {
@@ -103,8 +108,8 @@ func run(args []string) error {
 	// The closure judges from the same data as the rankings.
 	service := closure.NewService(closure.NewRepository(gdb), leaderboard.NewRepository(gdb), clk, logger)
 	runs := workerrun.NewService(workerrun.NewRepository(gdb), clk, logger)
-	// Only the replay of the user module is used: no participations to
-	// abandon.
+	// Only the replay and the purge of the user module are used: no
+	// participations to abandon, no fingerprint to compute (no key).
 	management := auth.NewAuth0Management(cfg.Auth0MgmtDomain, cfg.Auth0MgmtClientID, cfg.Auth0MgmtClientSecret, clk)
 	deps := taskDeps{
 		closure:   service,
@@ -123,9 +128,11 @@ type closer interface {
 	FinalizeChallenges(ctx context.Context) (closure.FinalizeResult, error)
 }
 
-// deletionReplayer replays the deletions pending at Auth0 (user.Service).
+// deletionReplayer replays the deletions pending at Auth0 and purges the
+// fingerprints of deleted subjects (user.Service).
 type deletionReplayer interface {
 	RetryAuth0Deletions(ctx context.Context) (user.RetryResult, error)
+	PurgeDeletedSubjects(ctx context.Context) (int64, error)
 }
 
 // taskDeps are the services the tasks run with.
@@ -154,6 +161,11 @@ func taskRuns() map[string]func(ctx context.Context, deps taskDeps) error {
 			result, err := deps.deletions.RetryAuth0Deletions(ctx)
 			logTaskResult(ctx, deps.logger, taskRetryAuth0Deletions, err,
 				slog.Int("deleted", result.Deleted), slog.Int("failed", result.Failed), slog.Int("blocked", result.Blocked))
+			return err
+		},
+		taskPurgeDeletedSubjects: func(ctx context.Context, deps taskDeps) error {
+			purged, err := deps.deletions.PurgeDeletedSubjects(ctx)
+			logTaskResult(ctx, deps.logger, taskPurgeDeletedSubjects, err, slog.Int64("purged", purged))
 			return err
 		},
 	}

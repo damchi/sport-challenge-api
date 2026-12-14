@@ -3726,7 +3726,7 @@ components:
       properties:
         task:
           type: string
-          enum: [close-weeks, finalize-challenges, retry-auth0-deletions]
+          enum: [close-weeks, finalize-challenges, retry-auth0-deletions, purge-deleted-subjects]
         last_run:
           $ref: "#/components/schemas/AdminWorkerRun"
         last_failure:

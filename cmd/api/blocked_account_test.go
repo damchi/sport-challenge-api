@@ -47,7 +47,11 @@ func (b blockedAccounts) Delete(ctx context.Context, id string, _ time.Time, era
 	return blockedSubject, nil
 }
 
-func (blockedAccounts) RemovePendingAuth0Deletion(context.Context, string) error { return nil }
+func (blockedAccounts) RemovePendingAuth0Deletion(context.Context, string, time.Time) error {
+	return nil
+}
+
+func (blockedAccounts) PurgeDeletedSubjects(context.Context, time.Time) (int64, error) { return 0, nil }
 
 func (blockedAccounts) GetByID(context.Context, string) (user.User, error) {
 	return user.User{}, errNotReached

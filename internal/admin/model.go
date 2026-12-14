@@ -19,7 +19,7 @@ const recentWindow = 7 * 24 * time.Hour
 
 // workerTasks are the tasks of the worker, in the order of the dashboard
 // (and of the enum of the contract), each listed even when it never ran.
-var workerTasks = [...]string{"close-weeks", "finalize-challenges", "retry-auth0-deletions"}
+var workerTasks = [...]string{"close-weeks", "finalize-challenges", "retry-auth0-deletions", "purge-deleted-subjects"}
 
 // Stats are the figures of the dashboard at ComputedAt.
 type Stats struct {

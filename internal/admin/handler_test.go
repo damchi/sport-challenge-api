@@ -166,6 +166,7 @@ func TestGetAdminStats(t *testing.T) {
 			},
 			map[string]any{"task": "finalize-challenges"},
 			map[string]any{"task": "retry-auth0-deletions"},
+			map[string]any{"task": "purge-deleted-subjects"},
 		},
 		"build": map[string]any{"version": "v1.2.3", "commit": "abc"},
 	}
@@ -180,7 +181,7 @@ func TestGetAdminStats(t *testing.T) {
 // contract knows, and only those, so a task added to the worker is added to
 // both.
 func TestWorkerTasksMatchTheContract(t *testing.T) {
-	contract := []api.AdminWorkerTaskTask{api.CloseWeeks, api.FinalizeChallenges, api.RetryAuth0Deletions}
+	contract := []api.AdminWorkerTaskTask{api.CloseWeeks, api.FinalizeChallenges, api.RetryAuth0Deletions, api.PurgeDeletedSubjects}
 	if len(workerTasks) != len(contract) {
 		t.Fatalf("workerTasks = %v, contract = %v", workerTasks, contract)
 	}

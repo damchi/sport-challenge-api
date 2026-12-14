@@ -71,8 +71,9 @@ Les tâches sont idempotentes : une relance ne refait pas un travail déjà fait
 | `close-weeks` | chaque heure pile | `sc-worker-close-weeks` |
 | `finalize-challenges` | chaque heure, à :10 | `sc-worker-finalize-challenges` |
 | `retry-auth0-deletions` | chaque heure, à :20 | `sc-worker-retry-auth0-deletions` |
+| `purge-deleted-subjects` | chaque heure, à :30 | `sc-worker-purge-deleted-subjects` |
 
-- **Symptômes** : l'alerte « Job Cloud Run en échec » (une exécution en échec dans Cloud Run > Jobs, nom du job dans l'incident) ou « close-weeks : aucune exécution réussie depuis 3 heures » / « retry-auth0-deletions : aucune exécution réussie depuis 6 heures » (le job ne tourne plus ou échoue à chaque fois ; vérifier aussi la planification dans Cloud Scheduler), `docs/deploiement.md`, « Alertes ». Selon le job : les semaines ne se clôturent pas, les classements finaux ne se figent pas, ou les comptes supprimés restent chez Auth0 (voir « Suppressions Auth0 en attente » ci-dessous).
+- **Symptômes** : l'alerte « Job Cloud Run en échec » (une exécution en échec dans Cloud Run > Jobs, nom du job dans l'incident) ou « close-weeks : aucune exécution réussie depuis 3 heures » / « retry-auth0-deletions » ou « purge-deleted-subjects : aucune exécution réussie depuis 6 heures » (le job ne tourne plus ou échoue à chaque fois ; vérifier aussi la planification dans Cloud Scheduler), `docs/deploiement.md`, « Alertes ». Selon le job : les semaines ne se clôturent pas, les classements finaux ne se figent pas, ou les comptes supprimés restent chez Auth0 (voir « Suppressions Auth0 en attente » ci-dessous).
 - **Diagnostic** : journaux de la dernière exécution (Cloud Run > Jobs > le job > Exécutions), puis cause (base indisponible, migration en attente, erreur de code).
 - **Relancer** une fois la cause traitée :
 
@@ -147,7 +148,7 @@ Ne jamais coller un secret dans un ticket, un message ou un journal. Un secret e
 - [ ] **Sauvegardes testées** : restauration d'une sauvegarde (ou clone à un instant donné) vers une **instance séparée**, puis vérification des données ; durée de l'opération notée ici.
 - [ ] **Quotas** vérifiés : instances maximales de Cloud Run, connexions Cloud SQL, quotas de l'API de gestion Auth0 (suppressions) et du plan Auth0 (utilisateurs actifs).
 - [ ] **Budget** : alertes de budget actives (50 %, 90 %, 100 %) et reçues par une adresse lue ; coût fixe de Cloud SQL (gamme dans le document privé) connu.
-- [ ] **Alertes** reçues au moins une fois (5xx, échec de job, absence de `close-weeks`, absence de `retry-auth0-deletions`, API injoignable) : chaque courriel est arrivé lors du test du 2026-11-17 (`docs/deploiement.md`, « Alertes ») ; à refaire si le canal ou l'adresse change.
+- [ ] **Alertes** reçues au moins une fois (5xx, échec de job, absence de `close-weeks`, absence de `retry-auth0-deletions`, absence de `purge-deleted-subjects`, API injoignable) : chaque courriel est arrivé lors du test du 2026-11-17 (`docs/deploiement.md`, « Alertes ») ; à refaire si le canal ou l'adresse change.
 - [ ] **Accès** : Environment `production` avec reviewers, tags `v*` protégés, deux personnes au plus avec les droits `down`/`force` sur le job de migration, vérifié dans la politique IAM du projet (`gcloud projects get-iam-policy sport-challenge-prod`).
 - [ ] Ce runbook relu, et les contacts du §7 remplis.
 
