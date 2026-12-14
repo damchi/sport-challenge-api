@@ -114,6 +114,7 @@ func TestValidateResult(t *testing.T) {
 		{"a Max without a value", kg, ResultDraft{}, "max_value"},
 		{"a Max with a time, rounds and reps", kg, ResultDraft{MaxValue: ptr(100.0), TimeSeconds: ptr(60), Rounds: ptr(1), Reps: ptr(1)}, "reps,rounds,time_seconds"},
 		{"a For Time with a max value", forTime, ResultDraft{TimeSeconds: ptr(300), MaxValue: ptr(100.0)}, "max_value"},
+		{"a Max without a unit, an internal error", WOD{Format: FormatMax}, ResultDraft{MaxValue: ptr(100.0)}, `wod: max without a known unit ""`},
 		{"a Tabata without a variant, an internal error", WOD{Format: FormatTabata}, ResultDraft{Reps: ptr(10)}, `wod: no way of counting for format "tabata", variant ""`},
 		{"an EMOM Death by without a duration, an internal error", WOD{Format: FormatEMOM, Variant: ptr(VariantDeathBy)}, ResultDraft{Rounds: ptr(1), Reps: ptr(0)}, "wod: emom death_by without a duration"},
 		{"an EMOM Temps cumulé without a duration, an internal error", WOD{Format: FormatEMOM, Variant: ptr(VariantCumulativeTime)}, ResultDraft{TimeSeconds: ptr(60)}, "wod: emom cumulative_time without a duration"},
