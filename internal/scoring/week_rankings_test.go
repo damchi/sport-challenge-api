@@ -312,3 +312,37 @@ func TestWeekRankingsOf(t *testing.T) {
 		})
 	}
 }
+
+func TestWeekRankingsBoundariesAcrossTimeChanges(t *testing.T) {
+	tests := []struct {
+		name string
+		day  [3]int
+	}{
+		{name: "spring change inside week 1", day: [3]int{2026, 3, 2}},
+		{name: "fall change inside week 1", day: [3]int{2026, 10, 26}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			period := window(t, "America/Toronto", tc.day, 3)
+			period.Now = period.End.Add(time.Hour)
+			second := time.Second
+			w2, _ := period.WeekBounds(2)
+			w3, _ := period.WeekBounds(3)
+			// Listed from the last instant to the first, each of its own weight.
+			activities := []Activity{
+				{UserID: "a", StartedAt: period.End, DurationSeconds: 1000},
+				{UserID: "a", StartedAt: period.End.Add(-second), DurationSeconds: 64},
+				{UserID: "a", StartedAt: w3, DurationSeconds: 32},
+				{UserID: "a", StartedAt: w3.Add(-second), DurationSeconds: 16},
+				{UserID: "a", StartedAt: w2, DurationSeconds: 8},
+				{UserID: "a", StartedAt: w2.Add(-second), DurationSeconds: 4},
+				{UserID: "a", StartedAt: period.Start, DurationSeconds: 2},
+				{UserID: "a", StartedAt: period.Start.Add(-second), DurationSeconds: 1000},
+			}
+			want := [][]Entry{{{UserID: "a", Rank: 1, Value: 6}}, {{UserID: "a", Rank: 1, Value: 24}}, {{UserID: "a", Rank: 1, Value: 96}}}
+			if got := WeekRankings(Duration{}, period, users("a"), activities); !reflect.DeepEqual(got, want) {
+				t.Errorf("WeekRankings() =\n%v\nwant\n%v", got, want)
+			}
+		})
+	}
+}
