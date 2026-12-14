@@ -80,9 +80,11 @@ type Medals struct {
 }
 
 // Medal is a medal of the overall ranking: Place 1 (gold), 2 (silver) or 3
-// (bronze) on the podium of the category of type Category.
+// (bronze) on the podium of week Week of the category of type Category, or
+// on its final podium when Week is 0.
 type Medal struct {
 	Category string
+	Week     int
 	Place    int
 }
 

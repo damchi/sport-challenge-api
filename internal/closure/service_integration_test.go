@@ -9,6 +9,8 @@ import (
 	"io"
 	"log/slog"
 	"reflect"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -450,11 +452,19 @@ func TestFinalizeChallengesFromTheDatabase(t *testing.T) {
 				t.Fatalf("snapshot %d = %s at %v, want %s at the instant of the clock", i, snap.Type, snap.CreatedAt, wantTypes[i])
 			}
 		}
+		// Week 1 is the base week; a and b tie in weeks 2 and 3 (ordered by
+		// ID), a is eliminated in week 4; quitter left before the first lock.
+		tied := func(week, value int) []payloadPodium {
+			lines := []payloadPodium{{week, a, 1, value}, {week, b, 1, value}}
+			slices.SortFunc(lines, func(first, second payloadPodium) int { return strings.Compare(first.UserID, second.UserID) })
+			return lines
+		}
+		podiums := slices.Concat(tied(2, 2000), tied(3, 4000), []payloadPodium{{4, b, 1, 6000}})
 		want := payload{Entries: []payloadEntry{
 			{UserID: b, Rank: 1, Value: 32000, ProgressMeters: &[]int{12000}[0]}, // 2 + 4 + 6 km over week 1
 			{UserID: a, Rank: 2, Value: 31000, EliminatedWeek: 4},
 			{UserID: quitter, Abandoned: true},
-		}}
+		}, WeekPodiums: &podiums}
 		if !reflect.DeepEqual(snaps[2].Payload, want) {
 			t.Fatalf("elimination ranking = %+v, want %+v", snaps[2].Payload, want)
 		}
@@ -515,6 +525,10 @@ func TestFinalizeChallengesFromTheDatabase(t *testing.T) {
 		}
 		frozen := board(leaderboard.NewRepository(gdb))
 		computed := board(withoutSnapshots{leaderboard.NewRepository(gdb)})
+		// Not empty: the weekly medals are compared too.
+		if len(frozen.Overall) == 0 || !slices.ContainsFunc(frozen.Overall[0].Medals, func(medal scoring.Medal) bool { return medal.Week > 0 }) {
+			t.Fatalf("frozen overall ranking %+v, want weekly medals on its first line", frozen.Overall)
+		}
 		if !reflect.DeepEqual(frozen, computed) {
 			t.Fatalf("served from the snapshots = %+v, want what is computed %+v", frozen, computed)
 		}
@@ -710,7 +724,8 @@ func TestChallengeWithoutElimination(t *testing.T) {
 			t.Fatalf("result = %+v, err = %v, want 1 challenge", got, err)
 		}
 		snaps := s.snapshots(id)
-		want := payload{Entries: []payloadEntry{{UserID: b, Rank: 1, Value: 7200}, {UserID: a, Rank: 2, Value: 3600}}}
+		podiums := []payloadPodium{{1, a, 1, 3600}, {1, b, 2, 1800}, {2, b, 1, 1800}, {3, b, 1, 1800}, {4, b, 1, 1800}}
+		want := payload{Entries: []payloadEntry{{UserID: b, Rank: 1, Value: 7200}, {UserID: a, Rank: 2, Value: 3600}}, WeekPodiums: &podiums}
 		if len(snaps) != 1 || snaps[0].Type != "cumulative_time" || !reflect.DeepEqual(snaps[0].Payload, want) {
 			t.Fatalf("snapshots %+v, want the cumulative time alone, %+v", snaps, want)
 		}
@@ -733,8 +748,8 @@ type deletedAfterReading struct {
 	done bool
 }
 
-func (d *deletedAfterReading) Activities(ctx context.Context, challengeID string, w scoring.Window, weeklySport string, minSessionSeconds int, elevation bool) ([]scoring.Activity, error) {
-	out, err := d.Repository.Activities(ctx, challengeID, w, weeklySport, minSessionSeconds, elevation)
+func (d *deletedAfterReading) Activities(ctx context.Context, challengeID string, w scoring.Window, weeklySport string, minSessionSeconds int, elevation, everyWeek bool) ([]scoring.Activity, error) {
+	out, err := d.Repository.Activities(ctx, challengeID, w, weeklySport, minSessionSeconds, elevation, everyWeek)
 	if !d.done {
 		d.done = true
 		d.s.exec(`DELETE FROM activities WHERE user_id = $1`, d.user)
@@ -958,9 +973,11 @@ func TestChallengeWithElevation(t *testing.T) {
 		t.Fatalf("result = %+v, err = %v, want 1 challenge", got, err)
 	}
 	snaps := s.snapshots(id)
+	// quitter left after the lock of week 1: on its podium, not on week 2's.
+	podiums := []payloadPodium{{1, quitter, 1, 5000}, {1, b, 2, 1100}, {1, a, 3, 300}, {2, a, 1, 900}}
 	want := payload{Entries: []payloadEntry{
 		{UserID: a, Rank: 1, Value: 1200}, {UserID: b, Rank: 2, Value: 1100}, {UserID: c, Rank: 3}, {UserID: quitter, Abandoned: true},
-	}}
+	}, WeekPodiums: &podiums}
 	if len(snaps) != 2 || snaps[1].Type != "cumulative_elevation" || !reflect.DeepEqual(snaps[1].Payload, want) {
 		t.Fatalf("snapshots %+v, want the elevation %+v", snaps, want)
 	}

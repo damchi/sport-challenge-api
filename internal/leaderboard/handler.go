@@ -222,8 +222,9 @@ func toOverall(overall CategoryPage) (*api.OverallRanking, error) {
 }
 
 // toOverallEntries turns lines of the overall ranking into their contract
-// form: medals, never their count (the value); no rank if abandoned. A line
-// without medals is not one of the overall ranking: an error, never a panic.
+// form: medals with their week (nil for a final one), never their count (the
+// value); no rank if abandoned, medals kept. A line without medals is not one
+// of the overall ranking: an error, never a panic.
 func toOverallEntries(lines []Ranked) ([]api.OverallEntry, error) {
 	entries := make([]api.OverallEntry, len(lines))
 	for index, line := range lines {
@@ -241,11 +242,15 @@ func toOverallEntries(lines []Ranked) ([]api.OverallEntry, error) {
 			Medals: make([]api.OverallMedal, len(line.Medals.Won)),
 		}
 		for position, medal := range line.Medals.Won {
-			if medal.Place < 1 || medal.Place > 3 {
-				return nil, fmt.Errorf("overall medal place %d", medal.Place)
+			if medal.Place < 1 || medal.Place > 3 || medal.Week < 0 {
+				return nil, fmt.Errorf("overall medal place %d, week %d", medal.Place, medal.Week)
 			}
 			place := [3]api.OverallMedalPlace{api.Gold, api.Silver, api.Bronze}[medal.Place-1]
 			entries[index].Medals[position] = api.OverallMedal{Category: api.OverallMedalCategory(medal.Category), Place: place}
+			// Week 0 is the final podium of the category: no week.
+			if week := medal.Week; week > 0 {
+				entries[index].Medals[position].Week = &week
+			}
 		}
 		if !line.Abandoned {
 			entries[index].Rank = &line.Rank

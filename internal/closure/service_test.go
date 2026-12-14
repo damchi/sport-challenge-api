@@ -157,6 +157,7 @@ type fakeData struct {
 	weekly     string
 	minSession int
 	elevation  bool
+	everyWeek  bool // every sport asked per week
 }
 
 func (f *fakeData) Participants(context.Context, string) ([]scoring.Participant, error) {
@@ -164,9 +165,9 @@ func (f *fakeData) Participants(context.Context, string) ([]scoring.Participant,
 	return f.participants, nil
 }
 
-func (f *fakeData) Activities(_ context.Context, _ string, _ scoring.Window, weeklySport string, minSessionSeconds int, elevation bool) ([]scoring.Activity, error) {
+func (f *fakeData) Activities(_ context.Context, _ string, _ scoring.Window, weeklySport string, minSessionSeconds int, elevation, everyWeek bool) ([]scoring.Activity, error) {
 	f.loads++
-	f.weekly, f.minSession, f.elevation = weeklySport, minSessionSeconds, elevation
+	f.weekly, f.minSession, f.elevation, f.everyWeek = weeklySport, minSessionSeconds, elevation, everyWeek
 	return f.activities, nil
 }
 
@@ -232,7 +233,7 @@ func TestCloseWeeks(t *testing.T) {
 		if at := repo.closedAt["c1/2"]; !at.Equal(locked(2)) {
 			t.Fatalf("closed at %v, want the instant of the clock", at)
 		}
-		if data.weekly != "run" {
+		if data.weekly != "run" || data.everyWeek {
 			t.Fatalf("weekly sport = %q, want run, the sport of the elimination category", data.weekly)
 		}
 	})
@@ -474,11 +475,13 @@ func TestFinalizeChallenges(t *testing.T) {
 				t.Fatalf("snapshot %d = %s %s, want %s %s", i, s.CategoryID, s.Type, cat.ID, cat.Type)
 			}
 		}
+		// Week 1 is the base week; a, eliminated in week 4, is not on its podium.
+		podiums := []payloadPodium{{2, "a", 1, 2000}, {2, "b", 1, 2000}, {3, "a", 1, 4000}, {3, "b", 1, 4000}, {4, "b", 1, 6000}}
 		want := payload{Entries: []payloadEntry{
 			{UserID: "b", Rank: 1, Value: 32000},
 			{UserID: "a", Rank: 2, Value: 31000, EliminatedWeek: 4},
 			{UserID: "quitter", Abandoned: true},
-		}}
+		}, WeekPodiums: &podiums}
 		if got := payloadOf(t, repo, "cat3"); !reflect.DeepEqual(got, want) {
 			t.Fatalf("elimination ranking = %+v, want %+v", got, want)
 		}
@@ -496,8 +499,8 @@ func TestFinalizeChallenges(t *testing.T) {
 		if _, err := svc.FinalizeChallenges(t.Context()); err != nil {
 			t.Fatal(err)
 		}
-		if data.weekly != "run" {
-			t.Fatalf("weekly sport = %q, want run, the sport of the elimination category", data.weekly)
+		if data.weekly != "run" || !data.everyWeek {
+			t.Fatalf("weekly sport = %q, every week %v, want run and every sport per week, for the overall ranking", data.weekly, data.everyWeek)
 		}
 		if want := (LastWeek{Number: 4, CategoryID: "cat3"}); !reflect.DeepEqual(repo.last, want) {
 			t.Fatalf("last week = %+v, want %+v", repo.last, want)
@@ -532,6 +535,11 @@ func TestFinalizeChallenges(t *testing.T) {
 		}}
 		if got := withoutWeeks(t, payloadOf(t, repo, "cat4"), 4); !reflect.DeepEqual(got, want) {
 			t.Fatalf("points ranking = %+v, want %+v", got, want)
+		}
+		// The weekly podiums rank the points of each week.
+		podiums := []payloadPodium{{1, "a", 1, 10}, {1, "b", 1, 10}, {2, "a", 1, 10}, {2, "b", 1, 10}, {3, "a", 1, 10}, {3, "b", 1, 10}, {4, "b", 1, 10}, {4, "a", 2, 8}}
+		if got := payloadOf(t, repo, "cat4").WeekPodiums; got == nil || !reflect.DeepEqual(*got, podiums) {
+			t.Fatalf("weekly podiums of the points = %+v, want %+v", got, podiums)
 		}
 		for _, snap := range repo.snapshots["c1"] {
 			if strings.Contains(string(snap.Payload), "provisional") {
@@ -628,11 +636,13 @@ func TestFinalizeChallenges(t *testing.T) {
 		if !data.elevation {
 			t.Fatal("activities asked without the elevation gains")
 		}
+		// quitter, without a known departure, is in no week; weeks 2 to 4 at 0 m.
+		podiums := []payloadPodium{{1, "a", 1, 800}, {1, "b", 1, 800}}
 		want := payload{Entries: []payloadEntry{
 			{UserID: "a", Rank: 1, Value: 800},
 			{UserID: "b", Rank: 1, Value: 800},
 			{UserID: "quitter", Abandoned: true},
-		}}
+		}, WeekPodiums: &podiums}
 		if got := payloadOf(t, repo, "cat5"); !reflect.DeepEqual(got, want) {
 			t.Fatalf("elevation ranking = %+v, want %+v", got, want)
 		}

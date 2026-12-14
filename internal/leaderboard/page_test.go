@@ -349,7 +349,8 @@ func TestPageOverall(t *testing.T) {
 		return scoring.Activity{UserID: user, SportCode: "run", StartedAt: challenge.StartsAt, DurationSeconds: seconds, DistanceMeters: meters(seconds)}
 	}
 	participants := []scoring.Participant{{UserID: "a"}, {UserID: "b"}, {UserID: "c"}, {UserID: "d"}, {UserID: "e"}, {UserID: "q", Abandoned: true}}
-	// a, b and c take the gold, the silver and the bronze of the 3 categories.
+	// a, b and c take the gold, the silver and the bronze of week 1 of the time
+	// and the distance; week 1 is the base week of the elimination: no medal.
 	activities := []scoring.Activity{run("a", 900), run("b", 800), run("c", 700), run("d", 600), run("e", 500)}
 	service := func(activities []scoring.Activity) *Service {
 		repo := &fakeRepo{participants: participants, activities: activities}
@@ -375,9 +376,9 @@ func TestPageOverall(t *testing.T) {
 			!reflect.DeepEqual(usersOf(overall.Entries), []string{"a", "b", "c", "d", "e", "q"}) {
 			t.Fatalf("overall %+v, want every line, 5 ranked, no podium nor cursor", overall)
 		}
-		golds := []Medal{{Category: CategoryCumulativeTime, Place: 1}, {Category: CategoryCumulativeDistance, Place: 1}, {Category: CategoryElimination, Place: 1}}
-		if first := overall.Entries[0]; first.Rank != 1 || !reflect.DeepEqual(first.Medals, &Medals{Gold: 3, Won: golds}) {
-			t.Fatalf("first line %+v, want rank 1 with the gold of each category", first)
+		golds := []Medal{{Category: CategoryCumulativeTime, Week: 1, Place: 1}, {Category: CategoryCumulativeDistance, Week: 1, Place: 1}}
+		if first := overall.Entries[0]; first.Rank != 1 || !reflect.DeepEqual(first.Medals, &Medals{Gold: 2, Won: golds}) {
+			t.Fatalf("first line %+v, want rank 1 with the golds of week 1, no final medal before the end", first)
 		}
 		if overall.Me == nil || overall.Me.UserID != "e" || overall.Me.Rank != 4 || !reflect.DeepEqual(overall.Me.Medals, &Medals{}) {
 			t.Fatalf("me %+v, want e at rank 4 without medal", overall.Me)
