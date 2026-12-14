@@ -99,6 +99,8 @@ func (e Elimination) WeekRankings(w Window, participants []Participant, activiti
 				continue
 			}
 			ranked = append(ranked, participant)
+			// Raw on purpose, unlike progressScore: no floor at 0, a value
+			// of 0 or less gives no medal (README §2.3, SC-API-728).
 			progress[user] = distances[week] - path.baseDistance(distances, base)
 			for _, distance := range distances[1 : week+1] {
 				cumulative[user] += distance
