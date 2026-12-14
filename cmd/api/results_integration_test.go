@@ -68,8 +68,8 @@ type typedWOD struct{ wodID, partID string }
 func (r recording) forTime(part, day string) typedWOD {
 	r.t.Helper()
 	var added typedWOD
-	if err := r.pool.QueryRow(r.t.Context(), `WITH added AS (INSERT INTO wods (challenge_id, day, format, created_by)
-		SELECT w.challenge_id, $2, 'for_time', w.created_by FROM wod_parts p JOIN wods w ON w.id = p.wod_id WHERE p.id = $1 RETURNING id)
+	if err := r.pool.QueryRow(r.t.Context(), `WITH added AS (INSERT INTO wods (challenge_id, day, description, format, created_by)
+		SELECT w.challenge_id, $2, '21-15-9', 'for_time', w.created_by FROM wod_parts p JOIN wods w ON w.id = p.wod_id WHERE p.id = $1 RETURNING id)
 		INSERT INTO wod_parts (wod_id, position, description) SELECT id, 1, '21-15-9' FROM added RETURNING wod_id, id`, part, day).Scan(&added.wodID, &added.partID); err != nil {
 		r.t.Fatal(err)
 	}
