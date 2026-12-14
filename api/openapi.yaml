@@ -5174,7 +5174,8 @@ components:
           type: boolean
           description: |
             True from the lock of a week whose minimum the participant
-            missed, for the first time and not in the last week, to the lock
+            missed, for the first time, not in the last week and with more
+            than 0 meters run in that week, to the lock
             of the next one, their double-or-nothing week (README §2.3):
             `minimum_meters` is then twice the missed minimum and `status`
             keeps its usual values. False otherwise, and always in the

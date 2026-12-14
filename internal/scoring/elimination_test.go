@@ -431,12 +431,26 @@ func TestEliminations(t *testing.T) {
 			name:         "no run in the double week is eliminated at zero",
 			now:          locked(3),
 			participants: users("a"),
-			activities:   runs("a", 5000),
+			activities:   runs("a", 5000, 1000),
 			want:         []Eliminated{{UserID: "a", Week: 3, DistanceMeters: 0, MinimumMeters: 14000}},
 		},
 		{
 			name:         "the double week is judged when it locks, not before",
 			now:          locked(3).Add(-time.Nanosecond),
+			participants: users("a"),
+			activities:   runs("a", 5000, 1000),
+		},
+		{
+			// README §2.3, SC-API-732: no double-or-nothing after a week at 0 km.
+			name:         "a missed week at 0 km eliminates at once, at its lock",
+			now:          locked(2),
+			participants: users("a", "b"),
+			activities:   slices.Concat(runs("a", 5000), runs("b", 5000, 1)),
+			want:         []Eliminated{{UserID: "a", Week: 2, DistanceMeters: 0, MinimumMeters: 7000}},
+		},
+		{
+			name:         "no run is not judged before the lock of its week",
+			now:          locked(2).Add(-time.Nanosecond),
 			participants: users("a"),
 			activities:   runs("a", 5000),
 		},
@@ -507,7 +521,7 @@ func TestEliminations(t *testing.T) {
 			name:         "an activity of another sport does not count",
 			now:          locked(3),
 			participants: users("a"),
-			activities: slices.Concat(runs("a", 5000), []Activity{{
+			activities: slices.Concat(runs("a", 5000, 1000), []Activity{{
 				UserID: "a", SportCode: "ride", StartedAt: weekStart(3).Add(time.Hour),
 				DurationSeconds: 1800, DistanceMeters: meters(20000),
 			}}),
@@ -517,7 +531,7 @@ func TestEliminations(t *testing.T) {
 			name:         "an activity of the reference sport without distance does not count",
 			now:          locked(3),
 			participants: users("a"),
-			activities: slices.Concat(runs("a", 5000), []Activity{{
+			activities: slices.Concat(runs("a", 5000, 1000), []Activity{{
 				UserID: "a", SportCode: "run", StartedAt: weekStart(3).Add(time.Hour), DurationSeconds: 1800,
 			}}),
 			want: []Eliminated{{UserID: "a", Week: 3, DistanceMeters: 0, MinimumMeters: 14000}},
