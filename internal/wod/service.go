@@ -121,7 +121,7 @@ func (s *Service) Delete(ctx context.Context, actorID, challengeID, wodID string
 }
 
 // Update replaces WOD wodID of challenge challengeID with draft on behalf of
-// actorID; its stored parts stay as they are (Q-N). Checks, in this order: the rights
+// actorID. Checks, in this order: the rights
 // as Create does, the WOD itself as Delete does (404 wod_not_found), the draft
 // (Validate: 400 validation_failed, 422 week_locked for a day of a locked
 // week), ChangeRefusal (422 week_locked, then wod_scored once a result counts, then 400
@@ -129,8 +129,7 @@ func (s *Service) Delete(ctx context.Context, actorID, challengeID, wodID string
 // results that no longer count, and changed, the results that no longer
 // count and that it makes invalid (README §2.5). The rights are checked
 // again once the week lock is held, and the draft judged then, for the
-// reason Create gives. Its week not locked, the WOD and its
-// parts are Editable, and it tells whether one of its results counts.
+// reason Create gives. Its week not locked, the WOD is Editable, and it tells whether one of its results counts.
 func (s *Service) Update(ctx context.Context, actorID, challengeID, wodID string, draft Draft) (WOD, error) {
 	found, window, err := s.writable(ctx, s.challenges.WithMembership, actorID, challengeID)
 	if err != nil {
@@ -161,15 +160,12 @@ func (s *Service) Update(ctx context.Context, actorID, challengeID, wodID string
 		return WOD{}, fmt.Errorf("update wod: %w", err)
 	}
 	wod.Editable = true
-	for i := range wod.Parts {
-		wod.Parts[i].Editable = true
-	}
 	return wod, nil
 }
 
 // List returns the WODs of challenge challengeID that actor sees
 // (ReadRefusal: 404), by day, each WOD telling whether one of its results
-// counts, and each WOD and each of its parts whether it is Editable, at the
+// counts and whether it is Editable, at the
 // clock's now: those of the next weeks to its creators
 // and the admins only (visibleBefore); none for a challenge that is not a
 // CrossFit one.
@@ -200,12 +196,8 @@ func (s *Service) List(ctx context.Context, actor auth.Actor, challengeID string
 		return nil, fmt.Errorf("list wods: %w", err)
 	}
 	for i := range wods {
-		locked := weekLocked(w, wods[i].Day)
-		wods[i].Editable = !locked
+		wods[i].Editable = !weekLocked(w, wods[i].Day)
 		wods[i].HasCountingResult = countingResult(w, wods[i].Day, wods[i].Authors)
-		for j := range wods[i].Parts {
-			wods[i].Parts[j].Editable = !locked
-		}
 	}
 	return wods, nil
 }

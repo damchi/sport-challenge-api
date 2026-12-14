@@ -56,7 +56,7 @@ func TestAdminCreate(t *testing.T) {
 			}
 			want := map[string]any{
 				"day": "2026-03-10", "title": (*string)(nil), "description": ptr("Fran, then a heavy squat"), "kind": (*string)(nil), "coach_note": (*string)(nil),
-				"format": FormatForTime, "variant": (*string)(nil), "duration_seconds": (*int)(nil), "time_cap_seconds": ptr(600), "parts": []map[string]any{},
+				"format": FormatForTime, "variant": (*string)(nil), "duration_seconds": (*int)(nil), "time_cap_seconds": ptr(600),
 			}
 			if !reflect.DeepEqual(journal, want) {
 				t.Errorf("AdminCreate() journal = %v, want %v", journal, want)
@@ -72,10 +72,6 @@ func TestAdminUpdateChangedFields(t *testing.T) {
 	crossFit := challenge.Challenge{ID: "c1", ReferenceSport: "crossfit", Timezone: "America/Toronto", StartsAt: week.Start, EndsAt: week.End}
 	stored := newWOD("c1", "creator", valid())
 	stored.ID = "w1"
-	stored.Parts = []Part{ // the parts fakeRepository keeps
-		{ID: "c81e728d-9d4c-4f63-ae5b-0c0b6b9b6c00", Position: 1, Description: "Thrusters"},
-		{ID: "c81e728d-9d4c-4f63-ae5b-0c0b6b9b6c01", Position: 2, Description: "Max deadlift"},
-	}
 	repo := fakeRepository{day: stored.Day, wods: func() []WOD { return []WOD{stored} }}
 	svc := NewService(fakeChallenges{c: crossFit}, repo, clock.NewFake(week.Now))
 	for _, tt := range []struct {

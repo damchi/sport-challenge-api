@@ -31,8 +31,8 @@ func TestDivisionOnlyInTheWODRankings(t *testing.T) {
 	logger := slog.New(slog.DiscardHandler)
 	services := wire(fixture.gdb, fixture.clock, logger, deletedAtAuth0{}, 24*time.Hour, buildinfo.Get())
 	parts := fixture.crossFit([3]int{2026, 6, 1}, 3, "active", "2026-06-02")
-	var crossFit string
-	if err := fixture.pool.QueryRow(t.Context(), "SELECT w.challenge_id FROM wods w JOIN wod_parts p ON p.wod_id = w.id WHERE p.id = $1", parts[0]).Scan(&crossFit); err != nil {
+	var crossFit, wodID string
+	if err := fixture.pool.QueryRow(t.Context(), "SELECT w.challenge_id, w.id FROM wods w JOIN wod_parts p ON p.wod_id = w.id WHERE p.id = $1", parts[0]).Scan(&crossFit, &wodID); err != nil {
 		t.Fatal(err)
 	}
 	// A CrossFit challenge has no points category: its breakdown is read in
@@ -94,7 +94,7 @@ func TestDivisionOnlyInTheWODRankings(t *testing.T) {
 			{"/" + crossFit + "/participants", fixture.user},
 			{"/" + crossFit + "/activities", fixture.user},
 			{"/" + crossFit + "/participants/" + fixture.user + "/activities", "crossfit"},
-			{"/" + crossFit + "/wods", parts[0]},
+			{"/" + crossFit + "/wods", wodID},
 			{"/" + crossFit + "/leaderboard?category=attendance&limit=1", reader},
 			{"/" + points + "/leaderboard", fixture.user},
 			{"/" + points + "/participants/" + fixture.user + "/points", fmt.Sprintf(`"frozen":%t`, frozen)},

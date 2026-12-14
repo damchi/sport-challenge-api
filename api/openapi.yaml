@@ -1247,8 +1247,7 @@ paths:
       operationId: listWods
       summary: List the WODs of a challenge
       description: |
-        The program of a CrossFit challenge, by day, each WOD with its parts
-        in order (README §2.5, Q8). Its members (participants, abandoned
+        The program of a CrossFit challenge, by day (README §2.5, Q8). Its members (participants, abandoned
         ones included, and creators) and the admins see the WODs of the
         current and past weeks, none before it starts; those of the next
         weeks only its creators and the admins. A challenge that is not a
@@ -1344,7 +1343,7 @@ paths:
       description: |
         Replaces every field of a WOD of a CrossFit challenge, as its creation
         sets them: an omitted title, kind or coach note is removed (README §2.5).
-        It has no parts any more (Q-N): those stored stay as they are. Creators only,
+        It has no parts (Q-N). Creators only,
         even after abandoning. Once a result of it counts (its author ranked
         in the week of the WOD: an active participant, or one who left at or
         after that week locked), it moves within its week only, keeping its
@@ -1388,7 +1387,7 @@ paths:
               $ref: "#/components/schemas/WODCreate"
       responses:
         "200":
-          description: The WOD as changed, with the parts stored before (README §5.4).
+          description: The WOD as changed.
           content:
             application/json:
               schema:
@@ -1419,7 +1418,7 @@ paths:
       operationId: deleteWod
       summary: Delete a WOD
       description: |
-        Deletes a WOD of a CrossFit challenge and its parts (README §2.5).
+        Deletes a WOD of a CrossFit challenge (README §2.5).
         Creators only, even after abandoning; never once one of its results
         counts (422 wod_scored, Q-H), its author ranked
         in the week of the WOD (an active participant, or one who left at or
@@ -2606,7 +2605,7 @@ paths:
         Admin only (404 `not_found` otherwise). Replaces every field of a WOD
         at any time, scored or in a locked week included (README §2.12): an
         omitted title, kind or coach note is removed; the description is
-        required and the parts stored stay as they are (Q-N). Preview
+        required (Q-N). Preview
         it with `dry_run`, whose answer shows who would lose points. A day in another week
         deletes the results that do not count in its former week,
         and a format, variant, duration or time cap the results that do not
@@ -2669,7 +2668,7 @@ paths:
       operationId: deleteAdminWod
       summary: Delete a WOD of a CrossFit challenge, for an admin
       description: |
-        Admin only (404 `not_found` otherwise). Deletes a WOD and its parts at
+        Admin only (404 `not_found` otherwise). Deletes a WOD at
         any time, scored or in a locked week included (README §2.12): its
         scores go with it, their activities stay and count for the
         attendance. With `dry_run`, the answer shows who would lose points.
@@ -5027,10 +5026,6 @@ components:
       type: integer
       maximum: 14400
       description: Optional time cap of a `for_time`, 1 to 14400, refused otherwise (README §2.5, Q-D, Q-I).
-    WODPartKind:
-      type: string
-      enum: [strength_skill, metcon, other]
-      description: The nature of a part of a WOD, displayed only (README §2.5).
     WODKind:
       type: string
       enum: [strength_skill, metcon, other]
@@ -5038,7 +5033,7 @@ components:
     WODFormat:
       type: string
       enum: [amrap, for_time, emom, tabata]
-      description: The format of the WOD, for all of it (README §2.3, Q-A); its parts only describe the exercises. Required to create or change a WOD (400 `validation_failed` on `format` without it), so a typed WOD stays typed (README §5.4).
+      description: The format of the WOD, for all of it (README §2.3, Q-A). Required to create or change a WOD (400 `validation_failed` on `format` without it), so a typed WOD stays typed (README §5.4).
     WODVariant:
       type: string
       enum: [max_reps, death_by, cumulative_time, total, lowest_interval]
@@ -5053,7 +5048,7 @@ components:
       description: Something visible, 2000 characters at most, no hidden character but line breaks and tabs (checked by the service).
     WOD:
       type: object
-      required: [id, day, title, description, kind, coach_note, format, variant, duration_seconds, time_cap_seconds, scoring, parts, editable, has_counting_result]
+      required: [id, day, title, description, kind, coach_note, format, variant, duration_seconds, time_cap_seconds, scoring, editable, has_counting_result]
       additionalProperties: false
       properties:
         id:
@@ -5099,23 +5094,18 @@ components:
           description: What a participant enters and how the WOD ranks, from its format and variant (README §2.3, Q-C).
           allOf:
             - $ref: "#/components/schemas/WODScoring"
-        parts:
-          type: array
-          items:
-            $ref: "#/components/schemas/WODPart"
         editable:
           type: boolean
           description: |
-            Whether its creators may still change its title, its descriptions,
-            the order of its parts and their names, kinds and coach notes
-            (`updateWod`), the same for every
+            Whether its creators may still change its title, description,
+            kind and coach note (`updateWod`), the same for every
             reader. True until the week of its day is locked (7 am, local time
             of the challenge, on the first day of the next week), with or
             without a score; false from then on (README §2.5, SC-API-288, Q-H).
 
             It does not cover what a result of it that counts freezes before
             that lock: its deletion, its week, its format, variant, duration
-            and time cap, and the list of its parts (422 `wod_scored`):
+            and time cap (422 `wod_scored`):
             `has_counting_result` does.
         has_counting_result:
           type: boolean
@@ -5124,8 +5114,8 @@ components:
             author is ranked in the week of the WOD, an active participant or
             one who left at or after the lock of that week (README §2.5, Q-H).
             Before that lock, its creators may then no longer delete it, move
-            it to another week, nor change its format, variant, duration, time
-            cap or the list of its parts (422 `wod_scored`); false again once
+            it to another week, nor change its format, variant, duration or time
+            cap (422 `wod_scored`); false again once
             none of its results counts any more. Always false for a WOD just
             created.
     WODList:
@@ -5137,38 +5127,6 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/WOD"
-    WODPart:
-      type: object
-      required: [id, position, description, name, kind, coach_note, editable]
-      additionalProperties: false
-      properties:
-        id:
-          type: string
-          format: uuid
-        position:
-          type: integer
-          minimum: 1
-        description:
-          type: string
-        name:
-          type: string
-          nullable: true
-          description: "`null` for a part without one."
-        kind:
-          type: string
-          nullable: true
-          description: "`null` for a part without one."
-          allOf:
-            - $ref: "#/components/schemas/WODPartKind"
-        coach_note:
-          type: string
-          nullable: true
-          description: "`null` for a part without one."
-        editable:
-          type: boolean
-          description: |
-            Whether its creators may still change it: false once the week of
-            its WOD is locked, as the WOD's `editable` (the lock by WOD, Q-H).
     ChallengeCreate:
       type: object
       required: [title, visibility, timezone, start_date, weeks]

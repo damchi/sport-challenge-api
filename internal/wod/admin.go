@@ -149,14 +149,8 @@ func (s *Service) adminChallenge(ctx context.Context, actor auth.Actor, challeng
 
 // journalFields are the fields of w the journal keeps, nil when not entered.
 func journalFields(w WOD) map[string]any {
-	parts := make([]map[string]any, len(w.Parts))
-	for index, part := range w.Parts {
-		parts[index] = map[string]any{
-			"description": part.Description, "name": part.Name, "kind": part.Kind, "coach_note": part.CoachNote,
-		}
-	}
 	return map[string]any{
-		"day": w.Day, "title": w.Title, "description": w.Description, "kind": w.Kind, "coach_note": w.CoachNote, "parts": parts,
+		"day": w.Day, "title": w.Title, "description": w.Description, "kind": w.Kind, "coach_note": w.CoachNote,
 		"format": w.Format, "variant": w.Variant, "duration_seconds": w.DurationSeconds, "time_cap_seconds": w.TimeCapSeconds,
 	}
 }
