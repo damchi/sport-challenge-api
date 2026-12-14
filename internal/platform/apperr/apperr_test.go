@@ -47,7 +47,6 @@ func TestNew(t *testing.T) {
 		{CodeWODPartUnavailable, http.StatusUnprocessableEntity},
 		{CodeWODOtherWeek, http.StatusUnprocessableEntity},
 		{CodeWODAlreadyEntered, http.StatusUnprocessableEntity},
-		{CodeWODDayAlreadyEntered, http.StatusUnprocessableEntity},
 		{CodeAlreadyParticipant, http.StatusConflict},
 		{CodeParticipationAbandoned, http.StatusUnprocessableEntity},
 		{CodeValidationFailed, http.StatusBadRequest},

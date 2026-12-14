@@ -77,8 +77,9 @@ func (r recording) forTime(part, day string) typedWOD {
 }
 
 // The results of an activity follow the rules of an entry (README §2.5),
-// under the lock of the activities of its author: one WOD a day and a WOD on
-// a single activity, two records at the same time included.
+// under the lock of the activities of its author: a session carries any WODs
+// of its week (Q-S), each WOD on a single activity, two records at the same
+// time included.
 func TestRecordResults(t *testing.T) {
 	r := newRecording(t)
 	anchor := r.crossFit([3]int{2026, 6, 1}, 3, "active", "2026-06-08")
@@ -113,16 +114,13 @@ func TestRecordResults(t *testing.T) {
 		t.Errorf("stored result: WOD %s, rx %t, time %v, rounds %v, reps %v, %v; want WOD %s, rx, %d s, no rounds nor reps",
 			wodID, rx, timeSeconds, rounds, reps, err, wods[9].wodID, seconds)
 	}
-	refused := func(name string, err error, before int) {
-		t.Helper()
-		if !errors.Is(err, apperr.New(apperr.CodeWODDayAlreadyEntered, nil)) || r.count() != before {
-			t.Errorf("%s: %v, %d activities, want wod_day_already_entered and %d", name, err, r.count(), before)
-		}
+	// A second session of the day carries another WOD; a change adds one of
+	// another day of the week (Q-S).
+	if err := record(9, 8, result(10))(); err != nil {
+		t.Errorf("the result of another WOD the day of a result: %v", err)
 	}
-	before := r.count()
-	refused("the result of another WOD the day of a result", record(9, 8, result(10))(), before)
-	if _, err := r.activities.Update(t.Context(), r.user, recorded.ID, activity.Draft{SportCode: "crossfit", StartedAt: toronto(t, 2026, 6, 9, 6), DurationSeconds: 3600, Results: result(10)}); err != nil {
-		t.Errorf("its result replaced by that of another WOD: %v", err)
+	if _, err := r.activities.Update(t.Context(), r.user, recorded.ID, activity.Draft{SportCode: "crossfit", StartedAt: toronto(t, 2026, 6, 9, 6), DurationSeconds: 3600, Results: append(result(9), result(11)...)}); err != nil {
+		t.Errorf("a WOD of another day added to its results: %v", err)
 	}
 	if err := r.activities.Delete(t.Context(), r.user, recorded.ID); err != nil {
 		t.Fatal(err)
@@ -131,14 +129,19 @@ func TestRecordResults(t *testing.T) {
 	if err := r.pool.QueryRow(t.Context(), "SELECT count(*) FROM wod_results WHERE activity_id = $1", recorded.ID).Scan(&left); err != nil || left != 0 {
 		t.Errorf("results of a deleted activity: %d, %v, want none", left, err)
 	}
-	if err := record(9, 8, result(10))(); err != nil {
-		t.Errorf("the result of another WOD the day of a deleted result: %v", err)
+	// Two WODs of one day and one of another day on a session (Q-S).
+	sameDay := r.forTime(anchor[0], "2026-06-12")
+	twoDays := append(append(result(12), activity.Result{WODID: sameDay.wodID, TimeSeconds: &seconds}), result(9)...)
+	if err := record(10, 20, twoDays)(); err != nil {
+		t.Errorf("results of two WODs of a day and of another day: %v", err)
 	}
-	// Results of two days: nothing written.
-	before = r.count()
-	refused("results of two days", record(10, 20, append(result(9), result(14)...))(), before)
+	// A WOD already entered refuses the session: nothing written.
+	before := r.count()
+	if err := record(11, 10, append(result(14), result(12)...))(); !errors.Is(err, apperr.New(apperr.CodeWODAlreadyEntered, nil)) || r.count() != before {
+		t.Errorf("a WOD already entered: %v, %d activities, want wod_already_entered and %d", err, r.count(), before)
+	}
 	var written int
-	if err := r.pool.QueryRow(t.Context(), "SELECT count(*) FROM wod_results WHERE wod_id IN ($1, $2)", wods[9].wodID, wods[14].wodID).Scan(&written); err != nil || written != 0 {
+	if err := r.pool.QueryRow(t.Context(), "SELECT count(*) FROM wod_results WHERE wod_id = $1", wods[14].wodID).Scan(&written); err != nil || written != 0 {
 		t.Errorf("results of a refused activity: %d, %v, want none", written, err)
 	}
 	for _, tt := range []struct {
@@ -147,7 +150,6 @@ func TestRecordResults(t *testing.T) {
 		code          apperr.Code
 	}{
 		{"two results of a WOD", record(10, 6, result(11)), record(10, 8, result(11)), apperr.CodeWODAlreadyEntered},
-		{"the results of two WODs the same day", record(11, 6, result(13)), record(11, 8, result(14)), apperr.CodeWODDayAlreadyEntered},
 	} {
 		got := r.recordTogether(tt.first, tt.second)
 		if (got[0] == nil) == (got[1] == nil) || !errors.Is(errors.Join(got...), apperr.New(tt.code, nil)) {

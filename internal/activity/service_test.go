@@ -116,10 +116,6 @@ func (f *fakeRepository) Results(_ context.Context, _ []string, challengeID *str
 	return f.results, nil
 }
 
-func (f *fakeRepository) CarriedWODs(context.Context, Activity) ([]CarriedWOD, error) {
-	return nil, nil
-}
-
 func (f *fakeRepository) Update(ctx context.Context, _, id string, a Activity, decide, attach func(context.Context, Activity) error) (Activity, error) {
 	current, err := f.find(ctx, id, decide)
 	if err != nil {
@@ -1040,7 +1036,8 @@ func TestRecordResults(t *testing.T) {
 		{"not a CrossFit activity", running, []ScoreTarget{monday}, apperr.CodeScoresNotAllowed},
 		{"a WOD of another week", crossFit, []ScoreTarget{{ChallengeID: "c1", Day: "2026-06-15"}}, apperr.CodeWODOtherWeek},
 		{"a WOD of a challenge it does not count in", crossFit, []ScoreTarget{{ChallengeID: "c2", Day: "2026-06-09"}}, apperr.CodeWODPartUnavailable},
-		{"results of WODs of two days", twoWODs, []ScoreTarget{monday, {ChallengeID: "c1", Day: "2026-06-10"}}, apperr.CodeWODDayAlreadyEntered},
+		{"two WODs of one day (Q-S)", twoWODs, []ScoreTarget{monday, monday}, ""},
+		{"WODs of two days of its week (Q-S)", twoWODs, []ScoreTarget{monday, {ChallengeID: "c1", Day: "2026-06-10"}}, ""},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			repo := &fakeRepository{}
@@ -1049,7 +1046,7 @@ func TestRecordResults(t *testing.T) {
 			service.wods = wods
 			_, err := service.Record(t.Context(), actor, nil, tt.draft)
 			if tt.want == "" {
-				if err != nil || repo.recorded == nil || len(wods.results) != 1 {
+				if err != nil || repo.recorded == nil || len(wods.results) != len(tt.draft.Results) {
 					t.Fatalf("error = %v, recorded %+v, results %+v: want both recorded", err, repo.recorded, wods.results)
 				}
 				return
@@ -1136,7 +1133,7 @@ func TestUpdateResults(t *testing.T) {
 	}{
 		"results left out":              {Draft{SportCode: "crossfit", StartedAt: stored.StartedAt, DurationSeconds: 3600}, ""},
 		"no longer a CrossFit activity": {running, apperr.CodeScoresNotAllowed},
-		"results of WODs of two days":   {twoWODs, apperr.CodeWODDayAlreadyEntered},
+		"results of WODs of two days":   {twoWODs, ""},
 		"moved to another week":         {moved, apperr.CodeWODOtherWeek},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -1148,8 +1145,8 @@ func TestUpdateResults(t *testing.T) {
 			service.wods = wods
 			_, err := service.Update(t.Context(), actor, activityID, tt.draft)
 			if tt.want == "" {
-				if err != nil || wods.results != nil {
-					t.Fatalf("error = %v, results %+v: want them removed", err, wods.results)
+				if err != nil || len(wods.results) != len(tt.draft.Results) {
+					t.Fatalf("error = %v, results %+v: want those of the draft", err, wods.results)
 				}
 				return
 			}

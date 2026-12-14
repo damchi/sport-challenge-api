@@ -284,13 +284,11 @@ func TestActivityResultsRefusals(t *testing.T) {
 		{name: "not CrossFit", results: "[" + result + "]", refusal: apperr.New(apperr.CodeScoresNotAllowed, nil), status: 422, code: "scores_not_allowed"},
 		{name: "wod unavailable", results: "[" + result + "]", refusal: apperr.New(apperr.CodeWODPartUnavailable, nil), status: 422, code: "wod_part_unavailable"},
 		{name: "other week", results: "[" + result + "]", refusal: apperr.New(apperr.CodeWODOtherWeek, nil), status: 422, code: "wod_other_week"},
-		{name: "another wod that day", results: "[" + result + "]", refusal: apperr.New(apperr.CodeWODDayAlreadyEntered, nil), status: 422, code: "wod_day_already_entered"},
 		{name: "WOD twice", results: "[" + result + "," + result + "]", refusal: apperr.InvalidFields(nil, "wod_results.1.wod_id"), status: 400, code: "validation_failed", fields: "wod_results.1.wod_id"},
 		{name: "change, already entered", method: http.MethodPatch, results: "[" + result + "]", refusal: apperr.New(apperr.CodeWODAlreadyEntered, nil), status: 422, code: "wod_already_entered"},
 		{name: "change, not CrossFit", method: http.MethodPatch, results: "[" + result + "]", refusal: apperr.New(apperr.CodeScoresNotAllowed, nil), status: 422, code: "scores_not_allowed"},
 		{name: "change, wod unavailable", method: http.MethodPatch, results: "[" + result + "]", refusal: apperr.New(apperr.CodeWODPartUnavailable, nil), status: 422, code: "wod_part_unavailable"},
 		{name: "change, other week", method: http.MethodPatch, results: "[" + result + "]", refusal: apperr.New(apperr.CodeWODOtherWeek, nil), status: 422, code: "wod_other_week"},
-		{name: "change, another wod that day", method: http.MethodPatch, results: "[" + result + "]", refusal: apperr.New(apperr.CodeWODDayAlreadyEntered, nil), status: 422, code: "wod_day_already_entered"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
