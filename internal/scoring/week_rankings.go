@@ -84,7 +84,7 @@ func (e Elimination) WeekRankings(w Window, participants []Participant, activiti
 		if participant.Abandoned {
 			upTo = lockedWhenLeft(w, participant.AbandonedAt, judged)
 		}
-		eliminatedIn[participant.UserID] = e.firstEliminatedWeek(weekly[participant.UserID], upTo, e.firstWeekMinimum(w, participant))
+		eliminatedIn[participant.UserID] = e.judge(weekly[participant.UserID], upTo, e.firstWeekMinimum(w, participant)).eliminatedWeek
 	}
 	return eachStartedWeek(w, participants, func(week int, inWeek []Participant) []Entry {
 		var ranked []Participant

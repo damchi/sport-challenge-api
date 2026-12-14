@@ -67,16 +67,16 @@ func (e Elimination) Score(w Window, participants []Participant, activities []Ac
 	tiers := make(map[string]int, len(participants))
 	for _, participant := range participants {
 		user, distances := participant.UserID, weekly[participant.UserID]
-		firstWeekMinimum := e.firstWeekMinimum(w, participant)
-		last, tier, eliminatedWeek := weeks, weeks+1, 0
-		if n := e.firstEliminatedWeek(distances, judged, firstWeekMinimum); n > 0 {
-			last, tier, eliminatedWeek = n, n, n
+		judgement := e.judge(distances, judged, e.firstWeekMinimum(w, participant))
+		last, tier := weeks, weeks+1
+		if n := judgement.eliminatedWeek; n > 0 {
+			last, tier = n, n
 		}
-		progress[user] = e.progress(distances, firstWeekMinimum, eliminatedWeek, week, weekEnd, w.Now)
+		progress[user] = e.progress(distances, judgement, week, weekEnd, w.Now)
 		for _, d := range distances[1 : last+1] {
 			values[user] += d
 		}
-		if e.ProgressRanking && eliminatedWeek == 0 {
+		if e.ProgressRanking && judgement.eliminatedWeek == 0 {
 			score := progressScore(distances, baseWeek(w, participant), lastCounted)
 			scores[user] = score
 			if lastCounted > 0 {
@@ -139,10 +139,10 @@ func (e Elimination) Eliminations(w Window, participants []Participant, activiti
 			upTo = lockedWhenLeft(w, p.AbandonedAt, judged)
 		}
 		distances := weekly[p.UserID]
-		firstWeekMinimum := e.firstWeekMinimum(w, p)
-		if n := e.firstEliminatedWeek(distances, upTo, firstWeekMinimum); n > 0 {
+		judgement := e.judge(distances, upTo, e.firstWeekMinimum(w, p))
+		if n := judgement.eliminatedWeek; n > 0 {
 			out = append(out, Eliminated{
-				UserID: p.UserID, Week: n, DistanceMeters: distances[n], MinimumMeters: e.weekMinimum(distances, n, firstWeekMinimum),
+				UserID: p.UserID, Week: n, DistanceMeters: distances[n], MinimumMeters: judgement.minimums[n],
 			})
 		}
 	}
@@ -196,43 +196,49 @@ func (e Elimination) firstWeekMinimum(w Window, participant Participant) int {
 	return e.FirstWeekMinMeters
 }
 
-// weekMinimum is the minimum of week n: firstWeekMinimum in week 1 (0 when
-// it is not judged), then the distance of the week before plus the step.
-func (e Elimination) weekMinimum(distances []int, n, firstWeekMinimum int) int {
-	if n == 1 {
-		return firstWeekMinimum
-	}
-	return minimumMeters(distances[n-1], e.StepMeters)
+// judgement is the elimination path of a participant through the weeks:
+// the minimum of each week (minimums[n] for week n, index 0 unused; 0 in a
+// week 1 not judged, and after the elimination) and the week of the
+// elimination (0 if none).
+type judgement struct {
+	minimums       []int
+	eliminatedWeek int
 }
 
-// firstEliminatedWeek is the first of the judged weeks where the distance
-// misses the minimum (weekMinimum; never week 1 when it is not judged); 0 if
-// none. Exactly the minimum is enough.
-func (e Elimination) firstEliminatedWeek(distances []int, judged, firstWeekMinimum int) int {
-	if judged >= 1 && distances[1] < firstWeekMinimum {
-		return 1
-	}
-	for n := 2; n <= judged; n++ {
-		if isEliminated(distances[n-1], distances[n], e.StepMeters) {
-			return n
+// judge walks the weeks of a participant (README §2.3): the minimum of week
+// 1 is firstWeekMinimum, then the distance of the week before plus the step
+// (minimumMeters), provisional until that week is judged. Only the first
+// judged weeks are judged: the first one under its minimum eliminates.
+// Exactly the minimum is enough.
+func (e Elimination) judge(distances []int, judged, firstWeekMinimum int) judgement {
+	weeks := len(distances) - 1
+	out := judgement{minimums: make([]int, weeks+1)}
+	for week := 1; week <= weeks; week++ {
+		if week == 1 {
+			out.minimums[week] = firstWeekMinimum
+		} else {
+			out.minimums[week] = minimumMeters(distances[week-1], e.StepMeters)
+		}
+		if week <= judged && distances[week] < out.minimums[week] {
+			out.eliminatedWeek = week
+			break
 		}
 	}
-	return 0
+	return out
 }
 
-// progress is the live situation of a participant eliminated in
-// eliminatedWeek (0 if not) while week, ending at weekEnd, is running (0 if
-// none).
-func (e Elimination) progress(distances []int, firstWeekMinimum, eliminatedWeek, week int, weekEnd, now time.Time) *Progress {
+// progress is the live situation of a participant on their path while
+// week, ending at weekEnd, is running (0 if none).
+func (e Elimination) progress(distances []int, path judgement, week int, weekEnd, now time.Time) *Progress {
 	switch {
-	case eliminatedWeek > 0:
-		return &Progress{Status: StatusEliminated, EliminatedWeek: eliminatedWeek}
+	case path.eliminatedWeek > 0:
+		return &Progress{Status: StatusEliminated, EliminatedWeek: path.eliminatedWeek}
 	case week == 0:
 		return &Progress{}
-	case week == 1 && firstWeekMinimum == 0:
+	case week == 1 && path.minimums[1] == 0:
 		return &Progress{DistanceMeters: distances[1], WeekEndsAt: weekEnd}
 	}
-	minimum := e.weekMinimum(distances, week, firstWeekMinimum)
+	minimum := path.minimums[week]
 	p := &Progress{MinimumMeters: &minimum, DistanceMeters: distances[week], WeekEndsAt: weekEnd}
 	switch {
 	case p.DistanceMeters >= minimum:
@@ -250,10 +256,4 @@ func (e Elimination) progress(distances []int, firstWeekMinimum, eliminatedWeek,
 // the step, so covering more than the minimum raises the next one.
 func minimumMeters(previous, step int) int {
 	return previous + step
-}
-
-// isEliminated reports whether current misses the minimum. Exactly the
-// minimum is enough.
-func isEliminated(previous, current, step int) bool {
-	return current < minimumMeters(previous, step)
 }
