@@ -522,19 +522,23 @@ func (s *Service) pageResults(ctx context.Context, rows []Activity, resultsOf *s
 		return nil, fmt.Errorf("read results: %w", err)
 	}
 	for _, result := range results {
-		result.Scoring = s.scoringOf(result)
-		byActivity[result.ActivityID] = append(byActivity[result.ActivityID], result)
+		byActivity[result.ActivityID] = append(byActivity[result.ActivityID], s.scored(result))
 	}
 	return byActivity, nil
 }
 
-// scoringOf is the way the WOD of result counts (WODs.Scoring).
-func (s *Service) scoringOf(result WODResult) string {
+// scored is result with the way its WOD counts (WODs.Scoring), and without
+// the Rx/Scaled of a Max, which has none (Q-T) and is stored false.
+func (s *Service) scored(result WODResult) WODResult {
 	variant := ""
 	if result.Variant != nil {
 		variant = *result.Variant
 	}
-	return s.wods.Scoring(result.Format, variant)
+	result.Scoring = s.wods.Scoring(result.Format, variant)
+	if result.Scoring == scoring.ScoreMax {
+		result.Rx = nil
+	}
+	return result
 }
 
 // validate checks draft against the catalogue at the instant of the clock

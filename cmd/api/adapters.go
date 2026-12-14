@@ -183,7 +183,7 @@ type activityWODs struct{ wods *wod.Service }
 func (a activityWODs) RecordResults(ctx context.Context, activityID, userID string, results []activity.Result, judge func([]*activity.ScoreTarget) error) error {
 	entries := make([]wod.ResultEntry, len(results))
 	for index, result := range results {
-		entries[index] = wod.ResultEntry{WODID: result.WODID, Rx: result.Rx, ResultDraft: wod.ResultDraft{TimeSeconds: result.TimeSeconds, Rounds: result.Rounds, Reps: result.Reps}}
+		entries[index] = wod.ResultEntry{WODID: result.WODID, Rx: result.Rx, ResultDraft: wod.ResultDraft{TimeSeconds: result.TimeSeconds, Rounds: result.Rounds, Reps: result.Reps, MaxValue: result.MaxValue}}
 	}
 	return a.wods.RecordResults(ctx, activityID, userID, entries, func(targets []*wod.WOD) error {
 		judged := make([]*activity.ScoreTarget, len(targets))

@@ -154,13 +154,31 @@ func (racingResults) DeleteReplacedResults(context.Context, string, []string) er
 func (racingResults) InsertResults(context.Context, []StoredResult) error { return errResultEntered }
 
 // A WOD entered at the same time on another activity answers
-// wod_already_entered too (Q3).
+// wod_already_entered too (Q3), once its result is valid: Rx/Scaled for every
+// way of counting but a Max, which has none (Q-T).
 func TestRecordResultsRace(t *testing.T) {
-	stored := WOD{ID: "wod", Format: FormatForTime}
-	svc := NewService(nil, racingResults{wod: stored}, clock.NewFake(time.Time{}))
-	entry := []ResultEntry{{WODID: stored.ID, ResultDraft: ResultDraft{TimeSeconds: ptr(300)}}}
-	err := svc.RecordResults(t.Context(), "activity", "user", entry, func([]*WOD) error { return nil })
-	if code(err) != apperr.CodeWODAlreadyEntered {
-		t.Errorf("RecordResults() = %v, want wod_already_entered", err)
+	forTime := WOD{ID: "wod", Format: FormatForTime}
+	maxWOD := WOD{ID: "wod", Format: FormatMax, MaxUnit: ptr("kg")}
+	timed, lifted := ResultDraft{TimeSeconds: ptr(300)}, ResultDraft{MaxValue: ptr(100.0)}
+	tests := []struct {
+		name  string
+		wod   WOD
+		entry ResultEntry
+		want  string // the fields of validation_failed, "" for valid (then wod_already_entered)
+	}{
+		{"a For Time, Scaled", forTime, ResultEntry{WODID: "wod", Rx: ptr(false), ResultDraft: timed}, ""},
+		{"a For Time without rx", forTime, ResultEntry{WODID: "wod", ResultDraft: timed}, "wod_results.0.rx"},
+		{"a Max without rx", maxWOD, ResultEntry{WODID: "wod", ResultDraft: lifted}, ""},
+		{"a Max with rx", maxWOD, ResultEntry{WODID: "wod", Rx: ptr(false), ResultDraft: lifted}, "wod_results.0.rx"},
+		{"a Max without a value", maxWOD, ResultEntry{WODID: "wod"}, "wod_results.0.max_value"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			svc := NewService(nil, racingResults{wod: tt.wod}, clock.NewFake(time.Time{}))
+			err := svc.RecordResults(t.Context(), "activity", "user", []ResultEntry{tt.entry}, func([]*WOD) error { return nil })
+			if tt.want == "" && code(err) != apperr.CodeWODAlreadyEntered || tt.want != "" && outcome(err) != tt.want {
+				t.Errorf("RecordResults() = %v, want %s", err, tt.want)
+			}
+		})
 	}
 }

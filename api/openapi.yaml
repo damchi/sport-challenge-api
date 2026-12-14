@@ -6419,7 +6419,7 @@ components:
         $ref: "#/components/schemas/WODResultCreate"
     WODResultCreate:
       type: object
-      required: [wod_id, rx]
+      required: [wod_id]
       additionalProperties: false
       description: |
         Result of a typed WOD, with the values its `scoring` takes and no
@@ -6432,7 +6432,12 @@ components:
         it has a `time_cap_seconds` (otherwise `validation_failed` on
         `wod_results.<index>.reps`);
         `rounds_reps`, `rounds` and `reps`, the `rounds` of an `emom`
-        `death_by` (its minutes done) at most its minutes; `reps`, `reps`.
+        `death_by` (its minutes done) at most its minutes; `reps`, `reps`;
+        `max`, `max_value`, in the `max_unit` of the WOD: a load in `kg` or
+        `lbs` of 0.5 to 1000 by 0.5, or a height in `cm` of 1 to 500, a whole
+        number (README §2.5, Q-O). `rx` is required for every `scoring` but
+        `max`, and refused for a `max` (`validation_failed` on
+        `wod_results.<index>.rx`; README §2.3, Q-T).
       properties:
         wod_id:
           type: string
@@ -6441,7 +6446,7 @@ components:
           description: A typed WOD (`WOD.id`), in lowercase.
         rx:
           type: boolean
-          description: Done as prescribed (Rx); false is Scaled.
+          description: Done as prescribed (Rx); false is Scaled. Left out for a `max`.
         time_seconds:
           type: integer
           minimum: 1
@@ -6457,6 +6462,12 @@ components:
           minimum: 0
           maximum: 10000
           description: Reps done; for `rounds_reps`, those after the last full round.
+        max_value:
+          type: number
+          format: double
+          minimum: 0.5
+          maximum: 1000
+          description: The load or the height of a `max`, in the `max_unit` of the WOD.
     Activity:
       type: object
       required: [id, sport_code, sport_label, started_at, duration_seconds, distance_meters, elevation_gain_meters, source, speed_mps, pace_seconds_per_km, contributions, locked]
@@ -6523,7 +6534,7 @@ components:
             $ref: "#/components/schemas/WODResult"
     WODResult:
       type: object
-      required: [challenge_id, wod_id, wod_title, day, format, variant, scoring, rx, time_seconds, rounds, reps]
+      required: [challenge_id, wod_id, wod_title, day, format, variant, scoring, rx, time_seconds, rounds, reps, max_value]
       additionalProperties: false
       description: |
         Result of a typed WOD, with the values of `WODResultCreate`, each
@@ -6557,7 +6568,8 @@ components:
           $ref: "#/components/schemas/WODScoring"
         rx:
           type: boolean
-          description: Done as prescribed (Rx); false is Scaled.
+          nullable: true
+          description: Done as prescribed (Rx); false is Scaled. Null for a `max`, which has none (README §2.3, Q-T).
         time_seconds:
           type: integer
           nullable: true
@@ -6566,6 +6578,10 @@ components:
           nullable: true
         reps:
           type: integer
+          nullable: true
+        max_value:
+          type: number
+          format: double
           nullable: true
     ActivityContribution:
       type: object

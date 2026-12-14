@@ -234,9 +234,9 @@ func TestCreateActivityResults(t *testing.T) {
 	}
 	seconds, rounds, reps, total := 300, 4, 12, 80
 	want := []Result{
-		{WODID: partID, Rx: true, TimeSeconds: &seconds},
-		{WODID: "4c9e5a7b-2d4f-4a6c-8e1b-5f7a9c0d2e4b", Rounds: &rounds, Reps: &reps},
-		{WODID: "5c9e5a7b-2d4f-4a6c-8e1b-5f7a9c0d2e4b", Rx: true, Reps: &total},
+		{WODID: partID, Rx: ptr(true), TimeSeconds: &seconds},
+		{WODID: "4c9e5a7b-2d4f-4a6c-8e1b-5f7a9c0d2e4b", Rx: ptr(false), Rounds: &rounds, Reps: &reps},
+		{WODID: "5c9e5a7b-2d4f-4a6c-8e1b-5f7a9c0d2e4b", Rx: ptr(true), Reps: &total},
 	}
 	if !reflect.DeepEqual(wods.results, want) {
 		t.Errorf("results %+v, want %+v", wods.results, want)
@@ -250,7 +250,7 @@ func TestUpdateActivityResults(t *testing.T) {
 		name, body string
 		want       []Result
 	}{
-		{name: "sent", body: resultsBody(`[{"wod_id":"` + partID + `","rx":true}]`), want: []Result{{WODID: partID, Rx: true}}},
+		{name: "sent", body: resultsBody(`[{"wod_id":"` + partID + `","rx":true}]`), want: []Result{{WODID: partID, Rx: ptr(true)}}},
 		{name: "left out", body: runBody},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -276,7 +276,8 @@ func TestActivityResultsRefusals(t *testing.T) {
 		code, fields          string
 	}{
 		{name: "wod_id not a UUID", results: `[{"wod_id":"wod","rx":true}]`, status: 400, code: "validation_failed", fields: "wod_results.0.wod_id"},
-		{name: "rx missing", results: `[{"wod_id":"` + partID + `"}]`, status: 400, code: "validation_failed", fields: "wod_results.0.rx"},
+		{name: "rx missing", results: `[{"wod_id":"` + partID + `"}]`, refusal: apperr.InvalidFields(nil, "wod_results.0.rx"), status: 400, code: "validation_failed", fields: "wod_results.0.rx"},
+		{name: "max value out of bounds", results: `[{"wod_id":"` + partID + `","max_value":1000.5}]`, status: 400, code: "validation_failed", fields: "wod_results.0.max_value"},
 		{name: "time out of bounds", results: `[{"wod_id":"` + partID + `","rx":true,"time_seconds":0}]`, status: 400, code: "validation_failed", fields: "wod_results.0.time_seconds"},
 		{name: "101 results", results: "[" + strings.Repeat(result+",", 100) + result + "]", status: 400, code: "validation_failed", fields: "wod_results"},
 		{name: "value of another scoring", results: "[" + result + "]", refusal: apperr.InvalidFields(nil, "wod_results.0.reps"), status: 400, code: "validation_failed", fields: "wod_results.0.reps"},
@@ -785,14 +786,14 @@ func TestListsShowResults(t *testing.T) {
 	bare.ID = "5f1e7c1a-0000-4000-8000-000000000003"
 	repo := &fakeRepository{listing: []Activity{run, bare}, results: []WODResult{{
 		ActivityID: activityID, ChallengeID: c1.ChallengeID, WODID: wodID, Day: time.Date(2026, 6, 9, 0, 0, 0, 0, time.UTC),
-		Format: "emom", Variant: &variant, Rx: true, Rounds: &rounds, Reps: &reps,
+		Format: "emom", Variant: &variant, Rx: ptr(true), Rounds: &rounds, Reps: &reps,
 	}}}
 	scope := fakeChallenges{scope: c1, members: map[string]Participation{participant: c1}}
 	profiles := fakeProfiles{names: map[string]Name{participant: {}}}
 	svc := NewService(repo, profiles, catalogue, fakeParticipations{}, scope, &recordedResults{}, clock.NewFake(recordNow))
 	want := []any{map[string]any{
 		"challenge_id": c1.ChallengeID, "wod_id": wodID, "wod_title": nil, "day": "2026-06-09", "format": "emom", "variant": "death_by",
-		"scoring": "rounds_reps", "rx": true, "time_seconds": nil, "rounds": 7.0, "reps": 3.0,
+		"scoring": "rounds_reps", "rx": true, "time_seconds": nil, "rounds": 7.0, "reps": 3.0, "max_value": nil,
 	}}
 	for _, target := range []string{"/api/v1/me/activities", participantActivities, challengeActivities} {
 		rec, body := serve(t, svc, http.MethodGet, target, "", nil)
