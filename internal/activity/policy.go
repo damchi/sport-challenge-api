@@ -264,8 +264,8 @@ func counts(c Participation, a Activity) bool {
 }
 
 // sportCounts reports whether an activity of sportCode may count in c: a
-// CrossFit challenge has the presence and the WOD only, which count CrossFit
-// sessions alone (README §2.3); any other counts every sport.
+// CrossFit challenge has the WOD only, which counts CrossFit sessions alone
+// (README §2.3); any other counts every sport.
 func sportCounts(c Participation, sportCode string) bool {
 	return c.ReferenceSport != scoring.CrossFitSport || sportCode == scoring.CrossFitSport
 }
