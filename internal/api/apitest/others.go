@@ -132,6 +132,10 @@ func (unimplemented) GetParticipantPoints(context.Context, api.GetParticipantPoi
 	return nil, errNotImplemented
 }
 
+func (unimplemented) GetParticipantWeeks(context.Context, api.GetParticipantWeeksRequestObject) (api.GetParticipantWeeksResponseObject, error) {
+	return nil, errNotImplemented
+}
+
 func (unimplemented) CreateInvitation(context.Context, api.CreateInvitationRequestObject) (api.CreateInvitationResponseObject, error) {
 	return nil, errNotImplemented
 }

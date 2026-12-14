@@ -233,3 +233,28 @@ type BreakdownWeek struct {
 	Points   int
 	Criteria []scoring.CriterionPoints
 }
+
+// ParticipantWeeks is the value of a participant in each week of a category
+// of a challenge, and their total (scoring.ParticipantWeeks), computed at
+// ComputedAt.
+type ParticipantWeeks struct {
+	Category   string
+	ComputedAt time.Time
+	// Frozen tells the results of the challenge are frozen; ComputedAt is
+	// then when they were.
+	Frozen    bool
+	Abandoned bool
+	// Total is the sum of the weeks; nil for one eliminated in the
+	// elimination ranked by progress.
+	Total *int
+	Weeks []ParticipantWeek
+}
+
+// ParticipantWeek is a week of ParticipantWeeks with its bounds and whether
+// it is locked.
+type ParticipantWeek struct {
+	scoring.WeekValue
+	StartsAt time.Time
+	EndsAt   time.Time
+	Locked   bool
+}
