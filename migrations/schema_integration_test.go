@@ -124,6 +124,11 @@ func countedRow(activity, user, wod, rounds, reps string) string {
 	return `INSERT INTO wod_results (activity_id, user_id, wod_id, rounds, reps, rx) VALUES ('` + activity + `', '` + user + `', '` + wod + `', ` + rounds + `, ` + reps + `, true);`
 }
 
+// maxRow is the result of a Max, with SQL expressions for its value and rx.
+func maxRow(value, rx string) string {
+	return `INSERT INTO wod_results (activity_id, user_id, wod_id, max_value, rx) VALUES ('` + activityID + `', '` + userID + `', '` + wodID + `', ` + value + `, ` + rx + `);`
+}
+
 // typed makes every WOD of the fixture one of a format, with SQL expressions
 // for its format, variant, duration and time cap.
 func typed(format, variant, duration, timeCap string) string {
@@ -269,6 +274,14 @@ func TestConstraints(t *testing.T) {
 		{name: "result of a time and reps", sql: resultFixture + resultRow(activityID, userID, wodID, "600") + `UPDATE wod_results SET reps = 10;`, constraint: "wod_results_values_check"},
 		{name: "result of a time and rounds", sql: resultFixture + countedRow(activityID, userID, wodID, "3", "10") + `UPDATE wod_results SET time_seconds = 600;`, constraint: "wod_results_values_check"},
 		{name: "result of rounds without reps", sql: resultFixture + countedRow(activityID, userID, wodID, "3", "NULL"), constraint: "wod_results_values_check"},
+		// the result of a max (000049)
+		{name: "max of 0.5 and 1000", sql: resultFixture + maxRow("0.5", "false") + `UPDATE wod_results SET max_value = 1000;`},
+		{name: "max of 0", sql: resultFixture + maxRow("0", "false"), constraint: "wod_results_max_value_check"},
+		{name: "max over 1000", sql: resultFixture + maxRow("1000.5", "false"), constraint: "wod_results_max_value_check"},
+		{name: "max not by 0.5", sql: resultFixture + maxRow("2.3", "false"), constraint: "wod_results_max_value_check"},
+		{name: "max with rx", sql: resultFixture + maxRow("100", "true"), constraint: "wod_results_values_check"},
+		{name: "max and reps", sql: resultFixture + maxRow("100", "false") + `UPDATE wod_results SET reps = 10;`, constraint: "wod_results_values_check"},
+		{name: "time and max", sql: resultFixture + resultRow(activityID, userID, wodID, "600") + `UPDATE wod_results SET max_value = 100;`, constraint: "wod_results_values_check"},
 		{name: "result of 0 s", sql: resultFixture + resultRow(activityID, userID, wodID, "0"), constraint: "wod_results_time_seconds_check"},
 		{name: "result over 4 h", sql: resultFixture + resultRow(activityID, userID, wodID, "14401"), constraint: "wod_results_time_seconds_check"},
 		{name: "same wod twice on an activity", sql: resultFixture + resultRow(activityID, userID, wodID, "600") + resultRow(activityID, userID, wodID, "700"), constraint: "wod_results_pkey"},
@@ -898,6 +911,26 @@ func TestAddMaxWODsDown(t *testing.T) {
 	var unit string
 	if err := pool.QueryRow(t.Context(), `SELECT max_unit FROM wods WHERE format = 'max'`).Scan(&unit); err != nil || unit != "kg" {
 		t.Fatalf("max unit %q after the refusal (%v), want kg", unit, err)
+	}
+}
+
+// TestAddMaxResultsDown checks the rollback of 000049 refuses to drop the
+// value of a Max result.
+func TestAddMaxResultsDown(t *testing.T) {
+	pool := testdb.New(t)
+	if _, err := pool.Exec(t.Context(), fixture+resultFixture+maxRow("102.5", "false")); err != nil {
+		t.Fatal(err)
+	}
+	sql, err := os.ReadFile("000049_add_max_results.down.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(t.Context(), string(sql)); err == nil || !strings.Contains(err.Error(), "a result is of a Max") {
+		t.Fatalf("rollback error %v, want one with a result is of a Max", err)
+	}
+	var value float64
+	if err := pool.QueryRow(t.Context(), `SELECT max_value FROM wod_results`).Scan(&value); err != nil || value != 102.5 {
+		t.Fatalf("max value %v after the refusal (%v), want 102.5", value, err)
 	}
 }
 
