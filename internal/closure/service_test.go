@@ -65,7 +65,10 @@ func (f *fakeRepo) Challenge(_ context.Context, id string) (EndedChallenge, bool
 		if c.ID == id {
 			return EndedChallenge{
 				ID: c.ID, Timezone: c.Timezone, StartsAt: c.StartsAt, EndsAt: c.EndsAt,
-				Categories: []Category{{ID: c.CategoryID, Type: categoryElimination, Sport: c.Sport, StepMeters: c.StepMeters}},
+				Categories: []Category{{
+					ID: c.CategoryID, Type: categoryElimination, Sport: c.Sport, StepMeters: c.StepMeters,
+					FirstWeekMinMeters: c.FirstWeekMinMeters, ChallengeCreatedAt: c.CreatedAt,
+				}},
 			}, true, nil
 		}
 	}
@@ -157,6 +160,7 @@ type fakeData struct {
 	weekly     string
 	minSession int
 	elevation  bool
+	everyWeek  bool // every sport asked per week
 }
 
 func (f *fakeData) Participants(context.Context, string) ([]scoring.Participant, error) {
@@ -164,9 +168,9 @@ func (f *fakeData) Participants(context.Context, string) ([]scoring.Participant,
 	return f.participants, nil
 }
 
-func (f *fakeData) Activities(_ context.Context, _ string, _ scoring.Window, weeklySport string, minSessionSeconds int, elevation bool) ([]scoring.Activity, error) {
+func (f *fakeData) Activities(_ context.Context, _ string, _ scoring.Window, weeklySport string, minSessionSeconds int, elevation, everyWeek bool) ([]scoring.Activity, error) {
 	f.loads++
-	f.weekly, f.minSession, f.elevation = weeklySport, minSessionSeconds, elevation
+	f.weekly, f.minSession, f.elevation, f.everyWeek = weeklySport, minSessionSeconds, elevation, everyWeek
 	return f.activities, nil
 }
 
@@ -181,7 +185,7 @@ func TestCloseWeeks(t *testing.T) {
 	start := time.Date(2026, 3, 2, 0, 0, 0, 0, loc)
 	c := Challenge{
 		ID: "c1", Timezone: "America/Toronto", StartsAt: start.UTC(), EndsAt: start.AddDate(0, 0, 28).UTC(),
-		CategoryID: "cat3", Sport: "run", StepMeters: 2000,
+		CategoryID: "cat3", Sport: "run", StepMeters: 2000, FirstWeekMinMeters: 1000,
 	}
 	w := scoring.Window{Start: c.StartsAt, End: c.EndsAt, Location: loc}
 	weekStart := func(n int) time.Time { s, _ := w.WeekBounds(n); return s }
@@ -202,17 +206,19 @@ func TestCloseWeeks(t *testing.T) {
 	}
 	participants := []scoring.Participant{{UserID: "a"}, {UserID: "b"}, {UserID: "c"}, {UserID: "quitter", Abandoned: true}}
 	var activities []scoring.Activity
-	// a: eliminated in week 2 (6999 < 5000 + 2000); b: survives; c: eliminated in week 3.
-	activities = append(activities, runs("a", 5000, 6999, 9000)...)
+	// a: misses week 1 (500 < 1000), then its double (1999 < 2000), eliminated
+	// in week 2; b: survives; c: misses week 2 (6999 < 5000 + 2000), then its
+	// double, eliminated in week 3.
+	activities = append(activities, runs("a", 500, 1999)...)
 	activities = append(activities, runs("b", 5000, 7000, 9000)...)
-	activities = append(activities, runs("c", 5000, 7000, 8999)...)
+	activities = append(activities, runs("c", 5000, 6999)...)
 
 	run := func(t *testing.T, repo *fakeRepo, data *fakeData, at time.Time) (Result, error) {
 		t.Helper()
 		return NewService(repo, data, clock.NewFake(at), discard()).CloseWeeks(t.Context())
 	}
-	wantWeek2 := scoring.Eliminated{UserID: "a", Week: 2, DistanceMeters: 6999, MinimumMeters: 7000}
-	wantWeek3 := scoring.Eliminated{UserID: "c", Week: 3, DistanceMeters: 8999, MinimumMeters: 9000}
+	wantWeek2 := scoring.Eliminated{UserID: "a", Week: 2, DistanceMeters: 1999, MinimumMeters: 2000}
+	wantWeek3 := scoring.Eliminated{UserID: "c", Week: 3, DistanceMeters: 0, MinimumMeters: 14000}
 
 	t.Run("the lock of a week closes it", func(t *testing.T) {
 		repo, data := newFakeRepo(c), &fakeData{participants: participants, activities: activities}
@@ -232,7 +238,7 @@ func TestCloseWeeks(t *testing.T) {
 		if at := repo.closedAt["c1/2"]; !at.Equal(locked(2)) {
 			t.Fatalf("closed at %v, want the instant of the clock", at)
 		}
-		if data.weekly != "run" {
+		if data.weekly != "run" || data.everyWeek {
 			t.Fatalf("weekly sport = %q, want run, the sport of the elimination category", data.weekly)
 		}
 	})
@@ -332,7 +338,7 @@ func TestCloseWeeks(t *testing.T) {
 		scored := map[string]int{}
 		sw := w
 		sw.Now = now
-		for _, entry := range (scoring.Elimination{Sport: "run", StepMeters: 2000}).Score(sw, participants, activities) {
+		for _, entry := range (scoring.Elimination{Sport: "run", StepMeters: 2000, FirstWeekMinMeters: 1000}).Score(sw, participants, activities) {
 			if entry.Progress != nil && entry.Progress.EliminatedWeek > 0 {
 				scored[entry.UserID] = entry.Progress.EliminatedWeek
 			}
@@ -408,7 +414,7 @@ func TestFinalizeChallenges(t *testing.T) {
 		ID: "c1", Timezone: "America/Toronto", StartsAt: start.UTC(), EndsAt: end,
 		Categories: []Category{
 			{ID: "cat1", Type: categoryCumulativeTime},
-			{ID: "cat2", Type: categoryCumulativeDistance, Factors: map[string]float64{"run": 1}},
+			{ID: "cat2", Type: categoryCumulativeDistance},
 			{ID: "cat3", Type: categoryElimination, Sport: "run", StepMeters: 2000},
 		},
 	}
@@ -474,11 +480,13 @@ func TestFinalizeChallenges(t *testing.T) {
 				t.Fatalf("snapshot %d = %s %s, want %s %s", i, s.CategoryID, s.Type, cat.ID, cat.Type)
 			}
 		}
+		// Week 1 is the base week; a, eliminated in week 4, is not on its podium.
+		podiums := []payloadPodium{{2, "a", 1, 2000}, {2, "b", 1, 2000}, {3, "a", 1, 4000}, {3, "b", 1, 4000}, {4, "b", 1, 6000}}
 		want := payload{Entries: []payloadEntry{
 			{UserID: "b", Rank: 1, Value: 32000},
 			{UserID: "a", Rank: 2, Value: 31000, EliminatedWeek: 4},
 			{UserID: "quitter", Abandoned: true},
-		}}
+		}, WeekPodiums: &podiums}
 		if got := payloadOf(t, repo, "cat3"); !reflect.DeepEqual(got, want) {
 			t.Fatalf("elimination ranking = %+v, want %+v", got, want)
 		}
@@ -496,8 +504,8 @@ func TestFinalizeChallenges(t *testing.T) {
 		if _, err := svc.FinalizeChallenges(t.Context()); err != nil {
 			t.Fatal(err)
 		}
-		if data.weekly != "run" {
-			t.Fatalf("weekly sport = %q, want run, the sport of the elimination category", data.weekly)
+		if data.weekly != "run" || !data.everyWeek {
+			t.Fatalf("weekly sport = %q, every week %v, want run and every sport per week, for the overall ranking", data.weekly, data.everyWeek)
 		}
 		if want := (LastWeek{Number: 4, CategoryID: "cat3"}); !reflect.DeepEqual(repo.last, want) {
 			t.Fatalf("last week = %+v, want %+v", repo.last, want)
@@ -509,7 +517,7 @@ func TestFinalizeChallenges(t *testing.T) {
 		withPoints := c
 		withPoints.Categories = append(slices.Clone(c.Categories), Category{
 			ID: "cat4", Type: categoryPoints, Criteria: []string{scoring.CriterionLongestDistance}, Podium: 5,
-			Factors: map[string]float64{"run": 1}, MinSessionSeconds: 1200,
+			MinSessionSeconds: 1200,
 		})
 		repo.ended = []EndedChallenge{withPoints}
 		groups := make([]scoring.Activity, len(activities))
@@ -532,6 +540,11 @@ func TestFinalizeChallenges(t *testing.T) {
 		}}
 		if got := withoutWeeks(t, payloadOf(t, repo, "cat4"), 4); !reflect.DeepEqual(got, want) {
 			t.Fatalf("points ranking = %+v, want %+v", got, want)
+		}
+		// The weekly podiums rank the points of each week.
+		podiums := []payloadPodium{{1, "a", 1, 10}, {1, "b", 1, 10}, {2, "a", 1, 10}, {2, "b", 1, 10}, {3, "a", 1, 10}, {3, "b", 1, 10}, {4, "b", 1, 10}, {4, "a", 2, 8}}
+		if got := payloadOf(t, repo, "cat4").WeekPodiums; got == nil || !reflect.DeepEqual(*got, podiums) {
+			t.Fatalf("weekly podiums of the points = %+v, want %+v", got, podiums)
 		}
 		for _, snap := range repo.snapshots["c1"] {
 			if strings.Contains(string(snap.Payload), "provisional") {
@@ -628,11 +641,13 @@ func TestFinalizeChallenges(t *testing.T) {
 		if !data.elevation {
 			t.Fatal("activities asked without the elevation gains")
 		}
+		// quitter, without a known departure, is in no week; weeks 2 to 4 at 0 m.
+		podiums := []payloadPodium{{1, "a", 1, 800}, {1, "b", 1, 800}}
 		want := payload{Entries: []payloadEntry{
 			{UserID: "a", Rank: 1, Value: 800},
 			{UserID: "b", Rank: 1, Value: 800},
 			{UserID: "quitter", Abandoned: true},
-		}}
+		}, WeekPodiums: &podiums}
 		if got := payloadOf(t, repo, "cat5"); !reflect.DeepEqual(got, want) {
 			t.Fatalf("elevation ranking = %+v, want %+v", got, want)
 		}

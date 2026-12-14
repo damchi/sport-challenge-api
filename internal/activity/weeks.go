@@ -2,6 +2,7 @@ package activity
 
 import (
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/damchi/sport-challenge-api/internal/scoring"
@@ -12,8 +13,11 @@ var errUnknownZone = errors.New("unknown time zone")
 
 // loadZone loads the IANA time zone name. It refuses the empty name and
 // "Local", which time.LoadLocation turns into UTC and the server's zone.
+// Apart from "UTC", it refuses every name without a "/": PostgreSQL reads
+// a name such as "CET" as an abbreviation with a fixed offset, where Go
+// applies summer time, so SQL and Go would cut the weeks differently.
 func loadZone(name string) (*time.Location, error) {
-	if name == "" || name == "Local" {
+	if name != "UTC" && !strings.Contains(name, "/") {
 		return nil, errUnknownZone
 	}
 	loc, err := time.LoadLocation(name)

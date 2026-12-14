@@ -2,20 +2,27 @@ package scoring
 
 import (
 	"cmp"
+	"maps"
 	"slices"
 	"time"
 )
 
 // Elimination is category 3, elimination in the reference sport: the
 // distance covered in a week must be at least the distance of the week
-// before plus the step, or the participant is eliminated from this
-// category, for good.
+// before plus the step. A first miss gives a double-or-nothing week (judge);
+// otherwise the participant is eliminated from this category, for good.
 //
 // Sport and StepMeters are the frozen settings of the category. Only the
 // activities of that sport count. A week is judged when it locks
 // (Window.WeekLocksAt), 7 am on the first day of the next week, never
-// before: until then the minimum of the next week may still rise. There is
-// no elimination in week 1, which has no reference.
+// before: until then the minimum of the next week may still rise.
+//
+// Week 1 has no reference: its minimum is FirstWeekMinMeters, frozen on the
+// challenge, for the participants there at the start: JoinedAt not after
+// Window.Start, or not after ChallengeCreatedAt (a challenge created on its
+// first day starts at local midnight, before its creator joins). One who
+// joined later is not judged in week 1, and nobody is when FirstWeekMinMeters
+// is 0 (a challenge started before SC-API-447).
 //
 // Value is the cumulative distance of a survivor, and of an eliminated
 // participant up to the week of the elimination: later activities change
@@ -23,6 +30,14 @@ import (
 type Elimination struct {
 	Sport      string
 	StepMeters int
+	// ProgressRanking ranks the survivors by total progress over their base
+	// week; false, by cumulative distance (a challenge finished before the
+	// progress ranking).
+	ProgressRanking bool
+	// FirstWeekMinMeters is the minimum of week 1, 0 when it is not judged.
+	FirstWeekMinMeters int
+	// ChallengeCreatedAt is when the challenge was created.
+	ChallengeCreatedAt time.Time
 	// AtRisk is how long before the end of the week a participant under the
 	// minimum is at risk (a setting of the service, not of the challenge).
 	AtRisk time.Duration
@@ -30,37 +45,121 @@ type Elimination struct {
 
 var _ Scorer = Elimination{}
 
-// Score ranks the survivors first, by cumulative distance, whatever their
-// base; then the eliminated, the last one eliminated first, then by
-// cumulative distance up to their elimination.
+// Score ranks the survivors first, by cumulative distance whatever their
+// base, or with ProgressRanking by total progress over their base week then
+// cumulative distance; then the participants in a double-or-nothing week, by
+// how far they are towards their double, then cumulative distance; then the
+// eliminated, the last one eliminated first, then by cumulative distance up
+// to their elimination.
 func (e Elimination) Score(w Window, participants []Participant, activities []Activity) []Entry {
 	weeks := w.Weeks()
 	weekly := e.weeklyDistances(w, participants, activities)
 	judged := w.LockedWeeks()
 
 	week, weekEnd := w.CurrentWeek()
+	// The progress counts up to the running week, every week after the end.
+	lastCounted := week
+	if !w.Now.Before(w.End) {
+		lastCounted = weeks
+	}
 	progress := make(map[string]*Progress, len(participants))
 	values := make(map[string]int, len(participants))
-	// A survivor is in the tier above every week of elimination.
+	// scores ranks the survivors only with ProgressRanking (else the value
+	// alone ranks them), and the participants in a double-or-nothing week by
+	// how far they are towards their double: scoreTowardsDouble replaces
+	// their score, not the progress they are shown.
+	scores := make(map[string]int, len(participants))
+	// Tiers, highest first: the survivors, the participants in a
+	// double-or-nothing week, then the eliminated by week.
+	survivorTier, sursisTier := weeks+2, weeks+1
 	tiers := make(map[string]int, len(participants))
-	for user, distances := range weekly {
-		last, tier, eliminatedWeek := weeks, weeks+1, 0
-		if n := firstEliminatedWeek(distances, judged, e.StepMeters); n > 0 {
-			last, tier, eliminatedWeek = n, n, n
+	towards := make(map[string]fraction, len(participants))
+	for _, participant := range participants {
+		user, distances := participant.UserID, weekly[participant.UserID]
+		judgement := e.judge(distances, judged, e.firstWeekMinimum(w, participant))
+		last, tier := weeks, survivorTier
+		switch {
+		case judgement.eliminatedWeek > 0:
+			last, tier = judgement.eliminatedWeek, judgement.eliminatedWeek
+		case judgement.inSursis(judged):
+			tier = sursisTier
+			double := judgement.doubleWeek
+			towards[user] = fraction{distances[double], judgement.minimums[double]}
 		}
-		progress[user] = e.progress(distances, eliminatedWeek, week, weekEnd, w.Now)
+		progress[user] = e.progress(distances, judgement, week, weekEnd, w.Now)
+		progress[user].DoubleOrNothing = tier == sursisTier
 		for _, d := range distances[1 : last+1] {
 			values[user] += d
 		}
+		if e.ProgressRanking && judgement.eliminatedWeek == 0 {
+			score := progressScore(distances, judgement, baseWeek(w, participant), lastCounted)
+			scores[user] = score
+			if lastCounted > 0 {
+				progress[user].ProgressMeters = &score
+			}
+		}
 		tiers[user] = tier
 	}
-	entries := rankByTier(participants, values, tiers)
+	scoreTowardsDouble(towards, scores)
+	entries := rankByTier(participants, values, scores, tiers)
 	for i := range entries {
 		if !entries[i].Abandoned {
 			entries[i].Progress = progress[entries[i].UserID]
 		}
 	}
 	return entries
+}
+
+// baseWeek is the week a participant's progress starts from: week 1, or the
+// week they joined in when later.
+func baseWeek(w Window, participant Participant) int {
+	return max(1, w.WeekOf(participant.JoinedAt))
+}
+
+// progressScore is the total progress over the base week up to week last:
+// the sum, over each week after base, of its distance minus the base
+// distance (path.baseDistance), without the missed week and the
+// double-or-nothing week of path. A week under the base counts 0, never less
+// (README §2.3, decision of 2026-12-14, SC-API-728): the week that starts no
+// longer takes the base away; a small base is kept.
+func progressScore(distances []int, path judgement, base, last int) int {
+	from := path.baseDistance(distances, base)
+	score := 0
+	for week := base + 1; week <= last; week++ {
+		if !path.aroundDouble(week) {
+			score += max(0, distances[week]-from)
+		}
+	}
+	return score
+}
+
+// fraction is how far a participant is towards their double: the distance
+// of the double-or-nothing week over its minimum.
+type fraction struct {
+	distance, minimum int
+}
+
+// compareFractions orders two fractions exactly, by cross products: their
+// minimums are above 0, a week judged at 0 never being missed.
+func compareFractions(first, second fraction) int {
+	return cmp.Compare(first.distance*second.minimum, second.distance*first.minimum)
+}
+
+// scoreTowardsDouble gives each participant in a double-or-nothing week a
+// score in scores that ranks them by how far they are towards their double,
+// equal fractions sharing a score.
+func scoreTowardsDouble(towards map[string]fraction, scores map[string]int) {
+	users := slices.Sorted(maps.Keys(towards))
+	slices.SortStableFunc(users, func(first, second string) int {
+		return compareFractions(towards[first], towards[second])
+	})
+	score := 0
+	for index, user := range users {
+		if index == 0 || compareFractions(towards[users[index-1]], towards[user]) != 0 {
+			score++
+		}
+		scores[user] = score
+	}
 }
 
 // Eliminated is a participant eliminated from the category: the first week
@@ -91,9 +190,10 @@ func (e Elimination) Eliminations(w Window, participants []Participant, activiti
 			upTo = lockedWhenLeft(w, p.AbandonedAt, judged)
 		}
 		distances := weekly[p.UserID]
-		if n := firstEliminatedWeek(distances, upTo, e.StepMeters); n > 0 {
+		judgement := e.judge(distances, upTo, e.firstWeekMinimum(w, p))
+		if n := judgement.eliminatedWeek; n > 0 {
 			out = append(out, Eliminated{
-				UserID: p.UserID, Week: n, DistanceMeters: distances[n], MinimumMeters: minimumMeters(distances[n-1], e.StepMeters),
+				UserID: p.UserID, Week: n, DistanceMeters: distances[n], MinimumMeters: judgement.minimums[n],
 			})
 		}
 	}
@@ -136,30 +236,98 @@ func (e Elimination) weeklyDistances(w Window, participants []Participant, activ
 	return weekly
 }
 
-// firstEliminatedWeek is the first of the judged weeks, from week 2 (week 1
-// has no reference), where the distance misses the minimum; 0 if none.
-func firstEliminatedWeek(distances []int, judged, step int) int {
-	for n := 2; n <= judged; n++ {
-		if isEliminated(distances[n-1], distances[n], step) {
-			return n
-		}
+// firstWeekMinimum is the minimum of week 1 for participant:
+// FirstWeekMinMeters when they were there at the start of the challenge (or
+// at its creation, when later), 0 (not judged in week 1) when they joined
+// after both.
+func (e Elimination) firstWeekMinimum(w Window, participant Participant) int {
+	if participant.JoinedAt.After(w.Start) && participant.JoinedAt.After(e.ChallengeCreatedAt) {
+		return 0
 	}
-	return 0
+	return e.FirstWeekMinMeters
 }
 
-// progress is the live situation of a participant eliminated in
-// eliminatedWeek (0 if not) while week, ending at weekEnd, is running (0 if
-// none).
-func (e Elimination) progress(distances []int, eliminatedWeek, week int, weekEnd, now time.Time) *Progress {
+// judgement is the elimination path of a participant through the weeks:
+// the minimum of each week (minimums[n] for week n, index 0 unused; 0 in a
+// week 1 not judged, and after the elimination), the double-or-nothing week
+// (0 if none) and the week of the elimination (0 if none).
+type judgement struct {
+	minimums       []int
+	doubleWeek     int
+	eliminatedWeek int
+}
+
+// judge walks the weeks of a participant (README §2.3). The minimum of week
+// 1 is firstWeekMinimum, then the distance of the week before plus the step
+// (minimumMeters). Only the first judged weeks are judged (exactly the
+// minimum is enough): a first miss in week s, not the last one, gives the
+// double-or-nothing week s+1, at twice the missed minimum; reached, the
+// minimum of week s+2 is the missed one plus the step, whatever was run. A
+// double missed, a second miss, a miss in the last week or a miss at 0 km
+// eliminates. A week not judged yet keeps the rule of the minimum: its
+// distance plus the step makes the minimum of the next one, provisional.
+func (e Elimination) judge(distances []int, judged, firstWeekMinimum int) judgement {
+	weeks := len(distances) - 1
+	out := judgement{minimums: make([]int, weeks+1)}
+	for week := 1; week <= weeks; week++ {
+		switch {
+		case week == 1:
+			out.minimums[week] = firstWeekMinimum
+		case week == out.doubleWeek:
+			out.minimums[week] = 2 * out.minimums[week-1]
+		case out.doubleWeek > 0 && week == out.doubleWeek+1:
+			out.minimums[week] = minimumMeters(out.minimums[week-2], e.StepMeters)
+		default:
+			out.minimums[week] = minimumMeters(distances[week-1], e.StepMeters)
+		}
+		if week > judged || distances[week] >= out.minimums[week] {
+			continue
+		}
+		if out.doubleWeek == 0 && week < weeks && distances[week] > 0 {
+			out.doubleWeek = week + 1
+			continue
+		}
+		out.eliminatedWeek = week
+		break
+	}
+	return out
+}
+
+// inSursis reports whether, judged weeks locked, the participant is in their
+// double-or-nothing week: from the lock of the missed week to its own lock.
+func (path judgement) inSursis(judged int) bool {
+	return path.doubleWeek > judged
+}
+
+// aroundDouble reports whether week is the missed week or the
+// double-or-nothing week of path: neither counts in the progress (README
+// §2.3).
+func (path judgement) aroundDouble(week int) bool {
+	return path.doubleWeek > 0 && (week == path.doubleWeek-1 || week == path.doubleWeek)
+}
+
+// baseDistance is the distance the progress counts from: the distance of
+// the base week, or its minimum when the base week is the one missed
+// (README §2.3).
+func (path judgement) baseDistance(distances []int, base int) int {
+	if path.doubleWeek == base+1 {
+		return path.minimums[base]
+	}
+	return distances[base]
+}
+
+// progress is the live situation of a participant on their path while
+// week, ending at weekEnd, is running (0 if none).
+func (e Elimination) progress(distances []int, path judgement, week int, weekEnd, now time.Time) *Progress {
 	switch {
-	case eliminatedWeek > 0:
-		return &Progress{Status: StatusEliminated, EliminatedWeek: eliminatedWeek}
+	case path.eliminatedWeek > 0:
+		return &Progress{Status: StatusEliminated, EliminatedWeek: path.eliminatedWeek}
 	case week == 0:
 		return &Progress{}
-	case week == 1:
+	case week == 1 && path.minimums[1] == 0:
 		return &Progress{DistanceMeters: distances[1], WeekEndsAt: weekEnd}
 	}
-	minimum := minimumMeters(distances[week-1], e.StepMeters)
+	minimum := path.minimums[week]
 	p := &Progress{MinimumMeters: &minimum, DistanceMeters: distances[week], WeekEndsAt: weekEnd}
 	switch {
 	case p.DistanceMeters >= minimum:
@@ -174,13 +342,8 @@ func (e Elimination) progress(distances []int, eliminatedWeek, week int, weekEnd
 
 // minimumMeters is the rule of the minimum, the only place it lives: the
 // minimum of a week is the distance really covered the week before plus
-// the step, so covering more than the minimum raises the next one.
+// the step, so covering more than the minimum raises the next one. After a
+// double reached, previous is the missed minimum.
 func minimumMeters(previous, step int) int {
 	return previous + step
-}
-
-// isEliminated reports whether current misses the minimum. Exactly the
-// minimum is enough.
-func isEliminated(previous, current, step int) bool {
-	return current < minimumMeters(previous, step)
 }

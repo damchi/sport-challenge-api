@@ -49,9 +49,6 @@ func (h *Handler) CreateChallenge(ctx context.Context, req api.CreateChallengeRe
 	if b.MembersCanInvite != nil {
 		draft.MembersCanInvite = *b.MembersCanInvite
 	}
-	if b.DistanceFactors != nil {
-		draft.DistanceFactors = *b.DistanceFactors
-	}
 
 	c, err := h.service.Create(ctx, actorID, draft)
 	if err != nil {
@@ -97,12 +94,15 @@ func toAPI(c Challenge) (api.Challenge, error) {
 		EndsAt:           c.EndsAt.UTC(),
 		Categories:       make([]api.Category, 0, len(c.Categories)),
 	}
+	if c.EliminationFirstWeekMinMeters != 0 {
+		out.EliminationFirstWeekMinimumMeters = &c.EliminationFirstWeekMinMeters
+	}
+	out.EliminationRanking = api.ChallengeEliminationRankingCumulativeDistance
+	if c.EliminationProgressRanking {
+		out.EliminationRanking = api.ChallengeEliminationRankingTotalProgress
+	}
 	for _, cat := range c.Categories {
 		var params api.CategoryParams
-		if cat.Params.Factors != nil {
-			factors := cat.Params.Factors
-			params.Factors = &factors
-		}
 		if cat.Params.Sport != "" {
 			sport := cat.Params.Sport
 			params.Sport = &sport
@@ -245,7 +245,7 @@ func toMyWeek(st Standing) *api.MyWeek {
 // toProgress turns the live situation into its contract form, zero values
 // being null, as the leaderboard does (leaderboard.toProgress).
 func toProgress(p scoring.Progress) *api.EliminationProgress {
-	out := &api.EliminationProgress{MinimumMeters: p.MinimumMeters, DistanceMeters: p.DistanceMeters}
+	out := &api.EliminationProgress{MinimumMeters: p.MinimumMeters, DistanceMeters: p.DistanceMeters, ProgressMeters: p.ProgressMeters, DoubleOrNothing: p.DoubleOrNothing}
 	if p.Status != "" {
 		status := api.EliminationProgressStatus(p.Status)
 		out.Status = &status
@@ -302,8 +302,7 @@ func (h *Handler) UpdateChallenge(ctx context.Context, req api.UpdateChallengeRe
 	// The fields frozen at creation, by their contract name.
 	var frozen []string
 	for name, value := range map[string]any{
-		"categories": b.Categories, "distance_factors": b.DistanceFactors,
-		"elimination_step_meters": b.EliminationStepMeters, "ends_at": b.EndsAt,
+		"categories": b.Categories, "elimination_step_meters": b.EliminationStepMeters, "ends_at": b.EndsAt,
 		"members_can_invite": b.MembersCanInvite, "reference_sport": b.ReferenceSport, "start_date": b.StartDate,
 		"starts_at": b.StartsAt, "timezone": b.Timezone,
 		"visibility": b.Visibility, "weeks": b.Weeks,
@@ -329,23 +328,26 @@ func toDetail(d Detail) (api.ChallengeDetail, error) {
 		return api.ChallengeDetail{}, err
 	}
 	out := api.ChallengeDetail{
-		Id:                   base.Id,
-		Title:                base.Title,
-		Description:          base.Description,
-		Visibility:           api.ChallengeDetailVisibility(base.Visibility),
-		MembersCanInvite:     base.MembersCanInvite,
-		Timezone:             base.Timezone,
-		ReferenceSport:       base.ReferenceSport,
-		StartsAt:             base.StartsAt,
-		EndsAt:               base.EndsAt,
-		Categories:           base.Categories,
-		ParticipantCount:     d.ParticipantCount,
-		MyRole:               roleName(d.Role),
-		Status:               api.ChallengeDetailStatus(d.Status),
-		CanJoin:              d.CanJoin,
-		RegistrationDeadline: d.RegistrationDeadline.UTC(),
-		WeekCount:            d.WeekCount,
-		Weeks:                make([]api.ChallengeWeek, len(d.Weeks)),
+		Id:                                base.Id,
+		Title:                             base.Title,
+		Description:                       base.Description,
+		Visibility:                        api.ChallengeDetailVisibility(base.Visibility),
+		MembersCanInvite:                  base.MembersCanInvite,
+		Timezone:                          base.Timezone,
+		ReferenceSport:                    base.ReferenceSport,
+		StartsAt:                          base.StartsAt,
+		EndsAt:                            base.EndsAt,
+		Categories:                        base.Categories,
+		EliminationFirstWeekMinimumMeters: base.EliminationFirstWeekMinimumMeters,
+		EliminationRanking:                api.ChallengeDetailEliminationRanking(base.EliminationRanking),
+		HasOverall:                        hasOverall(d.Challenge),
+		ParticipantCount:                  d.ParticipantCount,
+		MyRole:                            roleName(d.Role),
+		Status:                            api.ChallengeDetailStatus(d.Status),
+		CanJoin:                           d.CanJoin,
+		RegistrationDeadline:              d.RegistrationDeadline.UTC(),
+		WeekCount:                         d.WeekCount,
+		Weeks:                             make([]api.ChallengeWeek, len(d.Weeks)),
 	}
 	for i, w := range d.Weeks {
 		out.Weeks[i] = api.ChallengeWeek{Number: w.Number, StartsAt: w.StartsAt.UTC(), EndsAt: w.EndsAt.UTC(), LocksAt: w.LocksAt.UTC()}

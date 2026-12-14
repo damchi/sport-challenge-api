@@ -284,7 +284,9 @@ const userColumns = `u.id, u.pseudo, u.first_name, u.last_name, u.email, u.divis
 
 // ListUsers returns at most q.Limit accounts of q, deleted ones included,
 // most recently created first; the key (created_at, id) makes the order
-// total. The search looks in the pseudo, the names and the e-mail.
+// total. The search looks in the pseudo, the names and the e-mail;
+// q.NotInChallengeID leaves out the participants, active or not, and the
+// creators of that challenge.
 func (r *Repository) ListUsers(ctx context.Context, q UserQuery) ([]UserRow, error) {
 	var query strings.Builder
 	query.WriteString(`SELECT ` + userColumns + ` FROM users u WHERE true`)
@@ -293,6 +295,11 @@ func (r *Repository) ListUsers(ctx context.Context, q UserQuery) ([]UserRow, err
 		query.WriteString(` AND (u.pseudo ILIKE @search ESCAPE '\' OR u.first_name ILIKE @search ESCAPE '\'
 			OR u.last_name ILIKE @search ESCAPE '\' OR u.email ILIKE @search ESCAPE '\')`)
 		args["search"] = likePattern(q.Search)
+	}
+	if q.NotInChallengeID != "" {
+		query.WriteString(` AND NOT EXISTS (SELECT 1 FROM participants p WHERE p.challenge_id = @challenge AND p.user_id = u.id)
+			AND NOT EXISTS (SELECT 1 FROM challenge_creators cc WHERE cc.challenge_id = @challenge AND cc.user_id = u.id)`)
+		args["challenge"] = q.NotInChallengeID
 	}
 	if q.After != nil {
 		query.WriteString(" AND (u.created_at, u.id) < (@after_created, @after_id)")

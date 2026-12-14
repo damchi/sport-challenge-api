@@ -51,11 +51,12 @@ func (r *Repository) ParticipantsOf(ctx context.Context, challengeIDs []string) 
 		ChallengeID string
 		UserID      string
 		Status      string
+		JoinedAt    time.Time
 		AbandonedAt *time.Time
 		Division    string
 	}
 	err := db.Conn(ctx, r.db).Raw(
-		`SELECT p.challenge_id, p.user_id, p.status, p.abandoned_at, COALESCE(p.division, '') AS division FROM participants p
+		`SELECT p.challenge_id, p.user_id, p.status, p.joined_at, p.abandoned_at, COALESCE(p.division, '') AS division FROM participants p
 		JOIN users u ON u.id = p.user_id AND u.anonymized_at IS NULL
 		WHERE p.challenge_id IN @ids ORDER BY p.challenge_id, p.joined_at, p.user_id`,
 		map[string]any{"ids": challengeIDs},
@@ -64,7 +65,7 @@ func (r *Repository) ParticipantsOf(ctx context.Context, challengeIDs []string) 
 		return nil, fmt.Errorf("read participants: %w", err)
 	}
 	for _, row := range rows {
-		p := scoring.Participant{UserID: row.UserID, Abandoned: row.Status == statusAbandoned, Division: row.Division}
+		p := scoring.Participant{UserID: row.UserID, JoinedAt: row.JoinedAt.UTC(), Abandoned: row.Status == statusAbandoned, Division: row.Division}
 		if p.Abandoned && row.AbandonedAt != nil {
 			at := row.AbandonedAt.UTC()
 			p.AbandonedAt = &at
@@ -78,8 +79,10 @@ func (r *Repository) ParticipantsOf(ctx context.Context, challengeIDs []string) 
 // sport of its elimination category, summed per week, its points category,
 // nil without one, whether its elevation gains are summed: for the
 // cumulative elevation category, or the weekly elevation criterion of the
-// points category, and whether its sessions are counted, every one without
-// minimum: for the attendance category.
+// points category, whether its sessions are counted, every one without
+// minimum: for the attendance category, and whether every sport is summed per
+// week, the activities of the abandoned participants read too: for the weekly
+// podiums of the overall ranking (scoring.HasOverall, scoring.WeekRankings).
 type Scope struct {
 	ChallengeID string
 	Window      scoring.Window
@@ -87,6 +90,7 @@ type Scope struct {
 	Points      *PointsRead
 	Elevation   bool
 	Attendance  bool
+	EveryWeek   bool
 }
 
 // PointsRead is what the points category needs read: every activity grouped
@@ -98,11 +102,12 @@ type PointsRead struct {
 
 // Activities is ActivitiesOf for challenge challengeID alone, in window w
 // with weeklySport summed per week, the groups of a points category whose
-// minimum session is minSessionSeconds (0 without such a category), and the
+// minimum session is minSessionSeconds (0 without such a category), the
 // elevation gains summed when elevation (the cumulative elevation category,
-// or the weekly elevation criterion of the points category).
-func (r *Repository) Activities(ctx context.Context, challengeID string, w scoring.Window, weeklySport string, minSessionSeconds int, elevation bool) ([]scoring.Activity, error) {
-	sc := Scope{ChallengeID: challengeID, Window: w, WeeklySport: weeklySport, Elevation: elevation}
+// or the weekly elevation criterion of the points category), and every sport
+// summed per week when everyWeek (Scope.EveryWeek).
+func (r *Repository) Activities(ctx context.Context, challengeID string, w scoring.Window, weeklySport string, minSessionSeconds int, elevation, everyWeek bool) ([]scoring.Activity, error) {
+	sc := Scope{ChallengeID: challengeID, Window: w, WeeklySport: weeklySport, Elevation: elevation, EveryWeek: everyWeek}
 	if minSessionSeconds > 0 {
 		sc.Points = &PointsRead{MinSessionSeconds: minSessionSeconds}
 	}
@@ -122,6 +127,7 @@ type scopeRow struct {
 	Weekly      string      `json:"weekly"`
 	Points      bool        `json:"points"`
 	MinSeconds  int         `json:"min_seconds"`
+	EveryWeek   bool        `json:"every_week"`
 	// Elevation and Attendance are not sent to the database: they only
 	// say, once read, whether the totals of the challenge carry their
 	// elevation gains and their count of sessions.
@@ -166,6 +172,10 @@ const elevationColumn = `,
 //   - for the other sports, per participant and sport, as one activity
 //     starting at the start of the window.
 //
+// For a challenge with an overall ranking (Scope.EveryWeek), every sport is
+// summed per participant, week and sport, as one activity starting at the
+// start of its week, an activity counted in the week it starts in.
+//
 // For a challenge with a points category (Scope.Points), every sport is
 // grouped per participant, week and sport, and each group also carries its
 // longest session by duration and by distance, how many of its sessions
@@ -180,21 +190,22 @@ const elevationColumn = `,
 // sessions (Activity.Sessions), which the attendance category sums for the
 // CrossFit sport: every one, the minimum being 0 in a challenge without a
 // points category, which a CrossFit challenge never has (README §2.1).
-// With a points category, the activities of the
-// abandoned participants are read too, the points category keeping them in
+// With a points category or an overall ranking, the activities of the
+// abandoned participants are read too, the points category and the weekly
+// podiums keeping them in
 // the weeks locked before they left; so are, in every challenge, their totals
 // of the weekly sport, the elimination category judging them in the weeks
 // locked before they left (scoring.Elimination.Eliminations); the other
 // scorers do not count them. Those of the deleted accounts never are.
 //
 // Contract: the scorers only sum durations, distances and elevation gains,
-// per participant and sport, and per week for the elimination sport, the
+// per participant and sport, and per week for the elimination sport and the
+// weekly rankings (scoring.WeekRankings), the
 // attendance category only counts sessions per participant and sport, and the
 // points category only reads the longest session, the count of a
 // participant's sessions, the sum of their elevation gains and the fastest
 // run per week and sport, so these groups rank exactly as raw activities do
-// (the equivalent distance of a session is its distance times the factor of its
-// sport, so the longest of a sport is its longest distance); the
+// (the longest session of a week is the longest of its sports); the
 // rankings are still computed from them, never stored. A scorer that would
 // read anything else of one activity needs the raw activities instead. The
 // weeks are cut in Go (Window.WeekBounds) and given to the database as their
@@ -216,7 +227,7 @@ func (r *Repository) ActivitiesOf(ctx context.Context, scopes []Scope) (map[stri
 		for n := range starts {
 			starts[n], _ = sc.Window.WeekBounds(n + 1)
 		}
-		rowsIn[i] = scopeRow{ChallengeID: sc.ChallengeID, From: sc.Window.Start, To: sc.Window.End, Starts: starts, Weekly: sc.WeeklySport}
+		rowsIn[i] = scopeRow{ChallengeID: sc.ChallengeID, From: sc.Window.Start, To: sc.Window.End, Starts: starts, Weekly: sc.WeeklySport, EveryWeek: sc.EveryWeek}
 		if sc.Points != nil {
 			rowsIn[i].Points, rowsIn[i].MinSeconds = true, sc.Points.MinSessionSeconds
 			groupColumns, sessionsColumns = pointsColumns, sessionsColumn
@@ -251,22 +262,22 @@ func (r *Repository) ActivitiesOf(ctx context.Context, scopes []Scope) (map[stri
 	}
 	// width_bucket gives the week: the number of starts at or before the
 	// activity (0 for the other sports, summed over the window, without a
-	// points category). SUM and MAX of a distance are null when none of the
-	// group has one, as is SUM of an elevation gain. groupColumns,
+	// points category nor Scope.EveryWeek). SUM and MAX of a distance are null
+	// when none of the group has one, as is SUM of an elevation gain. groupColumns,
 	// sessionsColumns and elevationColumns are each one of two constants,
 	// never a value.
 	err = db.Conn(ctx, r.db).Raw(
 		`SELECT w.challenge_id, a.user_id, a.sport_code,
-			CASE WHEN w.points OR a.sport_code = w.weekly THEN width_bucket(a.started_at, w.starts) ELSE 0 END AS week,
+			CASE WHEN w.points OR w.every_week OR a.sport_code = w.weekly THEN width_bucket(a.started_at, w.starts) ELSE 0 END AS week,
 			SUM(a.duration_seconds) AS duration_seconds, SUM(a.distance_meters) AS distance_meters`+groupColumns+sessionsColumns+elevationColumns+`
 		FROM jsonb_to_recordset(CAST(@windows AS jsonb))
 			AS w(challenge_id uuid, from_at timestamptz, to_at timestamptz, starts timestamptz[], weekly text,
-				points boolean, min_seconds integer)
+				points boolean, min_seconds integer, every_week boolean)
 		JOIN participants p ON p.challenge_id = w.challenge_id
 		JOIN users u ON u.id = p.user_id AND u.anonymized_at IS NULL
 		JOIN activities a ON a.user_id = p.user_id
 		WHERE a.deleted_at IS NULL AND a.started_at >= w.from_at AND a.started_at < w.to_at
-			AND (p.status = 'active' OR w.points OR a.sport_code = w.weekly)
+			AND (p.status = 'active' OR w.points OR w.every_week OR a.sport_code = w.weekly)
 		GROUP BY 1, 2, 3, 4`,
 		map[string]any{"windows": string(windows), "run": scoring.RunSport},
 	).Scan(&rows).Error

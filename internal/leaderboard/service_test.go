@@ -152,7 +152,7 @@ func twoWeeks(t *testing.T) Challenge {
 		ID: "c1", Timezone: "America/Toronto", StartsAt: start.UTC(), EndsAt: start.AddDate(0, 0, 14).UTC(),
 		Categories: []Category{
 			{Type: CategoryCumulativeTime},
-			{Type: CategoryCumulativeDistance, Factors: map[string]float64{"run": 1, "ride": 0.3}},
+			{Type: CategoryCumulativeDistance},
 			{Type: CategoryElimination, Sport: "run", StepMeters: 2000},
 		},
 	}
@@ -196,7 +196,7 @@ func TestGetRanksEveryCategory(t *testing.T) {
 			{Entry: scoring.Entry{UserID: "c", Abandoned: true}},
 		}},
 		{Type: CategoryCumulativeDistance, RankedCount: 2, Entries: []Ranked{
-			{Entry: scoring.Entry{UserID: "a", Rank: 1, Value: 28000}, Name: annName},
+			{Entry: scoring.Entry{UserID: "a", Rank: 1, Value: 42000}, Name: annName}, // 10 + 12 km run, 20 km ride
 			{Entry: scoring.Entry{UserID: "b", Rank: 2, Value: 5000}, Name: bobName},
 			{Entry: scoring.Entry{UserID: "c", Abandoned: true}},
 		}},
@@ -205,6 +205,23 @@ func TestGetRanksEveryCategory(t *testing.T) {
 			{Entry: scoring.Entry{UserID: "b", Rank: 2, Value: 5000, Progress: &scoring.Progress{Status: scoring.StatusEliminated, EliminatedWeek: 2}}, Name: bobName},
 			{Entry: scoring.Entry{UserID: "c", Abandoned: true}},
 		}},
+	}, Overall: []OverallRanked{
+		// The medals of the weeks (week 1 is the base week of the elimination,
+		// b is eliminated in week 2), then the final ones: the challenge is over.
+		{OverallEntry: scoring.OverallEntry{UserID: "a", Rank: 1, Gold: 8, Medals: []scoring.Medal{
+			{Category: 0, Week: 1, Place: 1},
+			{Category: 1, Week: 1, Place: 1},
+			{Category: 0, Week: 2, Place: 1},
+			{Category: 1, Week: 2, Place: 1},
+			{Category: 2, Week: 2, Place: 1},
+			{Category: 0, Place: 1},
+			{Category: 1, Place: 1},
+			{Category: 2, Place: 1},
+		}}, Name: annName},
+		{OverallEntry: scoring.OverallEntry{UserID: "b", Rank: 2, Silver: 5, Medals: []scoring.Medal{
+			{Category: 0, Week: 1, Place: 2}, {Category: 1, Week: 1, Place: 2}, {Category: 0, Place: 2}, {Category: 1, Place: 2}, {Category: 2, Place: 2},
+		}}, Name: bobName},
+		{OverallEntry: scoring.OverallEntry{UserID: "c", Abandoned: true}},
 	}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("Get() = %+v, want %+v", got, want)
@@ -242,7 +259,10 @@ func TestTimeOnlyChallenge(t *testing.T) {
 		want := Leaderboard{ComputedAt: now, Categories: []CategoryRanking{{Type: CategoryCumulativeTime, RankedCount: 2, Entries: []Ranked{
 			{Entry: scoring.Entry{UserID: "a", Rank: 1, Value: 3600}, Name: annName},
 			{Entry: scoring.Entry{UserID: "b", Rank: 2, Value: 1800}, Name: bobName},
-		}}}}
+		}}}, Overall: []OverallRanked{
+			{OverallEntry: scoring.OverallEntry{UserID: "a", Rank: 1, Gold: 1, Medals: []scoring.Medal{{Category: 0, Week: 1, Place: 1}}}, Name: annName},
+			{OverallEntry: scoring.OverallEntry{UserID: "b", Rank: 2, Silver: 1, Medals: []scoring.Medal{{Category: 0, Week: 1, Place: 2}}}, Name: bobName},
+		}}
 		if !reflect.DeepEqual(got, want) {
 			t.Fatalf("Get() = %+v, want %+v", got, want)
 		}
@@ -255,7 +275,7 @@ func TestTimeOnlyChallenge(t *testing.T) {
 		frozenAt := c.EndsAt.Add(time.Hour)
 		repo := &fakeRepo{
 			snapshots: map[string]json.RawMessage{
-				CategoryCumulativeTime: json.RawMessage(`{"entries":[{"user_id":"a","rank":1,"value":3600,"abandoned":false}]}`),
+				CategoryCumulativeTime: json.RawMessage(`{"week_podiums":[],"entries":[{"user_id":"a","rank":1,"value":3600,"abandoned":false}]}`),
 			},
 			frozenAt: frozenAt,
 		}
@@ -266,7 +286,7 @@ func TestTimeOnlyChallenge(t *testing.T) {
 		}
 		want := Leaderboard{ComputedAt: frozenAt, Categories: []CategoryRanking{{Type: CategoryCumulativeTime, RankedCount: 1, Entries: []Ranked{
 			{Entry: scoring.Entry{UserID: "a", Rank: 1, Value: 3600}, Name: annName},
-		}}}}
+		}}}, Overall: []OverallRanked{{OverallEntry: scoring.OverallEntry{UserID: "a", Rank: 1, Gold: 1, Medals: []scoring.Medal{{Category: 0, Place: 1}}}, Name: annName}}}
 		if !reflect.DeepEqual(got, want) || repo.calls != 0 {
 			t.Fatalf("Get() = %+v after %d reads, want %+v from the snapshot alone", got, repo.calls, want)
 		}
@@ -285,8 +305,8 @@ func TestTimeOnlyChallenge(t *testing.T) {
 		if st := got["c1"]; !reflect.DeepEqual(st, want) {
 			t.Fatalf("Standings() = %+v, want %+v", st, want)
 		}
-		if len(repo.scopes) != 1 || repo.scopes[0].WeeklySport != "" {
-			t.Fatalf("scopes %+v, want one with no weekly sport", repo.scopes)
+		if len(repo.scopes) != 1 || repo.scopes[0].WeeklySport != "" || repo.scopes[0].EveryWeek {
+			t.Fatalf("scopes %+v, want one with no weekly sport, without every week: no overall ranking", repo.scopes)
 		}
 	})
 }
@@ -336,8 +356,8 @@ func TestPointsChallenge(t *testing.T) {
 
 	t.Run("frozen", func(t *testing.T) {
 		repo := &fakeRepo{snapshots: map[string]json.RawMessage{
-			CategoryCumulativeTime: json.RawMessage(`{"entries":[{"user_id":"a","rank":1,"value":4600,"abandoned":false}]}`),
-			CategoryPoints:         json.RawMessage(`{"entries":[{"user_id":"b","rank":1,"value":18,"abandoned":false},{"user_id":"a","rank":2,"value":10,"abandoned":false}]}`),
+			CategoryCumulativeTime: json.RawMessage(`{"week_podiums":[],"entries":[{"user_id":"a","rank":1,"value":4600,"abandoned":false}]}`),
+			CategoryPoints:         json.RawMessage(`{"week_podiums":[],"entries":[{"user_id":"b","rank":1,"value":18,"abandoned":false},{"user_id":"a","rank":2,"value":10,"abandoned":false}]}`),
 		}}
 		svc := NewService(&fakeChallenges{c: c}, pseudos, repo, clock.NewFake(c.EndsAt.AddDate(0, 1, 0)), 24*time.Hour)
 		got, err := svc.Get(t.Context(), auth.Actor{ID: "actor"}, "c1")
@@ -406,8 +426,8 @@ func TestElevationChallenge(t *testing.T) {
 
 	t.Run("frozen", func(t *testing.T) {
 		repo := &fakeRepo{snapshots: map[string]json.RawMessage{
-			CategoryCumulativeTime: json.RawMessage(`{"entries":[{"user_id":"a","rank":1,"value":3600,"abandoned":false}]}`),
-			CategoryElevation:      json.RawMessage(`{"entries":[{"user_id":"b","rank":1,"value":900,"abandoned":false},{"user_id":"a","rank":2,"value":400,"abandoned":false}]}`),
+			CategoryCumulativeTime: json.RawMessage(`{"week_podiums":[],"entries":[{"user_id":"a","rank":1,"value":3600,"abandoned":false}]}`),
+			CategoryElevation:      json.RawMessage(`{"week_podiums":[],"entries":[{"user_id":"b","rank":1,"value":900,"abandoned":false},{"user_id":"a","rank":2,"value":400,"abandoned":false}]}`),
 		}}
 		svc := NewService(&fakeChallenges{c: c}, pseudos, repo, clock.NewFake(c.EndsAt.AddDate(0, 1, 0)), 24*time.Hour)
 		got, err := svc.Get(t.Context(), auth.Actor{ID: "actor"}, "c1")
@@ -443,8 +463,12 @@ func TestScopeOf(t *testing.T) {
 		t.Fatalf("with an elimination category: %+v, want run per week and no points", got)
 	}
 	c.Categories = []Category{{Type: CategoryCumulativeTime}, {Type: CategoryCumulativeDistance}}
-	if got := scopeOf("c1", c.Categories, scoring.Window{}); got.WeeklySport != "" || got.Points != nil {
-		t.Fatalf("without an elimination nor a points category: %+v, want neither", got)
+	if got := scopeOf("c1", c.Categories, scoring.Window{}); got.WeeklySport != "" || got.Points != nil || !got.EveryWeek {
+		t.Fatalf("without an elimination nor a points category: %+v, want neither, every sport per week for the overall ranking", got)
+	}
+	crossFit := []Category{{Type: CategoryAttendance}, {Type: CategoryWOD}}
+	if got := scopeOf("c1", crossFit, scoring.Window{}); got.EveryWeek || !got.Attendance {
+		t.Fatalf("CrossFit challenge: %+v, want its sessions, without every week: no overall ranking", got)
 	}
 	c.Categories = append(c.Categories, Category{Type: CategoryPoints, Criteria: []string{scoring.CriterionSessionCount}, Podium: 5, MinSessionSeconds: 1200})
 	if got := scopeOf("c1", c.Categories, scoring.Window{}); got.WeeklySport != "" || got.Points == nil || got.Points.MinSessionSeconds != 1200 {
@@ -605,9 +629,9 @@ func TestGetServesTheFrozenResults(t *testing.T) {
 		participants: []scoring.Participant{{UserID: "a"}},
 		activities:   []scoring.Activity{{UserID: "a", SportCode: "run", StartedAt: c.StartsAt, DurationSeconds: 1, DistanceMeters: meters(1)}},
 		snapshots: map[string]json.RawMessage{
-			CategoryCumulativeTime:     json.RawMessage(`{"entries":[{"user_id":"a","rank":1,"value":9000,"abandoned":false},{"user_id":"c","rank":0,"value":0,"abandoned":true}]}`),
-			CategoryCumulativeDistance: json.RawMessage(`{"entries":[{"user_id":"a","rank":1,"value":28000,"abandoned":false},{"user_id":"c","rank":0,"value":0,"abandoned":true}]}`),
-			CategoryElimination: json.RawMessage(`{"entries":[{"user_id":"a","rank":1,"value":22000,"abandoned":false},` +
+			CategoryCumulativeTime:     json.RawMessage(`{"week_podiums":[],"entries":[{"user_id":"a","rank":1,"value":9000,"abandoned":false},{"user_id":"c","rank":0,"value":0,"abandoned":true}]}`),
+			CategoryCumulativeDistance: json.RawMessage(`{"week_podiums":[],"entries":[{"user_id":"a","rank":1,"value":28000,"abandoned":false},{"user_id":"c","rank":0,"value":0,"abandoned":true}]}`),
+			CategoryElimination: json.RawMessage(`{"week_podiums":[],"entries":[{"user_id":"a","rank":1,"value":22000,"abandoned":false},` +
 				`{"user_id":"b","rank":2,"value":5000,"abandoned":false,"eliminated_week":2},{"user_id":"c","rank":0,"value":0,"abandoned":true}]}`),
 		},
 		frozenAt: frozenAt,
@@ -633,6 +657,10 @@ func TestGetServesTheFrozenResults(t *testing.T) {
 			{Entry: scoring.Entry{UserID: "b", Rank: 2, Value: 5000, Progress: &scoring.Progress{Status: scoring.StatusEliminated, EliminatedWeek: 2}}, Name: bobName},
 			{Entry: scoring.Entry{UserID: "c", Abandoned: true}},
 		}},
+	}, Overall: []OverallRanked{
+		{OverallEntry: scoring.OverallEntry{UserID: "a", Rank: 1, Gold: 3, Medals: []scoring.Medal{{Category: 0, Place: 1}, {Category: 1, Place: 1}, {Category: 2, Place: 1}}}, Name: annName},
+		{OverallEntry: scoring.OverallEntry{UserID: "b", Rank: 2, Silver: 1, Medals: []scoring.Medal{{Category: 2, Place: 2}}}, Name: bobName},
+		{OverallEntry: scoring.OverallEntry{UserID: "c", Abandoned: true}},
 	}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("Get() = %+v, want %+v", got, want)
@@ -693,7 +721,7 @@ func TestGetFrozenAfterTheErasure(t *testing.T) {
 	repo := &fakeRepo{snapshots: map[string]json.RawMessage{
 		CategoryCumulativeTime:     json.RawMessage(`{"entries":[{"user_id":"a","rank":2,"value":9000},{"user_id":"b","rank":2,"value":9000}]}`),
 		CategoryCumulativeDistance: json.RawMessage(`{"entries":[{"user_id":"a","rank":1,"value":28000},{"user_id":"b","rank":3,"value":5000}]}`),
-		CategoryElimination:        json.RawMessage(`{"entries":[{"user_id":"a","rank":1,"value":22000},{"user_id":"b","rank":3,"value":5000,"eliminated_week":1}]}`),
+		CategoryElimination:        json.RawMessage(`{"entries":[{"user_id":"a","rank":1,"value":22000,"progress_meters":7000},{"user_id":"b","rank":3,"value":5000,"eliminated_week":1}]}`),
 	}}
 	svc := NewService(&fakeChallenges{c: c}, pseudos, repo, clock.NewFake(c.EndsAt), time.Hour)
 
@@ -711,7 +739,8 @@ func TestGetFrozenAfterTheErasure(t *testing.T) {
 			{Entry: scoring.Entry{UserID: "b", Rank: 2, Value: 5000}, Name: bobName},
 		}},
 		{Type: CategoryElimination, RankedCount: 2, Entries: []Ranked{
-			{Entry: scoring.Entry{UserID: "a", Rank: 1, Value: 22000, Progress: &scoring.Progress{}}, Name: annName},
+			// The final total progress frozen with it (SC-API-558).
+			{Entry: scoring.Entry{UserID: "a", Rank: 1, Value: 22000, Progress: &scoring.Progress{ProgressMeters: meters(7000)}}, Name: annName},
 			{Entry: scoring.Entry{UserID: "b", Rank: 2, Value: 5000, Progress: &scoring.Progress{Status: scoring.StatusEliminated, EliminatedWeek: 1}}, Name: bobName},
 		}},
 	}
@@ -885,13 +914,13 @@ func TestStandings(t *testing.T) {
 			}},
 		},
 		{
-			name: "week 3, eliminated in week 2: ranked after the survivor",
+			name: "week 3, week 2 missed: its double-or-nothing week, at twice the minimum",
 			now:  at(16, 12), participants: everyone, activities: append(week1, run("a", 9, 6000), run("b", 9, 7000)),
 			want: &Standing{Week: 3, WeekEndsAt: endOf(3), Categories: []Place{
 				{Type: CategoryCumulativeTime, Entry: scoring.Entry{UserID: "a", Rank: 1, Value: 7200}, RankedCount: 2},
 				{Type: CategoryCumulativeDistance, Entry: scoring.Entry{UserID: "a", Rank: 2, Value: 11000}, RankedCount: 2},
 				{Type: CategoryElimination, Entry: scoring.Entry{UserID: "a", Rank: 2, Value: 11000, Progress: &scoring.Progress{
-					Status: scoring.StatusEliminated, EliminatedWeek: 2,
+					Status: scoring.StatusInProgress, MinimumMeters: minimum(14000), WeekEndsAt: endOf(3), DoubleOrNothing: true,
 				}}, RankedCount: 2},
 			}},
 		},
@@ -928,13 +957,13 @@ func TestStandings(t *testing.T) {
 			}},
 		},
 		{
-			name: "at 7 am the day after week 2: eliminated",
+			name: "at 7 am the day after week 2: its miss judged, week 3 at twice the minimum",
 			now:  at(15, 7), participants: everyone, activities: append(week1, run("a", 9, 6000), run("b", 9, 7000)),
 			want: &Standing{Week: 3, WeekEndsAt: endOf(3), Categories: []Place{
 				{Type: CategoryCumulativeTime, Entry: scoring.Entry{UserID: "a", Rank: 1, Value: 7200}, RankedCount: 2},
 				{Type: CategoryCumulativeDistance, Entry: scoring.Entry{UserID: "a", Rank: 2, Value: 11000}, RankedCount: 2},
 				{Type: CategoryElimination, Entry: scoring.Entry{UserID: "a", Rank: 2, Value: 11000, Progress: &scoring.Progress{
-					Status: scoring.StatusEliminated, EliminatedWeek: 2,
+					Status: scoring.StatusInProgress, MinimumMeters: minimum(14000), WeekEndsAt: endOf(3), DoubleOrNothing: true,
 				}}, RankedCount: 2},
 			}},
 		},

@@ -11,13 +11,14 @@ import (
 // participants come last, unranked (rank 0) and at 0: their activities no
 // longer count.
 func Rank(participants []Participant, values map[string]int) []Entry {
-	return rankByTier(participants, values, nil)
+	return rankByTier(participants, values, nil, nil)
 }
 
-// rankByTier is Rank with a tier that comes before the value: the higher
-// tier ranks first, and only the same tier and value share a rank. A
-// participant missing from tiers is in tier 0.
-func rankByTier(participants []Participant, values, tiers map[string]int) []Entry {
+// rankByTier is Rank with a tier, then a score, that come before the value:
+// the higher tier ranks first, then the higher score, and only the same
+// tier, score and value share a rank. A participant missing from tiers or
+// scores is at 0.
+func rankByTier(participants []Participant, values, scores, tiers map[string]int) []Entry {
 	entries := make([]Entry, len(participants))
 	for i, p := range participants {
 		entries[i] = Entry{UserID: p.UserID, Abandoned: p.Abandoned}
@@ -34,6 +35,7 @@ func rankByTier(participants []Participant, values, tiers map[string]int) []Entr
 		}
 		return cmp.Or(
 			cmp.Compare(tiers[b.UserID], tiers[a.UserID]),
+			cmp.Compare(scores[b.UserID], scores[a.UserID]),
 			cmp.Compare(b.Value, a.Value),
 			cmp.Compare(a.UserID, b.UserID),
 		)
@@ -41,11 +43,19 @@ func rankByTier(participants []Participant, values, tiers map[string]int) []Entr
 	for i := range entries {
 		switch {
 		case entries[i].Abandoned:
-		case i > 0 && entries[i].Value == entries[i-1].Value && tiers[entries[i].UserID] == tiers[entries[i-1].UserID]:
+		case i > 0 && sameRank(entries[i], entries[i-1], scores, tiers):
 			entries[i].Rank = entries[i-1].Rank
 		default:
 			entries[i].Rank = i + 1
 		}
 	}
 	return entries
+}
+
+// sameRank reports whether two entries share a rank: same tier, score and
+// value.
+func sameRank(entry, previous Entry, scores, tiers map[string]int) bool {
+	return entry.Value == previous.Value &&
+		tiers[entry.UserID] == tiers[previous.UserID] &&
+		scores[entry.UserID] == scores[previous.UserID]
 }

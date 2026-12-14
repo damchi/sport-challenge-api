@@ -110,7 +110,7 @@ func schemaError(t *testing.T, path ...string) (*openapi3.Schema, error) {
 func TestFieldsOf(t *testing.T) {
 	pseudo, pseudoErr := schemaError(t, "pseudo")
 	nested, nestedErr := schemaError(t, "items", "0", "distance")
-	factors, factorsErr := schemaError(t, "distance_factors", "*")
+	labels, labelsErr := schemaError(t, "labels", "*")
 	deep, deepErr := schemaError(t, "params", "*", "value")
 	tests := []struct {
 		name string
@@ -120,14 +120,14 @@ func TestFieldsOf(t *testing.T) {
 	}{
 		{name: "top-level property", err: pseudoErr, body: pseudo, want: []string{"pseudo"}},
 		{name: "nested property", err: nestedErr, body: nested, want: []string{"items.0.distance"}},
-		{name: "free-form key: stops at the map", err: factorsErr, body: factors, want: []string{"distance_factors"}},
+		{name: "free-form key: stops at the map", err: labelsErr, body: labels, want: []string{"labels"}},
 		{name: "free-form key in the middle", err: deepErr, body: deep, want: []string{"params"}},
 		{name: "no body schema: nothing", err: pseudoErr, body: nil, want: nil},
 		{
 			name: "several, sorted and once each",
-			err:  openapi3.MultiError{pseudoErr, factorsErr, pseudoErr},
-			body: openapi3.NewObjectSchema().WithProperty("pseudo", openapi3.NewStringSchema()).WithProperty("distance_factors", openapi3.NewObjectSchema().WithAdditionalProperties(openapi3.NewStringSchema())),
-			want: []string{"distance_factors", "pseudo"},
+			err:  openapi3.MultiError{pseudoErr, labelsErr, pseudoErr},
+			body: openapi3.NewObjectSchema().WithProperty("pseudo", openapi3.NewStringSchema()).WithProperty("labels", openapi3.NewObjectSchema().WithAdditionalProperties(openapi3.NewStringSchema())),
+			want: []string{"labels", "pseudo"},
 		},
 		{
 			name: "parameter with several broken bounds",

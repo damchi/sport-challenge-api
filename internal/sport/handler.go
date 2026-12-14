@@ -31,7 +31,6 @@ func (h *Handler) GetSports(ctx context.Context, _ api.GetSportsRequestObject) (
 		list.Sports = append(list.Sports, api.Sport{
 			Code:             s.Code,
 			DistanceMode:     api.SportDistanceMode(s.DistanceMode),
-			SuggestedFactor:  s.SuggestedFactor,
 			ElevationAllowed: s.ElevationAllowed,
 		})
 	}

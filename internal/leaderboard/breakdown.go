@@ -66,7 +66,7 @@ func (s *Service) Breakdown(ctx context.Context, actor auth.Actor, id, userID st
 	if me == nil {
 		return Breakdown{}, apperr.New(apperr.CodeNotFound, nil)
 	}
-	points := scoring.Points{Criteria: cat.Criteria, Podium: cat.Podium, Factors: cat.Factors}
+	points := scoring.Points{Criteria: cat.Criteria, Podium: cat.Podium}
 	weeks := points.Breakdown(w, live.participants, live.activities)[userID]
 
 	locked := w.LockedWeeks()

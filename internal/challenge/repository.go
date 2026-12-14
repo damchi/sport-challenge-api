@@ -69,6 +69,7 @@ const participantCountColumn = `(SELECT count(*) FROM participants p JOIN users 
 // itself.
 const listColumns = `
 SELECT c.id, c.title, c.visibility, c.timezone, c.reference_sport, c.starts_at, c.ends_at,
+       c.elimination_first_week_min_meters, c.elimination_progress_ranking, c.created_at,
        ` + participantCountColumn + ` AS participant_count,
        me.status AS my_status,
        EXISTS (SELECT 1 FROM challenge_creators WHERE challenge_id = c.id AND user_id = @actor) AS creator,
@@ -263,27 +264,26 @@ func (r *Repository) LastCreatorChallenges(ctx context.Context, userID string, n
 
 // Memberships returns the challenges, not deleted, finished ones included,
 // that userID joined, whatever the status of the participation, with their
-// membership and their distance factors, by start then id. It reads in the
-// transaction of ctx, if any (recording an activity). A challenge without a
-// cumulative distance category still appears, with no factors (outer join):
-// the week lock must see every challenge joined.
+// membership and whether they have the cumulative distance category, by
+// start then id. It reads in the transaction of ctx, if any (recording an
+// activity). Every challenge joined appears, the week lock must see them
+// all.
 func (r *Repository) Memberships(ctx context.Context, userID string) ([]UserChallenge, error) {
 	var rows []struct {
-		ID             string
-		Title          string
-		Timezone       string
-		StartsAt       time.Time
-		EndsAt         time.Time
-		Creator        bool
-		Participant    string
-		AbandonedAt    *time.Time
-		DistanceParams Params
+		ID                 string
+		Title              string
+		Timezone           string
+		StartsAt           time.Time
+		EndsAt             time.Time
+		Creator            bool
+		Participant        string
+		AbandonedAt        *time.Time
+		CumulativeDistance bool
 	}
 	err := db.Conn(ctx, r.db).Raw(`SELECT c.id, c.title, c.timezone, c.starts_at, c.ends_at, p.status AS participant, p.abandoned_at,
 		EXISTS (SELECT 1 FROM challenge_creators WHERE challenge_id = c.id AND user_id = p.user_id) AS creator,
-		COALESCE(cat.params, '{}') AS distance_params
+		EXISTS (SELECT 1 FROM categories WHERE challenge_id = c.id AND type = ?) AS cumulative_distance
 		FROM participants p JOIN challenges c ON c.id = p.challenge_id
-		LEFT JOIN categories cat ON cat.challenge_id = c.id AND cat.type = ?
 		WHERE p.user_id = ? AND c.deleted_at IS NULL
 		ORDER BY c.starts_at, c.id`, CategoryCumulativeDistance, userID).Scan(&rows).Error
 	if err != nil {
@@ -292,13 +292,13 @@ func (r *Repository) Memberships(ctx context.Context, userID string) ([]UserChal
 	out := make([]UserChallenge, 0, len(rows))
 	for _, row := range rows {
 		out = append(out, UserChallenge{
-			ID:         row.ID,
-			Title:      row.Title,
-			Timezone:   row.Timezone,
-			StartsAt:   row.StartsAt,
-			EndsAt:     row.EndsAt,
-			Factors:    row.DistanceParams.Factors,
-			Membership: Membership{Creator: row.Creator, Participant: ParticipantStatus(row.Participant), AbandonedAt: row.AbandonedAt},
+			ID:                 row.ID,
+			Title:              row.Title,
+			Timezone:           row.Timezone,
+			StartsAt:           row.StartsAt,
+			EndsAt:             row.EndsAt,
+			CumulativeDistance: row.CumulativeDistance,
+			Membership:         Membership{Creator: row.Creator, Participant: ParticipantStatus(row.Participant), AbandonedAt: row.AbandonedAt},
 		})
 	}
 	return out, nil
@@ -880,8 +880,19 @@ SET payload = jsonb_set(rs.payload, '{entries}', COALESCE(
 WHERE rs.challenge_id IN (SELECT challenge_id FROM participants WHERE user_id = CAST(@user AS uuid))
 	AND rs.payload->'entries' @> jsonb_build_array(jsonb_build_object('user_id', CAST(@user AS text)))`
 
+// eraseSnapshotWeekPodiumsQuery removes the lines of @user from the weekly
+// podiums of the frozen results, as eraseSnapshotEntriesQuery does from their
+// entries; their ranks stay: nobody moves up in them (README §2.6).
+const eraseSnapshotWeekPodiumsQuery = `UPDATE result_snapshot rs
+SET payload = jsonb_set(rs.payload, '{week_podiums}', COALESCE(
+	(SELECT jsonb_agg(e ORDER BY n) FROM jsonb_array_elements(rs.payload->'week_podiums') WITH ORDINALITY AS t(e, n)
+		WHERE e->>'user_id' <> CAST(@user AS text)),
+	'[]'::jsonb))
+WHERE rs.challenge_id IN (SELECT challenge_id FROM participants WHERE user_id = CAST(@user AS uuid))
+	AND rs.payload->'week_podiums' @> jsonb_build_array(jsonb_build_object('user_id', CAST(@user AS text)))`
+
 // EraseUser deletes every row of userID in the challenge tables: their
-// entries in the frozen results, eliminations, creator roles and
+// entries and weekly podium lines in the frozen results, eliminations, creator roles and
 // participations, in that order (an elimination references its
 // participation). The challenges userID created stay. It runs in the
 // transaction of ctx (account deletion).
@@ -889,6 +900,7 @@ func (r *Repository) EraseUser(ctx context.Context, userID string) error {
 	tx := db.Conn(ctx, r.db)
 	steps := []struct{ name, query string }{
 		{"erase result snapshot entries", eraseSnapshotEntriesQuery},
+		{"erase result snapshot weekly podiums", eraseSnapshotWeekPodiumsQuery},
 		{"delete eliminations", "DELETE FROM elimination WHERE user_id = CAST(@user AS uuid)"},
 		{"delete creator roles", "DELETE FROM challenge_creators WHERE user_id = CAST(@user AS uuid)"},
 		{"delete participations", "DELETE FROM participants WHERE user_id = CAST(@user AS uuid)"},

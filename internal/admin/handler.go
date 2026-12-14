@@ -289,9 +289,6 @@ func (h *Handler) UpdateAdminChallenge(ctx context.Context, req api.UpdateAdminC
 		choice := challenge.CategoryChoiceOf(*b.Categories)
 		changes.Categories = &choice
 	}
-	if b.DistanceFactors != nil {
-		changes.DistanceFactors = *b.DistanceFactors
-	}
 	dryRun := b.DryRun != nil && *b.DryRun
 	previews, err := h.settings.UpdateSettings(ctx, actor, req.ChallengeId.String(), changes, b.Reason, dryRun)
 	if err != nil {
@@ -681,6 +678,9 @@ func (h *Handler) SearchAdminUsers(ctx context.Context, req api.SearchAdminUsers
 	if b := req.Body; b != nil {
 		if b.Q != nil {
 			q.Search = *b.Q
+		}
+		if b.NotInChallengeId != nil {
+			q.NotInChallengeID = b.NotInChallengeId.String()
 		}
 		q.Limit, cursor = limitOf(b.Limit), cursorOf(b.Cursor)
 	}

@@ -39,9 +39,10 @@ func TestRecompute(t *testing.T) {
 		return as
 	}
 	participants := []scoring.Participant{{UserID: "a"}, {UserID: "b"}}
-	// a: eliminated in week 2; b: eliminated in week 4, the last one.
+	// a: misses week 2 then its double, eliminated in week 3; b: eliminated
+	// in week 4, the last one.
 	activities := append(runs("a", 5000, 6999, 9000, 11000), runs("b", 5000, 7000, 9000, 10999)...)
-	week2 := scoring.Eliminated{UserID: "a", Week: 2, DistanceMeters: 6999, MinimumMeters: 7000}
+	week3 := scoring.Eliminated{UserID: "a", Week: 3, DistanceMeters: 9000, MinimumMeters: 14000}
 	week4 := scoring.Eliminated{UserID: "b", Week: 4, DistanceMeters: 10999, MinimumMeters: 11000}
 
 	// stale fills repo with the results of a former judgement, which the
@@ -60,19 +61,19 @@ func TestRecompute(t *testing.T) {
 		repo := newFakeRepo()
 		repo.ended = []EndedChallenge{c}
 		stale(repo)
-		if err := recompute(t, repo, locked(2)); err != nil {
+		if err := recompute(t, repo, locked(3)); err != nil {
 			t.Fatal(err)
 		}
 		if want := []string{"lock", "clear c1"}; !reflect.DeepEqual(repo.steps, want) {
 			t.Fatalf("steps = %v, want the week lock first, then the results cleared", repo.steps)
 		}
-		if !reflect.DeepEqual(repo.closed["c1"], []int{1, 2}) {
-			t.Fatalf("closed weeks = %v, want [1 2]", repo.closed["c1"])
+		if !reflect.DeepEqual(repo.closed["c1"], []int{1, 2, 3}) {
+			t.Fatalf("closed weeks = %v, want [1 2 3]", repo.closed["c1"])
 		}
-		if !reflect.DeepEqual(repo.recorded["c1"], []scoring.Eliminated{week2}) {
-			t.Fatalf("eliminations = %+v, want %+v", repo.recorded["c1"], week2)
+		if !reflect.DeepEqual(repo.recorded["c1"], []scoring.Eliminated{week3}) {
+			t.Fatalf("eliminations = %+v, want %+v", repo.recorded["c1"], week3)
 		}
-		if at := repo.closedAt["c1/2"]; !at.Equal(locked(2)) {
+		if at := repo.closedAt["c1/3"]; !at.Equal(locked(3)) {
 			t.Fatalf("closed at %v, want the instant of the clock", at)
 		}
 		if _, ok := repo.snapshots["c1"]; ok {

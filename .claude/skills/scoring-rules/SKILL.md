@@ -5,7 +5,7 @@ description: Règles de classement, catégories, fuseau horaire, semaines, élim
 
 # Règles de classement et de temps
 
-Les règles viennent **uniquement** du `README.md` : §2.3 (catégories, élimination, Points, D+ cumulé), §2.4 (coefficients), §2.5 (fenêtre, semaines, verrouillage), §2.6 (classement, égalités). Lis la section concernée avant d'écrire : ce skill dit **où** et **comment** les coder, pas ce qu'elles sont.
+Les règles viennent **uniquement** du `README.md` : §2.3 (catégories, élimination, Points, D+ cumulé), §2.4 (distance réelle, 1 km = 1 km), §2.5 (fenêtre, semaines, verrouillage), §2.6 (classement, égalités). Lis la section concernée avant d'écrire : ce skill dit **où** et **comment** les coder, pas ce qu'elles sont.
 
 Le package `internal/scoring` est du **Go pur** (bibliothèque standard seulement) : il ne connaît ni la base, ni Gin, ni GORM. Une catégorie par fichier (`duration.go`, `distance.go`, `elimination.go`, `points.go`, `elevation.go`), les égalités dans `ranks.go`.
 
@@ -20,7 +20,7 @@ Le package `internal/scoring` est du **Go pur** (bibliothèque standard seulemen
 | Paramètres d'un challenge et de ses catégories | `challenge/rules.go` |
 
 - **Jamais** `7*24*time.Hour` ni `24*time.Hour` pour avancer d'un jour ou d'une semaine : les changements d'heure les faussent.
-- Le scorer lit les coefficients et paramètres **figés dans la catégorie**, jamais le catalogue des sports.
+- Le scorer lit les paramètres **figés dans la catégorie**, jamais le catalogue des sports.
 - L'instant courant vient de la fenêtre, fournie par l'horloge injectée : pas de `time.Now()`.
 - Un jugement est déterministe : il ne dépend pas du moment où le worker tourne.
 

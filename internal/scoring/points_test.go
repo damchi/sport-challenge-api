@@ -63,8 +63,7 @@ func TestPointsScore(t *testing.T) {
 	run := func(user string, n, minutes int) Activity {
 		return session(user, "run", weekStart(n).Add(time.Hour), minutes*60, nil)
 	}
-	factors := map[string]float64{"run": 1, "ride": 0.3, "other": 1}
-	only := func(c string) Points { return Points{Criteria: []string{c}, Podium: 5, Factors: factors} }
+	only := func(c string) Points { return Points{Criteria: []string{c}, Podium: 5} }
 	longest := only(CriterionLongestDuration)
 	abandoned := func(id string, left time.Time) Participant {
 		return Participant{UserID: id, Abandoned: true, AbandonedAt: at(left)}
@@ -89,24 +88,41 @@ func TestPointsScore(t *testing.T) {
 			},
 		},
 		{
-			name:         "longest session in equivalent distance",
+			name:         "longest session in real distance, whatever the sport",
 			points:       only(CriterionLongestDistance),
 			now:          final,
 			participants: users("a", "b", "c", "d"),
 			activities: []Activity{
 				session("a", "run", weekStart(1), 3600, meters(10000)),
-				// 40 km at 0.3 is 12 km; the shorter ride does not add up.
+				// 40 km of riding count 40 km; the shorter ride does not add up.
 				session("b", "ride", weekStart(1), 7200, meters(40000)),
 				session("b", "ride", weekStart(1), 3600, meters(20000)),
-				// Neither a sport without a factor nor a session without distance.
-				session("c", "yoga", weekStart(1), 7200, meters(50000)),
+				// A sport added to the catalogue after the creation counts.
+				session("c", "paragliding", weekStart(1), 7200, meters(15000)),
+				// A session without distance does not.
 				session("d", "other", weekStart(1), 7200, nil),
 			},
 			want: []Entry{
 				{UserID: "b", Rank: 1, Value: 10},
-				{UserID: "a", Rank: 2, Value: 8},
-				{UserID: "c", Rank: 3},
-				{UserID: "d", Rank: 3},
+				{UserID: "c", Rank: 2, Value: 8},
+				{UserID: "a", Rank: 3, Value: 6},
+				{UserID: "d", Rank: 4},
+			},
+		},
+		{
+			name:         "longest session in real distance: same distance in two sports ties, one meter less does not",
+			points:       only(CriterionLongestDistance),
+			now:          final,
+			participants: users("a", "b", "c"),
+			activities: []Activity{
+				session("a", "run", weekStart(1), 3600, meters(10000)),
+				session("b", "ride", weekStart(1), 1800, meters(10000)),
+				session("c", "rowing", weekStart(1), 3600, meters(9999)),
+			},
+			want: []Entry{
+				{UserID: "a", Rank: 1, Value: 10},
+				{UserID: "b", Rank: 1, Value: 10},
+				{UserID: "c", Rank: 3, Value: 6},
 			},
 		},
 		{
@@ -132,7 +148,7 @@ func TestPointsScore(t *testing.T) {
 		},
 		{
 			name:         "the criteria and the weeks add up",
-			points:       Points{Criteria: []string{CriterionLongestDuration, CriterionLongestDistance, CriterionSessionCount}, Podium: 5, Factors: factors},
+			points:       Points{Criteria: []string{CriterionLongestDuration, CriterionLongestDistance, CriterionSessionCount}, Podium: 5},
 			now:          final,
 			participants: users("a", "b"),
 			activities: []Activity{
@@ -346,7 +362,7 @@ func TestPointsScore(t *testing.T) {
 		},
 		{
 			name:         "a group is read by its longest session and its session count, not its totals",
-			points:       Points{Criteria: []string{CriterionLongestDuration, CriterionLongestDistance, CriterionSessionCount}, Podium: 5, Factors: factors},
+			points:       Points{Criteria: []string{CriterionLongestDuration, CriterionLongestDistance, CriterionSessionCount}, Podium: 5},
 			now:          final,
 			participants: users("a", "b"),
 			activities: []Activity{
@@ -367,11 +383,11 @@ func TestPointsScore(t *testing.T) {
 		},
 		{
 			name:         "several sports in a week: the longest across them, the sessions summed",
-			points:       Points{Criteria: []string{CriterionLongestDuration, CriterionLongestDistance, CriterionSessionCount}, Podium: 5, Factors: factors},
+			points:       Points{Criteria: []string{CriterionLongestDuration, CriterionLongestDistance, CriterionSessionCount}, Podium: 5},
 			now:          final,
 			participants: users("a", "b"),
 			activities: []Activity{
-				// a: longest 90 min (ride), farthest 9 km eq. (run, ride 20 km is 6), 3 sessions.
+				// a: longest 90 min (ride), farthest 20 km (ride), 3 sessions.
 				{UserID: "a", SportCode: "run", StartedAt: weekStart(1), LongestSeconds: 3000, LongestMeters: meters(9000), Sessions: 1},
 				{UserID: "a", SportCode: "ride", StartedAt: weekStart(1), LongestSeconds: 5400, LongestMeters: meters(20000), Sessions: 2},
 				// b: 80 min, 8 km, 2 sessions in a single sport.
@@ -476,8 +492,7 @@ func TestPointsWeeklyElevation(t *testing.T) {
 	weekStart := func(n int) time.Time { s, _ := w.WeekBounds(n); return s }
 	lock := w.WeekLocksAt
 	final := lock(3)
-	factors := map[string]float64{"run": 1, "ride": 0.3, "hike": 1}
-	elevation := Points{Criteria: []string{CriterionWeeklyElevation}, Podium: 5, Factors: factors}
+	elevation := Points{Criteria: []string{CriterionWeeklyElevation}, Podium: 5}
 	// climb is a session of sport in week n with an elevation gain.
 	climb := func(user, sport string, start time.Time, gain *int) Activity {
 		a := session(user, sport, start, 3600, meters(10000))
@@ -607,7 +622,7 @@ func TestPointsWeeklyElevation(t *testing.T) {
 		},
 		{
 			name:         "with the other criteria, each its own weekly ranking",
-			points:       Points{Criteria: []string{CriterionLongestDuration, CriterionWeeklyElevation}, Podium: 5, Factors: factors},
+			points:       Points{Criteria: []string{CriterionLongestDuration, CriterionWeeklyElevation}, Podium: 5},
 			now:          final,
 			participants: users("a", "b"),
 			activities: []Activity{
@@ -635,9 +650,7 @@ func TestPointsFastestRun(t *testing.T) {
 	lock := w.WeekLocksAt
 	final := lock(3)
 	in := func(n int) time.Time { s, _ := w.WeekBounds(n); return s.Add(time.Hour) }
-	// The reference sport is ride and run has no frozen factor: the
-	// criterion uses the real distance of runs all the same.
-	fastest := Points{Criteria: []string{CriterionFastestRun}, Podium: 5, Factors: map[string]float64{"ride": 1}}
+	fastest := Points{Criteria: []string{CriterionFastestRun}, Podium: 5}
 	// run is a run of km kilometers at pace seconds per km.
 	run := func(user string, start time.Time, km, pace int) Activity {
 		return session(user, "run", start, km*pace, meters(km*1000))

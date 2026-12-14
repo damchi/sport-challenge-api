@@ -81,8 +81,8 @@ func bodySchema(route *routers.Route) *openapi3.Schema {
 // openapi3filter.ValidateRequest is about: the parameter name, or the path of
 // the body property ("pseudo", "items.0.distance"). A body path keeps only
 // the property names declared in body and array indexes: it stops at the
-// first free-form key (an additionalProperties map such as
-// distance_factors), which the client chose and is never sent back.
+// first free-form key (an additionalProperties map), which the client
+// chose and is never sent back.
 func fieldsOf(err error, body *openapi3.Schema) []string {
 	var fields []string
 	var walk func(error)
