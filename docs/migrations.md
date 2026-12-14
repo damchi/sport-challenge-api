@@ -7,7 +7,7 @@ Qui peut lancer `down` et `force` : quiconque a, sur le projet ou sur le job `sc
 - le compte `sc-scheduler` n'a `roles/run.invoker` que sur les jobs du worker : il **ne peut pas** lancer `sc-migrate` ;
 - le compte de déploiement `sc-deploy` lance `migrate up` ; son script ne lance jamais `down` ni `force`, mais ce n'est qu'une convention (ses droits : document privé). Ce qui l'en empêche est l'accès à ce compte : côté GCP, seul le jeton du job de l'Environment `production`, sur `main`, de ce dépôt l'obtient ; l'approbation elle-même (reviewers de l'Environment) se règle côté GitHub.
 
-Le job utilise la même image que l'API et le worker, avec la commande `migrate` : les fichiers SQL sont embarqués dans le binaire, donc le schéma correspond toujours à la version du code. Il ne reçoit que la variable `DATABASE_URL` (son compte, `sc-run`, peut aussi lire `auth0-mgmt-client-secret-ca`, partagé avec l'API et le worker ; des comptes distincts par charge n'ont pas été jugés utiles pour l'instant), et une migration en échec n'est jamais relancée automatiquement.
+Le job utilise la même image que l'API et le worker, avec la commande `migrate` : les fichiers SQL sont embarqués dans le binaire, donc le schéma correspond toujours à la version du code. Il ne reçoit que la variable `DATABASE_URL` (son compte, `sc-run`, peut aussi lire `auth0-mgmt-client-secret-ca` et `subject-hmac-key-ca`, partagé avec l'API et le worker ; des comptes distincts par charge n'ont pas été jugés utiles pour l'instant), et une migration en échec n'est jamais relancée automatiquement.
 
 | Commande | Effet |
 |---|---|
