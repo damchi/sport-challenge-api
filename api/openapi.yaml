@@ -5147,6 +5147,10 @@ components:
       type: string
       enum: [strength_skill, metcon, other]
       description: The nature of a part of a WOD, displayed only (README §2.5).
+    WODKind:
+      type: string
+      enum: [strength_skill, metcon, other]
+      description: The nature of a WOD (Strength / Skill, Metcon or other), displayed only; not its format (README §2.5, Q-N).
     WODFormat:
       type: string
       enum: [amrap, for_time, emom, tabata]
@@ -5165,7 +5169,7 @@ components:
       description: Something visible, 2000 characters at most, no hidden character but line breaks and tabs (checked by the service).
     WOD:
       type: object
-      required: [id, day, title, description, format, variant, duration_seconds, time_cap_seconds, scoring, parts, editable, has_counting_result]
+      required: [id, day, title, description, kind, coach_note, format, variant, duration_seconds, time_cap_seconds, scoring, parts, editable, has_counting_result]
       additionalProperties: false
       properties:
         id:
@@ -5181,6 +5185,16 @@ components:
           type: string
           nullable: true
           description: "`null` for a WOD without one."
+        kind:
+          type: string
+          nullable: true
+          description: Its nature, displayed only; `null` without one (README §2.5, Q-N).
+          allOf:
+            - $ref: "#/components/schemas/WODKind"
+        coach_note:
+          type: string
+          nullable: true
+          description: The note of the coach, displayed only; `null` without one (README §2.5, Q-N).
         format:
           $ref: "#/components/schemas/WODFormat"
         variant:
