@@ -585,6 +585,32 @@ func TestListPartLabels(t *testing.T) {
 	}
 }
 
+// The kind and the coach note of a WOD are read with it, nil without one
+// (README §2.5, Q-N); written by SQL until SC-API-699 writes them.
+func TestListKindAndCoachNote(t *testing.T) {
+	svc, pool, users, ids := setup(t, "crossfit", "crossfit")
+	labeled, err := svc.Create(t.Context(), users["creator"], ids[0], withoutScoreType("2026-03-04"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Create(t.Context(), users["creator"], ids[0], withoutScoreType("2026-03-04")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(t.Context(), `UPDATE wods SET kind = 'metcon', coach_note = 'Unbroken' WHERE id = $1`, labeled.ID); err != nil {
+		t.Fatal(err)
+	}
+	listed, err := svc.List(t.Context(), auth.Actor{ID: users["creator"]}, ids[0])
+	if err != nil || len(listed) != 2 {
+		t.Fatalf("List() = %+v, %v, want both wods", listed, err)
+	}
+	if got := listed[0]; got.ID != labeled.ID || !reflect.DeepEqual([]*string{got.Kind, got.CoachNote}, []*string{ptr("metcon"), ptr("Unbroken")}) {
+		t.Errorf("wod 1 = %+v, want its kind and coach note", got)
+	}
+	if got := listed[1]; got.Kind != nil || got.CoachNote != nil {
+		t.Errorf("wod 2 = %+v, want none", got)
+	}
+}
+
 // A creator's change finds the parts by their ids (README §2.5): Fran then
 // Helen, sent as Helen then Fran, each keeps its id.
 func TestUpdateReorderedParts(t *testing.T) {

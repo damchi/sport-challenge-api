@@ -120,6 +120,7 @@ func (r *Repository) list(ctx context.Context, challengeID string, filter func(q
 	var rows []struct {
 		ID, Day, Format                 string
 		Title, Description, Variant     *string
+		WodKind, WodCoachNote           *string
 		DurationSeconds, TimeCapSeconds *int
 		PartID, PartDescription         string
 		Position                        int
@@ -128,7 +129,7 @@ func (r *Repository) list(ctx context.Context, challengeID string, filter func(q
 		LastLeftAt                      *time.Time
 	}
 	q := db.Conn(ctx, r.db).Table("wods w").
-		Select(`w.id, to_char(w.day, 'YYYY-MM-DD') AS day, w.title, w.description,
+		Select(`w.id, to_char(w.day, 'YYYY-MM-DD') AS day, w.title, w.description, w.kind AS wod_kind, w.coach_note AS wod_coach_note,
 			w.format, w.variant, w.duration_seconds, w.time_cap_seconds,
 			p.id AS part_id, p.position, p.description AS part_description, p.name, p.kind, p.coach_note,
 			authors.active, authors.last_left_at`).
@@ -145,7 +146,7 @@ func (r *Repository) list(ctx context.Context, challengeID string, filter func(q
 	for _, row := range rows {
 		if len(wods) == 0 || wods[len(wods)-1].ID != row.ID {
 			wods = append(wods, WOD{
-				ID: row.ID, ChallengeID: challengeID, Day: row.Day, Title: row.Title, Description: row.Description,
+				ID: row.ID, ChallengeID: challengeID, Day: row.Day, Title: row.Title, Description: row.Description, Kind: row.WodKind, CoachNote: row.WodCoachNote,
 				Format: row.Format, Variant: row.Variant, DurationSeconds: row.DurationSeconds, TimeCapSeconds: row.TimeCapSeconds,
 				Authors: ResultAuthors{Active: row.Active, LastLeftAt: row.LastLeftAt},
 			})
