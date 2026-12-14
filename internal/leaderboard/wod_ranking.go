@@ -97,9 +97,9 @@ func folded(name string) string {
 }
 
 // entered gives score as it was entered in a WOD with settings p: a 0 is a
-// value for rounds and reps alone.
+// value for rounds and reps alone; a max has no Rx (README §2.3, Q-T).
 func (p WODSettings) entered(score scoring.WODResult) *Score {
-	out := &Score{Rx: score.Rx}
+	out := &Score{Rx: &score.Rx}
 	switch p.ScoreType {
 	case scoring.ScoreTime:
 		if score.TimeSeconds > 0 {
@@ -111,6 +111,8 @@ func (p WODSettings) entered(score scoring.WODResult) *Score {
 		out.Rounds, out.Reps = &score.Rounds, &score.Reps
 	case scoring.ScoreReps:
 		out.Reps = &score.Reps
+	case scoring.ScoreMax:
+		out.Rx, out.MaxValue = nil, &score.MaxValue
 	}
 	return out
 }

@@ -5526,7 +5526,7 @@ components:
             admin correction: `podium`, `me` and `next_cursor` null.
     LeaderboardWOD:
       type: object
-      required: [format, variant, scoring]
+      required: [format, variant, max_unit, scoring]
       additionalProperties: false
       properties:
         format:
@@ -5537,6 +5537,12 @@ components:
           description: That of an `emom` or a `tabata`; null for the other formats.
           allOf:
             - $ref: "#/components/schemas/WODVariant"
+        max_unit:
+          type: string
+          nullable: true
+          description: The unit of a `max`; null for the other formats.
+          allOf:
+            - $ref: "#/components/schemas/WODMaxUnit"
         scoring:
           $ref: "#/components/schemas/WODScoring"
     LeaderboardWeek:
@@ -5860,16 +5866,18 @@ components:
             other rankings.
     WODScore:
       type: object
-      required: [rx, time_seconds, rounds, reps]
+      required: [rx, time_seconds, rounds, reps, max_value]
       additionalProperties: false
       description: |
         The result of a participant on a WOD, each value null when not
         entered: `time_seconds`, or `reps` when stopped at the time cap, for
-        time; `rounds` and `reps` for rounds and reps; `reps` for reps.
+        time; `rounds` and `reps` for rounds and reps; `reps` for reps;
+        `max_value` for a max.
       properties:
         rx:
           type: boolean
-          description: Done as prescribed (Rx); false is Scaled.
+          nullable: true
+          description: Done as prescribed (Rx); false is Scaled. Null for a `max`, which has none (README §2.3, Q-T).
         time_seconds:
           type: integer
           nullable: true
@@ -5879,6 +5887,11 @@ components:
         reps:
           type: integer
           nullable: true
+        max_value:
+          type: number
+          format: double
+          nullable: true
+          description: The load or the height of a `max`, in the `max_unit` of the WOD.
     LeaderboardUser:
       type: object
       required: [id, pseudo, first_name, last_name, avatar]

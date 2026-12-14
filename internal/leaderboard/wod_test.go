@@ -16,14 +16,19 @@ import (
 )
 
 // wodLines writes lines as "user:rank:points:result", the result as Rx or
-// Scaled then the time (s) or the reps at the cap (r), "-" when hidden.
+// Scaled then the time (s) or the reps at the cap (r), or the value of a
+// max (m), "-" when hidden.
 func wodLines(lines []Ranked) string {
 	out := make([]string, len(lines))
 	for index, line := range lines {
 		result := "-"
 		if score := line.Score; score != nil {
-			result = map[bool]string{true: "rx", false: "sc"}[score.Rx]
-			if score.TimeSeconds != nil {
+			if score.Rx != nil {
+				result = map[bool]string{true: "rx", false: "sc"}[*score.Rx]
+			}
+			if score.MaxValue != nil {
+				result = fmt.Sprintf("%gm", *score.MaxValue)
+			} else if score.TimeSeconds != nil {
 				result += fmt.Sprintf("%ds", *score.TimeSeconds)
 			} else {
 				result += fmt.Sprintf("%dr", *score.Reps)

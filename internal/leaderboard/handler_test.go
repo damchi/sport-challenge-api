@@ -831,14 +831,14 @@ func TestGetWodLeaderboardUnscored(t *testing.T) {
 
 // TestToEntryScore: each value of a score goes to its own field.
 func TestToEntryScore(t *testing.T) {
-	timeSeconds, rounds, reps := 1, 2, 3
+	timeSeconds, rounds, reps, rx, maxValue := 1, 2, 3, true, 4.5
 	entry, err := toEntry(Ranked{Entry: scoring.Entry{UserID: ann, Rank: 1}, Score: &Score{
-		Rx: true, TimeSeconds: &timeSeconds, Rounds: &rounds, Reps: &reps,
+		Rx: &rx, TimeSeconds: &timeSeconds, Rounds: &rounds, Reps: &reps, MaxValue: &maxValue,
 	}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := &api.WODScore{Rx: true, TimeSeconds: &timeSeconds, Rounds: &rounds, Reps: &reps}
+	want := &api.WODScore{Rx: &rx, TimeSeconds: &timeSeconds, Rounds: &rounds, Reps: &reps, MaxValue: &maxValue}
 	if !reflect.DeepEqual(entry.Score, want) {
 		t.Errorf("score %+v, want %+v", entry.Score, want)
 	}
@@ -848,7 +848,7 @@ func TestToEntryScore(t *testing.T) {
 // variant and the way it counts, the results for the members and the admins
 // alone (Q15), and the refusals (README §2.3, §5.6, Q-J).
 func TestGetWodLeaderboard(t *testing.T) {
-	const forTimeID, emomID = "66666666-6666-4666-8666-666666666661", "66666666-6666-4666-8666-666666666662"
+	const forTimeID, emomID, maxID = "66666666-6666-4666-8666-666666666661", "66666666-6666-4666-8666-666666666662", "66666666-6666-4666-8666-666666666663"
 	svc := wodService(t)
 	repo, challenges := svc.repo.(*fakeRepo), svc.challenges.(*fakeChallenges)
 	day := scoring.StartOfDay(2026, 6, 9, toronto(t))
@@ -864,6 +864,9 @@ func TestGetWodLeaderboard(t *testing.T) {
 	}
 	// Enough results past the podium for two pages.
 	repo.addWOD(emomID, TypedWOD{Day: day, Format: "emom", Variant: "max_reps"}, emomResults)
+	repo.addWOD(maxID, TypedWOD{Day: day, Format: "max", MaxUnit: "kg"}, []scoring.WODResult{
+		{UserID: ann, MaxValue: 100}, {UserID: bob, MaxValue: 102.5},
+	})
 	base := "/api/v1/challenges/" + challengeID + "/wods/" + forTimeID + "/leaderboard"
 
 	// An admin, a member, then a reader who is neither (an invited user, or
@@ -928,8 +931,20 @@ func TestGetWodLeaderboard(t *testing.T) {
 		t.Fatalf("leaderboard of the challenge %v, want a next cursor", general)
 	}
 	if rec, body := get(t, svc, emom, true); rec.Code != http.StatusOK || len(body["categories"].([]any)) != 3 ||
-		!reflect.DeepEqual(body["wod"], map[string]any{"format": "emom", "variant": "max_reps", "scoring": "reps"}) {
+		!reflect.DeepEqual(body["wod"], map[string]any{"format": "emom", "variant": "max_reps", "max_unit": nil, "scoring": "reps"}) {
 		t.Errorf("emom: status %d (%s), want the three rankings of an emom max reps, counted by reps", rec.Code, rec.Body)
+	}
+	// A max: the highest value first, its unit, its value and no Rx (README §2.3, Q-O, Q-T).
+	maxPage := strings.Replace(base, forTimeID, maxID, 1) + "?division=scratch"
+	if rec, body := get(t, svc, maxPage, true); rec.Code != http.StatusOK ||
+		!reflect.DeepEqual(body["wod"], map[string]any{"format": "max", "variant": nil, "max_unit": "kg", "scoring": "max"}) {
+		t.Errorf("max: status %d (%s), want a max in kg, counted by its value", rec.Code, rec.Body)
+	} else {
+		first := body["categories"].([]any)[0].(map[string]any)["entries"].([]any)[0].(map[string]any)
+		want := map[string]any{"rx": nil, "time_seconds": nil, "rounds": nil, "reps": nil, "max_value": 102.5}
+		if first["rank"] != 1.0 || first["value"] != 25.0 || !reflect.DeepEqual(first["score"], want) {
+			t.Errorf("max: first line %v, want bob first, 25 points, 102.5 without Rx", first)
+		}
 	}
 	if _, body := get(t, svc, "/api/v1/challenges/"+challengeID+"/leaderboard", true); body["wod"] != nil {
 		t.Errorf("leaderboard of the challenge: wod %v, want null", body["wod"])

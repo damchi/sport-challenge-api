@@ -90,7 +90,7 @@ func (s *Service) WODPage(ctx context.Context, actor auth.Actor, id, wodID strin
 	return Page{
 		ComputedAt: ranked.at,
 		Categories: categories,
-		WOD:        &PageWOD{Format: typed.Format, Variant: typed.Variant, Counting: counting},
+		WOD:        &PageWOD{Format: typed.Format, Variant: typed.Variant, MaxUnit: typed.MaxUnit, Counting: counting},
 	}, nil
 }
 
@@ -143,7 +143,7 @@ func (f thawed) workout(categories []Category, wodID string) rankedWOD {
 					}
 					lines = append(lines, scoring.WODLine{UserID: entry.UserID, Rank: line.Rank, Points: line.Points})
 					result := line.Result
-					ranked.results[entry.UserID] = scoring.WODResult{UserID: entry.UserID, Rx: result.Rx, TimeSeconds: result.TimeSeconds, Rounds: result.Rounds, Reps: result.Reps}
+					ranked.results[entry.UserID] = scoring.WODResult{UserID: entry.UserID, Rx: result.Rx, TimeSeconds: result.TimeSeconds, Rounds: result.Rounds, Reps: result.Reps, MaxValue: result.MaxValue}
 				}
 			}
 		}
