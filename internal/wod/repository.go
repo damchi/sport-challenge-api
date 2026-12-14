@@ -371,7 +371,7 @@ func (r *Repository) PeekWODTargets(ctx context.Context, ids []string) ([]WOD, e
 // locks their rows FOR SHARE in that order.
 const (
 	wodTargetsSQL = `SELECT w.id, w.challenge_id, to_char(w.day, 'YYYY-MM-DD') AS day,
-			w.format, w.variant, w.duration_seconds, w.time_cap_seconds
+			w.format, w.variant, w.duration_seconds, w.time_cap_seconds, w.max_unit
 		FROM wods w
 		JOIN challenges c ON c.id = w.challenge_id
 		WHERE w.id = ANY(CAST(? AS uuid[])) AND c.deleted_at IS NULL AND c.reference_sport = ?
