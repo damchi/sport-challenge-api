@@ -1,8 +1,11 @@
 package scoring
 
 import (
+	"fmt"
 	"reflect"
 	"slices"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 )
@@ -459,4 +462,363 @@ func TestWeekRankingsBoundariesAcrossTimeChanges(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestParticipantWeeksOfASum(t *testing.T) {
+	period := window(t, "America/Toronto", [3]int{2026, 3, 2}, 3)
+	weekStart := func(week int) time.Time { start, _ := period.WeekBounds(week); return start }
+	run := func(user string, week, seconds, distance int) Activity {
+		return Activity{UserID: user, SportCode: "run", StartedAt: weekStart(week).Add(time.Hour), DurationSeconds: seconds, DistanceMeters: meters(distance)}
+	}
+	activities := []Activity{run("a", 1, 600, 2000), run("a", 3, 300, 1000), run("b", 2, 9000, 9000), run("a", 3, 100, 500)}
+	tests := []struct {
+		name        string
+		scorer      Scorer
+		now         time.Time
+		participant Participant
+		want        []WeekValue
+		wantTotal   int
+	}{
+		{
+			name:        "each week started, one without activity at 0, the current one live",
+			scorer:      Duration{},
+			now:         weekStart(3).Add(48 * time.Hour),
+			participant: Participant{UserID: "a"},
+			want:        []WeekValue{{Week: 1, Value: 600}, {Week: 2}, {Week: 3, Value: 400}},
+			wantTotal:   1000,
+		},
+		{
+			name:        "distance of each week",
+			scorer:      Distance{},
+			now:         period.End.Add(24 * time.Hour),
+			participant: Participant{UserID: "a"},
+			want:        []WeekValue{{Week: 1, Value: 2000}, {Week: 2}, {Week: 3, Value: 1500}},
+			wantTotal:   3500,
+		},
+		{
+			name:        "one who left after the lock of week 1 has week 1 alone",
+			scorer:      Duration{},
+			now:         period.End.Add(24 * time.Hour),
+			participant: Participant{UserID: "a", Abandoned: true, AbandonedAt: at(period.WeekLocksAt(1))},
+			want:        []WeekValue{{Week: 1, Value: 600}},
+			wantTotal:   600,
+		},
+		{
+			name:        "one who left before the lock of week 1 has none",
+			scorer:      Duration{},
+			now:         period.End.Add(24 * time.Hour),
+			participant: Participant{UserID: "a", Abandoned: true, AbandonedAt: at(period.WeekLocksAt(1).Add(-time.Second))},
+			want:        []WeekValue{},
+		},
+		{
+			name:        "nothing before the start",
+			scorer:      Duration{},
+			now:         period.Start.Add(-time.Second),
+			participant: Participant{UserID: "a"},
+			want:        []WeekValue{},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			period := period
+			period.Now = tc.now
+			got, total := ParticipantWeeks(tc.scorer, period, tc.participant, activities)
+			if !reflect.DeepEqual(got, tc.want) || total == nil || *total != tc.wantTotal {
+				t.Errorf("ParticipantWeeks() = %v, %v, want %v, %d", got, total, tc.want, tc.wantTotal)
+			}
+		})
+	}
+}
+
+func TestParticipantWeeksOfTheElimination(t *testing.T) {
+	period := window(t, "America/Toronto", [3]int{2026, 3, 2}, 4)
+	weekStart := func(week int) time.Time { start, _ := period.WeekBounds(week); return start }
+	category := Elimination{Sport: "run", StepMeters: 2000, FirstWeekMinMeters: 1000, ProgressRanking: true}
+	// judged is week n with distance value, its minimum and outcome; progress
+	// nil when the week does not count in the total progress.
+	judged := func(week, value, minimum int, outcome string, progress *int) WeekValue {
+		return WeekValue{Week: week, Value: value, Elimination: &WeekJudgement{
+			MinimumMeters: &minimum, Outcome: outcome, ProgressMeters: progress, Counts: progress != nil,
+		}}
+	}
+	afterEnd := period.End.Add(24 * time.Hour)
+	tests := []struct {
+		name        string
+		category    Elimination
+		now         time.Time
+		participant Participant
+		distances   []int
+		want        []WeekValue
+		wantTotal   *int
+	}{
+		{
+			name:      "base week, a week reached, the current one in progress",
+			now:       weekStart(3).Add(48 * time.Hour),
+			distances: []int{10000, 12000, 15000, 30000},
+			want: []WeekValue{
+				judged(1, 10000, 1000, StatusReached, nil),
+				judged(2, 12000, 12000, StatusReached, meters(2000)),
+				judged(3, 15000, 14000, StatusInProgress, meters(5000)),
+			},
+			wantTotal: meters(7000),
+		},
+		{
+			name:      "a week without activity under the base counts 0",
+			now:       weekStart(2).Add(48 * time.Hour),
+			distances: []int{10000},
+			want: []WeekValue{
+				judged(1, 10000, 1000, StatusReached, nil),
+				judged(2, 0, 12000, StatusInProgress, meters(0)),
+			},
+			wantTotal: meters(0),
+		},
+		{
+			name:        "joined in week 2: week 1 not judged, week 2 its base",
+			now:         weekStart(3).Add(48 * time.Hour),
+			participant: Participant{JoinedAt: weekStart(2).Add(time.Hour)},
+			distances:   []int{0, 5000, 9000},
+			want: []WeekValue{
+				{Week: 1, Elimination: &WeekJudgement{Outcome: OutcomeNotJudged}},
+				judged(2, 5000, 2000, StatusReached, nil),
+				judged(3, 9000, 7000, StatusInProgress, meters(4000)),
+			},
+			wantTotal: meters(4000),
+		},
+		{
+			name:      "the double reached: neither the missed week nor the double counts",
+			now:       afterEnd,
+			distances: []int{10000, 5000, 24000, 15000},
+			want: []WeekValue{
+				judged(1, 10000, 1000, StatusReached, nil),
+				judged(2, 5000, 12000, OutcomeMissed, nil),
+				judged(3, 24000, 24000, StatusReached, nil),
+				judged(4, 15000, 14000, StatusReached, meters(5000)),
+			},
+			wantTotal: meters(5000),
+		},
+		{
+			name:      "in the double-or-nothing week",
+			now:       weekStart(3).Add(48 * time.Hour),
+			distances: []int{10000, 5000, 8000},
+			want: []WeekValue{
+				judged(1, 10000, 1000, StatusReached, nil),
+				judged(2, 5000, 12000, OutcomeMissed, nil),
+				judged(3, 8000, 24000, StatusInProgress, nil),
+			},
+			wantTotal: meters(0),
+		},
+		{
+			name:      "the double missed: eliminated, the weeks up to it, no total",
+			now:       period.WeekLocksAt(3).Add(time.Hour),
+			distances: []int{10000, 5000, 3000, 20000},
+			want: []WeekValue{
+				judged(1, 10000, 1000, StatusReached, nil),
+				judged(2, 5000, 12000, OutcomeMissed, nil),
+				judged(3, 3000, 24000, StatusEliminated, nil),
+			},
+		},
+		{
+			name:        "left after the lock of week 2: weeks 1 and 2",
+			now:         afterEnd,
+			participant: Participant{Abandoned: true, AbandonedAt: at(period.WeekLocksAt(2))},
+			distances:   []int{10000, 13000, 20000, 25000},
+			want: []WeekValue{
+				judged(1, 10000, 1000, StatusReached, nil),
+				judged(2, 13000, 12000, StatusReached, meters(3000)),
+			},
+			wantTotal: meters(3000),
+		},
+		{
+			name:      "between the end of week 2 and its lock: both in progress, week 3 under the base at 0",
+			now:       weekStart(3).Add(time.Hour),
+			distances: []int{10000, 13000, 1000},
+			want: []WeekValue{
+				judged(1, 10000, 1000, StatusReached, nil),
+				judged(2, 13000, 12000, StatusInProgress, meters(3000)),
+				judged(3, 1000, 15000, StatusInProgress, meters(0)),
+			},
+			wantTotal: meters(3000),
+		},
+		{
+			name:        "left during the double-or-nothing week: up to the missed week",
+			now:         afterEnd,
+			participant: Participant{Abandoned: true, AbandonedAt: at(period.WeekLocksAt(2))},
+			distances:   []int{10000, 5000, 30000},
+			want: []WeekValue{
+				judged(1, 10000, 1000, StatusReached, nil),
+				judged(2, 5000, 12000, OutcomeMissed, nil),
+			},
+			wantTotal: meters(0),
+		},
+		{
+			name:      "eliminated, ranked by cumulative distance: the distance up to the elimination",
+			category:  Elimination{Sport: "run", StepMeters: 2000, FirstWeekMinMeters: 1000},
+			now:       period.WeekLocksAt(3).Add(time.Hour),
+			distances: []int{10000, 5000, 3000, 20000},
+			want: []WeekValue{
+				judged(1, 10000, 1000, StatusReached, nil),
+				judged(2, 5000, 12000, OutcomeMissed, nil),
+				judged(3, 3000, 24000, StatusEliminated, nil),
+			},
+			wantTotal: meters(18000),
+		},
+		{
+			name:      "ranked by cumulative distance: the total is the distance, no progress",
+			category:  Elimination{Sport: "run", StepMeters: 2000, FirstWeekMinMeters: 1000},
+			now:       weekStart(2).Add(48 * time.Hour),
+			distances: []int{10000, 12000},
+			want: []WeekValue{
+				judged(1, 10000, 1000, StatusReached, nil),
+				{Week: 2, Value: 12000, Elimination: &WeekJudgement{MinimumMeters: meters(12000), Outcome: StatusInProgress, Counts: true}},
+			},
+			wantTotal: meters(22000),
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			period := period
+			period.Now = tc.now
+			scorer := category
+			if tc.category.Sport != "" {
+				scorer = tc.category
+			}
+			participant := tc.participant
+			participant.UserID = "a"
+			activities := slices.Concat(weeklyRuns(period, "a", tc.distances...), weeklyRuns(period, "b", 90000))
+			got, total := ParticipantWeeks(scorer, period, participant, activities)
+			if !reflect.DeepEqual(got, tc.want) || !reflect.DeepEqual(total, tc.wantTotal) {
+				t.Errorf("ParticipantWeeks() =\n%s, %v\nwant\n%s, %v", formatWeeks(got), total, formatWeeks(tc.want), tc.wantTotal)
+			}
+		})
+	}
+}
+
+// formatWeeks shows weeks one per line, their judgement dereferenced.
+func formatWeeks(weeks []WeekValue) string {
+	var out strings.Builder
+	for _, week := range weeks {
+		fmt.Fprintf(&out, "\n  week %d: %d", week.Week, week.Value)
+		if judgement := week.Elimination; judgement != nil {
+			fmt.Fprintf(&out, " %s counts=%t minimum=%s progress=%s", judgement.Outcome, judgement.Counts, formatInt(judgement.MinimumMeters), formatInt(judgement.ProgressMeters))
+		}
+	}
+	return out.String()
+}
+
+func formatInt(value *int) string {
+	if value == nil {
+		return "nil"
+	}
+	return strconv.Itoa(*value)
+}
+
+// TestParticipantWeeksTotalMatchesTheRanking checks that the total of
+// ParticipantWeeks is what Score gives the same participant for the same
+// window and activities (README §2.3, §2.6): the value, or the total progress
+// of an elimination ranked by progress.
+func TestParticipantWeeksTotalMatchesTheRanking(t *testing.T) {
+	period := window(t, "America/Toronto", [3]int{2026, 3, 2}, 4)
+	weekStart := func(week int) time.Time { start, _ := period.WeekBounds(week); return start }
+	byProgress := Elimination{Sport: "run", StepMeters: 2000, FirstWeekMinMeters: 1000, ProgressRanking: true}
+	byDistance := Elimination{Sport: "run", StepMeters: 2000, FirstWeekMinMeters: 1000}
+	afterEnd := period.End.Add(24 * time.Hour)
+	liveInWeek3 := weekStart(3).Add(48 * time.Hour)
+	tests := []struct {
+		name        string
+		category    Elimination
+		now         time.Time
+		participant Participant
+		distances   []int
+		wantWeeks   int
+		wantTotal   *int
+	}{
+		{name: "survivor live", category: byProgress, now: liveInWeek3, distances: []int{10000, 12000, 15000}, wantWeeks: 3, wantTotal: meters(7000)},
+		{name: "survivor after the end", category: byProgress, now: afterEnd, distances: []int{10000, 12000, 14000, 16000}, wantWeeks: 4, wantTotal: meters(12000)},
+		{name: "double reached", category: byProgress, now: afterEnd, distances: []int{10000, 5000, 24000, 15000}, wantWeeks: 4, wantTotal: meters(5000)},
+		{name: "missed base week: progress counts from its minimum", category: byProgress, now: afterEnd, distances: []int{500, 2500, 4000, 6500}, wantWeeks: 4, wantTotal: meters(8500)},
+		{name: "late joiner", category: byProgress, now: afterEnd, participant: Participant{JoinedAt: weekStart(2).Add(time.Hour)}, distances: []int{0, 5000, 9000, 12000}, wantWeeks: 4, wantTotal: meters(11000)},
+		{name: "a miss in the last week", category: byProgress, now: afterEnd, distances: []int{10000, 12000, 14000, 3000}, wantWeeks: 4},
+		{name: "never ran: eliminated in week 1", category: byProgress, now: afterEnd, distances: nil, wantWeeks: 1},
+		{name: "abandoned after the lock of week 3", category: byProgress, now: afterEnd, participant: Participant{Abandoned: true, AbandonedAt: at(period.WeekLocksAt(3))}, distances: []int{10000, 12000, 15000, 30000}, wantWeeks: 3, wantTotal: meters(7000)},
+		{name: "ranked by distance, live", category: byDistance, now: liveInWeek3, distances: []int{10000, 12000, 15000}, wantWeeks: 3, wantTotal: meters(37000)},
+		{name: "ranked by distance, after the end", category: byDistance, now: afterEnd, distances: []int{10000, 12000, 14000, 16000}, wantWeeks: 4, wantTotal: meters(52000)},
+		{name: "ranked by distance, abandoned", category: byDistance, now: afterEnd, participant: Participant{Abandoned: true, AbandonedAt: at(period.WeekLocksAt(2))}, distances: []int{10000, 12000, 15000}, wantWeeks: 2, wantTotal: meters(22000)},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			period := period
+			period.Now = tc.now
+			participant := tc.participant
+			participant.UserID = "a"
+			if participant.JoinedAt.IsZero() {
+				participant.JoinedAt = period.Start
+			}
+			activities := slices.Concat(weeklyRuns(period, "a", tc.distances...), weeklyRuns(period, "b", 90000, 90000, 90000, 90000))
+			weeks, total := ParticipantWeeks(tc.category, period, participant, activities)
+			if len(weeks) != tc.wantWeeks {
+				t.Fatalf("ParticipantWeeks() has %d weeks, want %d:%s", len(weeks), tc.wantWeeks, formatWeeks(weeks))
+			}
+			if tc.wantTotal != nil && !reflect.DeepEqual(total, tc.wantTotal) {
+				t.Errorf("total = %s, want %s:%s", formatInt(total), formatInt(tc.wantTotal), formatWeeks(weeks))
+			}
+			if participant.Abandoned {
+				return // an abandoned participant has rank and value 0 in Score
+			}
+			var entry Entry
+			for _, candidate := range tc.category.Score(period, []Participant{participant, {UserID: "b", JoinedAt: period.Start}}, activities) {
+				if candidate.UserID == "a" {
+					entry = candidate
+				}
+			}
+			var want *int
+			switch {
+			case entry.Progress != nil && entry.Progress.Status == StatusEliminated:
+				want = nil
+			case tc.category.ProgressRanking:
+				want = entry.Progress.ProgressMeters
+			default:
+				want = &entry.Value
+			}
+			if !reflect.DeepEqual(total, want) {
+				t.Errorf("total = %s, Score gives %s:%s", formatInt(total), formatInt(want), formatWeeks(weeks))
+			}
+		})
+	}
+
+	// The cumulative categories: the sum of the weeks is the value of Score
+	// over the whole window.
+	elevation := func(user string, week, gain int) Activity {
+		return Activity{UserID: user, SportCode: "run", StartedAt: weekStart(week).Add(time.Hour), DurationSeconds: 600, ElevationMeters: meters(gain)}
+	}
+	activities := []Activity{elevation("a", 1, 120), elevation("a", 1, 30), elevation("a", 4, 80), elevation("b", 2, 500)}
+	for _, now := range []time.Time{liveInWeek3, afterEnd} {
+		for name, scorer := range map[string]Scorer{"elevation": Elevation{}, "duration": Duration{}, "distance": Distance{}} {
+			t.Run(fmt.Sprintf("%s at %s", name, now.Format("2006-01-02")), func(t *testing.T) {
+				period := period
+				period.Now = now
+				participants := []Participant{{UserID: "a"}, {UserID: "b"}}
+				all := slices.Concat(activities, weeklyRuns(period, "a", 3000, 0, 2000, 1000))
+				_, total := ParticipantWeeks(scorer, period, participants[0], all)
+				// Score counts the activities of the window up to Now only.
+				live := period
+				live.End = minTime(period.End, now)
+				var want int
+				for _, entry := range scorer.Score(live, participants, all) {
+					if entry.UserID == "a" {
+						want = entry.Value
+					}
+				}
+				if total == nil || *total != want {
+					t.Errorf("total = %s, Score gives %d", formatInt(total), want)
+				}
+			})
+		}
+	}
+}
+
+func minTime(first, second time.Time) time.Time {
+	if first.Before(second) {
+		return first
+	}
+	return second
 }

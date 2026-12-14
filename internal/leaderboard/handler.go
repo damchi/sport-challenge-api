@@ -98,6 +98,35 @@ func (h *Handler) GetParticipantPoints(ctx context.Context, req api.GetParticipa
 	return api.GetParticipantPoints200JSONResponse(out), nil
 }
 
+// GetParticipantWeeks answers the value of a participant in each week of a
+// category.
+func (h *Handler) GetParticipantWeeks(ctx context.Context, req api.GetParticipantWeeksRequestObject) (api.GetParticipantWeeksResponseObject, error) {
+	actor, ok := auth.ActorFrom(ctx)
+	if !ok {
+		return nil, apperr.New(apperr.CodeUnauthenticated, nil)
+	}
+	weeks, err := h.service.ParticipantWeeks(ctx, actor, req.ChallengeId.String(), req.UserId.String(), string(req.Params.Category))
+	if err != nil {
+		return nil, err
+	}
+	out := api.ParticipantWeeks{
+		Category: api.ParticipantWeeksCategory(weeks.Category), ComputedAt: weeks.ComputedAt.UTC(),
+		Frozen: weeks.Frozen, Abandoned: weeks.Abandoned, Total: weeks.Total, Weeks: make([]api.ParticipantWeek, len(weeks.Weeks)),
+	}
+	for index, week := range weeks.Weeks {
+		out.Weeks[index] = api.ParticipantWeek{
+			Number: week.Week, StartsAt: week.StartsAt.UTC(), EndsAt: week.EndsAt.UTC(), Locked: week.Locked, Value: week.Value,
+		}
+		if judgement := week.Elimination; judgement != nil {
+			out.Weeks[index].Elimination = &api.EliminationWeek{
+				MinimumMeters: judgement.MinimumMeters, Outcome: api.EliminationWeekOutcome(judgement.Outcome),
+				ProgressMeters: judgement.ProgressMeters, Counts: judgement.Counts,
+			}
+		}
+	}
+	return api.GetParticipantWeeks200JSONResponse(out), nil
+}
+
 // Contract turns the whole rankings of a challenge (Service.Get) into their
 // contract form, as GetLeaderboard answers them without limit: no podium,
 // no line of the reader, no next page; the overall ranking too, whole.
