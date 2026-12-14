@@ -232,7 +232,6 @@ func TestFrozenWODPage(t *testing.T) {
 	}
 	const fast, capped, scaled = `{"rx":true,"time_seconds":300}`, `{"rx":true,"reps":50}`, `{"rx":false,"time_seconds":200}`
 	repo.snapshots = map[string]json.RawMessage{
-		CategoryAttendance: json.RawMessage(`{"entries":[]}`),
 		CategoryWOD: json.RawMessage(`{"rankings":[` +
 			`{"division":"men","entries":[` + frozenLine("e", 2, 18, scaled) + `,` + frozenLine("a", 1, 25, fast) + `]},` +
 			`{"division":"women","entries":[` + frozenLine("gone", 1, 25, `{"rx":true,"time_seconds":100}`) + `,` + frozenLine("b", 2, 18, capped) + `]},` +

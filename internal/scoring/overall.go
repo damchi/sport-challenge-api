@@ -2,23 +2,18 @@ package scoring
 
 import "slices"
 
-// Category types of a CrossFit challenge, as the challenge module stores
-// them (categories.type).
-const (
-	CategoryAttendance = "attendance"
-	CategoryWOD        = "wod"
-)
+// CrossFitSport is the reference sport of a CrossFit challenge.
+const CrossFitSport = "crossfit"
+
+// CategoryWOD is the category type of a CrossFit challenge, its only one
+// (README §2.1, Q-U), as the challenge module stores it (categories.type).
+const CategoryWOD = "wod"
 
 // HasOverall tells whether a challenge whose categories have these types has
-// an overall ranking: not a CrossFit challenge, which has the attendance and
-// WOD categories (README §2.3).
+// an overall ranking: not a CrossFit challenge, which has the WOD category
+// (README §2.3).
 func HasOverall(categoryTypes []string) bool {
-	for _, categoryType := range categoryTypes {
-		if categoryType == CategoryAttendance || categoryType == CategoryWOD {
-			return false
-		}
-	}
-	return true
+	return !slices.Contains(categoryTypes, CategoryWOD)
 }
 
 // OverallEntry is the line of a participant in the overall ranking of a

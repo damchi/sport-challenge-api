@@ -26,8 +26,7 @@ type repository interface {
 	// participant and week for its weekly sport (abandoned participants
 	// included), per participant and sport for the others; with a points
 	// category, per participant, week and sport for every sport, abandoned
-	// participants included; with an attendance category, each with its
-	// count of sessions.
+	// participants included.
 	ActivitiesOf(ctx context.Context, scopes []Scope) (map[string][]scoring.Activity, error)
 	// WODsOf gives the WODs of each challenge with the way each counts and
 	// its results that count.
@@ -355,8 +354,6 @@ func (s *Service) scorerOf(cat Category) (scoring.Scorer, error) {
 		return scoring.Points{Criteria: cat.Criteria, Podium: cat.Podium}, nil
 	case CategoryElevation:
 		return scoring.Elevation{}, nil
-	case CategoryAttendance:
-		return scoring.Attendance{}, nil
 	case CategoryWOD:
 		// Ranked from its WODs, not from the activities (compute).
 		return nil, nil
@@ -647,8 +644,7 @@ func thaw(categoryType string, frozen []frozenEntry, deleted map[string]bool) []
 // for in window w: the sport of its elimination category summed per week,
 // the groups of its points category, and the elevation gains of its
 // cumulative elevation category or of the weekly elevation criterion of its
-// points category, and the sessions of its attendance category; none
-// without such a category.
+// points category; none without such a category.
 func scopeOf(id string, categories []Category, w scoring.Window) Scope {
 	sc := Scope{ChallengeID: id, Window: w}
 	for _, cat := range categories {
@@ -662,8 +658,6 @@ func scopeOf(id string, categories []Category, w scoring.Window) Scope {
 			}
 		case CategoryElevation:
 			sc.Elevation = true
-		case CategoryAttendance:
-			sc.Attendance = true
 		}
 	}
 	return sc

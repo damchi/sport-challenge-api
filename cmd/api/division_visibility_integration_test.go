@@ -43,7 +43,7 @@ func TestDivisionOnlyInTheWODRankings(t *testing.T) {
 	fixture.join(points, reader, "active")
 	const setDivisions = `UPDATE participants SET division = CASE WHEN user_id = (SELECT created_by FROM challenges WHERE id = $1) THEN 'women' ELSE 'men' END WHERE challenge_id = $1`
 	for _, statement := range []struct{ sql, challengeID string }{
-		{`INSERT INTO categories (challenge_id, type, position) VALUES ($1, 'attendance', 6), ($1, 'wod', 7)`, crossFit},
+		{`INSERT INTO categories (challenge_id, type, position) VALUES ($1, 'wod', 7)`, crossFit},
 		{`INSERT INTO categories (challenge_id, type, position, params) VALUES ($1, 'points', 4, '{"criteria": ["longest_duration"], "podium": 5, "min_session_seconds": 1200}')`, points},
 		{setDivisions, crossFit},
 		// Never so in production: it makes a leak from the participation visible.
@@ -95,7 +95,6 @@ func TestDivisionOnlyInTheWODRankings(t *testing.T) {
 			{"/" + crossFit + "/activities", fixture.user},
 			{"/" + crossFit + "/participants/" + fixture.user + "/activities", "crossfit"},
 			{"/" + crossFit + "/wods", wodID},
-			{"/" + crossFit + "/leaderboard?category=attendance&limit=1", reader},
 			{"/" + points + "/leaderboard", fixture.user},
 			{"/" + points + "/participants/" + fixture.user + "/points", fmt.Sprintf(`"frozen":%t`, frozen)},
 		} {
@@ -134,7 +133,7 @@ func TestDivisionOnlyInTheWODRankings(t *testing.T) {
 			ranked[ranking.Type] = ranking.RankedCount
 			wantNone(state, "ranking "+ranking.Type, category)
 		}
-		if want := map[string]int{"attendance": 2, "men": 1, "women": 1, "scratch": 2}; !maps.Equal(ranked, want) {
+		if want := map[string]int{"men": 1, "women": 1, "scratch": 2}; !maps.Equal(ranked, want) {
 			t.Errorf("%s: ranked %v, want %v", state, ranked, want)
 		}
 	}

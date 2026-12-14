@@ -86,7 +86,7 @@ func TestWeekPageRefusals(t *testing.T) {
 		code         apperr.Code
 	}{
 		{"a week without a category", "week", svc, PageRequest{Week: 1}, apperr.CodeValidationFailed},
-		{"a week of another category", "week", svc, PageRequest{Category: CategoryAttendance, Week: 1}, apperr.CodeValidationFailed},
+		{"a week of another category", "week", svc, PageRequest{Category: CategoryCumulativeTime, Week: 1}, apperr.CodeValidationFailed},
 		{"a negative week", "week", svc, PageRequest{Category: CategoryWOD, Week: -1}, apperr.CodeValidationFailed},
 		{"a week after the challenge", "week", svc, PageRequest{Category: CategoryWOD, Week: 3}, apperr.CodeValidationFailed},
 		{"a week not started", "week", early, PageRequest{Category: CategoryWOD, Week: 2}, apperr.CodeValidationFailed},

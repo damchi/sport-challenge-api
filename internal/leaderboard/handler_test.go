@@ -195,7 +195,7 @@ func TestGetLeaderboardAnswersTheCategoriesOfTheChallenge(t *testing.T) {
 			"cumulative_time", "cumulative_distance", "elimination", "points",
 		}},
 		{"with the elevation", []Category{all[0], {Type: CategoryElevation}}, []string{"cumulative_time", "cumulative_elevation"}},
-		{"a crossfit challenge", []Category{{Type: CategoryAttendance}}, []string{"attendance"}},
+		{"a crossfit challenge", []Category{{Type: CategoryWOD}}, []string{"wod", "wod", "wod"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -438,7 +438,7 @@ func TestGetLeaderboardOverall(t *testing.T) {
 
 	// A CrossFit challenge has no overall ranking.
 	crossFitChallenge := twoWeeks(t)
-	crossFitChallenge.Categories = []Category{{Type: CategoryAttendance}}
+	crossFitChallenge.Categories = []Category{{Type: CategoryWOD}}
 	crossFitService := handlerService(t, &fakeChallenges{c: crossFitChallenge})
 	if rec, body = get(t, crossFitService, base, true); rec.Code != http.StatusOK || body["overall"] != nil {
 		t.Fatalf("CrossFit: status %d, overall %v, want 200 and null", rec.Code, body["overall"])
@@ -502,7 +502,7 @@ func TestContractGivesTheWholeOverallRanking(t *testing.T) {
 	}
 
 	crossFitChallenge := twoWeeks(t)
-	crossFitChallenge.Categories = []Category{{Type: CategoryAttendance}}
+	crossFitChallenge.Categories = []Category{{Type: CategoryWOD}}
 	crossFitBoard, err := handlerService(t, &fakeChallenges{c: crossFitChallenge}).Get(t.Context(), auth.Actor{ID: ann}, challengeID)
 	if err != nil {
 		t.Fatal(err)
@@ -608,16 +608,16 @@ func TestGetLeaderboardWOD(t *testing.T) {
 	}
 
 	all := rankings("")
-	if _, ok := all[0]["division"]; len(all) != 4 || all[0]["type"] != "attendance" || ok {
-		t.Fatalf("categories %v, want the attendance without division, then the three rankings", all)
+	if len(all) != 3 {
+		t.Fatalf("categories %v, want the three rankings of the WOD alone", all)
 	}
 	for index, division := range []string{"men", "women", "scratch"} {
-		ranking := all[index+1]
+		ranking := all[index]
 		if ranking["type"] != "wod" || ranking["division"] != division || (ranking["me"] == nil) != (division == "women") {
 			t.Errorf("ranking %v, want the %s one, my line but in the women's", ranking, division)
 		}
 	}
-	if me := all[1]["me"].(map[string]any); me["value"] != 18.0 || me["provisional_points"] != 25.0 {
+	if me := all[0]["me"].(map[string]any); me["value"] != 18.0 || me["provisional_points"] != 25.0 {
 		t.Errorf("my line %v, want 18 points acquired, behind the one who left once week 1 locked, and 25 provisional", me)
 	}
 	if got := rankings("?category=wod"); len(got) != 3 {
@@ -639,7 +639,7 @@ func TestGetLeaderboardWOD(t *testing.T) {
 		refused("?category=wod&division=women&limit=1&cursor="+cursor, "cursor")
 	}
 	refused("?division=men", "division")
-	refused("?category=attendance&division=men", "division")
+	refused("?category=cumulative_time&division=men", "division")
 	refused("?category=wod&division=kids", "division")
 
 	// The whole rankings, as the admin previews give them.
@@ -648,7 +648,7 @@ func TestGetLeaderboardWOD(t *testing.T) {
 		t.Fatal(err)
 	}
 	whole, err := Contract(board)
-	if err != nil || whole.Categories[0].Division != nil || whole.Categories[2].Division == nil || *whole.Categories[2].Division != api.CategoryRankingDivisionWomen {
+	if err != nil || len(whole.Categories) != 3 || whole.Categories[1].Division == nil || *whole.Categories[1].Division != api.CategoryRankingDivisionWomen {
 		t.Errorf("Contract() = %+v, %v, want the division of each WOD ranking alone", whole, err)
 	}
 }
@@ -713,7 +713,7 @@ func TestGetLeaderboardWeek(t *testing.T) {
 		}
 	}
 	refused(base+"?week=1", "week")
-	refused(base+"?category=attendance&week=1", "week")
+	refused(base+"?category=cumulative_time&week=1", "week")
 	refused(week+"0", "week")
 	refused(week+"3", "week")
 	refused(week+"2&division=scratch&limit=1&cursor="+cursor, "cursor")

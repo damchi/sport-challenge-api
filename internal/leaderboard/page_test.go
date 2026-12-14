@@ -355,7 +355,7 @@ func TestPageWOD(t *testing.T) {
 		t.Fatal(err)
 	}
 	var divisions []string
-	for _, cat := range all.Categories[1:] {
+	for _, cat := range all.Categories {
 		divisions = append(divisions, cat.Division)
 		if cat.Type != CategoryWOD || (cat.Me == nil) != (cat.Division == scoring.DivisionMen) {
 			t.Errorf("%s = %+v, want b's line but in the men's ranking", cat.Division, cat)
@@ -364,7 +364,7 @@ func TestPageWOD(t *testing.T) {
 	if !reflect.DeepEqual(divisions, []string{scoring.DivisionMen, scoring.DivisionWomen, scoring.RankingScratch}) {
 		t.Fatalf("rankings of the WOD %v, want men, women, scratch", divisions)
 	}
-	if me := all.Categories[2].Me; me.Provisional == nil || *me.Provisional == 0 {
+	if me := all.Categories[1].Me; me.Provisional == nil || *me.Provisional == 0 {
 		t.Errorf("b in the women's ranking %+v, want provisional points", me)
 	}
 	// c, without a division, is only in the scratch.
@@ -402,7 +402,7 @@ func TestPageWOD(t *testing.T) {
 		fields string
 	}{
 		{"a division without a category", PageRequest{Division: scoring.DivisionMen}, "division"},
-		{"a division of another category", PageRequest{Category: CategoryAttendance, Division: scoring.DivisionMen}, "division"},
+		{"a division of another category", PageRequest{Category: CategoryCumulativeTime, Division: scoring.DivisionMen}, "division"},
 		{"an unknown division", PageRequest{Category: CategoryWOD, Division: "kids"}, "division"},
 		{"a cursor of another division", PageRequest{Category: CategoryWOD, Division: scoring.DivisionWomen, Limit: 5, After: menCursor}, "cursor"},
 		{"a cursor of a division, without it", PageRequest{Category: CategoryWOD, Limit: 5, After: menCursor}, "cursor"},

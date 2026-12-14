@@ -20,8 +20,7 @@ type Activity struct {
 	// LongestMeters are its longest session by duration and by distance (nil
 	// without distance); Sessions counts those lasting at least the
 	// category's minimum. Zero outside
-	// the points category, except Sessions: in the attendance category, it
-	// counts every session of the group, without minimum.
+	// the points category.
 	LongestSeconds int
 	LongestMeters  *int
 	Sessions       int

@@ -73,7 +73,6 @@ const (
 	categoryElimination        = "elimination"
 	categoryPoints             = "points"
 	categoryElevation          = "cumulative_elevation"
-	categoryAttendance         = "attendance"
 	categoryWOD                = "wod"
 )
 
@@ -87,7 +86,7 @@ const (
 // gains of each total (module leaderboard, which ranks from the same data).
 type Activities interface {
 	Participants(ctx context.Context, challengeID string) ([]scoring.Participant, error)
-	Activities(ctx context.Context, challengeID string, w scoring.Window, weeklySport string, minSessionSeconds int, elevation, attendance bool) ([]scoring.Activity, error)
+	Activities(ctx context.Context, challengeID string, w scoring.Window, weeklySport string, minSessionSeconds int, elevation bool) ([]scoring.Activity, error)
 	// Workouts gives the WODs of a challenge, by day, with the scores that
 	// count.
 	Workouts(ctx context.Context, challengeID string, w scoring.Window) ([]scoring.Workout, error)
@@ -213,7 +212,7 @@ func (s *Service) closeChallenge(ctx context.Context, c Challenge, now time.Time
 	if err != nil {
 		return 0, 0, err
 	}
-	activities, err := s.data.Activities(ctx, c.ID, w, c.Sport, 0, false, false)
+	activities, err := s.data.Activities(ctx, c.ID, w, c.Sport, 0, false)
 	if err != nil {
 		return 0, 0, err
 	}
@@ -429,8 +428,7 @@ func (s *Service) freeze(ctx context.Context, c ChallengeWithCategories, w scori
 	if err != nil {
 		return false, err
 	}
-	attendance := slices.ContainsFunc(c.Categories, func(cat Category) bool { return cat.Type == categoryAttendance })
-	activities, err := s.data.Activities(ctx, c.ID, w, eliminationSport(c.Categories), minSessionSeconds(c.Categories), hasElevation(c.Categories), attendance)
+	activities, err := s.data.Activities(ctx, c.ID, w, eliminationSport(c.Categories), minSessionSeconds(c.Categories), hasElevation(c.Categories))
 	if err != nil {
 		return false, err
 	}
@@ -527,8 +525,6 @@ func scorerOf(cat Category) (scoring.Scorer, error) {
 		return scoring.Points{Criteria: cat.Criteria, Podium: cat.Podium}, nil
 	case categoryElevation:
 		return scoring.Elevation{}, nil
-	case categoryAttendance:
-		return scoring.Attendance{}, nil
 	default:
 		return nil, fmt.Errorf("unknown category type %q", cat.Type)
 	}
