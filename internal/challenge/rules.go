@@ -308,8 +308,8 @@ func withoutDistance(draft Draft) []string {
 }
 
 // crossFitChoices returns the fields of the categories chosen in draft, all
-// refused in a CrossFit challenge: it has the attendance and the WOD only
-// (README §2.1, SC-API-274).
+// refused in a CrossFit challenge: it has the WOD only (README §2.1,
+// SC-API-274, Q-U).
 func crossFitChoices(draft Draft) []string {
 	var fields []string
 	// In any order: validate sorts the fields.

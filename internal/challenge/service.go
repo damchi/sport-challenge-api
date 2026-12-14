@@ -162,12 +162,10 @@ func (s *Service) Create(ctx context.Context, actorID string, draft Draft) (Chal
 // categoriesOf builds the categories of draft, in position order: the
 // cumulative time always, then those chosen. The elimination is run in the
 // reference sport; the minimum session of the points is stored in seconds.
-// A CrossFit challenge has the attendance and the WOD only, without settings
-// (README §2.1).
+// A CrossFit challenge has the WOD only, without settings (README §2.1, Q-U).
 func categoriesOf(draft Draft) []Category {
 	if draft.reference() == crossFitSport {
 		return []Category{
-			{Type: CategoryAttendance, Position: positionAttendance, Params: Params{}},
 			{Type: CategoryWOD, Position: positionWOD, Params: Params{}},
 		}
 	}

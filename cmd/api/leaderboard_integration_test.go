@@ -398,7 +398,7 @@ func TestElevationGainLeavesTheLeaderboard(t *testing.T) {
 }
 
 // TestCrossFitChallengeFromCreationToItsEmptyLeaderboard: a CrossFit
-// challenge has the attendance and the WOD alone (README §2.1, SC-API-274),
+// challenge has the WOD alone (README §2.1, SC-API-274, Q-U),
 // in its detail, in the list and in its leaderboard, empty yet.
 func TestCrossFitChallengeFromCreationToItsEmptyLeaderboard(t *testing.T) {
 	f := newLeaderboardFixture(t)
@@ -445,7 +445,7 @@ func TestCrossFitChallengeFromCreationToItsEmptyLeaderboard(t *testing.T) {
 		}
 	}
 	// The list gives the WOD in the runner's division, then at scratch.
-	want := []string{"attendance@6", "wod@7", "mine:attendance", "mine:wod", "mine:wod", "attendance/", "wod/men", "wod/women", "wod/scratch"}
+	want := []string{"wod@7", "mine:wod", "mine:wod", "wod/men", "wod/women", "wod/scratch"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("categories %v, want %v", got, want)
 	}

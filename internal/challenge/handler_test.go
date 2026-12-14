@@ -161,9 +161,9 @@ func TestCreateChallengeOptionalCategories(t *testing.T) {
 		{"every category", `"categories":{"cumulative_distance":{},"elimination":{"step_meters":1500},"points":{"criteria":["session_count"],"podium":5},"cumulative_elevation":{}},`, []string{
 			"cumulative_time@1", "cumulative_distance@2", "elimination@3", "points@4", "cumulative_elevation@5",
 		}},
-		// CrossFit: its two fixed categories, no cumulative time (README §2.1).
-		{"crossfit", `"reference_sport":"crossfit",`, []string{"attendance@6", "wod@7"}},
-		{"crossfit, no category chosen", `"reference_sport":"crossfit","categories":{},`, []string{"attendance@6", "wod@7"}},
+		// CrossFit: the WOD alone, no cumulative time (README §2.1, Q-U).
+		{"crossfit", `"reference_sport":"crossfit",`, []string{"wod@7"}},
+		{"crossfit, no category chosen", `"reference_sport":"crossfit","categories":{},`, []string{"wod@7"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
