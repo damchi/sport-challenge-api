@@ -699,3 +699,38 @@ func TestOverallMedalWeekJSON(t *testing.T) {
 		}
 	}
 }
+
+// TestGetLeaderboardFlagsTheDoubleOrNothingWeek: in week 2, gone ran 500 m in
+// week 1 (1 km minimum missed): in their double-or-nothing week, 2 km to run,
+// ranked after the survivors ann and bob (README §2.3).
+func TestGetLeaderboardFlagsTheDoubleOrNothingWeek(t *testing.T) {
+	c := twoWeeks(t)
+	c.Categories[2].FirstWeekMinMeters = 1000
+	loc := toronto(t)
+	run := func(user string, day, distance int) scoring.Activity {
+		return scoring.Activity{
+			UserID: user, SportCode: "run", StartedAt: time.Date(2026, 6, day, 7, 0, 0, 0, loc).UTC(),
+			DurationSeconds: 1800, DistanceMeters: meters(distance), LongestSeconds: 1800, Sessions: 1,
+		}
+	}
+	repo := &fakeRepo{
+		participants: []scoring.Participant{{UserID: ann}, {UserID: bob}, {UserID: gone}},
+		activities:   []scoring.Activity{run(ann, 2, 5000), run(ann, 9, 4000), run(bob, 2, 5000), run(gone, 2, 500), run(gone, 9, 600)},
+	}
+	profiles := fakeProfiles{names: map[string]Name{ann: annName, bob: bobName}}
+	svc := NewService(&fakeChallenges{c: c}, profiles, repo, clock.NewFake(c.EndsAt.Add(-36*time.Hour)), 24*time.Hour)
+
+	_, body := get(t, svc, "/api/v1/challenges/"+challengeID+"/leaderboard", true)
+	entries := body["categories"].([]any)[2].(map[string]any)["entries"].([]any)
+	for index, want := range []struct {
+		user    string
+		double  bool
+		minimum float64
+	}{{ann, false, 7000}, {bob, false, 7000}, {gone, true, 2000}} {
+		entry := entries[index].(map[string]any)
+		progress := entry["elimination"].(map[string]any)
+		if entry["user"].(map[string]any)["id"] != want.user || progress["double_or_nothing"] != want.double || progress["minimum_meters"] != want.minimum {
+			t.Errorf("entry %d: %v %v, want %s, double_or_nothing %v, minimum %v", index, entry["user"], progress, want.user, want.double, want.minimum)
+		}
+	}
+}
