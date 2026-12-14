@@ -99,6 +99,15 @@ func TestValidate(t *testing.T) {
 		{"every invalid field of a part, sorted", during, func(draft *Draft) {
 			draft.Parts[0].Description, draft.Parts[0].Name, draft.Parts[0].Kind, draft.Parts[0].CoachNote = "", ptr(""), ptr(""), ptr("")
 		}, "parts.0.coach_note,parts.0.description,parts.0.kind,parts.0.name"},
+		{"a WOD of each kind, with a coach note (Q-N)", during, func(d *Draft) { d.Kind, d.CoachNote = ptr("strength_skill"), ptr("Scale\nto 30 kg") }, ""},
+		{"a WOD of kind metcon", during, func(d *Draft) { d.Kind = ptr("metcon") }, ""},
+		{"a WOD of kind other", during, func(d *Draft) { d.Kind = ptr("other") }, ""},
+		{"an unknown kind of WOD", during, func(d *Draft) { d.Kind = ptr("cardio") }, "kind"},
+		{"a WOD coach note of 500 characters", during, func(d *Draft) { d.CoachNote = ptr(strings.Repeat("é", 500)) }, ""},
+		{"a WOD coach note of 501 characters", during, func(d *Draft) { d.CoachNote = ptr(strings.Repeat("é", 501)) }, "coach_note"},
+		{"a blank WOD coach note", during, func(d *Draft) { d.CoachNote = ptr(" \n") }, "coach_note"},
+		{"a WOD coach note that turns around", during, func(d *Draft) { d.CoachNote = ptr("Go\u202e") }, "coach_note"},
+		{"an invalid kind and coach note of the WOD, sorted", during, func(d *Draft) { d.Kind, d.CoachNote = ptr(""), ptr("") }, "coach_note,kind"},
 		{"no format: a typed WOD stays typed (README §5.4)", during, func(d *Draft) { d.Format, d.TimeCapSeconds = "", nil }, "format"},
 		{"no format on a day of a locked week: validation_failed before week_locked", lock1, func(d *Draft) { d.Day, d.Format, d.TimeCapSeconds = "2026-03-08", "", nil }, "format"},
 		{"no format and an invalid part, sorted", during, func(d *Draft) { d.Format, d.TimeCapSeconds, d.Parts[0].Description = "", nil, "" }, "format,parts.0.description"},

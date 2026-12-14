@@ -42,13 +42,16 @@ const (
 )
 
 // Draft is a WOD as a creator describes it: a local day of the challenge
-// (YYYY-MM-DD), an optional title and description (nil without one), its
-// format, required ("" without one), with its variant, duration or time cap
-// (nil without one), and its parts.
+// (YYYY-MM-DD), an optional title and description, an optional kind and
+// coach note, displayed only (Q-N; nil without one), its format, required (""
+// without one), with its variant, duration or time cap (nil without one), and
+// its parts.
 type Draft struct {
 	Day             string
 	Title           *string
 	Description     *string
+	Kind            *string
+	CoachNote       *string
 	Format          string
 	Variant         *string
 	DurationSeconds *int
@@ -56,7 +59,7 @@ type Draft struct {
 	Parts           []PartDraft
 }
 
-// The kinds of a part of a WOD (README §2.5), displayed only.
+// The kinds of a WOD and of a part (README §2.5, Q-N), displayed only.
 var partKinds = []string{"strength_skill", "metcon", "other"}
 
 // PartDraft is a part of a WOD, which only describes its exercises (README
@@ -119,6 +122,12 @@ func validateDraft(draft Draft, w scoring.Window) (Draft, error) {
 	}
 	if d := draft.Description; d != nil && !validText(*d, maxDescription) {
 		fields = append(fields, "description")
+	}
+	if kind := draft.Kind; kind != nil && !slices.Contains(partKinds, *kind) {
+		fields = append(fields, "kind")
+	}
+	if note := draft.CoachNote; note != nil && !validText(*note, maxCoachNote) {
+		fields = append(fields, "coach_note")
 	}
 	if draft.Format == FormatTabata && draft.Variant == nil {
 		total := VariantTotal // the default of a Tabata (Q-B)

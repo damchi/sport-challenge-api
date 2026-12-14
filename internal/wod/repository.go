@@ -284,7 +284,7 @@ func (r *Repository) Update(ctx context.Context, challengeID, id string, countin
 			return err
 		}
 		w.ID, w.ChallengeID = id, challengeID
-		columns := []string{"day", "title", "description", "format", "variant", "duration_seconds", "time_cap_seconds"}
+		columns := []string{"day", "title", "description", "kind", "coach_note", "format", "variant", "duration_seconds", "time_cap_seconds"}
 		if err := tx.Model(&w).Where("challenge_id = ?", w.ChallengeID).Select(columns).Updates(&w).Error; err != nil {
 			return fmt.Errorf("update wod: %w", err)
 		}

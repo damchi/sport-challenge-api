@@ -585,18 +585,22 @@ func TestListPartLabels(t *testing.T) {
 	}
 }
 
-// The kind and the coach note of a WOD are read with it, nil without one
-// (README §2.5, Q-N); written by SQL until SC-API-699 writes them.
+// The kind and the coach note of a WOD are written and read with it, nil
+// without one, and a change replaces them (README §2.5, Q-N).
 func TestListKindAndCoachNote(t *testing.T) {
-	svc, pool, users, ids := setup(t, "crossfit", "crossfit")
-	labeled, err := svc.Create(t.Context(), users["creator"], ids[0], withoutScoreType("2026-03-04"))
+	svc, _, users, ids := setup(t, "crossfit", "crossfit")
+	draft := withoutScoreType("2026-03-04")
+	draft.Kind, draft.CoachNote = ptr("strength_skill"), ptr("Heavy")
+	labeled, err := svc.Create(t.Context(), users["creator"], ids[0], draft)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := svc.Create(t.Context(), users["creator"], ids[0], withoutScoreType("2026-03-04")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := pool.Exec(t.Context(), `UPDATE wods SET kind = 'metcon', coach_note = 'Unbroken' WHERE id = $1`, labeled.ID); err != nil {
+	draft = keeping(draft, labeled)
+	draft.Kind, draft.CoachNote = ptr("metcon"), ptr("Unbroken")
+	if _, err := svc.Update(t.Context(), users["creator"], ids[0], labeled.ID, draft); err != nil {
 		t.Fatal(err)
 	}
 	listed, err := svc.List(t.Context(), auth.Actor{ID: users["creator"]}, ids[0])
@@ -663,7 +667,9 @@ func TestResultLocksFormat(t *testing.T) {
 			t.Errorf("a result counting, %s: Update() = %q, want wod_scored", name, got)
 		}
 	}
-	if err := change(func(changed *Draft) { changed.Title, changed.Description = ptr("Fran"), nil }); err != nil {
+	if err := change(func(changed *Draft) {
+		changed.Title, changed.Description, changed.Kind, changed.CoachNote = ptr("Fran"), nil, ptr("metcon"), ptr("Unbroken")
+	}); err != nil {
 		t.Errorf("a result counting, the texts: Update() = %v, want accepted", err)
 	}
 	if _, err := pool.Exec(t.Context(), "UPDATE participants SET status = 'abandoned', abandoned_at = '2026-03-03 13:00Z' WHERE user_id = $1", users["participant"]); err != nil {

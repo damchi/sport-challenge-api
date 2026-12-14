@@ -96,7 +96,7 @@ func (h *Handler) ListWods(ctx context.Context, req api.ListWodsRequestObject) (
 // DraftOf converts a request body to a Draft, not validated yet.
 func DraftOf(body api.WODCreate) Draft {
 	draft := Draft{
-		Day: body.Day.String(), Title: body.Title, Description: body.Description,
+		Day: body.Day.String(), Title: body.Title, Description: body.Description, Kind: (*string)(body.Kind), CoachNote: body.CoachNote,
 		Format: string(body.Format), Variant: (*string)(body.Variant), DurationSeconds: body.DurationSeconds, TimeCapSeconds: body.TimeCapSeconds,
 	}
 	for _, part := range body.Parts {
@@ -111,7 +111,7 @@ func DraftOf(body api.WODCreate) Draft {
 // each part with the id of the stored part it is, empty for a new one.
 func ChangeDraftOf(body api.WODUpdate) Draft {
 	draft := DraftOf(api.WODCreate{
-		Day: body.Day, Title: body.Title, Description: body.Description,
+		Day: body.Day, Title: body.Title, Description: body.Description, Kind: body.Kind, CoachNote: body.CoachNote,
 		Format: body.Format, Variant: body.Variant, DurationSeconds: body.DurationSeconds, TimeCapSeconds: body.TimeCapSeconds,
 	})
 	for _, part := range body.Parts {

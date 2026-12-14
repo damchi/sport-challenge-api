@@ -56,7 +56,7 @@ func TestAdminCreate(t *testing.T) {
 				t.Errorf("AdminCreate() = %q, stored %+v, want the wod of c1 by the admin", id, created)
 			}
 			want := map[string]any{
-				"day": "2026-03-10", "title": (*string)(nil), "description": ptr("Fran, then a heavy squat"),
+				"day": "2026-03-10", "title": (*string)(nil), "description": ptr("Fran, then a heavy squat"), "kind": (*string)(nil), "coach_note": (*string)(nil),
 				"format": FormatForTime, "variant": (*string)(nil), "duration_seconds": (*int)(nil), "time_cap_seconds": ptr(600), "parts": []map[string]any{
 					partFields("21-15-9", nil, nil, nil), partFields("Back squat\n5 x 3", nil, nil, nil),
 				},
@@ -92,6 +92,7 @@ func TestAdminUpdateChangedFields(t *testing.T) {
 		{"without effect", "w1", func(*Draft) {}, map[string]any{}, map[string]any{}, ""},
 		{"the title", "w1", func(d *Draft) { d.Title = ptr("Fran") }, map[string]any{"title": (*string)(nil)}, map[string]any{"title": ptr("Fran")}, ""},
 		{"the description removed (Q-K)", "w1", func(d *Draft) { d.Description = nil }, map[string]any{"description": ptr("Fran, then a heavy squat")}, map[string]any{"description": (*string)(nil)}, ""},
+		{"the kind and coach note of the WOD (Q-N)", "w1", func(d *Draft) { d.Kind, d.CoachNote = ptr("metcon"), ptr("Heavy") }, map[string]any{"kind": (*string)(nil), "coach_note": (*string)(nil)}, map[string]any{"kind": ptr("metcon"), "coach_note": ptr("Heavy")}, ""},
 		{"a part", "w1", func(draft *Draft) { draft.Parts[1].Description = "Front squat" }, map[string]any{"parts": parts("Back squat\n5 x 3", nil, nil, nil)}, map[string]any{"parts": parts("Front squat", nil, nil, nil)}, ""},
 		{"the name, kind and coach note of a part, its week locked", "w1", func(draft *Draft) {
 			draft.Parts[1].Name, draft.Parts[1].Kind, draft.Parts[1].CoachNote = ptr(" Partie B "), ptr("strength_skill"), ptr("Heavy")
