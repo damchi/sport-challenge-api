@@ -5153,16 +5153,18 @@ components:
           description: The end of the current week; null when eliminated or outside the weeks.
         progress_meters:
           type: integer
+          minimum: 0
           nullable: true
           description: |
             The total progress that ranks a survivor (README §2.3): the sum,
             over each week after their base week (week 1, or the week they
-            joined in) up to the current one, of its distance minus the
-            distance of the base week. 0 during the base week; negative when
-            the weeks after it are below it (at the start of a week, it counts
-            0 − base until the first run). After the end of the challenge, the
-            final score. The missed week and the double-or-nothing week of a
-            participant who had one never count, and when the missed week is
+            joined in) up to the current one, of what its distance is above
+            the distance of the base week, 0 for a week under it: never below
+            0. 0 during the base week; at the start of a week, that week
+            counts 0 until its distance passes the base. After the end of the
+            challenge, the final score. The missed week and the
+            double-or-nothing week of a participant who had one never count,
+            and when the missed week is
             the base week, the base is the missed minimum, not the distance
             covered. Given in a double-or-nothing week too, where it does not
             rank (`double_or_nothing`). Null when eliminated, before the

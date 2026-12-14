@@ -119,14 +119,15 @@ func baseWeek(w Window, participant Participant) int {
 // progressScore is the total progress over the base week up to week last:
 // the sum, over each week after base, of its distance minus the base
 // distance (path.baseDistance), without the missed week and the
-// double-or-nothing week of path. A week under the base takes away; a small
-// base is kept.
+// double-or-nothing week of path. A week under the base counts 0, never less
+// (README §2.3, decision of 2026-12-14, SC-API-728): the week that starts no
+// longer takes the base away; a small base is kept.
 func progressScore(distances []int, path judgement, base, last int) int {
 	from := path.baseDistance(distances, base)
 	score := 0
 	for week := base + 1; week <= last; week++ {
 		if !path.aroundDouble(week) {
-			score += distances[week] - from
+			score += max(0, distances[week]-from)
 		}
 	}
 	return score
