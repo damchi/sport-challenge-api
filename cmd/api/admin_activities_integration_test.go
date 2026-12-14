@@ -511,8 +511,9 @@ func TestAdminCorrectsWODResults(t *testing.T) {
 	draft := func(results ...activity.Result) activity.Draft {
 		return activity.Draft{SportCode: "crossfit", StartedAt: toronto(t, 2026, 6, 2, 18), DurationSeconds: 3600, Results: results}
 	}
+	prescribed := true
 	timed := func(seconds int) activity.Result {
-		return activity.Result{WODID: wodID, Rx: true, TimeSeconds: &seconds}
+		return activity.Result{WODID: wodID, Rx: &prescribed, TimeSeconds: &seconds}
 	}
 	// stored is the time of the result of the user, 0 for none.
 	stored := func() int {
@@ -608,9 +609,9 @@ func TestAdminCorrectsWODResults(t *testing.T) {
 		want      apperr.Code
 		stored    int
 	}{
-		{"reps for a WOD without a time cap", "SELECT 1", draft(activity.Result{WODID: wodID, Reps: &reps}), apperr.CodeValidationFailed, 300},
+		{"reps for a WOD without a time cap", "SELECT 1", draft(activity.Result{WODID: wodID, Rx: &prescribed, Reps: &reps}), apperr.CodeValidationFailed, 300},
 		{"replaced", "SELECT 1", draft(timed(250)), "", 250},
-		{"two WODs of its day (Q-S)", "SELECT 1", draft(timed(250), activity.Result{WODID: sameDay.wodID, Rx: true, TimeSeconds: &sameDaySeconds}), "", 270},
+		{"two WODs of its day (Q-S)", "SELECT 1", draft(timed(250), activity.Result{WODID: sameDay.wodID, Rx: &prescribed, TimeSeconds: &sameDaySeconds}), "", 270},
 		{"its author left after the lock: still counted", `UPDATE participants SET status = 'abandoned', abandoned_at = '2026-06-09 12:00Z' WHERE user_id = '` + fixture.user + `'`, draft(timed(260)), "", 260},
 		{"left out: removed", "SELECT 1", draft(), "", 0},
 	} {
@@ -660,7 +661,7 @@ func TestAdminCorrectsWODResults(t *testing.T) {
 		}
 	}
 	result := func(seconds int) string {
-		return `[{"wod_id": "` + wodID + `", "scoring": "time", "variant": null, "rx": true, "time_seconds": ` + strconv.Itoa(seconds) + `, "rounds": null, "reps": null}]`
+		return `[{"wod_id": "` + wodID + `", "scoring": "time", "variant": null, "rx": true, "time_seconds": ` + strconv.Itoa(seconds) + `, "rounds": null, "reps": null, "max_value": null}]`
 	}
 	journaled("Résultat oublié", nil, `{"sport_code": "crossfit", "sport_label": null, "started_at": "2026-06-02T22:00:00Z", "duration_seconds": 3600,
 		"distance_meters": null, "elevation_gain_meters": null, "wod_results": `+result(300)+`}`)

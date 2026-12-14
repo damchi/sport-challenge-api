@@ -28,8 +28,9 @@ type Activity struct {
 // nil when not entered, those its format counts checked by module wod.
 type Result struct {
 	WODID                     string
-	Rx                        bool
+	Rx                        *bool
 	TimeSeconds, Rounds, Reps *int
+	MaxValue                  *float64
 }
 
 // Recorded is an activity once recorded, with what it brings now to each
@@ -58,8 +59,9 @@ type WODResult struct {
 	Format                         string
 	Variant                        *string
 	Scoring                        string
-	Rx                             bool
+	Rx                             *bool
 	TimeSeconds, Rounds, Reps      *int
+	MaxValue                       *float64
 }
 
 // ListQuery selects a page of the activities of some users, deleted ones

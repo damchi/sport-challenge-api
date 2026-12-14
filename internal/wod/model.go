@@ -39,10 +39,10 @@ type ResultAuthors struct {
 }
 
 // ResultEntry is a result a participant enters for WOD WODID; Rx unchecked
-// is Scaled (Q5, Q-E).
+// is Scaled (Q5, Q-E), nil when not entered: always for a Max (Q-T).
 type ResultEntry struct {
 	WODID string
-	Rx    bool
+	Rx    *bool
 	ResultDraft
 }
 

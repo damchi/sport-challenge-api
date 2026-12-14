@@ -298,10 +298,15 @@ func (s *Service) RecordResults(ctx context.Context, activityID, userID string, 
 		if targets[index] == nil {
 			return fmt.Errorf("record results: wod of result %d not found, yet not refused", index)
 		}
-		if err := ValidateResult(*targets[index], entry.ResultDraft); err != nil {
+		target := *targets[index]
+		// Rx/Scaled for every way of counting but a Max (Q-T); stored false for a Max.
+		if (entry.Rx == nil) != (Scoring(target.Format, valueOf(target.Variant)) == scoring.ScoreMax) {
+			return apperr.InvalidFields(nil, fmt.Sprintf("wod_results.%d.rx", index))
+		}
+		if err := ValidateResult(target, entry.ResultDraft); err != nil {
 			return entryFields(err, fmt.Sprintf("wod_results.%d.", index))
 		}
-		rows[index] = StoredResult{ActivityID: activityID, UserID: userID, WODID: entry.WODID, Rx: entry.Rx, ResultDraft: entry.ResultDraft}
+		rows[index] = StoredResult{ActivityID: activityID, UserID: userID, WODID: entry.WODID, Rx: entry.Rx != nil && *entry.Rx, ResultDraft: entry.ResultDraft}
 	}
 	elsewhere, err := s.repo.CarriedElsewhere(ctx, userID, activityID, ids)
 	if err != nil {

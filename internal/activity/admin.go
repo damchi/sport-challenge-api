@@ -268,9 +268,10 @@ func (s *Service) journalValues(ctx context.Context, a Activity) (map[string]any
 	}
 	entered := make([]map[string]any, len(results))
 	for index, result := range results {
+		result = s.scored(result)
 		entered[index] = map[string]any{
-			"wod_id": result.WODID, "scoring": s.scoringOf(result), "variant": deref(result.Variant), "rx": result.Rx,
-			"time_seconds": deref(result.TimeSeconds), "rounds": deref(result.Rounds), "reps": deref(result.Reps),
+			"wod_id": result.WODID, "scoring": result.Scoring, "variant": deref(result.Variant), "rx": deref(result.Rx),
+			"time_seconds": deref(result.TimeSeconds), "rounds": deref(result.Rounds), "reps": deref(result.Reps), "max_value": deref(result.MaxValue),
 		}
 	}
 	values := journalFields(a)

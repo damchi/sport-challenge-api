@@ -87,9 +87,9 @@ func TestRecordResults(t *testing.T) {
 	for day := 9; day <= 14; day++ {
 		wods[day] = r.forTime(anchor[0], fmt.Sprintf("2026-06-%02d", day))
 	}
-	seconds := 300
+	seconds, prescribed := 300, true
 	result := func(day int) []activity.Result {
-		return []activity.Result{{WODID: wods[day].wodID, TimeSeconds: &seconds}}
+		return []activity.Result{{WODID: wods[day].wodID, Rx: &prescribed, TimeSeconds: &seconds}}
 	}
 	record := func(day, hour int, results []activity.Result) func() error {
 		return func() error {
@@ -99,7 +99,7 @@ func TestRecordResults(t *testing.T) {
 	}
 	recorded, err := r.activities.Record(t.Context(), r.user, nil, activity.Draft{
 		SportCode: "crossfit", StartedAt: toronto(t, 2026, 6, 9, 6), DurationSeconds: 3600,
-		Results: []activity.Result{{WODID: wods[9].wodID, Rx: true, TimeSeconds: &seconds}},
+		Results: []activity.Result{{WODID: wods[9].wodID, Rx: &prescribed, TimeSeconds: &seconds}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -131,7 +131,7 @@ func TestRecordResults(t *testing.T) {
 	}
 	// Two WODs of one day and one of another day on a session (Q-S).
 	sameDay := r.forTime(anchor[0], "2026-06-12")
-	twoDays := append(append(result(12), activity.Result{WODID: sameDay.wodID, TimeSeconds: &seconds}), result(9)...)
+	twoDays := append(append(result(12), activity.Result{WODID: sameDay.wodID, Rx: &prescribed, TimeSeconds: &seconds}), result(9)...)
 	if err := record(10, 20, twoDays)(); err != nil {
 		t.Errorf("results of two WODs of a day and of another day: %v", err)
 	}
@@ -199,8 +199,8 @@ func TestReadResults(t *testing.T) {
 	first := r.forTime(r.crossFit([3]int{2026, 6, 1}, 3, "active", "2026-06-09")[0], "2026-06-10")
 	second := r.forTime(r.crossFit([3]int{2026, 6, 8}, 2, "active", "2026-06-09")[0], "2026-06-10")
 	deleted := r.forTime(r.crossFit([3]int{2026, 6, 1}, 3, "active", "2026-06-09")[0], "2026-06-10")
-	seconds := 300
-	results := []activity.Result{{WODID: second.wodID, TimeSeconds: &seconds}, {WODID: first.wodID, Rx: true, TimeSeconds: &seconds}, {WODID: deleted.wodID, TimeSeconds: &seconds}}
+	seconds, rx, scaled := 300, true, false
+	results := []activity.Result{{WODID: second.wodID, Rx: &scaled, TimeSeconds: &seconds}, {WODID: first.wodID, Rx: &rx, TimeSeconds: &seconds}, {WODID: deleted.wodID, Rx: &scaled, TimeSeconds: &seconds}}
 	if _, err := r.activities.Record(t.Context(), r.user, nil, activity.Draft{SportCode: "crossfit", StartedAt: toronto(t, 2026, 6, 10, 6), DurationSeconds: 3600, Results: results}); err != nil {
 		t.Fatal(err)
 	}
@@ -226,7 +226,29 @@ func TestReadResults(t *testing.T) {
 		t.Fatalf("OfParticipant(first) = %+v, %v, want its result only", ofFirst, err)
 	}
 	if got := ofFirst.Items[0].Results[0]; got.WODID != first.wodID || got.WODTitle == nil || *got.WODTitle != "Fran" || got.Day.Format(time.DateOnly) != "2026-06-10" ||
-		got.Format != "for_time" || got.Scoring != "time" || !got.Rx || got.TimeSeconds == nil || *got.TimeSeconds != seconds {
+		got.Format != "for_time" || got.Scoring != "time" || got.Rx == nil || !*got.Rx || got.TimeSeconds == nil || *got.TimeSeconds != seconds {
 		t.Errorf("result %+v, want Fran of 2026-06-10, for time, Rx in %d s", got, seconds)
+	}
+}
+
+// The result of a Max: its value, without Rx/Scaled (README §2.5, Q-O, Q-T),
+// entered then read back (rx sent for a Max: internal/wod TestRecordResultsRace).
+func TestMaxResult(t *testing.T) {
+	r := newRecording(t)
+	lift := r.forTime(r.crossFit([3]int{2026, 6, 1}, 3, "active", "2026-06-09")[0], "2026-06-10")
+	if _, err := r.pool.Exec(t.Context(), `UPDATE wods SET format = 'max', max_unit = 'kg', time_cap_seconds = NULL WHERE id = $1`, lift.wodID); err != nil {
+		t.Fatal(err)
+	}
+	value := 102.5
+	draft := activity.Draft{SportCode: "crossfit", StartedAt: toronto(t, 2026, 6, 10, 6), DurationSeconds: 3600, Results: []activity.Result{{WODID: lift.wodID, MaxValue: &value}}}
+	if _, err := r.activities.Record(t.Context(), r.user, nil, draft); err != nil {
+		t.Fatal(err)
+	}
+	mine, err := r.activities.Mine(t.Context(), r.user, activity.Filter{}, 20, nil)
+	if err != nil || len(mine.Items) != 1 || len(mine.Items[0].Results) != 1 {
+		t.Fatalf("Mine() = %+v, %v, want the result of the Max", mine, err)
+	}
+	if got := mine.Items[0].Results[0]; got.Scoring != "max" || got.Rx != nil || got.MaxValue == nil || *got.MaxValue != 102.5 {
+		t.Errorf("result %+v, want a max of 102.5 without rx", got)
 	}
 }

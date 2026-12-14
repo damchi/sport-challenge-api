@@ -347,8 +347,8 @@ func TestAdminActivityWODResults(t *testing.T) {
 		`{"wod_id": "` + timedWOD + `", "rx": true, "time_seconds": 300}, {"wod_id": "` + roundsWOD + `", "rx": false, "rounds": 5, "reps": 12}]}`
 	timeSeconds, rounds, reps := 300, 5, 12
 	want := []activity.Result{
-		{WODID: timedWOD, Rx: true, TimeSeconds: &timeSeconds},
-		{WODID: roundsWOD, Rx: false, Rounds: &rounds, Reps: &reps},
+		{WODID: timedWOD, Rx: ptr(true), TimeSeconds: &timeSeconds},
+		{WODID: roundsWOD, Rx: ptr(false), Rounds: &rounds, Reps: &reps},
 	}
 	for _, route := range []struct{ method, target string }{
 		{http.MethodPost, "/api/v1/admin/users/" + bobID + "/activities"},

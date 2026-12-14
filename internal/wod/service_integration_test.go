@@ -1216,7 +1216,7 @@ func TestRecordResults(t *testing.T) {
 		t.Fatal(err)
 	}
 	typed := createDraft(t, svc, users["creator"], ids[0], withoutScoreType("2026-03-04"))
-	timed := ResultEntry{WODID: typed.ID, Rx: true, ResultDraft: ResultDraft{TimeSeconds: ptr(300)}}
+	timed := ResultEntry{WODID: typed.ID, Rx: ptr(true), ResultDraft: ResultDraft{TimeSeconds: ptr(300)}}
 	for _, tt := range []struct {
 		name    string
 		results []ResultEntry
@@ -1225,7 +1225,7 @@ func TestRecordResults(t *testing.T) {
 	}{
 		{"valid", []ResultEntry{timed}, false, ids[0] + " 2026-03-04 for_time: <nil>"},
 		{"WOD twice", []ResultEntry{timed, timed}, false, "validation_failed wod_results.1.wod_id"},
-		{"invalid value", []ResultEntry{{WODID: typed.ID, ResultDraft: ResultDraft{Reps: ptr(5)}}}, false, ids[0] + " 2026-03-04 for_time: validation_failed wod_results.0.reps,wod_results.0.time_seconds"},
+		{"invalid value", []ResultEntry{{WODID: typed.ID, Rx: ptr(true), ResultDraft: ResultDraft{Reps: ptr(5)}}}, false, ids[0] + " 2026-03-04 for_time: validation_failed wod_results.0.reps,wod_results.0.time_seconds"},
 		{"refused", []ResultEntry{timed}, true, ids[0] + " 2026-03-04 for_time: wod_part_unavailable"},
 		{"wod not found", []ResultEntry{{WODID: "00000000-0000-0000-0000-000000000000"}}, true, "none: wod_part_unavailable"},
 	} {
@@ -1270,7 +1270,7 @@ func TestReplaceResults(t *testing.T) {
 	}
 	typed := createDraft(t, svc, users["creator"], ids[0], withoutScoreType("2026-03-04"))
 	activityID := newActivity(t.Context(), t, gdb, users["participant"])
-	entry := []ResultEntry{{WODID: typed.ID, ResultDraft: ResultDraft{TimeSeconds: ptr(250)}}}
+	entry := []ResultEntry{{WODID: typed.ID, Rx: ptr(false), ResultDraft: ResultDraft{TimeSeconds: ptr(250)}}}
 	refused := apperr.New(apperr.CodeWODPartUnavailable, nil)
 	record := func(want string, judge func([]*WOD) error, results []ResultEntry) {
 		t.Helper()
@@ -1298,7 +1298,7 @@ func TestReplaceResults(t *testing.T) {
 			return refused
 		}
 		return nil
-	}, []ResultEntry{{WODID: typed.ID, ResultDraft: ResultDraft{TimeSeconds: ptr(300)}}})
+	}, []ResultEntry{{WODID: typed.ID, Rx: ptr(false), ResultDraft: ResultDraft{TimeSeconds: ptr(300)}}})
 	if !slices.Equal(found, []bool{true, false}) {
 		t.Errorf("the WOD found at each judgment: %v, want found then gone", found)
 	}
@@ -1317,7 +1317,7 @@ func TestResultCarriedElsewhere(t *testing.T) {
 	first, second := newActivity(t.Context(), t, gdb, users["participant"]), newActivity(t.Context(), t, gdb, users["participant"])
 	record := func(activityID string, timeSeconds int) error {
 		return db.InTx(t.Context(), gdb, func(ctx context.Context) error {
-			entry := []ResultEntry{{WODID: typed.ID, ResultDraft: ResultDraft{TimeSeconds: ptr(timeSeconds)}}}
+			entry := []ResultEntry{{WODID: typed.ID, Rx: ptr(false), ResultDraft: ResultDraft{TimeSeconds: ptr(timeSeconds)}}}
 			return svc.RecordResults(ctx, activityID, users["participant"], entry, func([]*WOD) error { return nil })
 		})
 	}
