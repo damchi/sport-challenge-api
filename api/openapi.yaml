@@ -5829,8 +5829,8 @@ components:
       description: |
         An activity in the list of a challenge: the fields of `Activity`,
         `contributions` and `locked` read from this challenge only, plus its
-        author.
-      required: [id, sport_code, sport_label, started_at, duration_seconds, distance_meters, elevation_gain_meters, source, speed_mps, pace_seconds_per_km, contributions, locked, user]
+        week and its author.
+      required: [id, sport_code, sport_label, started_at, duration_seconds, distance_meters, elevation_gain_meters, source, speed_mps, pace_seconds_per_km, contributions, locked, week, user]
       additionalProperties: false
       properties:
         id:
@@ -5881,6 +5881,12 @@ components:
             where it counts, at 7 am, local time of the challenge, on the
             first day of the next week; for an author who abandoned, only
             when the week was already locked when they left.
+        week:
+          type: integer
+          minimum: 1
+          description: |
+            Week of the challenge the activity started in, from 1, in the
+            time zone of the challenge; given for an author who abandoned too.
         user:
           $ref: "#/components/schemas/LeaderboardUser"
     ChallengeActivityPage:

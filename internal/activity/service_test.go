@@ -904,6 +904,44 @@ func TestServiceOfChallenge(t *testing.T) {
 	}
 }
 
+func TestServiceOfChallengeWeek(t *testing.T) {
+	// Monday 2026-03-02 in Toronto, 3 weeks: week 1 holds the time change
+	// of Sunday 2026-03-08 and lasts 167 hours.
+	c1 := participation(t, [3]int{2026, 3, 2}, 3)
+	c1.ChallengeID = "c1"
+	local := func(day, hour, minute int) time.Time {
+		return time.Date(2026, time.March, day, hour, minute, 0, 0, c1.Location).UTC()
+	}
+	cases := []struct {
+		name      string
+		startedAt time.Time
+		left      bool
+		want      int
+	}{
+		{name: "first instant", startedAt: local(2, 0, 0), want: 1},
+		{name: "last day of week 1, after the time change", startedAt: local(8, 23, 30), want: 1},
+		{name: "first instant of week 2", startedAt: local(9, 0, 0), want: 2},
+		{name: "last week", startedAt: local(22, 23, 30), want: 3},
+		{name: "author who left", startedAt: local(10, 7, 0), left: true, want: 2},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			activity := Activity{ID: "5f1e7c1a-0000-4000-8000-000000000001", UserID: participant, SportCode: "yoga", StartedAt: tc.startedAt, DurationSeconds: 3600, Source: SourceManual}
+			profiles := fakeProfiles{names: map[string]Name{participant: {}}}
+			member := c1
+			if tc.left {
+				member = leftAt(c1, local(12, 12, 0))
+			}
+			scope := fakeChallenges{scope: c1, members: map[string]Participation{participant: member}}
+			svc := NewService(&fakeRepository{listing: []Activity{activity}}, profiles, catalogue, fakeParticipations{t: t, user: "nobody"}, scope, nil, clock.NewFake(recordNow))
+			page, err := svc.OfChallenge(t.Context(), auth.Actor{ID: actor}, "c1", 20, nil)
+			if err != nil || len(page.Items) != 1 || page.Items[0].Week != tc.want {
+				t.Fatalf("OfChallenge() = %+v, %v, want week %d", page, err, tc.want)
+			}
+		})
+	}
+}
+
 func TestServiceOfChallengeNoParticipant(t *testing.T) {
 	repo := &fakeRepository{}
 	svc := NewService(repo, fakeProfiles{}, catalogue, fakeParticipations{}, fakeChallenges{scope: challengeOf(t, "c1")}, nil, clock.NewFake(recordNow))
