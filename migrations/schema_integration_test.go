@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -244,6 +245,12 @@ func TestConstraints(t *testing.T) {
 		{name: "unknown part kind", sql: wod + labeledPart("1", "NULL", "'cardio'", "NULL"), constraint: "wod_parts_kind_check"},
 		{name: "empty coach note", sql: wod + labeledPart("1", "NULL", "NULL", "''"), constraint: "wod_parts_coach_note_check"},
 		{name: "coach note of 501 characters", sql: wod + labeledPart("1", "NULL", "NULL", "repeat('a', 501)"), constraint: "wod_parts_coach_note_check"},
+
+		// kinds and coach notes of the wods (000046)
+		{name: "wod labels at their bounds", sql: wod + `UPDATE wods SET kind = 'strength_skill', coach_note = repeat('a', 500); UPDATE wods SET kind = 'metcon', coach_note = 'a'; UPDATE wods SET kind = 'other', coach_note = NULL; UPDATE wods SET kind = NULL`},
+		{name: "unknown wod kind", sql: wod + `UPDATE wods SET kind = 'cardio'`, constraint: "wods_kind_check"},
+		{name: "empty wod coach note", sql: wod + `UPDATE wods SET coach_note = ''`, constraint: "wods_coach_note_check"},
+		{name: "wod coach note of 501 characters", sql: wod + `UPDATE wods SET coach_note = repeat('a', 501)`, constraint: "wods_coach_note_check"},
 
 		// wod_results (000039), rounds and reps (000040)
 		{name: "result of 4 h", sql: resultFixture + resultRow(activityID, userID, wodID, "14400")},
@@ -767,6 +774,82 @@ func TestSeveralWODsADayDown(t *testing.T) {
 	var rows int
 	if err := pool.QueryRow(t.Context(), `SELECT count(*) FROM wods`).Scan(&rows); err != nil || rows != 2 {
 		t.Fatalf("%d WODs kept after the refusal (%v), want 2", rows, err)
+	}
+}
+
+// TestMoveWODPartsIntoWODs applies 000046, then rolls it back, on a WOD with
+// a description and a WOD without: each takes the kind and coach note of its
+// part, and the description of its part after its own; the rollback gives
+// back the original descriptions.
+func TestMoveWODPartsIntoWODs(t *testing.T) {
+	pool := upTo(t, "000046_move_wod_parts_into_wods.up.sql")
+	const other = "00000000-0000-0000-0000-0000000000d2"
+	data := fixture + wod + labeledPart("1", "'A'", "'metcon'", "'Go'") +
+		wodRow("'"+other+"'", challengeID, "2026-12-02", "NULL", "NULL", userID) +
+		`INSERT INTO wod_parts (wod_id, position, description) VALUES ('` + other + `', 1, 'Row');`
+	if _, err := pool.Exec(t.Context(), data); err != nil {
+		t.Fatal(err)
+	}
+	sql, err := os.ReadFile("000046_move_wod_parts_into_wods.up.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(t.Context(), string(sql)); err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		id, description string
+		kind, coachNote *string
+	}{
+		{id: wodID, description: "For time\n\nSquats", kind: new("metcon"), coachNote: new("Go")},
+		{id: other, description: "Row"},
+	}
+	for _, tt := range tests {
+		var (
+			description     string
+			kind, coachNote *string
+		)
+		if err := pool.QueryRow(t.Context(), `SELECT description, kind, coach_note FROM wods WHERE id = $1`, tt.id).Scan(&description, &kind, &coachNote); err != nil {
+			t.Fatal(err)
+		}
+		if description != tt.description || !reflect.DeepEqual(kind, tt.kind) || !reflect.DeepEqual(coachNote, tt.coachNote) {
+			t.Fatalf("wod %s = (%q, %v, %v), want (%q, %v, %v)", tt.id, description, kind, coachNote, tt.description, tt.kind, tt.coachNote)
+		}
+	}
+
+	down, err := os.ReadFile("000046_move_wod_parts_into_wods.down.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(t.Context(), string(down)); err != nil {
+		t.Fatal(err)
+	}
+	var back []*string
+	if err := pool.QueryRow(t.Context(), `SELECT array_agg(description ORDER BY day) FROM wods`).Scan(&back); err != nil {
+		t.Fatal(err)
+	}
+	if want := []*string{new("For time"), nil}; !reflect.DeepEqual(back, want) {
+		t.Fatalf("descriptions after the rollback %v, want the originals %v", back, want)
+	}
+}
+
+// TestMoveWODPartsIntoWODsRefusesData applies 000046 on a WOD of two parts:
+// refused, the WOD kept without a kind.
+func TestMoveWODPartsIntoWODsRefusesData(t *testing.T) {
+	pool := upTo(t, "000046_move_wod_parts_into_wods.up.sql")
+	if _, err := pool.Exec(t.Context(), fixture+wod+partRow("1", "'Run'")+partRow("2", "'Row'")); err != nil {
+		t.Fatal(err)
+	}
+	sql, err := os.ReadFile("000046_move_wod_parts_into_wods.up.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(t.Context(), string(sql)); err == nil || !strings.Contains(err.Error(), "a WOD has several parts") {
+		t.Fatalf("migration error %v, want one with a WOD has several parts", err)
+	}
+	var columns int
+	if err := pool.QueryRow(t.Context(), `SELECT count(*) FROM information_schema.columns WHERE table_name = 'wods' AND column_name = 'kind'`).Scan(&columns); err != nil || columns != 0 {
+		t.Fatalf("%d kind columns after the refusal (%v), want 0", columns, err)
 	}
 }
 
