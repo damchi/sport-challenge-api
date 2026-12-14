@@ -65,8 +65,10 @@ func newRecomputeFixture(t *testing.T) recomputeFixture {
 	// The quitter leaves once week 2 is locked.
 	f.exec(`INSERT INTO participants (challenge_id, user_id, status, joined_at, abandoned_at) VALUES ($1, $2, 'abandoned', $3, $4)`,
 		f.id, quitter, start, f.locked(2).Add(time.Hour))
-	// a keeps up; b misses week 3 (8000 < 7000 + 2000); c misses the last
-	// week (10000 < 9000 + 2000), judged by the finalization.
+	// a keeps up; b misses week 3 (8000 < 7000 + 2000), then its double in
+	// week 4; c misses the last week (10000 < 9000 + 2000); both judged by
+	// the finalization. The quitter misses week 1 (500 < 1000), then its
+	// double: eliminated in week 2, before leaving.
 	for week, meters := range []int{5000, 7000, 9000, 11000} {
 		f.run(f.a, f.inWeek(week+1), meters)
 	}
@@ -76,7 +78,7 @@ func newRecomputeFixture(t *testing.T) recomputeFixture {
 	for week, meters := range []int{5000, 7000, 9000, 10000} {
 		f.run(f.c, f.inWeek(week+1), meters)
 	}
-	f.run(quitter, f.inWeek(1), 6000)
+	f.run(quitter, f.inWeek(1), 500)
 	f.exec(`INSERT INTO activities (user_id, sport_code, started_at, duration_seconds, distance_meters) VALUES ($1, 'ride', $2, 5400, 30000)`, f.b, f.inWeek(2).Add(time.Hour))
 	f.scan(&f.runOfBWk2, `SELECT id FROM activities WHERE user_id = $1 AND sport_code = 'run' AND started_at = $2`, f.b, f.inWeek(2))
 	return f
@@ -166,12 +168,12 @@ func TestRecomputeGivesTheResultOfTheWorker(t *testing.T) {
 			f := newRecomputeFixture(t)
 			f.worker(tt.last)
 			want := f.judged()
-			// The quitter (week 2, before leaving), b (week 3), then c (week 4).
+			// The quitter (week 2, before leaving), then b and c (week 4).
 			if tt.last == 4 && (len(want.Payloads) != 4 || len(want.Eliminations) != 3) {
 				t.Fatalf("worker judged %+v, want 4 snapshots and 3 eliminations", want)
 			}
-			if tt.last == 3 && (len(want.Payloads) != 0 || len(want.Eliminations) != 2) {
-				t.Fatalf("worker judged %+v, want no snapshot, the quitter and b eliminated", want)
+			if tt.last == 3 && (len(want.Payloads) != 0 || len(want.Eliminations) != 1) {
+				t.Fatalf("worker judged %+v, want no snapshot, the quitter eliminated, b in its double week", want)
 			}
 			if q := want.Eliminations[0]; q.User != f.quitter || q.Week != 2 {
 				t.Fatalf("eliminations %+v, want the quitter eliminated in week 2 first", want.Eliminations)
@@ -208,7 +210,8 @@ func TestRecomputeAfterAChange(t *testing.T) {
 	f.worker(4)
 	before := f.judged()
 	shorten := func(tx *gorm.DB) error {
-		// b runs 6999 m in week 2 instead of 7000: eliminated in week 2.
+		// b runs 6999 m in week 2 instead of 7000: misses it, then its double
+		// (8000 < 14000), eliminated in week 3.
 		return tx.Exec(`UPDATE activities SET distance_meters = 6999 WHERE id = ?`, f.runOfBWk2).Error
 	}
 
@@ -228,8 +231,8 @@ func TestRecomputeAfterAChange(t *testing.T) {
 			t.Fatal(err)
 		}
 		got := f.judged()
-		if !containsElimination(got.Eliminations, recordedElimination{User: f.b, Week: 2, Run: 6999, Min: 7000}) || len(got.Eliminations) != 3 {
-			t.Fatalf("eliminations = %+v, want b eliminated in week 2, the quitter and c as before", got.Eliminations)
+		if !containsElimination(got.Eliminations, recordedElimination{User: f.b, Week: 3, Run: 8000, Min: 14000}) || len(got.Eliminations) != 3 {
+			t.Fatalf("eliminations = %+v, want b eliminated in week 3, the quitter and c as before", got.Eliminations)
 		}
 		if !containsElimination(got.Eliminations, before.Eliminations[0]) {
 			t.Fatalf("eliminations = %+v, want the quitter still eliminated in week 2, judged before leaving", got.Eliminations)
@@ -237,10 +240,10 @@ func TestRecomputeAfterAChange(t *testing.T) {
 		if reflect.DeepEqual(got.Payloads, before.Payloads) {
 			t.Fatal("frozen results unchanged, want them frozen again with the change")
 		}
-		// The weekly podiums are frozen again too: b, eliminated in week 2, is
-		// on no podium of the elimination from week 2 on.
+		// The weekly podiums are frozen again too: b, eliminated in week 3, is
+		// on no podium of the elimination from week 3 on.
 		onPodium := func(frozen payload, user string) bool {
-			return slices.ContainsFunc(*frozen.WeekPodiums, func(line payloadPodium) bool { return line.UserID == user && line.Week >= 2 })
+			return slices.ContainsFunc(*frozen.WeekPodiums, func(line payloadPodium) bool { return line.UserID == user && line.Week >= 3 })
 		}
 		if !onPodium(before.Payloads["elimination"], f.b) || onPodium(got.Payloads["elimination"], f.b) {
 			t.Fatalf("weekly podiums %+v, want b on them before the change, not after", *got.Payloads["elimination"].WeekPodiums)
@@ -333,15 +336,15 @@ func TestRecomputeAndTheWorkerDoNotInterleave(t *testing.T) {
 		}
 	}
 	wantB := func(f recomputeFixture) recordedElimination {
-		return recordedElimination{User: f.b, Week: 2, Run: 6999, Min: 7000}
+		return recordedElimination{User: f.b, Week: 3, Run: 8000, Min: 14000}
 	}
 
 	t.Run("a run that starts during a recompute waits for it", func(t *testing.T) {
 		f := newRecomputeFixture(t)
-		f.worker(1)
+		f.worker(2)
 		changed, commit, done := make(chan struct{}), make(chan struct{}), make(chan error, 1)
 		go func() {
-			done <- f.recompute(f.locked(2), func(tx *gorm.DB) error {
+			done <- f.recompute(f.locked(3), func(tx *gorm.DB) error {
 				if err := shorten(f)(tx); err != nil {
 					return err
 				}
@@ -353,7 +356,7 @@ func TestRecomputeAndTheWorkerDoNotInterleave(t *testing.T) {
 		<-changed
 		ran := make(chan error, 1)
 		go func() {
-			_, err := f.service(f.locked(2)).CloseWeeks(t.Context())
+			_, err := f.service(f.locked(3)).CloseWeeks(t.Context())
 			ran <- err
 		}()
 		f.awaitWaiter(t)
@@ -364,7 +367,7 @@ func TestRecomputeAndTheWorkerDoNotInterleave(t *testing.T) {
 		if err := <-ran; err != nil {
 			t.Fatal(err)
 		}
-		// The run found week 2 closed by the recompute, with the change.
+		// The run found week 3 closed by the recompute, with the change.
 		if got := f.eliminations(f.id); len(got) != 2 || !containsElimination(got, wantB(f)) {
 			t.Fatalf("eliminations = %+v, want %+v and the quitter", got, wantB(f))
 		}
@@ -372,17 +375,17 @@ func TestRecomputeAndTheWorkerDoNotInterleave(t *testing.T) {
 
 	t.Run("a recompute that starts during a run waits for it", func(t *testing.T) {
 		f := newRecomputeFixture(t)
-		f.worker(1)
+		f.worker(2)
 		data := &pausedData{data: leaderboard.NewRepository(f.gdb), paused: make(chan struct{}), release: make(chan struct{})}
 		ran := make(chan error, 1)
 		go func() {
-			// Judges week 2 from the activities before the change.
-			_, err := f.serviceOn(data, f.locked(2)).CloseWeeks(t.Context())
+			// Judges week 3 from the activities before the change.
+			_, err := f.serviceOn(data, f.locked(3)).CloseWeeks(t.Context())
 			ran <- err
 		}()
 		<-data.paused
 		done := make(chan error, 1)
-		go func() { done <- f.recompute(f.locked(2), shorten(f)) }()
+		go func() { done <- f.recompute(f.locked(3), shorten(f)) }()
 		f.awaitWaiter(t)
 		select {
 		case err := <-done:
@@ -396,7 +399,7 @@ func TestRecomputeAndTheWorkerDoNotInterleave(t *testing.T) {
 		if err := <-done; err != nil {
 			t.Fatal(err)
 		}
-		// The recompute came after the run: week 2 judged again with the change.
+		// The recompute came after the run: week 3 judged again with the change.
 		if got := f.eliminations(f.id); len(got) != 2 || !containsElimination(got, wantB(f)) {
 			t.Fatalf("eliminations = %+v, want %+v and the quitter", got, wantB(f))
 		}

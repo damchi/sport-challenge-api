@@ -101,16 +101,17 @@ func TestEliminationProgressRanking(t *testing.T) {
 		},
 		{
 			name:         "the eliminated come after every survivor, the abandoned last, as before",
-			now:          locked(2).Add(time.Hour),
+			now:          locked(3).Add(time.Hour),
 			participants: []Participant{{UserID: "a"}, {UserID: "b"}, {UserID: "c"}, {UserID: "d", Abandoned: true}, {UserID: "f"}},
 			activities: slices.Concat(
-				// a: 2 − 10 = −8 km in week 3; b: 2 − 2 = 0 km.
-				weeklyRuns(period, "a", 10000, 12000), weeklyRuns(period, "b", 2000, 4000),
-				// c is eliminated in week 2, f in week 1: ahead of them, c.
+				// a: 2 + 4 − 10 = −4 km in week 4; b: 2 + 4 − 2 = 4 km.
+				weeklyRuns(period, "a", 10000, 12000, 14000), weeklyRuns(period, "b", 2000, 4000, 6000),
+				// c misses week 2 then its double (eliminated in week 3), f week 1
+				// then its double (week 2): ahead of them, c.
 				weeklyRuns(period, "c", 30000, 31000), weeklyRuns(period, "d", 40000, 42000),
-				weeklyRuns(period, "f", 500, 90000),
+				weeklyRuns(period, "f", 500, 0, 90000),
 			),
-			want: []Entry{line("b", 1, 6000), line("a", 2, 22000), line("c", 3, 61000), line("f", 4, 500), {UserID: "d", Abandoned: true}},
+			want: []Entry{line("b", 1, 12000), line("a", 2, 36000), line("c", 3, 61000), line("f", 4, 500), {UserID: "d", Abandoned: true}},
 		},
 	}
 	for _, tt := range tests {

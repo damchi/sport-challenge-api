@@ -65,7 +65,10 @@ func (f *fakeRepo) Challenge(_ context.Context, id string) (EndedChallenge, bool
 		if c.ID == id {
 			return EndedChallenge{
 				ID: c.ID, Timezone: c.Timezone, StartsAt: c.StartsAt, EndsAt: c.EndsAt,
-				Categories: []Category{{ID: c.CategoryID, Type: categoryElimination, Sport: c.Sport, StepMeters: c.StepMeters}},
+				Categories: []Category{{
+					ID: c.CategoryID, Type: categoryElimination, Sport: c.Sport, StepMeters: c.StepMeters,
+					FirstWeekMinMeters: c.FirstWeekMinMeters, ChallengeCreatedAt: c.CreatedAt,
+				}},
 			}, true, nil
 		}
 	}
@@ -182,7 +185,7 @@ func TestCloseWeeks(t *testing.T) {
 	start := time.Date(2026, 3, 2, 0, 0, 0, 0, loc)
 	c := Challenge{
 		ID: "c1", Timezone: "America/Toronto", StartsAt: start.UTC(), EndsAt: start.AddDate(0, 0, 28).UTC(),
-		CategoryID: "cat3", Sport: "run", StepMeters: 2000,
+		CategoryID: "cat3", Sport: "run", StepMeters: 2000, FirstWeekMinMeters: 1000,
 	}
 	w := scoring.Window{Start: c.StartsAt, End: c.EndsAt, Location: loc}
 	weekStart := func(n int) time.Time { s, _ := w.WeekBounds(n); return s }
@@ -203,17 +206,19 @@ func TestCloseWeeks(t *testing.T) {
 	}
 	participants := []scoring.Participant{{UserID: "a"}, {UserID: "b"}, {UserID: "c"}, {UserID: "quitter", Abandoned: true}}
 	var activities []scoring.Activity
-	// a: eliminated in week 2 (6999 < 5000 + 2000); b: survives; c: eliminated in week 3.
-	activities = append(activities, runs("a", 5000, 6999, 9000)...)
+	// a: misses week 1 (500 < 1000), then its double (1999 < 2000), eliminated
+	// in week 2; b: survives; c: misses week 2 (6999 < 5000 + 2000), then its
+	// double, eliminated in week 3.
+	activities = append(activities, runs("a", 500, 1999)...)
 	activities = append(activities, runs("b", 5000, 7000, 9000)...)
-	activities = append(activities, runs("c", 5000, 7000, 8999)...)
+	activities = append(activities, runs("c", 5000, 6999)...)
 
 	run := func(t *testing.T, repo *fakeRepo, data *fakeData, at time.Time) (Result, error) {
 		t.Helper()
 		return NewService(repo, data, clock.NewFake(at), discard()).CloseWeeks(t.Context())
 	}
-	wantWeek2 := scoring.Eliminated{UserID: "a", Week: 2, DistanceMeters: 6999, MinimumMeters: 7000}
-	wantWeek3 := scoring.Eliminated{UserID: "c", Week: 3, DistanceMeters: 8999, MinimumMeters: 9000}
+	wantWeek2 := scoring.Eliminated{UserID: "a", Week: 2, DistanceMeters: 1999, MinimumMeters: 2000}
+	wantWeek3 := scoring.Eliminated{UserID: "c", Week: 3, DistanceMeters: 0, MinimumMeters: 14000}
 
 	t.Run("the lock of a week closes it", func(t *testing.T) {
 		repo, data := newFakeRepo(c), &fakeData{participants: participants, activities: activities}
@@ -333,7 +338,7 @@ func TestCloseWeeks(t *testing.T) {
 		scored := map[string]int{}
 		sw := w
 		sw.Now = now
-		for _, entry := range (scoring.Elimination{Sport: "run", StepMeters: 2000}).Score(sw, participants, activities) {
+		for _, entry := range (scoring.Elimination{Sport: "run", StepMeters: 2000, FirstWeekMinMeters: 1000}).Score(sw, participants, activities) {
 			if entry.Progress != nil && entry.Progress.EliminatedWeek > 0 {
 				scored[entry.UserID] = entry.Progress.EliminatedWeek
 			}

@@ -139,7 +139,9 @@ func newErasureFixture(t *testing.T) erasureFixture {
 	f.ongoing = insertChallenge("private", ongoingStart, f.alice, f.alice, f.gone)
 	join(f.ongoing, ongoingStart, f.alice, f.gone, f.dave)
 	run(f.alice, ongoingStart, 5, 6)
-	run(f.dave, ongoingStart, 3)
+	// dave keeps 3 km in week 2: ahead of gone, who ran nothing (in its
+	// double-or-nothing week 2, not eliminated yet).
+	run(f.dave, ongoingStart, 3, 3)
 	f.other = insertChallenge("private", ongoingStart, f.alice, f.alice)
 	join(f.other, ongoingStart, f.alice)
 

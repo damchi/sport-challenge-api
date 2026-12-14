@@ -68,13 +68,13 @@ func TestMemberCorrectionsFromTheDatabase(t *testing.T) {
 	exec(t, pool, `INSERT INTO categories (challenge_id, type, position, params) VALUES ($1, 'cumulative_time', 1, '{}'),
 		($1, 'cumulative_distance', 2, '{"factors": {"run": 1}}'),
 		($1, 'elimination', 3, '{"sport": "run", "step_meters": 2000}')`, id)
-	// bob, excluded in week 2, ran under the minimum of week 2 (7 km).
+	// bob, excluded in week 2, missed week 1, then its double in week 2 (2 km).
 	exec(t, pool, `INSERT INTO participants (challenge_id, user_id, joined_at, status, abandoned_at) VALUES ($1, $2, $3, 'abandoned', $4)`,
 		id, bob, start.UTC(), start.AddDate(0, 0, 10).UTC())
 	for _, a := range []struct {
 		user         string
 		week, meters int
-	}{{ann, 1, 5000}, {bob, 1, 5000}, {ann, 2, 7000}, {bob, 2, 6000}} {
+	}{{ann, 1, 5000}, {bob, 1, 500}, {ann, 2, 7000}, {bob, 2, 1500}} {
 		exec(t, pool, `INSERT INTO activities (user_id, sport_code, started_at, duration_seconds, distance_meters) VALUES ($1, 'run', $2, 1800, $3)`,
 			a.user, start.AddDate(0, 0, 7*(a.week-1)).Add(10*time.Hour), a.meters)
 	}
@@ -135,7 +135,8 @@ func TestMemberCorrectionsFromTheDatabase(t *testing.T) {
 		t.Fatalf("no journal line %s", action)
 		return Action{}
 	}
-	bobOut := []EliminationRow{{User: UserRef{ID: bob}, WeekNumber: 2, DistanceMeters: 6000, RequiredMeters: 7000}}
+	// Bob misses week 1 (500 < 1000), then its double (1500 < 2000).
+	bobOut := []EliminationRow{{User: UserRef{ID: bob}, WeekNumber: 2, DistanceMeters: 1500, RequiredMeters: 2000}}
 	if got := eliminations(); len(got) != 0 {
 		t.Fatalf("eliminations %+v, want none: bob abandoned before week 2 was judged", got)
 	}
