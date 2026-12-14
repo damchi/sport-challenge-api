@@ -8,8 +8,8 @@ import (
 
 // Elimination is category 3, elimination in the reference sport: the
 // distance covered in a week must be at least the distance of the week
-// before plus the step, or the participant is eliminated from this
-// category, for good.
+// before plus the step. A first miss gives a double-or-nothing week (judge);
+// otherwise the participant is eliminated from this category, for good.
 //
 // Sport and StepMeters are the frozen settings of the category. Only the
 // activities of that sport count. A week is judged when it locks
@@ -198,31 +198,46 @@ func (e Elimination) firstWeekMinimum(w Window, participant Participant) int {
 
 // judgement is the elimination path of a participant through the weeks:
 // the minimum of each week (minimums[n] for week n, index 0 unused; 0 in a
-// week 1 not judged, and after the elimination) and the week of the
-// elimination (0 if none).
+// week 1 not judged, and after the elimination), the double-or-nothing week
+// (0 if none) and the week of the elimination (0 if none).
 type judgement struct {
 	minimums       []int
+	doubleWeek     int
 	eliminatedWeek int
 }
 
-// judge walks the weeks of a participant (README §2.3): the minimum of week
+// judge walks the weeks of a participant (README §2.3). The minimum of week
 // 1 is firstWeekMinimum, then the distance of the week before plus the step
-// (minimumMeters), provisional until that week is judged. Only the first
-// judged weeks are judged: the first one under its minimum eliminates.
-// Exactly the minimum is enough.
+// (minimumMeters). Only the first judged weeks are judged (exactly the
+// minimum is enough): a first miss in week s, not the last one, gives the
+// double-or-nothing week s+1, at twice the missed minimum; reached, the
+// minimum of week s+2 is the missed one plus the step, whatever was run. A
+// double missed, a second miss or a miss in the last week eliminates. A
+// week not judged yet keeps the rule of the minimum: its distance plus the
+// step makes the minimum of the next one, provisional.
 func (e Elimination) judge(distances []int, judged, firstWeekMinimum int) judgement {
 	weeks := len(distances) - 1
 	out := judgement{minimums: make([]int, weeks+1)}
 	for week := 1; week <= weeks; week++ {
-		if week == 1 {
+		switch {
+		case week == 1:
 			out.minimums[week] = firstWeekMinimum
-		} else {
+		case week == out.doubleWeek:
+			out.minimums[week] = 2 * out.minimums[week-1]
+		case out.doubleWeek > 0 && week == out.doubleWeek+1:
+			out.minimums[week] = minimumMeters(out.minimums[week-2], e.StepMeters)
+		default:
 			out.minimums[week] = minimumMeters(distances[week-1], e.StepMeters)
 		}
-		if week <= judged && distances[week] < out.minimums[week] {
-			out.eliminatedWeek = week
-			break
+		if week > judged || distances[week] >= out.minimums[week] {
+			continue
 		}
+		if out.doubleWeek == 0 && week < weeks {
+			out.doubleWeek = week + 1
+			continue
+		}
+		out.eliminatedWeek = week
+		break
 	}
 	return out
 }
@@ -253,7 +268,8 @@ func (e Elimination) progress(distances []int, path judgement, week int, weekEnd
 
 // minimumMeters is the rule of the minimum, the only place it lives: the
 // minimum of a week is the distance really covered the week before plus
-// the step, so covering more than the minimum raises the next one.
+// the step, so covering more than the minimum raises the next one. After a
+// double reached, previous is the missed minimum.
 func minimumMeters(previous, step int) int {
 	return previous + step
 }

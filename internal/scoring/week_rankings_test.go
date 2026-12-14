@@ -212,8 +212,9 @@ func TestEliminationWeekRankings(t *testing.T) {
 		want         [][]Entry
 	}{
 		{
-			// b is eliminated in week 3, c joined in week 2 (its base), d ties
-			// a on the progress of each week with less cumulative distance.
+			// b misses week 3 then its double: eliminated in week 4, ranked up
+			// to week 3. c joined in week 2 (its base), d ties a on the
+			// progress of each week with less cumulative distance.
 			name:         "week progress over the base week, cumulative distance breaking ties",
 			now:          period.End.Add(24 * time.Hour),
 			participants: []Participant{{UserID: "a"}, {UserID: "b"}, {UserID: "c", JoinedAt: weekStart(2).Add(time.Hour)}, {UserID: "d"}},
@@ -224,7 +225,7 @@ func TestEliminationWeekRankings(t *testing.T) {
 			want: [][]Entry{
 				{},
 				{line("b", 1, 3000), line("a", 2, 2000), line("d", 3, 2000)},
-				{line("a", 1, 4000), line("d", 2, 4000), line("c", 3, 4000)},
+				{line("a", 1, 4000), line("d", 2, 4000), line("c", 3, 4000), line("b", 4, 3000)},
 				{line("c", 1, 7000), line("a", 2, 6000), line("d", 3, 6000)},
 			},
 		},
@@ -250,10 +251,10 @@ func TestEliminationWeekRankings(t *testing.T) {
 			want:         [][]Entry{{}, {line("z", 1, 5000), line("a", 2, 2000)}, {line("a", 1, 4000)}, {line("a", 1, 6000)}},
 		},
 		{
-			name:         "eliminated in week 1 by the minimum, ranked in no week",
-			now:          weekStart(3).Add(time.Hour),
+			name:         "week 1 missed then its double: eliminated in week 2, ranked in no week",
+			now:          period.WeekLocksAt(2).Add(time.Hour),
 			participants: users("a", "b"),
-			activities:   slices.Concat(weeklyRuns(period, "a", 10000, 12000, 14000), weeklyRuns(period, "b", 500, 20000, 30000)),
+			activities:   slices.Concat(weeklyRuns(period, "a", 10000, 12000, 14000), weeklyRuns(period, "b", 500, 0, 30000)),
 			want:         [][]Entry{{}, {line("a", 1, 2000)}, {line("a", 1, 4000)}},
 		},
 		{

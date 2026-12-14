@@ -59,6 +59,7 @@ func TestEliminationsFirstWeek(t *testing.T) {
 	}{
 		{
 			name:         "created on its first day: joined at the creation is judged, a second later is not",
+			window:       &oneWeek,
 			minimum:      firstWeekMinimum,
 			createdAt:    period.Start.Add(9 * time.Hour),
 			now:          locked(1),
@@ -66,12 +67,12 @@ func TestEliminationsFirstWeek(t *testing.T) {
 			want:         []Eliminated{out("a", 1, 0, 1000)},
 		},
 		{
-			name:         "0 km and 999 m are eliminated at the lock of week 1, 1000 m is not",
+			name:         "0 km and 999 m miss week 1, then its double of 2 km: eliminated at the lock of week 2; 1000 m is not",
 			minimum:      firstWeekMinimum,
-			now:          locked(1),
+			now:          locked(2),
 			participants: []Participant{{UserID: "a"}, {UserID: "b"}, {UserID: "c"}},
-			activities:   slices.Concat(weeklyRuns(period, "b", 999), weeklyRuns(period, "c", 1000)),
-			want:         []Eliminated{out("a", 1, 0, 1000), out("b", 1, 999, 1000)},
+			activities:   slices.Concat(weeklyRuns(period, "b", 999, 1999), weeklyRuns(period, "c", 1000)),
+			want:         []Eliminated{out("a", 2, 0, 2000), out("b", 2, 1999, 2000)},
 		},
 		{
 			name:         "nobody is eliminated before week 1 locks",
@@ -91,6 +92,7 @@ func TestEliminationsFirstWeek(t *testing.T) {
 		},
 		{
 			name:         "only the reference sport counts",
+			window:       &oneWeek,
 			minimum:      firstWeekMinimum,
 			now:          locked(1),
 			participants: []Participant{{UserID: "a"}},
@@ -102,6 +104,7 @@ func TestEliminationsFirstWeek(t *testing.T) {
 		},
 		{
 			name:         "joined at the start is judged, a second later is not",
+			window:       &oneWeek,
 			minimum:      firstWeekMinimum,
 			now:          locked(1),
 			participants: []Participant{joined("a", period.Start), joined("b", period.Start.Add(time.Second)), joined("c", period.Start.Add(-time.Hour))},
@@ -110,23 +113,24 @@ func TestEliminationsFirstWeek(t *testing.T) {
 		{
 			name:         "a late arrival keeps the minimum of week 2: week 1 plus the step",
 			minimum:      firstWeekMinimum,
-			now:          locked(2),
+			now:          locked(3),
 			participants: []Participant{joined("a", period.Start.Add(time.Second)), joined("b", period.Start.Add(time.Second))},
 			activities:   slices.Concat(weeklyRuns(period, "a", 0, 1999), weeklyRuns(period, "b", 0, 2000)),
-			want:         []Eliminated{out("a", 2, 1999, 2000)},
+			want:         []Eliminated{out("a", 3, 0, 4000)},
 		},
 		{
 			name:         "a survivor of week 1 needs week 1 plus the step in week 2",
 			minimum:      firstWeekMinimum,
-			now:          locked(2),
+			now:          locked(3),
 			participants: []Participant{{UserID: "a"}, {UserID: "b"}},
 			activities:   slices.Concat(weeklyRuns(period, "a", 1000, 2999), weeklyRuns(period, "b", 1000, 3000)),
-			want:         []Eliminated{out("a", 2, 2999, 3000)},
+			want:         []Eliminated{out("a", 3, 0, 6000)},
 		},
 		{
 			name:    "abandoned before the lock of week 1: not judged; at the lock: judged",
+			window:  &oneWeek,
 			minimum: firstWeekMinimum,
-			now:     locked(2),
+			now:     locked(1),
 			participants: []Participant{
 				abandoned("a", locked(1).Add(-time.Nanosecond)), abandoned("b", locked(1)),
 			},
@@ -177,21 +181,21 @@ func TestEliminationScoreFirstWeek(t *testing.T) {
 		want         []Entry
 	}{
 		{
-			name:         "eliminated in week 1 ranks behind eliminated in week 2, runs after week 1 not counted",
+			name:         "week 1 missed then its double: eliminated in week 2, behind eliminated in week 3, later runs not counted",
 			window:       period,
 			minimum:      firstWeekMinimum,
-			now:          period.WeekLocksAt(2),
+			now:          period.WeekLocksAt(3),
 			participants: []Participant{{UserID: "a"}, {UserID: "b"}, {UserID: "c"}},
 			activities: slices.Concat(
-				weeklyRuns(period, "a", 999, 50000), weeklyRuns(period, "b", 1000, 2999), weeklyRuns(period, "c", 1000, 3000),
+				weeklyRuns(period, "a", 999, 0, 50000), weeklyRuns(period, "b", 1000, 2999), weeklyRuns(period, "c", 1000, 3000, 5000),
 			),
-			want: []Entry{{UserID: "c", Rank: 1, Value: 4000}, {UserID: "b", Rank: 2, Value: 3999}, {UserID: "a", Rank: 3, Value: 999}},
+			want: []Entry{{UserID: "c", Rank: 1, Value: 9000}, {UserID: "b", Rank: 2, Value: 3999}, {UserID: "a", Rank: 3, Value: 999}},
 		},
 		{
 			name:         "a late arrival at 0 km stays among the survivors",
 			window:       period,
 			minimum:      firstWeekMinimum,
-			now:          period.WeekLocksAt(1),
+			now:          period.WeekLocksAt(2),
 			participants: []Participant{{UserID: "a"}, {UserID: "b", JoinedAt: period.Start.Add(time.Second)}},
 			activities:   weeklyRuns(period, "a", 999),
 			want:         []Entry{{UserID: "b", Rank: 1, Value: 0}, {UserID: "a", Rank: 2, Value: 999}},
@@ -303,12 +307,12 @@ func TestEliminationProgressFirstWeek(t *testing.T) {
 			want:        &Progress{Status: StatusInProgress, MinimumMeters: meters(2500), WeekEndsAt: secondWeekEnd},
 		},
 		{
-			name:        "eliminated once week 1 locks",
+			name:        "week 1 missed: once it locks, week 2 at twice its minimum",
 			minimum:     firstWeekMinimum,
 			now:         period.WeekLocksAt(1),
 			participant: present,
 			distances:   []int{500},
-			want:        &Progress{Status: StatusEliminated, EliminatedWeek: 1},
+			want:        &Progress{Status: StatusInProgress, MinimumMeters: meters(2000), WeekEndsAt: secondWeekEnd},
 		},
 	}
 	for _, tt := range tests {
