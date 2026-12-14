@@ -33,7 +33,7 @@ func TestNewAccountNeedsADivision(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	svc := wire(gdb, clock.NewFake(recordNow), logger, deletedAtAuth0{}, 24*time.Hour, buildinfo.Get())
+	svc := wire(gdb, clock.NewFake(recordNow), logger, deletedAtAuth0{}, 24*time.Hour, buildinfo.Get(), testSubjectKey)
 	users, challenges, activities := svc.users, svc.challenges, svc.activities
 
 	// An existing account: names, no division, exempt.
@@ -106,7 +106,7 @@ func TestNewAccountNeedsADivision(t *testing.T) {
 func TestAdminSetsTheDivisionOfAParticipation(t *testing.T) {
 	r := newRecording(t)
 	logger := slog.New(slog.NewJSONHandler(io.Discard, nil))
-	svc := wire(r.gdb, r.clock, logger, deletedAtAuth0{}, 24*time.Hour, buildinfo.Get())
+	svc := wire(r.gdb, r.clock, logger, deletedAtAuth0{}, 24*time.Hour, buildinfo.Get(), testSubjectKey)
 	r.crossFit([3]int{2026, 6, 1}, 3, "active", "2026-06-02")
 	var id string
 	if err := r.pool.QueryRow(t.Context(), "SELECT challenge_id FROM wods").Scan(&id); err != nil {

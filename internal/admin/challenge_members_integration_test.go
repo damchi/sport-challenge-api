@@ -249,7 +249,7 @@ func TestAddParticipantNamesTheMissingProfileFields(t *testing.T) {
 	eve := insertUser(t, pool, "email|eve", start, false)
 	id := insertChallengeRow(t, pool, ann, challengeRow{title: "Spring", visibility: "private", startsAt: start, weeks: 2, createdAt: start})
 	exec(t, pool, `INSERT INTO categories (challenge_id, type, position, params) VALUES ($1, 'cumulative_time', 1, '{}')`, id)
-	users := user.NewService(user.NewRepository(r.db), nil, nil, nil, clk, logger)
+	users := user.NewService(user.NewRepository(r.db, []byte("test subject key")), nil, nil, nil, clk, logger)
 	worker := closure.NewService(closure.NewRepository(r.db), leaderboard.NewRepository(r.db), clk, logger)
 	challenges := challenge.NewService(challenge.NewRepository(r.db), userProfiles{users}, sport.NewService(sport.NewRepository(r.db)), nil, clk)
 	corrections := NewMemberCorrections(NewCorrections(r, NewJournal(r, clk), worker, noBoards{}), challenges)

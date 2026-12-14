@@ -502,3 +502,42 @@ func TestLoadAuth0PreviousDomain(t *testing.T) {
 		})
 	}
 }
+
+func TestLoadSubjectHMACKey(t *testing.T) {
+	key := strings.Repeat("ab", 32)
+	tests := []struct {
+		name    string
+		raw     string
+		want    []byte
+		wantErr bool
+	}{
+		{name: "absent: none, the worker needs none", raw: ""},
+		{name: "64 hexadecimal characters", raw: key, want: []byte(strings.Repeat("\xab", 32))},
+		{name: "spaces ignored", raw: " " + key + " ", want: []byte(strings.Repeat("\xab", 32))},
+		{name: "too short", raw: key[:62], wantErr: true},
+		{name: "too long", raw: key + "ab", wantErr: true},
+		{name: "not hexadecimal", raw: strings.Repeat("zz", 32), wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := Load(envFrom(map[string]string{
+				"ENV": "local", "PORT": "8080", "LOG_LEVEL": "info", "DATABASE_URL": "postgres://localhost/x",
+				"AUTH0_DOMAIN": "tenant.ca.auth0.com", "AUTH0_AUDIENCE": "https://api.test",
+				"AUTH0_MGMT_CLIENT_ID": "mgmt-id", "AUTH0_MGMT_CLIENT_SECRET": "mgmt-secret",
+				"SUBJECT_HMAC_KEY": tt.raw,
+			}))
+			if tt.wantErr {
+				if err == nil || !strings.Contains(err.Error(), "SUBJECT_HMAC_KEY must be") || strings.Contains(err.Error(), tt.raw) {
+					t.Fatalf("Load() error = %v, want a SUBJECT_HMAC_KEY error without the value", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("Load() error = %v", err)
+			}
+			if !reflect.DeepEqual(got.SubjectHMACKey, tt.want) {
+				t.Fatalf("SubjectHMACKey = %x, want %x", got.SubjectHMACKey, tt.want)
+			}
+		})
+	}
+}

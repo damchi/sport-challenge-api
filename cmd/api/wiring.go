@@ -40,7 +40,7 @@ type services struct {
 // wire builds the services of the API on gdb. It reads neither the
 // configuration nor the environment: what varies is passed to it, so the
 // integration tests wire the services as production does.
-func wire(gdb *gorm.DB, clk clock.Clock, logger *slog.Logger, identities user.Identities, atRiskThreshold time.Duration, build buildinfo.Info) services {
+func wire(gdb *gorm.DB, clk clock.Clock, logger *slog.Logger, identities user.Identities, atRiskThreshold time.Duration, build buildinfo.Info, subjectKey []byte) services {
 	// Each needs the other: deleting an account locks its challenges and
 	// erases its rows in the other modules, which read the profiles; the
 	// challenge list reads the standings from the leaderboard, which reads
@@ -63,7 +63,7 @@ func wire(gdb *gorm.DB, clk clock.Clock, logger *slog.Logger, identities user.Id
 	adminRepo := admin.NewRepository(gdb)
 	journal := admin.NewJournal(adminRepo, clk)
 	erasers := accountErasers(journal, &s.invitations, &s.activities, &s.challenges)
-	s.users = user.NewService(user.NewRepository(gdb), deletionLock, erasers, identities, clk, logger)
+	s.users = user.NewService(user.NewRepository(gdb, subjectKey), deletionLock, erasers, identities, clk, logger)
 
 	s.sports = sport.NewService(sport.NewRepository(gdb))
 	s.challenges = challenge.NewService(challenge.NewRepository(gdb), challengeProfiles{s.users}, s.sports, standings, clk)

@@ -5,6 +5,7 @@ package user
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"slices"
 	"testing"
@@ -56,9 +57,8 @@ func TestDeleteAnonymizes(t *testing.T) {
 		t.Fatalf("row %q, pseudo %v, names %v %v, email set %t, avatar %v, division %v, anonymized %v: want the placeholder subject, nothing personal left, anonymized",
 			authSubject, pseudo, firstName, lastName, email != nil, avatar, division, anonymizedAt)
 	}
-	// Only the fingerprint of the subject is kept, never the subject itself.
-	sum := sha256.Sum256([]byte("email|alice"))
-	if err := pool.QueryRow(t.Context(), "SELECT deleted_at FROM deleted_subjects WHERE fingerprint = $1", sum[:]).Scan(&deletedAt); err != nil {
+	// Only the keyed fingerprint of the subject is kept, never the subject itself.
+	if err := pool.QueryRow(t.Context(), "SELECT deleted_at FROM deleted_subjects WHERE fingerprint = decode($1, 'hex')", subjectFingerprint(testSubjectKey, "email|alice")).Scan(&deletedAt); err != nil {
 		t.Fatalf("fingerprint: %v", err)
 	}
 	// Both dates are the instant given by the service (its clock).
@@ -89,6 +89,10 @@ func TestDeletedSubjectNeverLogsInAgain(t *testing.T) {
 	if _, err := repo.Delete(t.Context(), u.ID, deletionTime, noErasure); err != nil {
 		t.Fatal(err)
 	}
+	// Deleted at Auth0: only the fingerprint refuses the subject now.
+	if _, err := pool.Exec(t.Context(), "DELETE FROM pending_auth0_deletions"); err != nil {
+		t.Fatal(err)
+	}
 
 	// The access token is still valid: the same subject logs in again.
 	_, err := svc.GetOrCreateBySubject(t.Context(), "email|carol", "", "")
@@ -101,6 +105,58 @@ func TestDeletedSubjectNeverLogsInAgain(t *testing.T) {
 	// Another subject still gets its account.
 	if _, err := svc.GetOrCreateBySubject(t.Context(), "email|dave", "", ""); err != nil {
 		t.Fatalf("new subject: %v", err)
+	}
+}
+
+func TestSubjectRefusedWhileAuth0DeletionPending(t *testing.T) {
+	repo, pool := newRepository(t)
+	svc := NewService(repo, nil, nil, nil, nil, discard)
+	u := namedUser(t, repo, "email|frank", "frank_1")
+	if _, err := repo.Delete(t.Context(), u.ID, deletionTime, noErasure); err != nil {
+		t.Fatal(err)
+	}
+	// The fingerprint is gone (purged), the deletion at Auth0 still pending:
+	// the identity may still get tokens, so the subject stays refused.
+	if _, err := pool.Exec(t.Context(), "DELETE FROM deleted_subjects"); err != nil {
+		t.Fatal(err)
+	}
+	_, err := svc.GetOrCreateBySubject(t.Context(), "email|frank", "", "")
+	if !errors.Is(err, apperr.New(apperr.CodeAccountDeleted, nil)) {
+		t.Fatalf("error = %v, want account_deleted", err)
+	}
+	if n := count(t, pool, "SELECT count(*) FROM users"); n != 1 {
+		t.Fatalf("%d users, want only the anonymized one: no account created", n)
+	}
+}
+
+func TestFingerprintNeedsTheKey(t *testing.T) {
+	repo, pool := newRepository(t)
+	u := namedUser(t, repo, "email|gina", "gina_1")
+	if _, err := repo.Delete(t.Context(), u.ID, deletionTime, noErasure); err != nil {
+		t.Fatal(err)
+	}
+	// Neither the plain SHA-256 (the former fingerprint) nor one under another
+	// key finds the subject: reading the table cannot confirm it without the key.
+	plain := sha256.Sum256([]byte("email|gina"))
+	for _, fingerprint := range []string{hex.EncodeToString(plain[:]), subjectFingerprint([]byte("another key"), "email|gina")} {
+		if n := count(t, pool, "SELECT count(*) FROM deleted_subjects WHERE fingerprint = decode($1, 'hex')", fingerprint); n != 0 {
+			t.Fatalf("%d fingerprints found without the key, want 0", n)
+		}
+	}
+}
+
+func TestNoFingerprintWithoutKey(t *testing.T) {
+	keyed, pool := newRepository(t)
+	u := namedUser(t, keyed, "email|hugo", "hugo_1")
+	repo := NewRepository(keyed.db, nil)
+	if _, err := repo.Delete(t.Context(), u.ID, deletionTime, noErasure); !errors.Is(err, errNoSubjectKey) {
+		t.Fatalf("Delete() error = %v, want errNoSubjectKey", err)
+	}
+	if _, err := repo.GetOrCreateBySubject(t.Context(), "email|ines"); !errors.Is(err, errNoSubjectKey) {
+		t.Fatalf("GetOrCreateBySubject() error = %v, want errNoSubjectKey", err)
+	}
+	if n := count(t, pool, "SELECT count(*) FROM deleted_subjects"); n != 0 {
+		t.Fatalf("%d fingerprints, want none", n)
 	}
 }
 

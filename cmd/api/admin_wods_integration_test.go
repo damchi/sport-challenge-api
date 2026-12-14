@@ -25,7 +25,7 @@ import (
 func TestAdminDeletesAScoredWOD(t *testing.T) {
 	r := newRecording(t)
 	logger := slog.New(slog.NewJSONHandler(io.Discard, nil))
-	svc := wire(r.gdb, r.clock, logger, deletedAtAuth0{}, 24*time.Hour, buildinfo.Get())
+	svc := wire(r.gdb, r.clock, logger, deletedAtAuth0{}, 24*time.Hour, buildinfo.Get(), testSubjectKey)
 	parts := r.crossFit([3]int{2026, 6, 1}, 3, "active", "2026-06-02")
 	other := r.challenge([3]int{2026, 6, 1}, 3, "active", false)
 	var id, wodID string
@@ -93,7 +93,7 @@ func TestAdminDeletesAScoredWOD(t *testing.T) {
 func TestAdminAddsAWOD(t *testing.T) {
 	fixture := newRecording(t)
 	logger := slog.New(slog.NewJSONHandler(io.Discard, nil))
-	svc := wire(fixture.gdb, fixture.clock, logger, deletedAtAuth0{}, 24*time.Hour, buildinfo.Get())
+	svc := wire(fixture.gdb, fixture.clock, logger, deletedAtAuth0{}, 24*time.Hour, buildinfo.Get(), testSubjectKey)
 	parts := fixture.crossFit([3]int{2026, 6, 1}, 3, "active", "2026-06-02")
 	var id string
 	if err := fixture.pool.QueryRow(t.Context(), `SELECT w.challenge_id FROM wods w JOIN wod_parts p ON p.wod_id = w.id WHERE p.id = $1`, parts[0]).Scan(&id); err != nil {
@@ -151,7 +151,7 @@ func TestAdminAddsAWOD(t *testing.T) {
 func TestAdminChangesACountedWOD(t *testing.T) {
 	fixture := newRecording(t)
 	logger := slog.New(slog.NewJSONHandler(io.Discard, nil))
-	svc := wire(fixture.gdb, fixture.clock, logger, deletedAtAuth0{}, 24*time.Hour, buildinfo.Get())
+	svc := wire(fixture.gdb, fixture.clock, logger, deletedAtAuth0{}, 24*time.Hour, buildinfo.Get(), testSubjectKey)
 	parts := fixture.crossFit([3]int{2026, 6, 1}, 3, "active", "2026-06-02")
 	var id, wodID string
 	if err := fixture.pool.QueryRow(t.Context(), `SELECT w.challenge_id, w.id FROM wods w JOIN wod_parts p ON p.wod_id = w.id WHERE p.id = $1`, parts[0]).Scan(&id, &wodID); err != nil {
@@ -219,7 +219,7 @@ func TestAdminChangesACountedWOD(t *testing.T) {
 // before one of its WODs, preview included, until that WOD is deleted.
 func TestAdminSettingsKeepWODs(t *testing.T) {
 	r := newRecording(t)
-	svc := wire(r.gdb, r.clock, slog.New(slog.NewJSONHandler(io.Discard, nil)), deletedAtAuth0{}, 24*time.Hour, buildinfo.Get())
+	svc := wire(r.gdb, r.clock, slog.New(slog.NewJSONHandler(io.Discard, nil)), deletedAtAuth0{}, 24*time.Hour, buildinfo.Get(), testSubjectKey)
 	parts := r.crossFit([3]int{2026, 6, 1}, 3, "active", "2026-06-16")
 	var id, wodID string
 	if err := r.pool.QueryRow(t.Context(), `SELECT w.challenge_id, w.id FROM wods w JOIN wod_parts p ON p.wod_id = w.id WHERE p.id = $1`, parts[0]).Scan(&id, &wodID); err != nil {
@@ -253,7 +253,7 @@ func TestAdminSettingsKeepWODs(t *testing.T) {
 // of a second challenge, which only looks at its own WOD.
 func TestAdminSettingsKeepSessions(t *testing.T) {
 	fixture := newRecording(t)
-	svc := wire(fixture.gdb, fixture.clock, slog.New(slog.NewJSONHandler(io.Discard, nil)), deletedAtAuth0{}, 24*time.Hour, buildinfo.Get())
+	svc := wire(fixture.gdb, fixture.clock, slog.New(slog.NewJSONHandler(io.Discard, nil)), deletedAtAuth0{}, 24*time.Hour, buildinfo.Get(), testSubjectKey)
 	parts := fixture.crossFit([3]int{2026, 6, 1}, 3, "active", "2026-06-09")
 	secondParts := fixture.crossFit([3]int{2026, 6, 8}, 2, "active", "2026-06-12")
 	var id, secondID string

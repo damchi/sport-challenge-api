@@ -1,0 +1,3 @@
+-- Nothing to restore: the SHA-256 fingerprints cannot be rebuilt without the
+-- subjects. The code of before 000050 finds none of the keyed ones
+-- (docs/migrations.md, rollback).

@@ -30,7 +30,7 @@ func TestEverythingWorksWithoutAPseudo(t *testing.T) {
 		t.Fatal(err)
 	}
 	clk := clock.NewFake(recordNow)
-	svc := wire(gdb, clk, logger, deletedAtAuth0{}, 24*time.Hour, buildinfo.Get())
+	svc := wire(gdb, clk, logger, deletedAtAuth0{}, 24*time.Hour, buildinfo.Get(), testSubjectKey)
 	users, challenges, activities, leaderboards := svc.users, svc.challenges, svc.activities, svc.leaderboards
 
 	insertProfile := func(subject, pseudo, first, last *string) string {

@@ -40,7 +40,7 @@ func TestAdminAccountCorrections(t *testing.T) {
 		t.Fatal(err)
 	}
 	clk := clock.NewFake(recordNow)
-	svc := wire(gdb, clk, logger, deletedAtAuth0{}, 24*time.Hour, buildinfo.Get())
+	svc := wire(gdb, clk, logger, deletedAtAuth0{}, 24*time.Hour, buildinfo.Get(), testSubjectKey)
 	users, accounts := svc.users, svc.accountCorrections
 
 	fullProfile := userProfile{pseudo: true, email: true}

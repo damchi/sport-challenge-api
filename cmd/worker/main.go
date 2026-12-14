@@ -108,7 +108,7 @@ func run(args []string) error {
 	management := auth.NewAuth0Management(cfg.Auth0MgmtDomain, cfg.Auth0MgmtClientID, cfg.Auth0MgmtClientSecret, clk)
 	deps := taskDeps{
 		closure:   service,
-		deletions: user.NewService(user.NewRepository(gdb), nil, nil, management, clk, logger),
+		deletions: user.NewService(user.NewRepository(gdb, nil), nil, nil, management, clk, logger),
 		logger:    logger,
 	}
 	// Each run is recorded for the admin dashboard, failure included.

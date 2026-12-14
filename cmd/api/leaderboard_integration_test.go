@@ -51,7 +51,7 @@ func newLeaderboardFixture(t *testing.T) leaderboardFixture {
 		t.Fatal(err)
 	}
 	clk := clock.NewFake(recordNow)
-	services := wire(gdb, clk, logger, deletedAtAuth0{}, 24*time.Hour, buildinfo.Get())
+	services := wire(gdb, clk, logger, deletedAtAuth0{}, 24*time.Hour, buildinfo.Get(), testSubjectKey)
 	f := leaderboardFixture{t: t, pool: pool, svc: services.leaderboards, challenges: services.challenges}
 	pseudoProfile := userProfile{pseudo: true}
 	f.runner, f.stranger, f.quitter = insertUser(t, pool, "runner", pseudoProfile), insertUser(t, pool, "stranger", pseudoProfile), insertUser(t, pool, "quitter", pseudoProfile)
@@ -456,7 +456,7 @@ func TestCrossFitChallengeFromCreationToItsEmptyLeaderboard(t *testing.T) {
 // same instant: the WOD in the participant's division and at the scratch, or at the scratch alone without a division.
 func TestMyWeekOfACrossFitChallenge(t *testing.T) {
 	r := newRecording(t)
-	services := wire(r.gdb, r.clock, slog.New(slog.NewJSONHandler(io.Discard, nil)), deletedAtAuth0{}, 24*time.Hour, buildinfo.Get())
+	services := wire(r.gdb, r.clock, slog.New(slog.NewJSONHandler(io.Discard, nil)), deletedAtAuth0{}, 24*time.Hour, buildinfo.Get(), testSubjectKey)
 	parts := r.crossFit([3]int{2026, 6, 1}, 3, "active", "2026-06-02")
 	running := r.challenge([3]int{2026, 6, 1}, 3, "active", false)
 	r.distanceCategory(running, "Running", `{"run": 1}`)

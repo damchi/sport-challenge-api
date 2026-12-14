@@ -108,7 +108,7 @@ func TestAdminMemberChangeAndAccountDeletionInParallel(t *testing.T) {
 		}
 		return nil
 	}), &invitations, &activities, &challenges)
-	users := user.NewService(user.NewRepository(gdb), lockForDeletionFunc(func(ctx context.Context, userID string) error {
+	users := user.NewService(user.NewRepository(gdb, testSubjectKey), lockForDeletionFunc(func(ctx context.Context, userID string) error {
 		return challenges.LockForDeletion(ctx, userID)
 	}), erasers, deletedAtAuth0{}, clk, logger)
 	sports := sport.NewService(sport.NewRepository(gdb))

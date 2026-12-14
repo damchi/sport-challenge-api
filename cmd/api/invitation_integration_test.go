@@ -56,7 +56,7 @@ func TestInvitationValidityAgreesAcrossModules(t *testing.T) {
 				t.Fatal(err)
 			}
 			clk := clock.NewFake(recordNow)
-			svc := wire(gdb, clk, logger, deletedAtAuth0{}, 24*time.Hour, buildinfo.Get())
+			svc := wire(gdb, clk, logger, deletedAtAuth0{}, 24*time.Hour, buildinfo.Get(), testSubjectKey)
 			challenges, invitations := svc.challenges, svc.invitations
 
 			memberProfile := userProfile{pseudo: true, division: "women"}
@@ -115,7 +115,7 @@ func TestAcceptInvitation(t *testing.T) {
 	start := toronto(t, 2026, 6, 1, 0)
 	deadline := weeksAfter(t, start, 1)
 	clk := clock.NewFake(start.Add(24 * time.Hour))
-	svc := wire(gdb, clk, logger, deletedAtAuth0{}, 24*time.Hour, buildinfo.Get())
+	svc := wire(gdb, clk, logger, deletedAtAuth0{}, 24*time.Hour, buildinfo.Get(), testSubjectKey)
 	challenges, invitations := svc.challenges, svc.invitations
 
 	status := func(userID, challengeID string) string {

@@ -43,7 +43,7 @@ func TestAdminChangesRunOnASingleConnection(t *testing.T) {
 		t.Fatal(err)
 	}
 	clk := clock.NewFake(recordNow)
-	svc := wire(gdb, clk, logger, deletedAtAuth0{}, 24*time.Hour, buildinfo.Get())
+	svc := wire(gdb, clk, logger, deletedAtAuth0{}, 24*time.Hour, buildinfo.Get(), testSubjectKey)
 
 	var alice, bob, id string
 	if err := setup.QueryRow(t.Context(), "INSERT INTO users (auth_subject, first_name, last_name, pseudo, division) VALUES ('alice', 'Test', 'User', 'alice', 'women') RETURNING id").Scan(&alice); err != nil {

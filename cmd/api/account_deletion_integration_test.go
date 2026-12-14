@@ -27,6 +27,9 @@ import (
 	"github.com/damchi/sport-challenge-api/internal/user"
 )
 
+// testSubjectKey keys the fingerprints of deleted subjects in the tests.
+var testSubjectKey = []byte("test subject key")
+
 // deletedAtAuth0 stands for the Auth0 Management API: every deletion works.
 type deletedAtAuth0 struct{}
 
@@ -67,7 +70,7 @@ func newErasureFixture(t *testing.T) erasureFixture {
 		t.Fatal(err)
 	}
 	clk := clock.NewFake(recordNow)
-	f := erasureFixture{t: t, pool: pool, svc: wire(gdb, clk, logger, deletedAtAuth0{}, 24*time.Hour, buildinfo.Get())}
+	f := erasureFixture{t: t, pool: pool, svc: wire(gdb, clk, logger, deletedAtAuth0{}, 24*time.Hour, buildinfo.Get(), testSubjectKey)}
 	f.users = f.svc.users
 	f.leaderboards = func() *leaderboard.Service {
 		return leaderboard.NewService(leaderboardChallenges{f.svc.challenges}, leaderboardProfiles{f.users}, leaderboard.NewRepository(gdb), clk, 24*time.Hour)
@@ -409,7 +412,7 @@ func TestAccountDeletionErasesNothingOnFailure(t *testing.T) {
 	clk := clock.NewFake(recordNow)
 	erasers := append(accountErasers(admin.NewJournal(admin.NewRepository(gdb), clk), &f.svc.invitations, &f.svc.activities, &f.svc.challenges),
 		eraseUserFunc(func(context.Context, string) error { return failure }))
-	users := user.NewService(user.NewRepository(gdb), lockForDeletionFunc(func(ctx context.Context, userID string) error {
+	users := user.NewService(user.NewRepository(gdb, testSubjectKey), lockForDeletionFunc(func(ctx context.Context, userID string) error {
 		return f.svc.challenges.LockForDeletion(ctx, userID)
 	}), erasers, deletedAtAuth0{}, clk, logger)
 	before, snapshotBefore := f.rowsOf(f.gone), f.snapshotEntries()
