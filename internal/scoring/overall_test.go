@@ -26,10 +26,13 @@ func TestOverall(t *testing.T) {
 	line := func(userID string, rank, gold, silver, bronze int) OverallEntry {
 		return OverallEntry{UserID: userID, Rank: rank, Gold: gold, Silver: silver, Bronze: bronze}
 	}
+	// weekly ranks a category week by week, each week in the order given.
+	weekly := func(weeks ...[]Entry) [][]Entry { return weeks }
 	tests := []struct {
 		name         string
 		participants []Participant
 		rankings     [][]Entry
+		weeks        [][][]Entry
 		want         []OverallEntry
 	}{
 		{
@@ -173,25 +176,96 @@ func TestOverall(t *testing.T) {
 			want:         []OverallEntry{line("a", 1, 1, 0, 0), line("b", 2, 0, 1, 0), line("c", 2, 0, 1, 0)},
 		},
 		{name: "no participant", want: []OverallEntry{}},
+		{
+			// README example: a 1st in week 1, 4th in week 2, 2nd in week 3.
+			name:         "weekly medals, no final ranking before the end",
+			participants: active("a", "b", "c", "d"),
+			weeks:        [][][]Entry{weekly(ranking("a", "b", "c", "d"), ranking("b", "c", "d", "a"), ranking("c", "a", "b", "d"))},
+			want:         []OverallEntry{line("b", 1, 1, 1, 1), line("c", 1, 1, 1, 1), line("a", 3, 1, 1, 0), line("d", 4, 0, 0, 1)},
+		},
+		{
+			name:         "a final medal weighs as much as a weekly one",
+			participants: active("a", "b", "c"),
+			rankings:     [][]Entry{ranking("a", "c"), ranking("c", "a")},
+			weeks:        [][][]Entry{weekly(ranking("b", "c")), weekly(ranking("c", "b"))},
+			want:         []OverallEntry{line("c", 1, 2, 2, 0), line("a", 2, 1, 1, 0), line("b", 2, 1, 1, 0)},
+		},
+		{
+			name:         "one week: a weekly and a final medal for the same result",
+			participants: active("a", "b"),
+			rankings:     [][]Entry{ranking("a", "b")},
+			weeks:        [][][]Entry{weekly(ranking("a", "b"))},
+			want:         []OverallEntry{line("a", 1, 2, 0, 0), line("b", 2, 0, 2, 0)},
+		},
+		{
+			name:         "abandoned: keeps the weekly medals they are ranked for, no final one, last without rank",
+			participants: []Participant{{UserID: "a", Abandoned: true}, {UserID: "b"}},
+			rankings:     [][]Entry{{{UserID: "b", Rank: 1, Value: 20}, {UserID: "a", Abandoned: true}}},
+			weeks:        [][][]Entry{weekly(ranking("a", "b"), ranking("b"))},
+			want:         []OverallEntry{line("b", 1, 2, 1, 0), {UserID: "a", Gold: 1, Abandoned: true}},
+		},
+		{
+			name:         "more medals than categories: 3 silvers stay behind 1 gold",
+			participants: active("a", "b", "c"),
+			weeks:        [][][]Entry{weekly(ranking("b", "a"), ranking("c", "a"), ranking("c", "a"))},
+			want:         []OverallEntry{line("c", 1, 2, 0, 0), line("b", 2, 1, 0, 0), line("a", 3, 0, 3, 0)},
+		},
+		{
+			name:         "a value of 0 in a week gives no medal",
+			participants: active("a", "b"),
+			weeks:        [][][]Entry{weekly([]Entry{{UserID: "a", Rank: 1, Value: 5}, {UserID: "b", Rank: 2}})},
+			want:         []OverallEntry{line("a", 1, 1, 0, 0), line("b", 2, 0, 0, 0)},
+		},
+		{
+			name:         "tie at the top of a week: gold for both, bronze for the next",
+			participants: active("a", "b", "c"),
+			weeks:        [][][]Entry{weekly([]Entry{{UserID: "a", Rank: 1, Value: 9}, {UserID: "b", Rank: 1, Value: 9}, {UserID: "c", Rank: 3, Value: 5}})},
+			want:         []OverallEntry{line("a", 1, 1, 0, 0), line("b", 1, 1, 0, 0), line("c", 3, 0, 0, 1)},
+		},
+		{
+			name:         "a weekly line of someone who is not a participant is ignored",
+			participants: active("a"),
+			weeks:        [][][]Entry{weekly(ranking("x", "a"))},
+			want:         []OverallEntry{line("a", 1, 0, 1, 0)},
+		},
+		{
+			name:         "more weekly categories than finals: the weekly medals count",
+			participants: active("a", "b"),
+			rankings:     [][]Entry{ranking("a")},
+			weeks:        [][][]Entry{weekly(ranking("b")), weekly(ranking("b", "a"))},
+			want:         []OverallEntry{line("b", 1, 2, 0, 0), line("a", 2, 1, 1, 0)},
+		},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			got := Overall(test.participants, test.rankings)
+			got := Overall(test.participants, test.rankings, test.weeks)
 			if !reflect.DeepEqual(withoutMedals(got), test.want) {
 				t.Errorf("Overall() = %+v, want %+v", got, test.want)
 			}
 			for _, entry := range got {
-				checkMedals(t, entry, test.rankings)
+				checkMedals(t, entry, test.rankings, test.weeks)
 			}
 			// The order of the categories and of the participants changes nothing.
 			participants := slices.Clone(test.participants)
 			slices.Reverse(participants)
 			rankings := slices.Clone(test.rankings)
 			slices.Reverse(rankings)
-			if reversed := withoutMedals(Overall(participants, rankings)); !reflect.DeepEqual(reversed, test.want) {
+			weeks := slices.Clone(test.weeks)
+			slices.Reverse(weeks)
+			if reversed := withoutMedals(Overall(participants, rankings, weeks)); !reflect.DeepEqual(reversed, test.want) {
 				t.Errorf("Overall() with reversed inputs = %+v, want %+v", reversed, test.want)
 			}
 		})
+	}
+}
+
+func TestOverallMedalOrder(t *testing.T) {
+	participants := []Participant{{UserID: "a"}}
+	finals := [][]Entry{{{UserID: "a", Rank: 2, Value: 1}}, {{UserID: "a", Rank: 1, Value: 1}}}
+	weeks := [][][]Entry{{{{UserID: "a", Rank: 1, Value: 1}}, {{UserID: "a", Rank: 1, Value: 1}}}, {{{UserID: "a", Rank: 2, Value: 1}}}}
+	want := []Medal{{Category: 0, Week: 1, Place: 1}, {Category: 0, Week: 2, Place: 1}, {Category: 1, Week: 0, Place: 1}, {Category: 1, Week: 1, Place: 2}, {Category: 0, Week: 0, Place: 2}}
+	if got := Overall(participants, finals, weeks)[0].Medals; !reflect.DeepEqual(got, want) {
+		t.Errorf("Medals = %+v, want %+v", got, want)
 	}
 }
 
@@ -206,21 +280,25 @@ func withoutMedals(entries []OverallEntry) []OverallEntry {
 }
 
 // checkMedals checks the list of the medals of entry against its counts and
-// the rankings: one medal per count, from gold to bronze then in category
-// order, each one the place of the participant in its category.
-func checkMedals(t *testing.T, entry OverallEntry, rankings [][]Entry) {
+// the rankings: one medal per count, from gold to bronze, then by week, the
+// final ones last, then in category order, each one the place of the
+// participant in its ranking.
+func checkMedals(t *testing.T, entry OverallEntry, rankings [][]Entry, weeks [][][]Entry) {
 	t.Helper()
 	counts := [3]int{}
 	for index, medal := range entry.Medals {
 		counts[medal.Place-1]++
-		if index > 0 {
-			previous := entry.Medals[index-1]
-			if previous.Place > medal.Place || (previous.Place == medal.Place && previous.Category >= medal.Category) {
-				t.Errorf("medals of %s = %+v, want from gold to bronze, then in category order", entry.UserID, entry.Medals)
-			}
+		if index > 0 && compareMedals(entry.Medals[index-1], medal) >= 0 {
+			t.Errorf("medals of %s = %+v, want from gold to bronze, then by week, the final ones last, then in category order", entry.UserID, entry.Medals)
 		}
-		if !slices.ContainsFunc(rankings[medal.Category], func(line Entry) bool { return line.UserID == entry.UserID && line.Rank == medal.Place }) {
-			t.Errorf("medal %+v of %s is not their place in that category", medal, entry.UserID)
+		var ranking []Entry
+		if medal.Week > 0 {
+			ranking = weeks[medal.Category][medal.Week-1]
+		} else {
+			ranking = rankings[medal.Category]
+		}
+		if !slices.ContainsFunc(ranking, func(line Entry) bool { return line.UserID == entry.UserID && line.Rank == medal.Place }) {
+			t.Errorf("medal %+v of %s is not their place in that ranking", medal, entry.UserID)
 		}
 	}
 	if counts != [3]int{entry.Gold, entry.Silver, entry.Bronze} {
@@ -243,6 +321,29 @@ func TestHasOverall(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			if got := HasOverall(test.categoryTypes); got != test.want {
 				t.Errorf("HasOverall(%v) = %v, want %v", test.categoryTypes, got, test.want)
+			}
+		})
+	}
+}
+
+func TestOnPodium(t *testing.T) {
+	tests := []struct {
+		name string
+		line Entry
+		want bool
+	}{
+		{name: "rank 1 above 0", line: Entry{Rank: 1, Value: 1}, want: true},
+		{name: "rank 3 above 0", line: Entry{Rank: 3, Value: 5}, want: true},
+		{name: "rank 4", line: Entry{Rank: 4, Value: 5}},
+		{name: "rank 0, unranked", line: Entry{Value: 5}},
+		{name: "value 0", line: Entry{Rank: 1}},
+		{name: "negative value", line: Entry{Rank: 1, Value: -2000}},
+		{name: "abandoned", line: Entry{Rank: 1, Value: 5, Abandoned: true}},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			if got := OnPodium(test.line); got != test.want {
+				t.Errorf("OnPodium(%+v) = %v, want %v", test.line, got, test.want)
 			}
 		})
 	}

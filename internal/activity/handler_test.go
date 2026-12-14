@@ -691,6 +691,10 @@ func TestListParticipantActivities(t *testing.T) {
 	if ids := contributionIDs(first); len(ids) != 1 || ids[0] != c1.ChallengeID {
 		t.Fatalf("contributions %v, want [%s] only", first["contributions"], c1.ChallengeID)
 	}
+	// Wednesday 2026-06-10 is in week 2 of c1.
+	if first["week"] != float64(2) {
+		t.Fatalf("week %v, want 2", first["week"])
+	}
 }
 
 // TestListActivitiesPassTheAdminPermission: the actor asked for the scope
@@ -766,8 +770,8 @@ func TestListChallengeActivities(t *testing.T) {
 	}
 	items, _ := body["items"].([]any)
 	first, _ := items[0].(map[string]any)
-	if ids := contributionIDs(first); len(ids) != 1 || ids[0] != c1.ChallengeID || first["locked"] != false || first["speed_mps"] == nil {
-		t.Fatalf("item %v, want the activity counting in %s, not locked, with its speed", first, c1.ChallengeID)
+	if ids := contributionIDs(first); len(ids) != 1 || ids[0] != c1.ChallengeID || first["locked"] != false || first["speed_mps"] == nil || first["week"] != float64(2) {
+		t.Fatalf("item %v, want the activity counting in %s, not locked, with its speed, in week 2", first, c1.ChallengeID)
 	}
 	want := map[string]any{"id": participant, "pseudo": pseudo, "first_name": nil, "last_name": nil, "avatar": nil}
 	if !reflect.DeepEqual(first["user"], want) {

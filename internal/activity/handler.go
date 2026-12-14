@@ -236,9 +236,20 @@ func (h *Handler) ListParticipantActivities(ctx context.Context, req api.ListPar
 	if err != nil {
 		return nil, err
 	}
-	out, err := toPage(page)
-	if err != nil {
-		return nil, err
+	out := api.ParticipantActivityPage{Items: make([]api.ParticipantActivity, 0, len(page.Items))}
+	for _, item := range page.Items {
+		converted, err := toParticipantActivity(item)
+		if err != nil {
+			return nil, err
+		}
+		out.Items = append(out.Items, converted)
+	}
+	if page.Next != nil {
+		cursor, err := httpx.EncodeCursor(page.Next)
+		if err != nil {
+			return nil, err
+		}
+		out.NextCursor = &cursor
 	}
 	return api.ListParticipantActivities200JSONResponse(out), nil
 }
@@ -425,6 +436,36 @@ func ToWODResults(results []WODResult) ([]api.WODResult, error) {
 	return out, nil
 }
 
+// toParticipantActivity is toAPI with the week of the activity in the
+// challenge.
+func toParticipantActivity(item InWeek) (api.ParticipantActivity, error) {
+	converted, err := toAPI(item.Recorded)
+	if err != nil {
+		return api.ParticipantActivity{}, err
+	}
+	// Converted by toAPI; the list always carries them, empty for none.
+	results := []api.WODResult{}
+	if converted.WodResults != nil {
+		results = *converted.WodResults
+	}
+	return api.ParticipantActivity{
+		Id:                  converted.Id,
+		SportCode:           converted.SportCode,
+		SportLabel:          converted.SportLabel,
+		StartedAt:           converted.StartedAt,
+		DurationSeconds:     converted.DurationSeconds,
+		DistanceMeters:      converted.DistanceMeters,
+		ElevationGainMeters: converted.ElevationGainMeters,
+		Source:              api.ParticipantActivitySource(converted.Source),
+		SpeedMps:            converted.SpeedMps,
+		PaceSecondsPerKm:    converted.PaceSecondsPerKm,
+		Contributions:       converted.Contributions,
+		Locked:              converted.Locked,
+		WodResults:          results,
+		Week:                item.Week,
+	}, nil
+}
+
 // toChallengeActivity is toAPI with the author of the activity. Avatar stays
 // null in V1: the avatar upload comes with SC-API-023.
 func toChallengeActivity(it Authored) (api.ChallengeActivity, error) {
@@ -455,6 +496,7 @@ func toChallengeActivity(it Authored) (api.ChallengeActivity, error) {
 		Contributions:       a.Contributions,
 		Locked:              a.Locked,
 		WodResults:          results,
+		Week:                it.Week,
 		User:                api.LeaderboardUser{Id: userID, Pseudo: it.Author.Pseudo, FirstName: it.Author.FirstName, LastName: it.Author.LastName},
 	}, nil
 }

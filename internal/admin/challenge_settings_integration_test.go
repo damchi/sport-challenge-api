@@ -71,7 +71,7 @@ func TestChallengeCorrectionsUpdateSettingsFromTheDatabase(t *testing.T) {
 	for _, a := range []struct {
 		user         string
 		week, meters int
-	}{{ann, 1, 5000}, {bob, 1, 5000}, {ann, 2, 7000}, {bob, 2, 6000}} {
+	}{{ann, 1, 5000}, {bob, 1, 500}, {ann, 2, 7000}, {bob, 2, 1500}} {
 		exec(t, pool, `INSERT INTO activities (user_id, sport_code, started_at, duration_seconds, distance_meters) VALUES ($1, 'run', $2, 1800, $3)`,
 			a.user, start.AddDate(0, 0, 7*(a.week-1)).Add(10*time.Hour), a.meters)
 	}
@@ -137,7 +137,8 @@ func TestChallengeCorrectionsUpdateSettingsFromTheDatabase(t *testing.T) {
 		return s
 	}
 	actor := auth.Actor{ID: ann, Admin: true}
-	bobOut := []EliminationRow{{User: UserRef{ID: bob}, WeekNumber: 2, DistanceMeters: 6000, RequiredMeters: 7000}}
+	// Bob misses week 1 (500 < 1000), then its double (1500 < 2000).
+	bobOut := []EliminationRow{{User: UserRef{ID: bob}, WeekNumber: 2, DistanceMeters: 1500, RequiredMeters: 2000}}
 	before := read()
 	if before.Snapshots != 3 || before.Closures != 2 || !reflect.DeepEqual(before.Eliminations, bobOut) {
 		t.Fatalf("state before %+v, want the results frozen and bob eliminated in week 2", before)

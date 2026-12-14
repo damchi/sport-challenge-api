@@ -262,11 +262,12 @@ func TestRankedCountIsMyRankingCount(t *testing.T) {
 	}
 	exec(t, f.pool, `INSERT INTO participants (challenge_id, user_id, status, joined_at, abandoned_at)
 		VALUES ($1, $2, 'abandoned', $3, $4)`, id, f.quitter, start, start.Add(time.Hour))
-	// runner: 5 then 8 km; dropped: 5 then 5 km, under the 7 km of week 2.
+	// runner: 5 then 8 km; dropped: nothing in week 1, under its 1 km, then
+	// 1 km, under its double of 2 km: eliminated in week 2.
 	for _, run := range []struct {
 		user    string
 		day, km int
-	}{{f.runner, 26, 5}, {f.runner, 2, 8}, {dropped, 26, 5}, {dropped, 2, 5}, {gone, 26, 20}} {
+	}{{f.runner, 26, 5}, {f.runner, 2, 8}, {dropped, 2, 1}, {gone, 26, 20}} {
 		month := 5
 		if run.day < 25 {
 			month = 6

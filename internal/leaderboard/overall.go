@@ -3,10 +3,11 @@ package leaderboard
 import "github.com/damchi/sport-challenge-api/internal/scoring"
 
 // overallOf ranks the participants of a challenge by the medals of the
-// rankings of its categories (scoring.Overall), with the names of their
-// lines: nothing more is read. nil for a challenge without an overall
-// ranking (scoring.HasOverall).
-func overallOf(categories []CategoryRanking) []OverallRanked {
+// rankings of its weeks (weeks[category][week-1], scoring.WeekRankingsOf) and,
+// once ended, of the final rankings of its categories (scoring.Overall), with
+// the names of their lines: nothing more is read. nil for a challenge without
+// an overall ranking (scoring.HasOverall).
+func overallOf(categories []CategoryRanking, weeks [][][]scoring.Entry, ended bool) []OverallRanked {
 	categoryTypes := make([]string, len(categories))
 	for index, category := range categories {
 		categoryTypes[index] = category.Type
@@ -27,7 +28,10 @@ func overallOf(categories []CategoryRanking) []OverallRanked {
 			}
 		}
 	}
-	entries := scoring.Overall(participants, rankings)
+	if !ended {
+		rankings = nil
+	}
+	entries := scoring.Overall(participants, rankings, weeks)
 	overall := make([]OverallRanked, len(entries))
 	for index, entry := range entries {
 		overall[index] = OverallRanked{OverallEntry: entry, Name: names[entry.UserID]}
@@ -44,7 +48,7 @@ func overallRanking(board Leaderboard) CategoryRanking {
 	for index, line := range board.Overall {
 		medals := Medals{Gold: line.Gold, Silver: line.Silver, Bronze: line.Bronze}
 		for _, medal := range line.Medals {
-			medals.Won = append(medals.Won, Medal{Category: board.Categories[medal.Category].Type, Place: medal.Place})
+			medals.Won = append(medals.Won, Medal{Category: board.Categories[medal.Category].Type, Week: medal.Week, Place: medal.Place})
 		}
 		ranking.Entries[index] = Ranked{
 			Entry:  scoring.Entry{UserID: line.UserID, Rank: line.Rank, Value: medals.Gold + medals.Silver + medals.Bronze, Abandoned: line.Abandoned},

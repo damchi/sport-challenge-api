@@ -384,9 +384,12 @@ func TestGetLeaderboardOverall(t *testing.T) {
 	if _, valued := me["value"]; valued || me["rank"] != 4.0 || me["gold"] != 1.0 || me["user"].(map[string]any)["id"] != ann {
 		t.Fatalf("me %v, want ann at rank 4 with 1 gold and no value", me)
 	}
-	// Each medal with its category: from gold to bronze, then in category
-	// order; the gold of the distance, a tie, on every line.
-	medal := func(category, place string) any { return map[string]any{"category": category, "place": place} }
+	// Each medal with its category and week 1, in progress: from gold to
+	// bronze, then in category order; the gold of the distance, a tie, on
+	// every line.
+	medal := func(category, place string) any {
+		return map[string]any{"category": category, "week": 1.0, "place": place}
+	}
 	for _, test := range []struct {
 		name string
 		line any
@@ -465,6 +468,7 @@ func TestToOverallRefusesALineWithoutMedals(t *testing.T) {
 		{"a line of the podium without medals", CategoryPage{Podium: []Ranked{withoutMedals}}, true},
 		{"the reader's line without medals", CategoryPage{Me: &withoutMedals}, true},
 		{"a medal off the podium", CategoryPage{Entries: []Ranked{fourthPlace}}, true},
+		{"a medal of a week before the first", CategoryPage{Entries: []Ranked{{Entry: scoring.Entry{UserID: bob, Rank: 1}, Medals: &Medals{Gold: 1, Won: []Medal{{Category: CategoryPoints, Week: -1, Place: 1}}}}}}, true},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -474,6 +478,65 @@ func TestToOverallRefusesALineWithoutMedals(t *testing.T) {
 			}
 			if !test.wantErr && (got.Entries[0].Gold != 1 || *got.Entries[0].Rank != 1 || got.Me.Gold != 1 || (*got.Podium)[0].Gold != 1) {
 				t.Fatalf("toOverall() = %+v, want ann's gold on every line", got)
+			}
+		})
+	}
+}
+
+// TestToOverallEntriesMedals: each medal gives its week, null for a final
+// one, in the order of the line; a participant who abandoned keeps their
+// medals, without rank.
+func TestToOverallEntriesMedals(t *testing.T) {
+	won := []Medal{
+		{Category: CategoryCumulativeTime, Week: 1, Place: 1},
+		{Category: CategoryCumulativeDistance, Week: 2, Place: 1},
+		{Category: CategoryCumulativeTime, Place: 1},
+		{Category: CategoryCumulativeTime, Week: 1, Place: 2},
+	}
+	tests := []struct {
+		name     string
+		line     Ranked
+		wantRank *int
+		want     []api.OverallMedal
+	}{
+		{
+			"a week medal",
+			Ranked{Entry: scoring.Entry{UserID: ann, Rank: 1}, Medals: &Medals{Gold: 1, Won: won[:1]}},
+			new(1),
+			[]api.OverallMedal{{Category: api.OverallMedalCategoryCumulativeTime, Week: new(1), Place: api.Gold}},
+		},
+		{
+			"a final medal",
+			Ranked{Entry: scoring.Entry{UserID: ann, Rank: 1}, Medals: &Medals{Gold: 1, Won: won[2:3]}},
+			new(1),
+			[]api.OverallMedal{{Category: api.OverallMedalCategoryCumulativeTime, Place: api.Gold}},
+		},
+		{
+			"an abandoned medallist",
+			Ranked{Entry: scoring.Entry{UserID: ann, Abandoned: true}, Medals: &Medals{Gold: 1, Won: won[1:2]}},
+			nil,
+			[]api.OverallMedal{{Category: api.OverallMedalCategoryCumulativeDistance, Week: new(2), Place: api.Gold}},
+		},
+		{
+			"medals in the order of the line",
+			Ranked{Entry: scoring.Entry{UserID: ann, Rank: 1}, Medals: &Medals{Gold: 3, Silver: 1, Won: won}},
+			new(1),
+			[]api.OverallMedal{
+				{Category: api.OverallMedalCategoryCumulativeTime, Week: new(1), Place: api.Gold},
+				{Category: api.OverallMedalCategoryCumulativeDistance, Week: new(2), Place: api.Gold},
+				{Category: api.OverallMedalCategoryCumulativeTime, Place: api.Gold},
+				{Category: api.OverallMedalCategoryCumulativeTime, Week: new(1), Place: api.Silver},
+			},
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			got, err := toOverallEntries([]Ranked{test.line})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(got[0].Rank, test.wantRank) || got[0].Abandoned != test.line.Abandoned || !reflect.DeepEqual(got[0].Medals, test.want) {
+				t.Fatalf("toOverallEntries() = %+v, want rank %v and medals %+v", got[0], test.wantRank, test.want)
 			}
 		})
 	}
@@ -494,8 +557,8 @@ func TestContractGivesTheWholeOverallRanking(t *testing.T) {
 	if got.Overall == nil || len(got.Overall.Entries) != 6 || got.Overall.RankedCount != 5 || got.Overall.Podium != nil || got.Overall.Me != nil || got.Overall.NextCursor != nil {
 		t.Fatalf("overall %+v, want its 6 lines, 5 ranked, no podium, line of mine nor cursor", got.Overall)
 	}
-	if first := got.Overall.Entries[0]; first.Rank == nil || *first.Rank != 1 || first.Gold != 2 {
-		t.Fatalf("first line %+v, want rank 1 with the 2 golds", first)
+	if first := got.Overall.Entries[0]; first.Rank == nil || *first.Rank != 1 || first.Gold != 2 || len(first.Medals) != 2 || first.Medals[0].Week == nil || *first.Medals[0].Week != 1 {
+		t.Fatalf("first line %+v, want rank 1 with the 2 golds of week 1", first)
 	}
 	if last := got.Overall.Entries[5]; !last.Abandoned || last.Rank != nil {
 		t.Fatalf("last line %+v, want the abandoned one, without rank", last)
@@ -1032,16 +1095,66 @@ func TestGetParticipantPoints(t *testing.T) {
 }
 
 // TestGetLeaderboardGivesTheTotalProgress: in week 2 of a challenge ranked by
-// total progress, ann (5 then 4 km) is 1 km under her base week, bob (5 km
-// then none) 5 km (SC-API-558).
+// total progress, ann (5 then 4 km) and bob (5 km then none) are under their
+// base week: 0, never below (SC-API-558, SC-API-728).
 func TestGetLeaderboardGivesTheTotalProgress(t *testing.T) {
 	c := twoWeeks(t)
 	c.Categories[2].ProgressRanking = true
 	_, body := get(t, handlerService(t, &fakeChallenges{c: c}), "/api/v1/challenges/"+challengeID+"/leaderboard", true)
 	entries := body["categories"].([]any)[2].(map[string]any)["entries"].([]any)
-	for index, want := range []float64{-1000, -5000} {
+	for index, want := range []float64{0, 0} {
 		if got := entries[index].(map[string]any)["elimination"].(map[string]any)["progress_meters"]; got != want {
 			t.Errorf("entry %d: progress_meters = %v, want %v", index, got, want)
+		}
+	}
+}
+
+// TestOverallMedalWeekJSON: the week of a final medal is written null, never
+// left out (api/openapi.yaml, OverallMedal.week).
+func TestOverallMedalWeekJSON(t *testing.T) {
+	week := 2
+	for medal, want := range map[api.OverallMedal]string{
+		{Category: api.OverallMedalCategory(CategoryCumulativeTime), Place: api.Gold}:              `"week":null`,
+		{Category: api.OverallMedalCategory(CategoryCumulativeTime), Place: api.Gold, Week: &week}: `"week":2`,
+	} {
+		encoded, err := json.Marshal(medal)
+		if err != nil || !strings.Contains(string(encoded), want) {
+			t.Errorf("json %s, err %v, want %s", encoded, err, want)
+		}
+	}
+}
+
+// TestGetLeaderboardFlagsTheDoubleOrNothingWeek: in week 2, gone ran 500 m in
+// week 1 (1 km minimum missed): in their double-or-nothing week, 2 km to run,
+// ranked after the survivors ann and bob (README §2.3).
+func TestGetLeaderboardFlagsTheDoubleOrNothingWeek(t *testing.T) {
+	c := twoWeeks(t)
+	c.Categories[2].FirstWeekMinMeters = 1000
+	loc := toronto(t)
+	run := func(user string, day, distance int) scoring.Activity {
+		return scoring.Activity{
+			UserID: user, SportCode: "run", StartedAt: time.Date(2026, 6, day, 7, 0, 0, 0, loc).UTC(),
+			DurationSeconds: 1800, DistanceMeters: meters(distance), LongestSeconds: 1800, Sessions: 1,
+		}
+	}
+	repo := &fakeRepo{
+		participants: []scoring.Participant{{UserID: ann}, {UserID: bob}, {UserID: gone}},
+		activities:   []scoring.Activity{run(ann, 2, 5000), run(ann, 9, 4000), run(bob, 2, 5000), run(gone, 2, 500), run(gone, 9, 600)},
+	}
+	profiles := fakeProfiles{names: map[string]Name{ann: annName, bob: bobName}}
+	svc := NewService(&fakeChallenges{c: c}, profiles, repo, clock.NewFake(c.EndsAt.Add(-36*time.Hour)), 24*time.Hour)
+
+	_, body := get(t, svc, "/api/v1/challenges/"+challengeID+"/leaderboard", true)
+	entries := body["categories"].([]any)[2].(map[string]any)["entries"].([]any)
+	for index, want := range []struct {
+		user    string
+		double  bool
+		minimum float64
+	}{{ann, false, 7000}, {bob, false, 7000}, {gone, true, 2000}} {
+		entry := entries[index].(map[string]any)
+		progress := entry["elimination"].(map[string]any)
+		if entry["user"].(map[string]any)["id"] != want.user || progress["double_or_nothing"] != want.double || progress["minimum_meters"] != want.minimum {
+			t.Errorf("entry %d: %v %v, want %s, double_or_nothing %v, minimum %v", index, entry["user"], progress, want.user, want.double, want.minimum)
 		}
 	}
 }

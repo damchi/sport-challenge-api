@@ -79,14 +79,16 @@ const (
 // Activities gives the participants of a challenge and, in one query, the
 // totals of the activities of its active participants started in the window,
 // per participant and week for weeklySport (abandoned participants included,
-// judged in the weeks locked before they left), per participant and sport for the
-// others; with minSessionSeconds > 0, the groups of a points category whose
+// judged in the weeks locked before they left), per participant and sport
+// for the others; with minSessionSeconds > 0, the groups of a points category whose
 // minimum session it is: every sport per participant, week and sport,
 // abandoned participants included; with elevation, the sum of the elevation
-// gains of each total (module leaderboard, which ranks from the same data).
+// gains of each total; with everyWeek, every sport per participant, week and
+// sport, abandoned participants included, for the weekly podiums of the
+// overall ranking (module leaderboard, which ranks from the same data).
 type Activities interface {
 	Participants(ctx context.Context, challengeID string) ([]scoring.Participant, error)
-	Activities(ctx context.Context, challengeID string, w scoring.Window, weeklySport string, minSessionSeconds int, elevation bool) ([]scoring.Activity, error)
+	Activities(ctx context.Context, challengeID string, w scoring.Window, weeklySport string, minSessionSeconds int, elevation, everyWeek bool) ([]scoring.Activity, error)
 	// Workouts gives the WODs of a challenge, by day, with the scores that
 	// count.
 	Workouts(ctx context.Context, challengeID string, w scoring.Window) ([]scoring.Workout, error)
@@ -212,7 +214,7 @@ func (s *Service) closeChallenge(ctx context.Context, c Challenge, now time.Time
 	if err != nil {
 		return 0, 0, err
 	}
-	activities, err := s.data.Activities(ctx, c.ID, w, c.Sport, 0, false)
+	activities, err := s.data.Activities(ctx, c.ID, w, c.Sport, 0, false, false)
 	if err != nil {
 		return 0, 0, err
 	}
@@ -428,7 +430,8 @@ func (s *Service) freeze(ctx context.Context, c ChallengeWithCategories, w scori
 	if err != nil {
 		return false, err
 	}
-	activities, err := s.data.Activities(ctx, c.ID, w, eliminationSport(c.Categories), minSessionSeconds(c.Categories), hasElevation(c.Categories))
+	overall := hasOverall(c.Categories)
+	activities, err := s.data.Activities(ctx, c.ID, w, eliminationSport(c.Categories), minSessionSeconds(c.Categories), hasElevation(c.Categories), overall)
 	if err != nil {
 		return false, err
 	}
@@ -463,6 +466,10 @@ func (s *Service) freeze(ctx context.Context, c ChallengeWithCategories, w scori
 		frozen := newPayload(scorer.Score(w, participants, activities))
 		if points, ok := scorer.(scoring.Points); ok {
 			frozen.addBreakdown(points.Breakdown(w, participants, activities))
+		}
+		if overall {
+			podiums := weekPodiums(scoring.WeekRankingsOf(scorer, w, participants, activities))
+			frozen.WeekPodiums = &podiums
 		}
 		payload, err := json.Marshal(frozen)
 		if err != nil {
@@ -511,6 +518,15 @@ func hasElevation(categories []Category) bool {
 	return false
 }
 
+// hasOverall reports whether categories give an overall ranking (scoring.HasOverall).
+func hasOverall(categories []Category) bool {
+	categoryTypes := make([]string, len(categories))
+	for index, cat := range categories {
+		categoryTypes[index] = cat.Type
+	}
+	return scoring.HasOverall(categoryTypes)
+}
+
 // scorerOf returns the scorer of a category, from the type and the settings
 // frozen at the creation of the challenge (as the leaderboard does).
 func scorerOf(cat Category) (scoring.Scorer, error) {
@@ -534,6 +550,34 @@ func scorerOf(cat Category) (scoring.Scorer, error) {
 // never by pseudo; an account deleted since is left out when it is served.
 type payload struct {
 	Entries []payloadEntry `json:"entries"`
+	// WeekPodiums is, in a challenge with an overall ranking, the podium of
+	// each week of the category, frozen with the rest so that nobody moves up
+	// in them once an account is deleted (README §2.6). A pointer: an empty
+	// list when there is none, absent without an overall ranking and in the
+	// results frozen before it, which compute them when read.
+	WeekPodiums *[]payloadPodium `json:"week_podiums,omitempty"`
+}
+
+// payloadPodium is a line of the podium of week Week (scoring.OnPodium).
+type payloadPodium struct {
+	Week   int    `json:"week"`
+	UserID string `json:"user_id"`
+	Rank   int    `json:"rank"`
+	Value  int    `json:"value"`
+}
+
+// weekPodiums is the podium lines of rankings, the ranking of week n at
+// index n-1 (scoring.WeekRankingsOf), week by week.
+func weekPodiums(rankings [][]scoring.Entry) []payloadPodium {
+	podiums := []payloadPodium{}
+	for index, ranking := range rankings {
+		for _, line := range ranking {
+			if scoring.OnPodium(line) {
+				podiums = append(podiums, payloadPodium{Week: index + 1, UserID: line.UserID, Rank: line.Rank, Value: line.Value})
+			}
+		}
+	}
+	return podiums
 }
 
 type payloadEntry struct {

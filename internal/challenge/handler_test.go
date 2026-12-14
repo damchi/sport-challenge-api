@@ -381,7 +381,7 @@ func TestListChallenges(t *testing.T) {
 func TestListChallengesMyWeek(t *testing.T) {
 	active := string(ParticipantActive)
 	weekEnd := now.Add(48 * time.Hour)
-	minimum, provisional, progress := 7000, 12, -1000
+	minimum, provisional, progress := 7000, 12, 1000
 	running := Summary{
 		ID: "11111111-1111-1111-1111-111111111111", Title: "A", Visibility: "public", Timezone: "UTC",
 		StartsAt: now.AddDate(0, 0, -8), EndsAt: now.AddDate(0, 0, 13), ParticipantCount: 8, MyStatus: &active,
@@ -393,6 +393,7 @@ func TestListChallengesMyWeek(t *testing.T) {
 		{Type: CategoryCumulativeDistance, Rank: 5, RankedCount: 7},
 		{Type: CategoryElimination, Rank: 3, RankedCount: 7, Progress: &scoring.Progress{
 			Status: scoring.StatusAtRisk, MinimumMeters: &minimum, DistanceMeters: 6000, WeekEndsAt: weekEnd, ProgressMeters: &progress,
+			DoubleOrNothing: true,
 		}},
 		{Type: CategoryPoints, Rank: 2, RankedCount: 7, Provisional: &provisional},
 		{Type: CategoryElevation, Rank: 4, RankedCount: 7},
@@ -415,7 +416,7 @@ func TestListChallengesMyWeek(t *testing.T) {
 	want := `{"rankings":[` +
 		`{"division":null,"elimination":null,"provisional_points":null,"rank":1,"ranked_count":7,"type":"cumulative_time"},` +
 		`{"division":null,"elimination":null,"provisional_points":null,"rank":5,"ranked_count":7,"type":"cumulative_distance"},` +
-		`{"division":null,"elimination":{"distance_meters":6000,"eliminated_week":null,"minimum_meters":7000,"progress_meters":-1000,"status":"at_risk","week_ends_at":"` + weekEnd.UTC().Format(time.RFC3339) + `"},"provisional_points":null,"rank":3,"ranked_count":7,"type":"elimination"},` +
+		`{"division":null,"elimination":{"distance_meters":6000,"double_or_nothing":true,"eliminated_week":null,"minimum_meters":7000,"progress_meters":1000,"status":"at_risk","week_ends_at":"` + weekEnd.UTC().Format(time.RFC3339) + `"},"provisional_points":null,"rank":3,"ranked_count":7,"type":"elimination"},` +
 		`{"division":null,"elimination":null,"provisional_points":12,"rank":2,"ranked_count":7,"type":"points"},` +
 		`{"division":null,"elimination":null,"provisional_points":null,"rank":4,"ranked_count":7,"type":"cumulative_elevation"},` +
 		`{"division":"women","elimination":null,"provisional_points":12,"rank":1,"ranked_count":3,"type":"wod"},` +

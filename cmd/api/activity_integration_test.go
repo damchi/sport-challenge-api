@@ -243,12 +243,13 @@ func TestRunAcrossTheEndOfAWeek(t *testing.T) {
 	}
 	other := r.newUser("other")
 	r.join(id, other, "active")
-	// Both run 5 km in week 1 and 4 km in week 2: 3 km short of the minimum.
+	// Both run 500 m in week 1, under its 1 km, and 1 km in week 2: 1 km
+	// short of its double, 2 km.
 	for _, u := range []string{r.user, other} {
 		for _, at := range []time.Time{toronto(t, 2026, 6, 2, 7), toronto(t, 2026, 6, 9, 7)} {
-			meters := 5000
+			meters := 500
 			if at.After(toronto(t, 2026, 6, 8, 0)) {
-				meters = 4000
+				meters = 1000
 			}
 			if _, err := r.pool.Exec(t.Context(), `INSERT INTO activities (user_id, sport_code, started_at, duration_seconds, distance_meters)
 				VALUES ($1, 'run', $2, 1800, $3)`, u, at, meters); err != nil {
@@ -304,7 +305,7 @@ func TestRunAcrossTheEndOfAWeek(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got := eliminated(); !slices.Equal(got, []string{other}) {
-		t.Fatalf("eliminated in week 2: %v, want only %s, who did not reach 7 km", got, other)
+		t.Fatalf("eliminated in week 2: %v, want only %s, who did not reach 2 km", got, other)
 	}
 }
 
