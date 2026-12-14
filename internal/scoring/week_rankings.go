@@ -70,21 +70,23 @@ func (p Points) WeekRankings(w Window, participants []Participant, activities []
 
 // WeekRankings ranks the participants week by week, as the package
 // function does, on the progress of each week: its distance minus the
-// distance of the base week (baseWeek), the value of each line. Only the
+// base distance (judgement.baseDistance), the value of each line. Only the
 // weeks after the base week of a participant rank them, up to the week
-// before their elimination (judged as Eliminations does). Equal progress:
-// the higher cumulative distance from week 1 to the end of the week ranks
-// first, then the same rank (README §2.3, overall podium).
+// before their elimination, and neither the missed week nor the
+// double-or-nothing week once the missed week is judged (judged as
+// Eliminations does; judgement.aroundDouble). Equal progress: the higher
+// cumulative distance from week 1 to the end of the week ranks first, then
+// the same rank (README §2.3, overall podium).
 func (e Elimination) WeekRankings(w Window, participants []Participant, activities []Activity) [][]Entry {
 	weekly := e.weeklyDistances(w, participants, activities)
 	judged := w.LockedWeeks()
-	eliminatedIn := make(map[string]int, len(participants))
+	paths := make(map[string]judgement, len(participants))
 	for _, participant := range participants {
 		upTo := judged
 		if participant.Abandoned {
 			upTo = lockedWhenLeft(w, participant.AbandonedAt, judged)
 		}
-		eliminatedIn[participant.UserID] = e.judge(weekly[participant.UserID], upTo, e.firstWeekMinimum(w, participant)).eliminatedWeek
+		paths[participant.UserID] = e.judge(weekly[participant.UserID], upTo, e.firstWeekMinimum(w, participant))
 	}
 	return eachStartedWeek(w, participants, func(week int, inWeek []Participant) []Entry {
 		var ranked []Participant
@@ -92,11 +94,12 @@ func (e Elimination) WeekRankings(w Window, participants []Participant, activiti
 		cumulative := make(map[string]int, len(inWeek))
 		for _, participant := range inWeek {
 			user, distances, base := participant.UserID, weekly[participant.UserID], baseWeek(w, participant)
-			if week <= base || (eliminatedIn[user] > 0 && week >= eliminatedIn[user]) {
+			path := paths[user]
+			if week <= base || (path.eliminatedWeek > 0 && week >= path.eliminatedWeek) || path.aroundDouble(week) {
 				continue
 			}
 			ranked = append(ranked, participant)
-			progress[user] = distances[week] - distances[base]
+			progress[user] = distances[week] - path.baseDistance(distances, base)
 			for _, distance := range distances[1 : week+1] {
 				cumulative[user] += distance
 			}
