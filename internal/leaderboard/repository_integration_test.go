@@ -764,6 +764,15 @@ func TestActivitiesOfSumsEverySportPerWeek(t *testing.T) {
 	if !sameActivities(got, want) {
 		t.Fatalf("%+v, want %+v", got, want)
 	}
+
+	// For one participant alone (SC-API-746).
+	alone, err := NewRepository(gdb).ActivitiesOf(t.Context(), []Scope{{ChallengeID: id, Window: period, EveryWeek: true, UserID: quitter}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !sameActivities(alone[id], want[3:]) {
+		t.Fatalf("%+v, want %+v", alone[id], want[3:])
+	}
 }
 
 // TestActivitiesOfReadsTheFastestRun: the groups of the runs carry the

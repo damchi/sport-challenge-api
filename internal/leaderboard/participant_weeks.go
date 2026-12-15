@@ -61,9 +61,9 @@ func (s *Service) ParticipantWeeks(ctx context.Context, actor auth.Actor, id, us
 		return ParticipantWeeks{}, apperr.New(apperr.CodeNotFound, nil)
 	}
 	// Every sport summed per week, whether the challenge has an overall
-	// ranking or not.
+	// ranking or not, for the participant alone.
 	scope := scopeOf(challenge.ID, challenge.Categories, window)
-	scope.EveryWeek = true
+	scope.EveryWeek, scope.UserID = true, userID
 	activities, err := s.repo.ActivitiesOf(ctx, []Scope{scope})
 	if err != nil {
 		return ParticipantWeeks{}, err
