@@ -97,7 +97,7 @@ func (h *Handler) ListWods(ctx context.Context, req api.ListWodsRequestObject) (
 // validated yet.
 func DraftOf(body api.WODCreate) Draft {
 	return Draft{
-		Day: body.Day.String(), Title: body.Title, Description: &body.Description, Kind: (*string)(body.Kind), CoachNote: body.CoachNote,
+		Day: body.Day.String(), Title: body.Title, Description: &body.Description, CoachNote: body.CoachNote,
 		Format: string(body.Format), Variant: (*string)(body.Variant), DurationSeconds: body.DurationSeconds, TimeCapSeconds: body.TimeCapSeconds,
 		MaxUnit: (*string)(body.MaxUnit),
 	}
@@ -114,7 +114,7 @@ func toAPI(w WOD) (api.WOD, error) {
 		return api.WOD{}, fmt.Errorf("wod day %q: %w", w.Day, err)
 	}
 	out := api.WOD{
-		Id: id, Day: openapi_types.Date{Time: day}, Title: w.Title, Description: w.Description, Kind: (*api.WODKind)(w.Kind), CoachNote: w.CoachNote, Editable: w.Editable, HasCountingResult: w.HasCountingResult,
+		Id: id, Day: openapi_types.Date{Time: day}, Title: w.Title, Description: w.Description, CoachNote: w.CoachNote, Editable: w.Editable, HasCountingResult: w.HasCountingResult,
 		Format: api.WODFormat(w.Format), Variant: (*api.WODVariant)(w.Variant), DurationSeconds: w.DurationSeconds, TimeCapSeconds: w.TimeCapSeconds,
 		MaxUnit: (*api.WODMaxUnit)(w.MaxUnit), Scoring: api.WODScoring(Scoring(w.Format, valueOf(w.Variant))),
 	}

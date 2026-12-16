@@ -1422,13 +1422,13 @@ paths:
       summary: Change a WOD
       description: |
         Replaces every field of a WOD of a CrossFit challenge, as its creation
-        sets them: an omitted title, kind or coach note is removed (README §2.5).
-        It has no parts (Q-N). Creators only,
+        sets them: an omitted title or coach note is removed (README §2.5).
+        It has no parts (Q-N) and no nature (Q-X). Creators only,
         even after abandoning. Once a result of it counts (its author ranked
         in the week of the WOD: an active participant, or one who left at or
         after that week locked), it moves within its week only, keeping its
         results, and keeps its format, variant, duration, time cap and unit
-        (422 `wod_scored`, Q-H). Its title, description, kind and coach note change
+        (422 `wod_scored`, Q-H). Its title, description and coach note change
         until its week is locked. Results that no longer
         count go with a day in another week, or with a format, variant,
         duration or time cap they are no longer valid for, and stay
@@ -2684,7 +2684,7 @@ paths:
       description: |
         Admin only (404 `not_found` otherwise). Replaces every field of a WOD
         at any time, scored or in a locked week included (README §2.12): an
-        omitted title, kind or coach note is removed; the description is
+        omitted title or coach note is removed; the description is
         required (Q-N). Preview
         it with `dry_run`, whose answer shows who would lose points. A day in another week
         deletes the results that do not count in its former week,
@@ -4295,12 +4295,6 @@ components:
           $ref: "#/components/schemas/WODTitle"
         description:
           $ref: "#/components/schemas/WODText"
-        kind:
-          type: string
-          nullable: true
-          description: The nature of the WOD, displayed only; optional, absent or `null` for none (README §2.5, Q-N).
-          allOf:
-            - $ref: "#/components/schemas/WODKind"
         coach_note:
           type: string
           maxLength: 1000
@@ -5077,12 +5071,6 @@ components:
           $ref: "#/components/schemas/WODTitle"
         description:
           $ref: "#/components/schemas/WODText"
-        kind:
-          type: string
-          nullable: true
-          description: The nature of the WOD, displayed only; optional, absent or `null` for none (README §2.5, Q-N).
-          allOf:
-            - $ref: "#/components/schemas/WODKind"
         coach_note:
           type: string
           maxLength: 1000
@@ -5111,10 +5099,6 @@ components:
       type: integer
       maximum: 14400
       description: Optional time cap of a `for_time`, 1 to 14400, refused otherwise (README §2.5, Q-D, Q-I).
-    WODKind:
-      type: string
-      enum: [strength_skill, metcon, other]
-      description: The nature of a WOD (Strength / Skill, Metcon or other), displayed only; not its format (README §2.5, Q-N).
     WODFormat:
       type: string
       enum: [amrap, for_time, emom, tabata, max]
@@ -5137,7 +5121,7 @@ components:
       description: Something visible, 2000 characters at most, no hidden character but line breaks and tabs (checked by the service).
     WOD:
       type: object
-      required: [id, day, title, description, kind, coach_note, format, variant, duration_seconds, time_cap_seconds, max_unit, scoring, editable, has_counting_result]
+      required: [id, day, title, description, coach_note, format, variant, duration_seconds, time_cap_seconds, max_unit, scoring, editable, has_counting_result]
       additionalProperties: false
       properties:
         id:
@@ -5153,12 +5137,6 @@ components:
           type: string
           nullable: true
           description: "`null` for a WOD without one."
-        kind:
-          type: string
-          nullable: true
-          description: Its nature, displayed only; `null` without one (README §2.5, Q-N).
-          allOf:
-            - $ref: "#/components/schemas/WODKind"
         coach_note:
           type: string
           nullable: true
@@ -5192,8 +5170,8 @@ components:
         editable:
           type: boolean
           description: |
-            Whether its creators may still change its title, description,
-            kind and coach note (`updateWod`), the same for every
+            Whether its creators may still change its title, description
+            and coach note (`updateWod`), the same for every
             reader. True until the week of its day is locked (7 am, local time
             of the challenge, on the first day of the next week), with or
             without a score; false from then on (README §2.5, SC-API-288, Q-H).

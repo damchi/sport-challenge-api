@@ -578,12 +578,12 @@ func TestRequiredDescription(t *testing.T) {
 	}
 }
 
-// The kind and the coach note of a WOD are written and read with it, nil
-// without one, and a change replaces them (README §2.5, Q-N).
-func TestListKindAndCoachNote(t *testing.T) {
+// The coach note of a WOD is written and read with it, nil without one, and
+// a change replaces it (README §2.5, Q-N).
+func TestListCoachNote(t *testing.T) {
 	svc, _, users, ids := setup(t, "crossfit", "crossfit")
 	draft := withoutScoreType("2026-03-04")
-	draft.Kind, draft.CoachNote = ptr("strength_skill"), ptr("Heavy")
+	draft.CoachNote = ptr("Heavy")
 	labeled, err := svc.Create(t.Context(), users["creator"], ids[0], draft)
 	if err != nil {
 		t.Fatal(err)
@@ -591,7 +591,7 @@ func TestListKindAndCoachNote(t *testing.T) {
 	if _, err := svc.Create(t.Context(), users["creator"], ids[0], withoutScoreType("2026-03-04")); err != nil {
 		t.Fatal(err)
 	}
-	draft.Kind, draft.CoachNote = ptr("metcon"), ptr("Unbroken")
+	draft.CoachNote = ptr("Unbroken")
 	if _, err := svc.Update(t.Context(), users["creator"], ids[0], labeled.ID, draft); err != nil {
 		t.Fatal(err)
 	}
@@ -599,10 +599,10 @@ func TestListKindAndCoachNote(t *testing.T) {
 	if err != nil || len(listed) != 2 {
 		t.Fatalf("List() = %+v, %v, want both wods", listed, err)
 	}
-	if got := listed[0]; got.ID != labeled.ID || !reflect.DeepEqual([]*string{got.Kind, got.CoachNote}, []*string{ptr("metcon"), ptr("Unbroken")}) {
-		t.Errorf("wod 1 = %+v, want its kind and coach note", got)
+	if got := listed[0]; got.ID != labeled.ID || !reflect.DeepEqual(got.CoachNote, ptr("Unbroken")) {
+		t.Errorf("wod 1 = %+v, want its coach note", got)
 	}
-	if got := listed[1]; got.Kind != nil || got.CoachNote != nil {
+	if got := listed[1]; got.CoachNote != nil {
 		t.Errorf("wod 2 = %+v, want none", got)
 	}
 }
@@ -637,7 +637,7 @@ func TestResultLocksFormat(t *testing.T) {
 		}
 	}
 	if err := change(func(changed *Draft) {
-		changed.Title, changed.Description, changed.Kind, changed.CoachNote = ptr("Fran"), ptr("21-15-9"), ptr("metcon"), ptr("Unbroken")
+		changed.Title, changed.Description, changed.CoachNote = ptr("Fran"), ptr("21-15-9"), ptr("Unbroken")
 	}); err != nil {
 		t.Errorf("a result counting, the texts: Update() = %v, want accepted", err)
 	}

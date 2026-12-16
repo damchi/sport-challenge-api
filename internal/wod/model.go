@@ -10,8 +10,7 @@ type WOD struct {
 	Day         string `gorm:"type:date"`
 	Title       *string
 	Description *string
-	// Kind and CoachNote are displayed only, nil without one (README §2.5).
-	Kind      *string
+	// CoachNote is displayed only, nil without one (README §2.5).
 	CoachNote *string
 	// Format is always set (README §5.4); Variant, DurationSeconds,
 	// TimeCapSeconds and MaxUnit are nil without one.

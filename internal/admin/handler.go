@@ -265,7 +265,7 @@ func (h *Handler) CreateAdminWod(ctx context.Context, req api.CreateAdminWodRequ
 	// here as one without its reason, once the permission is checked.
 	body := bodyOrEmpty(req.Body)
 	draft := wod.DraftOf(api.WODCreate{
-		Day: body.Day, Title: body.Title, Description: body.Description, Kind: body.Kind, CoachNote: body.CoachNote,
+		Day: body.Day, Title: body.Title, Description: body.Description, CoachNote: body.CoachNote,
 		Format: body.Format, Variant: body.Variant, DurationSeconds: body.DurationSeconds, TimeCapSeconds: body.TimeCapSeconds,
 		MaxUnit: body.MaxUnit,
 	})
@@ -291,7 +291,7 @@ func (h *Handler) UpdateAdminWod(ctx context.Context, req api.UpdateAdminWodRequ
 	// Without a body: as CreateAdminWod.
 	body := bodyOrEmpty(req.Body)
 	draft := wod.DraftOf(api.WODCreate{
-		Day: body.Day, Title: body.Title, Description: body.Description, Kind: body.Kind, CoachNote: body.CoachNote,
+		Day: body.Day, Title: body.Title, Description: body.Description, CoachNote: body.CoachNote,
 		Format: body.Format, Variant: body.Variant, DurationSeconds: body.DurationSeconds, TimeCapSeconds: body.TimeCapSeconds,
 		MaxUnit: body.MaxUnit,
 	})

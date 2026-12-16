@@ -122,11 +122,10 @@ func TestChangeRefusal(t *testing.T) {
 		{"without a result, anything", false, false, func(d *Draft) {
 			d.Day, d.Format, d.TimeCapSeconds = "2026-03-11", FormatTabata, nil
 		}, ""},
-		{"a result counted: the title, description, kind and coach note (Q-H, Q-N)", true, false, func(d *Draft) {
-			d.Title, d.Description, d.Kind, d.CoachNote = ptr("Fran"), ptr("21-15-9 thrusters"), ptr("strength_skill"), ptr("Build to a heavy triple")
+		{"a result counted: the title, description and coach note (Q-H, Q-N)", true, false, func(d *Draft) {
+			d.Title, d.Description, d.CoachNote = ptr("Fran"), ptr("21-15-9 thrusters"), ptr("Build to a heavy triple")
 		}, ""},
 		{"its week locked, a result counted: not the coach note", true, true, func(d *Draft) { d.CoachNote = ptr("Unbroken") }, apperr.CodeWeekLocked},
-		{"its week locked, without a result: not the kind", false, true, func(d *Draft) { d.Kind = ptr("metcon") }, apperr.CodeWeekLocked},
 		{"a result counted: not moved to another week", true, false, func(d *Draft) { d.Day = "2026-03-10" }, apperr.CodeWODScored},
 		{"its week locked, without a result: not even the title", false, true, func(d *Draft) { d.Title = ptr("Fran") }, apperr.CodeWeekLocked},
 		{"its week locked, without a result: not moved to an open week", false, true, func(d *Draft) { d.Day = "2026-03-11" }, apperr.CodeWeekLocked},
@@ -333,7 +332,7 @@ func TestAdminChangeRefusal(t *testing.T) {
 		{"the texts, another week, format and time cap", func(d *Draft) {
 			d.Title, d.Day, d.Format, d.TimeCapSeconds = ptr("Fran"), "2026-03-09", FormatTabata, nil
 		}, ""},
-		{"the description, kind and coach note", func(d *Draft) { d.Description, d.Kind, d.CoachNote = ptr("Fran"), ptr("metcon"), ptr("Unbroken") }, ""},
+		{"the description and coach note", func(d *Draft) { d.Description, d.CoachNote = ptr("Fran"), ptr("Unbroken") }, ""},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			draft := valid()

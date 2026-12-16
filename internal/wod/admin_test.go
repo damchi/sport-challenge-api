@@ -55,7 +55,7 @@ func TestAdminCreate(t *testing.T) {
 				t.Errorf("AdminCreate() = %q, stored %+v, want the wod of c1 by the admin", id, created)
 			}
 			want := map[string]any{
-				"day": "2026-03-10", "title": (*string)(nil), "description": ptr("Fran, then a heavy squat"), "kind": (*string)(nil), "coach_note": (*string)(nil),
+				"day": "2026-03-10", "title": (*string)(nil), "description": ptr("Fran, then a heavy squat"), "coach_note": (*string)(nil),
 				"format": FormatForTime, "variant": (*string)(nil), "duration_seconds": (*int)(nil), "time_cap_seconds": ptr(600), "max_unit": (*string)(nil),
 			}
 			if !reflect.DeepEqual(journal, want) {
@@ -84,7 +84,7 @@ func TestAdminUpdateChangedFields(t *testing.T) {
 		{"the title", "w1", func(d *Draft) { d.Title = ptr("Fran") }, map[string]any{"title": (*string)(nil)}, map[string]any{"title": ptr("Fran")}, ""},
 		{"the description", "w1", func(d *Draft) { d.Description = ptr("Fran") }, map[string]any{"description": ptr("Fran, then a heavy squat")}, map[string]any{"description": ptr("Fran")}, ""},
 		{"without a description (Q-N)", "w1", func(d *Draft) { d.Description = nil }, nil, nil, apperr.CodeValidationFailed},
-		{"the kind and coach note of the WOD (Q-N)", "w1", func(d *Draft) { d.Kind, d.CoachNote = ptr("metcon"), ptr("Heavy") }, map[string]any{"kind": (*string)(nil), "coach_note": (*string)(nil)}, map[string]any{"kind": ptr("metcon"), "coach_note": ptr("Heavy")}, ""},
+		{"the coach note of the WOD (Q-N)", "w1", func(d *Draft) { d.CoachNote = ptr("Heavy") }, map[string]any{"coach_note": (*string)(nil)}, map[string]any{"coach_note": ptr("Heavy")}, ""},
 		{"without a format: a typed WOD stays typed", "w1", func(d *Draft) { d.Format, d.TimeCapSeconds = "", nil }, nil, nil, apperr.CodeValidationFailed},
 		{"an unknown wod", "w2", func(*Draft) {}, nil, nil, apperr.CodeWODNotFound},
 	} {

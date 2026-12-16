@@ -41,14 +41,13 @@ const (
 
 // Draft is a WOD as a creator describes it, without parts (Q-N): a local day
 // of the challenge (YYYY-MM-DD), an optional title, its description, required
-// (nil without one), an optional kind and coach note, displayed only (nil
-// without one), its format, required ("" without one), with its variant,
+// (nil without one), an optional coach note, displayed only (nil without
+// one), its format, required ("" without one), with its variant,
 // duration, time cap or unit (nil without one).
 type Draft struct {
 	Day             string
 	Title           *string
 	Description     *string
-	Kind            *string
 	CoachNote       *string
 	Format          string
 	Variant         *string
@@ -59,9 +58,6 @@ type Draft struct {
 
 // The units of a Max (README §2.5, Q-O): a load in kg or lbs, a height in cm.
 var maxUnits = []string{"kg", "lbs", "cm"}
-
-// The kinds of a WOD (README §2.5, Q-N), displayed only.
-var kinds = []string{"strength_skill", "metcon", "other"}
 
 // Validate checks draft as validateDraft does; then a valid WOD on a day
 // whose week is locked at w.Now, where nobody could score it, answers
@@ -111,9 +107,6 @@ func validateDraft(draft Draft, w scoring.Window) (Draft, error) {
 	}
 	if d := draft.Description; d == nil || !validText(*d, maxDescription) {
 		fields = append(fields, "description")
-	}
-	if kind := draft.Kind; kind != nil && !slices.Contains(kinds, *kind) {
-		fields = append(fields, "kind")
 	}
 	if note := draft.CoachNote; note != nil && !validText(*note, maxCoachNote) {
 		fields = append(fields, "coach_note")
