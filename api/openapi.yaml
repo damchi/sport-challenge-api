@@ -1373,7 +1373,7 @@ paths:
       summary: Publish a WOD
       description: |
         Adds a WOD to a CrossFit challenge (README §2.5), without parts (Q-N):
-        its description is required. Creators only, even after abandoning;
+        a title or a description, at least one (Q-Z). Creators only, even after abandoning;
         several WODs a day (Q-M), today or a later day. A past day of a week not locked answers
         `validation_failed` (`params.fields` = `day`); one of a locked week,
         422 `week_locked`.
@@ -1422,7 +1422,8 @@ paths:
       summary: Change a WOD
       description: |
         Replaces every field of a WOD of a CrossFit challenge, as its creation
-        sets them: an omitted title or coach note is removed (README §2.5).
+        sets them: an omitted title, description or coach note is removed (README §2.5),
+        but not both the title and the description (Q-Z).
         It has no parts (Q-N) and no nature (Q-X). Creators only,
         even after abandoning. Once a result of it counts (its author ranked
         in the week of the WOD: an active participant, or one who left at or
@@ -2684,8 +2685,8 @@ paths:
       description: |
         Admin only (404 `not_found` otherwise). Replaces every field of a WOD
         at any time, scored or in a locked week included (README §2.12): an
-        omitted title or coach note is removed; the description is
-        required (Q-N). Preview
+        omitted title, description or coach note is removed, but not both the
+        title and the description (Q-Z). Preview
         it with `dry_run`, whose answer shows who would lose points. A day in another week
         deletes the results that do not count in its former week,
         and a format, variant, duration or time cap the results that do not
@@ -4273,7 +4274,7 @@ components:
           description: As in `ActivityCreate`, without the week lock; on a change, leaving it out removes them (see `updateAdminActivity`).
     AdminWODCreate:
       type: object
-      required: [day, format, description]
+      required: [day, format]
       additionalProperties: false
       description: |
         A WOD added or changed by an admin: the fields of `WODCreate`, with their bounds
@@ -5059,7 +5060,7 @@ components:
             sport without distance.
     WODCreate:
       type: object
-      required: [day, format, description]
+      required: [day, format]
       additionalProperties: false
       description: A WOD published or changed by its creators, without parts (README §2.5, Q-N).
       properties:
@@ -5118,7 +5119,8 @@ components:
     WODText:
       type: string
       maxLength: 4000
-      description: Something visible, 2000 characters at most, no hidden character but line breaks and tabs (checked by the service).
+      nullable: true
+      description: Optional, absent or `null` for none, but a WOD has a title or a description, at least one (README §2.5, Q-Z; without both, `validation_failed` on `title`). Something visible, 2000 characters at most, no hidden character but line breaks and tabs (checked by the service).
     WOD:
       type: object
       required: [id, day, title, description, coach_note, format, variant, duration_seconds, time_cap_seconds, max_unit, scoring, editable, has_counting_result]

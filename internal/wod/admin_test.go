@@ -33,7 +33,7 @@ func TestAdminCreate(t *testing.T) {
 		{"a creator, not an admin", auth.Actor{ID: "creator"}, fakeChallenges{c: crossFit, m: challenge.Membership{Creator: true}}, nil, func(*Draft) {}, apperr.CodeNotFound},
 		{"not a crossfit challenge", admin, fakeChallenges{c: running}, nil, func(*Draft) {}, apperr.CodeNotCrossFitChallenge},
 		{"an unknown challenge", admin, fakeChallenges{err: apperr.New(apperr.CodeChallengeNotFound, nil)}, nil, func(*Draft) {}, apperr.CodeChallengeNotFound},
-		{"a wod without a description (Q-N)", admin, fakeChallenges{c: crossFit}, nil, func(draft *Draft) { draft.Description = nil }, apperr.CodeValidationFailed},
+		{"a wod without a title nor a description (Q-Z)", admin, fakeChallenges{c: crossFit}, nil, func(draft *Draft) { draft.Description = nil }, apperr.CodeValidationFailed},
 		{"a wod without a format", admin, fakeChallenges{c: crossFit}, nil, func(draft *Draft) { draft.Format, draft.TimeCapSeconds = "", nil }, apperr.CodeValidationFailed},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -83,7 +83,8 @@ func TestAdminUpdateChangedFields(t *testing.T) {
 		{"without effect", "w1", func(*Draft) {}, map[string]any{}, map[string]any{}, ""},
 		{"the title", "w1", func(d *Draft) { d.Title = ptr("Fran") }, map[string]any{"title": (*string)(nil)}, map[string]any{"title": ptr("Fran")}, ""},
 		{"the description", "w1", func(d *Draft) { d.Description = ptr("Fran") }, map[string]any{"description": ptr("Fran, then a heavy squat")}, map[string]any{"description": ptr("Fran")}, ""},
-		{"without a description (Q-N)", "w1", func(d *Draft) { d.Description = nil }, nil, nil, apperr.CodeValidationFailed},
+		{"the description removed for a title (Q-Z)", "w1", func(d *Draft) { d.Title, d.Description = ptr("Fran"), nil }, map[string]any{"title": (*string)(nil), "description": ptr("Fran, then a heavy squat")}, map[string]any{"title": ptr("Fran"), "description": (*string)(nil)}, ""},
+		{"without a title nor a description (Q-Z)", "w1", func(d *Draft) { d.Description = nil }, nil, nil, apperr.CodeValidationFailed},
 		{"the coach note of the WOD (Q-N)", "w1", func(d *Draft) { d.CoachNote = ptr("Heavy") }, map[string]any{"coach_note": (*string)(nil)}, map[string]any{"coach_note": ptr("Heavy")}, ""},
 		{"without a format: a typed WOD stays typed", "w1", func(d *Draft) { d.Format, d.TimeCapSeconds = "", nil }, nil, nil, apperr.CodeValidationFailed},
 		{"an unknown wod", "w2", func(*Draft) {}, nil, nil, apperr.CodeWODNotFound},
