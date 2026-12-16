@@ -247,7 +247,11 @@ func TestConstraints(t *testing.T) {
 		{name: "max without a unit", sql: wod + `UPDATE wods SET format = 'max'`, constraint: "wods_max_unit_by_format"},
 		{name: "unit of a for time", sql: wod + `UPDATE wods SET max_unit = 'kg'`, constraint: "wods_max_unit_by_format"},
 		{name: "unknown max unit", sql: wod + `UPDATE wods SET format = 'max', max_unit = 'm'`, constraint: "wods_max_unit_check"},
-		{name: "max with a duration", sql: wod + `UPDATE wods SET format = 'max', max_unit = 'kg', duration_seconds = 600`, constraint: "wods_duration_by_format"},
+
+		// time given of a max (000054)
+		{name: "max with and without a time given", sql: wod + `UPDATE wods SET format = 'max', max_unit = 'kg', duration_seconds = 60; UPDATE wods SET duration_seconds = 14400; UPDATE wods SET duration_seconds = 601; UPDATE wods SET duration_seconds = NULL`},
+		{name: "max with a time given of 59 s", sql: wod + `UPDATE wods SET format = 'max', max_unit = 'kg', duration_seconds = 59`, constraint: "wods_duration_seconds_check"},
+		{name: "max with a time given over 4 h", sql: wod + `UPDATE wods SET format = 'max', max_unit = 'kg', duration_seconds = 14401`, constraint: "wods_duration_seconds_check"},
 
 		// names, kinds and coach notes of the parts (000042)
 		{name: "part labels at their bounds", sql: wod + labeledPart("1", "repeat('a', 60)", "'strength_skill'", "repeat('a', 500)") + labeledPart("2", "'a'", "'metcon'", "'a'") + labeledPart("3", "NULL", "'other'", "E'Heavy\\nthen light'")},
@@ -257,11 +261,14 @@ func TestConstraints(t *testing.T) {
 		{name: "empty coach note", sql: wod + labeledPart("1", "NULL", "NULL", "''"), constraint: "wod_parts_coach_note_check"},
 		{name: "coach note of 501 characters", sql: wod + labeledPart("1", "NULL", "NULL", "repeat('a', 501)"), constraint: "wod_parts_coach_note_check"},
 
-		// kinds and coach notes of the wods (000046)
-		{name: "wod labels at their bounds", sql: wod + `UPDATE wods SET kind = 'strength_skill', coach_note = repeat('a', 500); UPDATE wods SET kind = 'metcon', coach_note = 'a'; UPDATE wods SET kind = 'other', coach_note = NULL; UPDATE wods SET kind = NULL`},
-		{name: "unknown wod kind", sql: wod + `UPDATE wods SET kind = 'cardio'`, constraint: "wods_kind_check"},
+		// coach notes of the wods (000046, without the kind since 000053)
+		{name: "wod coach notes at their bounds", sql: wod + `UPDATE wods SET coach_note = repeat('a', 500); UPDATE wods SET coach_note = 'a'; UPDATE wods SET coach_note = NULL`},
 		{name: "empty wod coach note", sql: wod + `UPDATE wods SET coach_note = ''`, constraint: "wods_coach_note_check"},
 		{name: "wod coach note of 501 characters", sql: wod + `UPDATE wods SET coach_note = repeat('a', 501)`, constraint: "wods_coach_note_check"},
+
+		// a title or a description (000055)
+		{name: "wod with a title only, a description only, both", sql: wodRow("DEFAULT", challengeID, "2026-12-01", "'Fran'", "NULL", userID) + wodRow("DEFAULT", challengeID, "2026-12-01", "NULL", "'For time'", userID) + wodRow("DEFAULT", challengeID, "2026-12-01", "'Fran'", "'For time'", userID)},
+		{name: "wod without a title nor a description", sql: wodRow("DEFAULT", challengeID, "2026-12-01", "NULL", "NULL", userID), constraint: "wods_title_or_description"},
 
 		// wod_results (000039), rounds and reps (000040)
 		{name: "result of 4 h", sql: resultFixture + resultRow(activityID, userID, wodID, "14400")},
@@ -431,8 +438,7 @@ func TestConstraints(t *testing.T) {
 }
 
 // TestNotNull checks the columns the service must always set: the join
-// date, without a default (set from platform/clock), and the description of
-// a WOD.
+// date, without a default (set from platform/clock).
 func TestNotNull(t *testing.T) {
 	pool := testdb.New(t)
 	tests := []struct {
@@ -441,7 +447,6 @@ func TestNotNull(t *testing.T) {
 		column string
 	}{
 		{name: "participation without a join date", sql: `INSERT INTO participants (challenge_id, user_id) VALUES ('` + challengeID + `', '` + userID + `')`, column: "joined_at"},
-		{name: "wod without description (000048)", sql: wodRow("DEFAULT", challengeID, "2026-12-01", "NULL", "NULL", userID), column: "description"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -939,6 +944,55 @@ func TestAddMaxResultsDown(t *testing.T) {
 	var value float64
 	if err := pool.QueryRow(t.Context(), `SELECT max_value FROM wod_results`).Scan(&value); err != nil || value != 102.5 {
 		t.Fatalf("max value %v after the refusal (%v), want 102.5", value, err)
+	}
+}
+
+// TestDropWODKind checks wods.kind is gone since 000053 (Q-X).
+func TestDropWODKind(t *testing.T) {
+	pool := testdb.New(t)
+	var columns int
+	if err := pool.QueryRow(t.Context(), `SELECT count(*) FROM information_schema.columns WHERE table_name = 'wods' AND column_name = 'kind'`).Scan(&columns); err != nil || columns != 0 {
+		t.Fatalf("%d kind columns (%v), want 0", columns, err)
+	}
+}
+
+// TestAllowTimedMaxWODsDown rolls 000054 back once a Max has a time given:
+// refused, the WOD kept with it.
+func TestAllowTimedMaxWODsDown(t *testing.T) {
+	pool := testdb.New(t)
+	if _, err := pool.Exec(t.Context(), fixture+wod+`UPDATE wods SET format = 'max', max_unit = 'kg', duration_seconds = 600`); err != nil {
+		t.Fatal(err)
+	}
+	sql, err := os.ReadFile("000054_allow_timed_max_wods.down.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(t.Context(), string(sql)); err == nil || !strings.Contains(err.Error(), "a Max WOD has a duration") {
+		t.Fatalf("rollback error %v, want one with a Max WOD has a duration", err)
+	}
+	var duration int
+	if err := pool.QueryRow(t.Context(), `SELECT duration_seconds FROM wods WHERE format = 'max'`).Scan(&duration); err != nil || duration != 600 {
+		t.Fatalf("time given %d after the refusal (%v), want 600", duration, err)
+	}
+}
+
+// TestRequireWODTitleOrDescriptionDown rolls 000055 back once a WOD has a
+// title and no description: refused, the WOD kept without one.
+func TestRequireWODTitleOrDescriptionDown(t *testing.T) {
+	pool := testdb.New(t)
+	if _, err := pool.Exec(t.Context(), fixture+wodRow("DEFAULT", challengeID, "2026-12-01", "'Fran'", "NULL", userID)); err != nil {
+		t.Fatal(err)
+	}
+	sql, err := os.ReadFile("000055_require_wod_title_or_description.down.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(t.Context(), string(sql)); err == nil || !strings.Contains(err.Error(), "a WOD has no description") {
+		t.Fatalf("rollback error %v, want one with a WOD has no description", err)
+	}
+	var rows int
+	if err := pool.QueryRow(t.Context(), `SELECT count(*) FROM wods WHERE description IS NULL`).Scan(&rows); err != nil || rows != 1 {
+		t.Fatalf("%d WODs without description kept after the refusal (%v), want 1", rows, err)
 	}
 }
 
