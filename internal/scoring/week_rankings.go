@@ -152,3 +152,140 @@ func WeekRankingsOf(scorer Scorer, w Window, participants []Participant, activit
 		return WeekRankings(scorer, w, participants, activities)
 	}
 }
+
+// Outcomes of a week of the elimination category that are not live
+// statuses (WeekJudgement.Outcome).
+const (
+	// OutcomeMissed is a week whose minimum was missed, which gave the
+	// double-or-nothing week after it.
+	OutcomeMissed = "missed"
+	// OutcomeNotJudged is a week 1 without minimum.
+	OutcomeNotJudged = "not_judged"
+)
+
+// WeekValue is the value of a participant in week Week of a category
+// (ParticipantWeeks): seconds, meters or meters of elevation gain; the
+// distance of the week in the reference sport in the elimination.
+type WeekValue struct {
+	Week  int
+	Value int
+	// Elimination judges the week in the elimination category; nil in the
+	// others.
+	Elimination *WeekJudgement
+}
+
+// WeekJudgement is a week of a participant in the elimination category.
+type WeekJudgement struct {
+	// MinimumMeters is the minimum of the week, provisional until the week
+	// before locks; nil in a week 1 not judged.
+	MinimumMeters *int
+	// Outcome is StatusReached, StatusEliminated, OutcomeMissed,
+	// StatusInProgress until the week locks, or OutcomeNotJudged.
+	Outcome string
+	// Counts reports whether the week counts in the total progress: neither
+	// the base week, nor the missed and the double-or-nothing weeks, nor the
+	// week of the elimination (README §2.3).
+	Counts bool
+	// ProgressMeters is the progress of a week that counts, in a category
+	// ranked by progress: its distance above the base distance, 0 under it
+	// (progressScore); nil otherwise.
+	ProgressMeters *int
+}
+
+// ParticipantWeeks gives the value of participant in each week of the
+// category of scorer, the elimination or a category that sums the
+// activities of its window (Duration, Distance, Elevation), and their total:
+// each week started at Now, in order, as the ranking computes it at Now;
+// for a participant who left, the weeks locked before they left (rankedIn);
+// for one eliminated, up to the week of the elimination. The total is the
+// sum of the values; in the elimination ranked by progress, the sum of the
+// progress of the weeks, the total progress of the ranking, nil once
+// eliminated (README §2.3).
+func ParticipantWeeks(scorer Scorer, window Window, participant Participant, activities []Activity) ([]WeekValue, *int) {
+	shown := startedWeeks(window)
+	if participant.Abandoned {
+		judged := window.LockedWeeks()
+		shown = lockedWhenLeft(judgedLocks(window, judged), participant.AbandonedAt, judged)
+	}
+	if category, ok := scorer.(Elimination); ok {
+		return category.participantWeeks(window, participant, activities, shown)
+	}
+	// Scored as active in each week shown: Score leaves out one who left.
+	active := []Participant{participant}
+	active[0].Abandoned, active[0].AbandonedAt = false, nil
+	var own []Activity
+	for _, activity := range activities {
+		if activity.UserID == participant.UserID {
+			own = append(own, activity)
+		}
+	}
+	weeks := make([]WeekValue, shown)
+	total := 0
+	for index := range weeks {
+		weekWindow := window
+		weekWindow.Start, weekWindow.End = window.WeekBounds(index + 1)
+		value := scorer.Score(weekWindow, active, own)[0].Value
+		weeks[index] = WeekValue{Week: index + 1, Value: value}
+		total += value
+	}
+	return weeks, &total
+}
+
+// participantWeeks is ParticipantWeeks in the elimination, on the first
+// shown weeks: judged as Eliminations does.
+func (e Elimination) participantWeeks(window Window, participant Participant, activities []Activity, shown int) ([]WeekValue, *int) {
+	distances := e.weeklyDistances(window, []Participant{participant}, activities)[participant.UserID]
+	judged := window.LockedWeeks()
+	if participant.Abandoned {
+		judged = shown
+	}
+	path := e.judge(distances, judged, e.firstWeekMinimum(window, participant))
+	if path.eliminatedWeek > 0 {
+		shown = min(shown, path.eliminatedWeek)
+	}
+	base := baseWeek(window, participant)
+	from := path.baseDistance(distances, base)
+	weeks := make([]WeekValue, shown)
+	sum, progress := 0, 0
+	for week := 1; week <= shown; week++ {
+		judgement := &WeekJudgement{
+			Outcome: path.outcome(week, judged),
+			Counts:  week > base && !path.aroundDouble(week) && week != path.eliminatedWeek,
+		}
+		if judgement.Outcome != OutcomeNotJudged {
+			minimum := path.minimums[week]
+			judgement.MinimumMeters = &minimum
+		}
+		if judgement.Counts && e.ProgressRanking {
+			weekProgress := max(0, distances[week]-from)
+			judgement.ProgressMeters = &weekProgress
+			progress += weekProgress
+		}
+		sum += distances[week]
+		weeks[week-1] = WeekValue{Week: week, Value: distances[week], Elimination: judgement}
+	}
+	switch {
+	case !e.ProgressRanking:
+		return weeks, &sum
+	case path.eliminatedWeek > 0:
+		return weeks, nil
+	default:
+		return weeks, &progress
+	}
+}
+
+// outcome is how week ended on path, judged weeks locked.
+func (path judgement) outcome(week, judged int) string {
+	switch {
+	case week == 1 && path.minimums[1] == 0:
+		return OutcomeNotJudged
+	case week > judged:
+		return StatusInProgress
+	case week == path.eliminatedWeek:
+		return StatusEliminated
+	case path.doubleWeek > 0 && week == path.doubleWeek-1:
+		return OutcomeMissed
+	default:
+		return StatusReached
+	}
+}

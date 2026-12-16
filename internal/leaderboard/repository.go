@@ -82,7 +82,8 @@ func (r *Repository) ParticipantsOf(ctx context.Context, challengeIDs []string) 
 // cumulative elevation category, or the weekly elevation criterion of the
 // points category, and whether every sport is summed per week, the
 // activities of the abandoned participants read too: for the weekly podiums
-// of the overall ranking (scoring.HasOverall, scoring.WeekRankings).
+// of the overall ranking (scoring.HasOverall, scoring.WeekRankings); UserID
+// reads those of that participant alone, empty those of every one.
 type Scope struct {
 	ChallengeID string
 	Window      scoring.Window
@@ -90,6 +91,7 @@ type Scope struct {
 	Points      *PointsRead
 	Elevation   bool
 	EveryWeek   bool
+	UserID      string
 }
 
 // PointsRead is what the points category needs read: every activity grouped
@@ -127,6 +129,7 @@ type scopeRow struct {
 	Points      bool        `json:"points"`
 	MinSeconds  int         `json:"min_seconds"`
 	EveryWeek   bool        `json:"every_week"`
+	UserID      string      `json:"user_id,omitempty"`
 	// Elevation is not sent to the database: it only says, once read,
 	// whether the totals of the challenge carry their elevation gains.
 	Elevation bool `json:"-"`
@@ -216,7 +219,7 @@ func (r *Repository) ActivitiesOf(ctx context.Context, scopes []Scope) (map[stri
 		for n := range starts {
 			starts[n], _ = sc.Window.WeekBounds(n + 1)
 		}
-		rowsIn[i] = scopeRow{ChallengeID: sc.ChallengeID, From: sc.Window.Start, To: sc.Window.End, Starts: starts, Weekly: sc.WeeklySport, EveryWeek: sc.EveryWeek}
+		rowsIn[i] = scopeRow{ChallengeID: sc.ChallengeID, From: sc.Window.Start, To: sc.Window.End, Starts: starts, Weekly: sc.WeeklySport, EveryWeek: sc.EveryWeek, UserID: sc.UserID}
 		if sc.Points != nil {
 			rowsIn[i].Points, rowsIn[i].MinSeconds = true, sc.Points.MinSessionSeconds
 			groupColumns, sessionsColumns = pointsColumns, sessionsColumn
@@ -257,8 +260,8 @@ func (r *Repository) ActivitiesOf(ctx context.Context, scopes []Scope) (map[stri
 			SUM(a.duration_seconds) AS duration_seconds, SUM(a.distance_meters) AS distance_meters`+groupColumns+sessionsColumns+elevationColumns+`
 		FROM jsonb_to_recordset(CAST(@windows AS jsonb))
 			AS w(challenge_id uuid, from_at timestamptz, to_at timestamptz, starts timestamptz[], weekly text,
-				points boolean, min_seconds integer, every_week boolean)
-		JOIN participants p ON p.challenge_id = w.challenge_id
+				points boolean, min_seconds integer, every_week boolean, user_id uuid)
+		JOIN participants p ON p.challenge_id = w.challenge_id AND (w.user_id IS NULL OR p.user_id = w.user_id)
 		JOIN users u ON u.id = p.user_id AND u.anonymized_at IS NULL
 		JOIN activities a ON a.user_id = p.user_id
 		WHERE a.deleted_at IS NULL AND a.started_at >= w.from_at AND a.started_at < w.to_at

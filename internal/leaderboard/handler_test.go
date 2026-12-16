@@ -1158,3 +1158,82 @@ func TestGetLeaderboardFlagsTheDoubleOrNothingWeek(t *testing.T) {
 		}
 	}
 }
+
+func TestGetParticipantWeeks(t *testing.T) {
+	weeksOf := func(svc *Service, user, category string) (*httptest.ResponseRecorder, map[string]any) {
+		return get(t, svc, "/api/v1/challenges/"+challengeID+"/participants/"+user+"/weeks?category="+category, true)
+	}
+	// A non-participant of a public challenge sees the values too.
+	outsider := &fakeChallenges{c: twoWeeks(t)}
+	outsider.c.ReadsActivities = false
+	svc := handlerService(t, outsider)
+
+	t.Run("time of each week, summing to the value of the leaderboard", func(t *testing.T) {
+		rec, body := weeksOf(svc, ann, "cumulative_time")
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status %d (%s), want 200", rec.Code, rec.Body)
+		}
+		if scopes := svc.repo.(*fakeRepo).scopes; len(scopes) != 1 || scopes[0].UserID != ann || !scopes[0].EveryWeek {
+			t.Fatalf("activities read for %+v, want ann alone, every week", scopes)
+		}
+		_, board := get(t, svc, "/api/v1/challenges/"+challengeID+"/leaderboard", true)
+		value := board["categories"].([]any)[0].(map[string]any)["entries"].([]any)[0].(map[string]any)["value"]
+		weeks := body["weeks"].([]any)
+		week1, week2 := weeks[0].(map[string]any), weeks[1].(map[string]any)
+		if body["total"] != float64(3600) || value != body["total"] || body["frozen"] != false || len(weeks) != 2 {
+			t.Fatalf("body %v, want a total of 3600 s over 2 weeks, the value of the leaderboard (%v)", body, value)
+		}
+		if week1["value"] != float64(1800) || week1["locked"] != true || week2["locked"] != false || week1["elimination"] != nil {
+			t.Fatalf("weeks %v, want 1800 s in week 1 locked, week 2 running, no elimination", weeks)
+		}
+	})
+	t.Run("elimination: minimum, outcome and progress of each week", func(t *testing.T) {
+		_, body := weeksOf(svc, ann, "elimination")
+		weeks := body["weeks"].([]any)
+		week1 := weeks[0].(map[string]any)["elimination"].(map[string]any)
+		week2 := weeks[1].(map[string]any)["elimination"].(map[string]any)
+		if body["total"] != float64(9000) || week1["outcome"] != "not_judged" || week1["minimum_meters"] != nil || week1["counts"] != false {
+			t.Fatalf("body %v, want 9 km cumulated, week 1 not judged", body)
+		}
+		if week2["outcome"] != "in_progress" || week2["minimum_meters"] != float64(7000) || week2["counts"] != true || week2["progress_meters"] != nil {
+			t.Fatalf("week 2 %v, want in progress at 7 km, counting, no progress in a challenge ranked by distance", week2)
+		}
+	})
+	t.Run("one who abandoned without a lock has no week", func(t *testing.T) {
+		_, body := weeksOf(svc, gone, "cumulative_distance")
+		if body["abandoned"] != true || len(body["weeks"].([]any)) != 0 || body["total"] != float64(0) {
+			t.Fatalf("body %v, want abandoned, no week", body)
+		}
+	})
+	t.Run("frozen", func(t *testing.T) {
+		svc := handlerService(t, &fakeChallenges{})
+		frozenAt := svc.clock.Now().Add(48 * time.Hour)
+		svc.clock = clock.NewFake(frozenAt.Add(time.Hour))
+		repo := svc.repo.(*fakeRepo)
+		repo.snapshots, repo.frozenAt = map[string]json.RawMessage{CategoryCumulativeDistance: json.RawMessage(`{"entries":[]}`)}, frozenAt
+		_, body := weeksOf(svc, ann, "cumulative_distance")
+		weeks := body["weeks"].([]any)
+		if body["frozen"] != true || body["computed_at"] != frozenAt.UTC().Format(time.RFC3339) || weeks[1].(map[string]any)["locked"] != true || body["total"] != float64(9000) {
+			t.Fatalf("body %v, want frozen at %v, every week locked, 9 km", body, frozenAt)
+		}
+	})
+	for _, tc := range []struct {
+		name, user, category string
+		challenges           *fakeChallenges
+		status               int
+		code                 string
+	}{
+		{name: "hidden challenge", user: ann, category: "elimination", challenges: &fakeChallenges{err: apperr.New(apperr.CodeChallengeNotFound, nil)}, status: http.StatusNotFound, code: "challenge_not_found"},
+		{name: "category not in the challenge", user: ann, category: "cumulative_elevation", challenges: &fakeChallenges{}, status: http.StatusNotFound, code: "not_found"},
+		{name: "not a participant", user: "00000000-0000-0000-0000-00000000000f", category: "cumulative_time", challenges: &fakeChallenges{}, status: http.StatusNotFound, code: "not_found"},
+		{name: "points category", user: ann, category: "points", challenges: &fakeChallenges{}, status: http.StatusBadRequest, code: "validation_failed"},
+		{name: "no category", user: ann, category: "", challenges: &fakeChallenges{}, status: http.StatusBadRequest, code: "validation_failed"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rec, body := weeksOf(handlerService(t, tc.challenges), tc.user, tc.category)
+			if rec.Code != tc.status || errorCode(body) != tc.code {
+				t.Fatalf("status %d (%s), want %d %s", rec.Code, rec.Body, tc.status, tc.code)
+			}
+		})
+	}
+}
