@@ -68,8 +68,25 @@ jobs:
           make fmt
           git diff --exit-code
 
+      # Docker Hub limits anonymous pulls per address, which the runners
+      # share: pull with the account when its secrets are given (not to a fork).
+      - name: Docker Hub login
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          if [ -n "$DOCKERHUB_USERNAME" ] && [ -n "$DOCKERHUB_TOKEN" ]; then
+            printf '%s' "$DOCKERHUB_TOKEN" | docker login --username "$DOCKERHUB_USERNAME" --password-stdin
+          fi
+
       - name: OpenAPI lint
         run: make openapi-lint
+
+      # Logged out at once, even after a failure: the Go steps below run the
+      # code of dependencies.
+      - name: Docker Hub logout
+        if: always()
+        run: docker logout
 
       # Fails when api/openapi.yaml and the generated code disagree.
       - name: Generated code is up to date
@@ -114,6 +131,11 @@ jobs:
     services:
       postgres:
         image: postgres:16-alpine@sha256:38fc304aa5b136f221507ef048367b45c83eb46f171b72bb944de128966a79d6
+        # Pulled with the Docker Hub account by the runner, before any step;
+        # with empty secrets (a fork) it skips the login and pulls anonymously.
+        credentials:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
         env:
           POSTGRES_USER: sport
           POSTGRES_PASSWORD: sport
@@ -172,6 +194,11 @@ jobs:
     services:
       postgres:
         image: postgres:16-alpine@sha256:38fc304aa5b136f221507ef048367b45c83eb46f171b72bb944de128966a79d6
+        # Pulled with the Docker Hub account by the runner, before any step;
+        # with empty secrets (a fork) it skips the login and pulls anonymously.
+        credentials:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
         env:
           POSTGRES_USER: sport
           POSTGRES_PASSWORD: sport
@@ -209,6 +236,11 @@ jobs:
     services:
       postgres:
         image: postgres:16-alpine@sha256:38fc304aa5b136f221507ef048367b45c83eb46f171b72bb944de128966a79d6
+        # Pulled with the Docker Hub account by the runner, before any step;
+        # with empty secrets (a fork) it skips the login and pulls anonymously.
+        credentials:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
         env:
           POSTGRES_USER: sport
           POSTGRES_PASSWORD: sport
@@ -225,10 +257,25 @@ jobs:
         with:
           persist-credentials: false
 
+      # Docker Hub limits anonymous pulls per address, which the runners
+      # share: pull with the account when its secrets are given (not to a fork).
+      - name: Docker Hub login
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          if [ -n "$DOCKERHUB_USERNAME" ] && [ -n "$DOCKERHUB_TOKEN" ]; then
+            printf '%s' "$DOCKERHUB_TOKEN" | docker login --username "$DOCKERHUB_USERNAME" --password-stdin
+          fi
+
       # The build facts go through the image: the version and the commit are
       # given here as the release workflow gives them.
       - name: Build
         run: make docker-build VERSION=v0.0.0-ci COMMIT="$GITHUB_SHA"
+
+      - name: Docker Hub logout
+        if: always()
+        run: docker logout
 
       # The three commands start in the minimal image, as a non-root user. Without
       # configuration each one must fail on its own message, not on a missing

@@ -109,6 +109,18 @@ jobs:
             echo "skip=true" >> "$GITHUB_OUTPUT"
           fi
 
+      # Docker Hub limits anonymous pulls per address, which the runners
+      # share: pull with the account when its secrets are given.
+      - name: Docker Hub login
+        if: steps.newer.outputs.skip != 'true' && needs.plan.outputs.rollback != 'true'
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          if [ -n "$DOCKERHUB_USERNAME" ] && [ -n "$DOCKERHUB_TOKEN" ]; then
+            printf '%s' "$DOCKERHUB_TOKEN" | docker login --username "$DOCKERHUB_USERNAME" --password-stdin
+          fi
+
       - uses: ./.github/actions/deploy
         if: steps.newer.outputs.skip != 'true'
         with:
@@ -121,3 +133,7 @@ jobs:
           rollback: ${{ needs.plan.outputs.rollback }}
           source-directory: source
           name-prefix: ${{ vars.CLOUD_RUN_NAME_PREFIX || 'sc' }}
+
+      - name: Docker Hub logout
+        if: always()
+        run: docker logout
