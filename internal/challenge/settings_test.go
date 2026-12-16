@@ -451,6 +451,8 @@ func (f fakeWODs) Days(context.Context, string) ([]string, error) { return f, ni
 
 func (f fakeWODs) Sessions(context.Context, string) ([]WODSession, error) { return nil, nil }
 
+func (f fakeWODs) CreateWithChallenge(context.Context, Challenge, []WODDraft) error { return nil }
+
 // TestServiceAdminUpdateKeepsWODs: a duration or a first day that leaves a
 // WOD outside a CrossFit challenge (README §2.12, Q12), of 4 weeks from
 // 2026-02-02, is refused, nothing written; the other challenges, which have

@@ -49,6 +49,11 @@ func (h *Handler) CreateChallenge(ctx context.Context, req api.CreateChallengeRe
 	if b.MembersCanInvite != nil {
 		draft.MembersCanInvite = *b.MembersCanInvite
 	}
+	if b.Wods != nil {
+		for _, wod := range *b.Wods {
+			draft.WODs = append(draft.WODs, WODDraftOf(wod))
+		}
+	}
 
 	c, err := h.service.Create(ctx, actorID, draft)
 	if err != nil {
@@ -517,4 +522,15 @@ func (h *Handler) DeleteChallenge(ctx context.Context, req api.DeleteChallengeRe
 		return nil, err
 	}
 	return api.DeleteChallenge204Response{}, nil
+}
+
+// WODDraftOf converts a WOD of the contract to a WODDraft, not validated
+// yet: one of a challenge being created, or of a creation or a change of the
+// module wod (wod.DraftOf).
+func WODDraftOf(body api.WODCreate) WODDraft {
+	return WODDraft{
+		Day: body.Day.String(), Title: body.Title, Description: body.Description, CoachNote: body.CoachNote,
+		Format: string(body.Format), Variant: (*string)(body.Variant), DurationSeconds: body.DurationSeconds, TimeCapSeconds: body.TimeCapSeconds,
+		MaxUnit: (*string)(body.MaxUnit),
+	}
 }

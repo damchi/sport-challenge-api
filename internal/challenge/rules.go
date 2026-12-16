@@ -89,6 +89,24 @@ type Draft struct {
 	// ReferenceSport is the sport the elimination is run in; nil for run
 	// (an empty code is refused).
 	ReferenceSport *string
+	// WODs are those of a CrossFit challenge, created with it (README §2.1,
+	// Q-AA), checked by the module wod.
+	WODs []WODDraft
+}
+
+// WODDraft is a WOD as its creator describes it, the fields of wod.Draft
+// (module wod), which converts it: declared here, as the module wod reads
+// the challenges.
+type WODDraft struct {
+	Day             string
+	Title           *string
+	Description     *string
+	CoachNote       *string
+	Format          string
+	Variant         *string
+	DurationSeconds *int
+	TimeCapSeconds  *int
+	MaxUnit         *string
 }
 
 // eliminationFirstWeekMinMeters is the minimum of week 1 of the elimination
@@ -182,6 +200,9 @@ func validate(draft Draft, now time.Time, referenceMode string, pastAllowed bool
 	}
 	if referenceMode != distanceRequired && referenceMode != distanceNone {
 		fields = append(fields, "reference_sport")
+	}
+	if len(draft.WODs) > 0 && draft.reference() != crossFitSport {
+		fields = append(fields, "wods")
 	}
 	noDistance := referenceMode == distanceNone
 	switch {

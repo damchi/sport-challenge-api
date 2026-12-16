@@ -16,7 +16,7 @@ import (
 
 // repository is what the service needs from the storage.
 type repository interface {
-	Create(ctx context.Context, c Challenge, joinedAt time.Time) (Challenge, error)
+	Create(ctx context.Context, c Challenge, joinedAt time.Time, with func(ctx context.Context, created Challenge) error) (Challenge, error)
 	List(ctx context.Context, q ListQuery) ([]Summary, error)
 	Counts(ctx context.Context, q ListQuery) (Counts, error)
 	// Get, LockWithMembership, UpdateText, Join, Abandon, Exclude,
@@ -79,11 +79,12 @@ type Standings interface {
 }
 
 // WODs gives the local days (YYYY-MM-DD) of the WODs of a challenge and the
-// sessions that carry their scores, read in the transaction ctx carries
-// (module wod).
+// sessions that carry their scores, read in the transaction ctx carries, and
+// creates the WODs of a challenge being created, in it (module wod).
 type WODs interface {
 	Days(ctx context.Context, challengeID string) ([]string, error)
 	Sessions(ctx context.Context, challengeID string) ([]WODSession, error)
+	CreateWithChallenge(ctx context.Context, c Challenge, wods []WODDraft) error
 }
 
 // Service holds the use cases of the challenges.
@@ -102,8 +103,9 @@ func NewService(repo repository, profiles Profiles, catalogue Catalogue, standin
 }
 
 // WithWODs returns a copy of s that reads the WODs of the challenges, which
-// AdminUpdate needs for a CrossFit one. Not a parameter of NewService: the
-// module wod reads the challenges, so its service is built from s.
+// AdminUpdate needs for a CrossFit one, and creates those given with one.
+// Not a parameter of NewService: the module wod reads the challenges, so its
+// service is built from s.
 func (s *Service) WithWODs(wods WODs) *Service {
 	withWODs := *s
 	withWODs.wods = wods
@@ -111,9 +113,10 @@ func (s *Service) WithWODs(wods WODs) *Service {
 }
 
 // Create creates the challenge described by draft, with actorID as its
-// creator and first participant. The actor needs a complete profile (422
-// profile_incomplete). The elimination is run in the reference sport; the
-// minimum session of the points is stored in seconds.
+// creator and first participant, and its WODs, all or none (README §2.1,
+// Q-AA). The actor needs a complete profile (422 profile_incomplete). The
+// elimination is run in the reference sport; the minimum session of the
+// points is stored in seconds.
 func (s *Service) Create(ctx context.Context, actorID string, draft Draft) (Challenge, error) {
 	complete, err := s.profiles.ProfileComplete(ctx, actorID)
 	if err != nil {
@@ -149,7 +152,12 @@ func (s *Service) Create(ctx context.Context, actorID string, draft Draft) (Chal
 		CreatedBy:                     actorID,
 		Categories:                    categoriesOf(draft),
 		EliminationFirstWeekMinMeters: draft.FirstWeekMinMeters,
-	}, now)
+	}, now, func(ctx context.Context, created Challenge) error {
+		if len(draft.WODs) == 0 {
+			return nil
+		}
+		return s.wods.CreateWithChallenge(ctx, created, draft.WODs)
+	})
 	if errors.Is(err, errAccountDeleted) {
 		return Challenge{}, apperr.New(apperr.CodeAccountDeleted, nil)
 	}

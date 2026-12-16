@@ -9,6 +9,7 @@ import (
 	openapi_types "github.com/oapi-codegen/runtime/types"
 
 	"github.com/damchi/sport-challenge-api/internal/api"
+	"github.com/damchi/sport-challenge-api/internal/challenge"
 	"github.com/damchi/sport-challenge-api/internal/platform/apperr"
 	"github.com/damchi/sport-challenge-api/internal/platform/auth"
 )
@@ -94,13 +95,9 @@ func (h *Handler) ListWods(ctx context.Context, req api.ListWodsRequestObject) (
 }
 
 // DraftOf converts the body of a creation or a change to a Draft, not
-// validated yet.
+// validated yet, as a WOD created with its challenge is.
 func DraftOf(body api.WODCreate) Draft {
-	return Draft{
-		Day: body.Day.String(), Title: body.Title, Description: body.Description, CoachNote: body.CoachNote,
-		Format: string(body.Format), Variant: (*string)(body.Variant), DurationSeconds: body.DurationSeconds, TimeCapSeconds: body.TimeCapSeconds,
-		MaxUnit: (*string)(body.MaxUnit),
-	}
+	return Draft(challenge.WODDraftOf(body))
 }
 
 // toAPI gives w in the shape of the contract.

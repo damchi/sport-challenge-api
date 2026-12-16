@@ -72,6 +72,33 @@ func (r *Repository) Create(ctx context.Context, build func(ctx context.Context)
 	return w, nil
 }
 
+// orderedWOD is a WOD written with its creation instant.
+type orderedWOD struct {
+	WOD
+	CreatedAt time.Time
+}
+
+// CreateInOrder inserts wods in the transaction ctx carries. now() is the
+// same for a whole transaction: each gets a creation one microsecond after
+// the one before, so that those of a day list in the order of wods (Q-M).
+// No week lock, unlike Create: the challenge is seen by no one before the
+// commit, and its WODs are of today or later, in no locked week.
+func (r *Repository) CreateInOrder(ctx context.Context, wods []WOD) error {
+	tx := db.Conn(ctx, r.db)
+	var now time.Time
+	if err := tx.Raw("SELECT now()").Scan(&now).Error; err != nil {
+		return fmt.Errorf("read now: %w", err)
+	}
+	rows := make([]orderedWOD, len(wods))
+	for index, wod := range wods {
+		rows[index] = orderedWOD{WOD: wod, CreatedAt: now.Add(time.Duration(index) * time.Microsecond)}
+	}
+	if err := tx.Create(&rows).Error; err != nil {
+		return fmt.Errorf("insert wods: %w", err)
+	}
+	return nil
+}
+
 // List returns the WODs of challenge challengeID by day, then creation,
 // in one query; only those of a day before before (YYYY-MM-DD),
 // unless it is "".

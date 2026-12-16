@@ -209,6 +209,10 @@ func TestValidate(t *testing.T) {
 		// CrossFit is accepted, its categories fixed: every chosen one is
 		// refused (README §2.1, SC-API-274).
 		{name: "crossfit as the reference", draft: noDistance("crossfit", nil), referenceMode: "none"},
+		// The WODs come with a CrossFit challenge only (README §2.1, Q-AA).
+		{name: "crossfit with its wods", draft: noDistance("crossfit", func(d *Draft) { d.WODs = []WODDraft{{Day: "2026-03-04"}} }), referenceMode: "none"},
+		{name: "wods with another sport", draft: with(func(d *Draft) { d.WODs = []WODDraft{{Day: "2026-03-04"}} }), wantFields: "wods"},
+		{name: "an empty list of wods with another sport", draft: with(func(d *Draft) { d.WODs = []WODDraft{} })},
 		{name: "crossfit with an elimination", draft: noDistance("crossfit", func(d *Draft) { d.Elimination = &EliminationDraft{StepMeters: 2000} }), referenceMode: "none", wantFields: "categories.elimination"},
 		// The points are refused whole, even with criteria a sport without
 		// distance allows.
