@@ -128,8 +128,8 @@ jobs:
     services:
       postgres:
         image: postgres:16-alpine
-        # Pulled with the Docker Hub account (see Docker Hub login below); empty
-        # secrets, in a fork, leave the pull anonymous.
+        # Pulled with the Docker Hub account by the runner, before any step;
+        # with empty secrets (a fork) it skips the login and pulls anonymously.
         credentials:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
@@ -191,8 +191,8 @@ jobs:
     services:
       postgres:
         image: postgres:16-alpine
-        # Pulled with the Docker Hub account (see Docker Hub login below); empty
-        # secrets, in a fork, leave the pull anonymous.
+        # Pulled with the Docker Hub account by the runner, before any step;
+        # with empty secrets (a fork) it skips the login and pulls anonymously.
         credentials:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
@@ -233,8 +233,8 @@ jobs:
     services:
       postgres:
         image: postgres:16-alpine
-        # Pulled with the Docker Hub account (see Docker Hub login below); empty
-        # secrets, in a fork, leave the pull anonymous.
+        # Pulled with the Docker Hub account by the runner, before any step;
+        # with empty secrets (a fork) it skips the login and pulls anonymously.
         credentials:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
