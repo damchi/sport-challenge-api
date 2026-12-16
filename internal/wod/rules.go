@@ -18,7 +18,7 @@ const (
 	maxDescription = 2000
 	maxCoachNote   = 500
 	maxTimeCap     = 4 * 60 * 60 // seconds
-	// The duration of an AMRAP or an EMOM, in seconds (Q-I).
+	// The duration of an AMRAP or an EMOM, and the time given of a Max, in seconds (Q-I, Q-Y).
 	minDuration      = 60
 	maxDuration      = 4 * 60 * 60
 	secondsPerMinute = 60
@@ -150,7 +150,7 @@ func weekLocked(w scoring.Window, day string) bool {
 // Q-I, Q-O): the format, required, so a typed WOD stays typed (README §5.4);
 // an EMOM and a Tabata have a variant of their own, an AMRAP and an EMOM a
 // duration (an EMOM in whole minutes), a For Time an optional time cap, a
-// Max a unit.
+// Max a unit and an optional duration (Q-Y).
 func invalidFormat(draft Draft) []string {
 	var variants []string
 	switch draft.Format {
@@ -190,14 +190,14 @@ func validVariant(variants []string, variant *string) bool {
 }
 
 // validDuration reports whether duration fits format: required for an AMRAP,
-// to the second, and an EMOM, in whole minutes, both within the bounds of
-// Q-I; absent for the others.
+// to the second, and an EMOM, in whole minutes, optional for a Max, to the
+// second (Q-Y), all within the bounds of Q-I; absent for the others.
 func validDuration(format string, duration *int) bool {
-	timed := format == FormatAMRAP || format == FormatEMOM
-	if duration == nil || !timed {
-		return duration == nil && !timed
-	}
-	if *duration < minDuration || *duration > maxDuration {
+	required := format == FormatAMRAP || format == FormatEMOM
+	switch {
+	case duration == nil:
+		return !required
+	case !required && format != FormatMax, *duration < minDuration, *duration > maxDuration:
 		return false
 	}
 	return format != FormatEMOM || *duration%secondsPerMinute == 0

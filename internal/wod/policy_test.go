@@ -163,6 +163,7 @@ func TestChangeRefusalOnResults(t *testing.T) {
 	emom := StoredWOD{Day: storedDay, Format: FormatEMOM, Variant: ptr(VariantMaxReps), DurationSeconds: ptr(600)}
 	forTime := StoredWOD{Day: storedDay, Format: FormatForTime, TimeCapSeconds: ptr(600)}
 	maxKg := StoredWOD{Day: storedDay, Format: FormatMax, MaxUnit: ptr("kg")}
+	timedMax := StoredWOD{Day: storedDay, Format: FormatMax, MaxUnit: ptr("kg"), DurationSeconds: ptr(600)}
 	for _, tt := range []struct {
 		name   string
 		stored StoredWOD
@@ -180,6 +181,9 @@ func TestChangeRefusalOnResults(t *testing.T) {
 		{"the time cap removed", forTime, func(draft *Draft) { draft.TimeCapSeconds = nil }, apperr.CodeWODScored},
 		{"moved to another week", emom, func(draft *Draft) { draft.Day = "2026-03-10" }, apperr.CodeWODScored},
 		{"another unit", maxKg, func(draft *Draft) { draft.MaxUnit = ptr("lbs") }, apperr.CodeWODScored},
+		{"a time given added to a max (Q-Y)", maxKg, func(draft *Draft) { draft.DurationSeconds = ptr(600) }, apperr.CodeWODScored},
+		{"another time given of a max", timedMax, func(draft *Draft) { draft.DurationSeconds = ptr(720) }, apperr.CodeWODScored},
+		{"the time given of a max removed", timedMax, func(draft *Draft) { draft.DurationSeconds = nil }, apperr.CodeWODScored},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			for _, counted := range []bool{true, false} {
@@ -376,6 +380,9 @@ func TestAdminChangeRefusalOfACountedResult(t *testing.T) {
 		{"several results, only one under the time cap", forTime, []ResultDraft{{TimeSeconds: ptr(200)}, {TimeSeconds: ptr(300)}}, func(changed *Draft) { changed.TimeCapSeconds = ptr(250) }, apperr.CodeWODScored},
 		{"another unit", maxKg, []ResultDraft{{}}, func(changed *Draft) { changed.MaxUnit = ptr("cm") }, apperr.CodeWODScored},
 		{"another unit, no result counted", maxKg, nil, func(changed *Draft) { changed.MaxUnit = ptr("cm") }, ""},
+		{"a time given added to a max (Q-Y)", maxKg, []ResultDraft{{MaxValue: ptr(100.0)}}, func(changed *Draft) { changed.DurationSeconds = ptr(600) }, ""},
+		{"another time given of a max", StoredWOD{Format: FormatMax, MaxUnit: ptr("kg"), DurationSeconds: ptr(600)}, []ResultDraft{{MaxValue: ptr(100.0)}}, func(changed *Draft) { changed.DurationSeconds = ptr(60) }, ""},
+		{"the time given of a max removed", StoredWOD{Format: FormatMax, MaxUnit: ptr("kg"), DurationSeconds: ptr(600)}, []ResultDraft{{MaxValue: ptr(100.0)}}, func(changed *Draft) { changed.DurationSeconds = nil }, ""},
 		{"a duration at the minutes done", deathBy, []ResultDraft{{Rounds: ptr(10), Reps: ptr(3)}}, func(changed *Draft) { changed.DurationSeconds = ptr(600) }, ""},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

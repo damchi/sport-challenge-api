@@ -172,12 +172,12 @@ func TestPublishWithFormat(t *testing.T) {
 	}
 }
 
-// A Max is published with its unit, read back by List, and its unit changed
-// by the admin, kept in the journal (README §2.5, Q-O).
+// A Max is published with its unit and a time given, read back by List, and
+// its unit changed by the admin, kept in the journal (README §2.5, Q-O, Q-Y).
 func TestPublishMax(t *testing.T) {
 	svc, _, users, ids := setup(t, "crossfit", "crossfit")
 	draft := withoutScoreType("2026-03-10")
-	draft.Format, draft.MaxUnit = FormatMax, ptr("kg")
+	draft.Format, draft.MaxUnit, draft.DurationSeconds = FormatMax, ptr("kg"), ptr(600)
 	created, err := svc.Create(t.Context(), users["creator"], ids[0], draft)
 	if err != nil {
 		t.Fatal(err)
@@ -188,8 +188,8 @@ func TestPublishMax(t *testing.T) {
 		t.Fatalf("AdminUpdate() journal %+v, %+v, %v, want the unit changed from kg to lbs", former, updated, err)
 	}
 	listed, err := svc.List(t.Context(), auth.Actor{ID: users["creator"]}, ids[0])
-	if err != nil || len(listed) != 1 || listed[0].Format != FormatMax || valueOf(listed[0].MaxUnit) != "lbs" {
-		t.Errorf("List() = %+v, %v, want a Max in lbs", listed, err)
+	if err != nil || len(listed) != 1 || listed[0].Format != FormatMax || valueOf(listed[0].MaxUnit) != "lbs" || valueOf(listed[0].DurationSeconds) != 600 {
+		t.Errorf("List() = %+v, %v, want a Max in lbs of 10 min", listed, err)
 	}
 }
 

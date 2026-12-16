@@ -21,6 +21,7 @@ func TestValidateResult(t *testing.T) {
 	kg := WOD{Format: FormatMax, MaxUnit: ptr("kg")}
 	lbs := WOD{Format: FormatMax, MaxUnit: ptr("lbs")}
 	cm := WOD{Format: FormatMax, MaxUnit: ptr("cm")}
+	timedKg := WOD{Format: FormatMax, MaxUnit: ptr("kg"), DurationSeconds: ptr(600)}
 	tests := []struct {
 		name   string
 		wod    WOD
@@ -111,6 +112,8 @@ func TestValidateResult(t *testing.T) {
 		{"a Max in cm, 0.5", cm, ResultDraft{MaxValue: ptr(0.5)}, "max_value"},
 		{"a Max in cm, 501", cm, ResultDraft{MaxValue: ptr(501.0)}, "max_value"},
 		{"a Max in cm, not whole", cm, ResultDraft{MaxValue: ptr(60.5)}, "max_value"},
+		{"a timed Max counts the value like an untimed one (Q-Y)", timedKg, ResultDraft{MaxValue: ptr(102.5)}, ""},
+		{"a timed Max with a time (the duration is not a cap)", timedKg, ResultDraft{MaxValue: ptr(100.0), TimeSeconds: ptr(300)}, "time_seconds"},
 		{"a Max without a value", kg, ResultDraft{}, "max_value"},
 		{"a Max with a time, rounds and reps", kg, ResultDraft{MaxValue: ptr(100.0), TimeSeconds: ptr(60), Rounds: ptr(1), Reps: ptr(1)}, "reps,rounds,time_seconds"},
 		{"a For Time with a max value", forTime, ResultDraft{TimeSeconds: ptr(300), MaxValue: ptr(100.0)}, "max_value"},
