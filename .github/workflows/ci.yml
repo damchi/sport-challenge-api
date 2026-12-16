@@ -79,11 +79,14 @@ jobs:
             printf '%s' "$DOCKERHUB_TOKEN" | docker login --username "$DOCKERHUB_USERNAME" --password-stdin
           fi
 
-      # Logged out at once: the Go steps below run the code of dependencies.
       - name: OpenAPI lint
-        run: |
-          make openapi-lint
-          docker logout
+        run: make openapi-lint
+
+      # Logged out at once, even after a failure: the Go steps below run the
+      # code of dependencies.
+      - name: Docker Hub logout
+        if: always()
+        run: docker logout
 
       # Fails when api/openapi.yaml and the generated code disagree.
       - name: Generated code is up to date

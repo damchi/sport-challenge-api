@@ -90,6 +90,10 @@ jobs:
             --build-arg VERSION="$VERSION" --build-arg COMMIT="$SHA" --build-arg DATE="$date" \
             -t "sport-challenge-api:$VERSION" -t "sport-challenge-api:${SHA:0:7}" .
 
+      - name: Docker Hub logout
+        if: always()
+        run: docker logout
+
       - name: Tag and release
         if: steps.version.outputs.version != ''
         env:

@@ -133,3 +133,7 @@ jobs:
           rollback: ${{ needs.plan.outputs.rollback }}
           source-directory: source
           name-prefix: ${{ vars.CLOUD_RUN_NAME_PREFIX || 'sc' }}
+
+      - name: Docker Hub logout
+        if: always()
+        run: docker logout
