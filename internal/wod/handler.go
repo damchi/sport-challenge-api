@@ -97,7 +97,7 @@ func (h *Handler) ListWods(ctx context.Context, req api.ListWodsRequestObject) (
 // validated yet.
 func DraftOf(body api.WODCreate) Draft {
 	return Draft{
-		Day: body.Day.String(), Title: body.Title, Description: &body.Description, CoachNote: body.CoachNote,
+		Day: body.Day.String(), Title: body.Title, Description: body.Description, CoachNote: body.CoachNote,
 		Format: string(body.Format), Variant: (*string)(body.Variant), DurationSeconds: body.DurationSeconds, TimeCapSeconds: body.TimeCapSeconds,
 		MaxUnit: (*string)(body.MaxUnit),
 	}

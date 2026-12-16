@@ -40,9 +40,9 @@ const (
 )
 
 // Draft is a WOD as a creator describes it, without parts (Q-N): a local day
-// of the challenge (YYYY-MM-DD), an optional title, its description, required
-// (nil without one), an optional coach note, displayed only (nil without
-// one), its format, required ("" without one), with its variant,
+// of the challenge (YYYY-MM-DD), a title and a description, each optional
+// but not both (Q-Z, nil without one), an optional coach note, displayed only
+// (nil without one), its format, required ("" without one), with its variant,
 // duration, time cap or unit (nil without one).
 type Draft struct {
 	Day             string
@@ -105,8 +105,13 @@ func validateDraft(draft Draft, w scoring.Window) (Draft, error) {
 		}
 		draft.Title = &trimmed
 	}
-	if d := draft.Description; d == nil || !validText(*d, maxDescription) {
+	if d := draft.Description; d != nil && !validText(*d, maxDescription) {
 		fields = append(fields, "description")
+	}
+	// A title or a description, at least one (Q-Z): the client shows the
+	// error under the title.
+	if draft.Title == nil && draft.Description == nil {
+		fields = append(fields, "title")
 	}
 	if note := draft.CoachNote; note != nil && !validText(*note, maxCoachNote) {
 		fields = append(fields, "coach_note")

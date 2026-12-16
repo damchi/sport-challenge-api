@@ -559,22 +559,39 @@ func TestUpdate(t *testing.T) {
 	}
 }
 
-// A WOD without description is refused, at its creation as at its change
-// (Q-N), and nothing is written.
-func TestRequiredDescription(t *testing.T) {
+// A WOD has a title or a description, at least one (README §2.5, Q-Z):
+// without both, validation_failed on the title, the stored WOD unchanged; a
+// title alone is written with a null description and read back so.
+func TestTitleOrDescription(t *testing.T) {
 	svc, pool, users, ids := setup(t, "crossfit", "crossfit")
 	stored := create(t, svc, users["creator"], ids[0], "2026-03-04")
 	draft := withoutScoreType("2026-03-04")
 	draft.Description = nil
-	if _, err := svc.Create(t.Context(), users["creator"], ids[0], draft); outcome(err) != "description" {
-		t.Errorf("Create() without a description = %v, want validation_failed on description", err)
+	if _, err := svc.Create(t.Context(), users["creator"], ids[0], draft); outcome(err) != "title" {
+		t.Errorf("Create() without a title nor a description = %v, want validation_failed on title", err)
 	}
-	if _, err := svc.Update(t.Context(), users["creator"], ids[0], stored.ID, draft); outcome(err) != "description" {
-		t.Errorf("Update() without a description = %v, want validation_failed on description", err)
+	if _, err := svc.Update(t.Context(), users["creator"], ids[0], stored.ID, draft); outcome(err) != "title" {
+		t.Errorf("Update() without a title nor a description = %v, want validation_failed on title", err)
 	}
 	var kept string
 	if err := pool.QueryRow(t.Context(), "SELECT description FROM wods").Scan(&kept); err != nil || kept != *valid().Description {
 		t.Errorf("stored description %q, %v, want it unchanged", kept, err)
+	}
+	draft.Title = ptr("Fran")
+	if _, err := svc.Update(t.Context(), users["creator"], ids[0], stored.ID, draft); err != nil {
+		t.Fatalf("Update() with a title, without a description = %v", err)
+	}
+	if _, err := svc.Create(t.Context(), users["creator"], ids[0], draft); err != nil {
+		t.Fatalf("Create() with a title, without a description = %v", err)
+	}
+	listed, err := svc.List(t.Context(), auth.Actor{ID: users["creator"]}, ids[0])
+	if err != nil || len(listed) != 2 {
+		t.Fatalf("List() = %+v, %v, want the two WODs", listed, err)
+	}
+	for _, wod := range listed {
+		if valueOf(wod.Title) != "Fran" || wod.Description != nil {
+			t.Errorf("listed %+v, want Fran without a description", wod)
+		}
 	}
 }
 
