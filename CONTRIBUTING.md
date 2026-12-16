@@ -9,6 +9,13 @@
 
 Le workflow `.github/workflows/ci.yml` s'exécute sur chaque pull request et sur chaque push vers `main`. Un premier job (`what changed`, script `.github/scripts/code-changed.sh`) regarde les fichiers modifiés : si seule la documentation change (`docs/`, fichiers `*.md`, `.claude/`), les quatre jobs ci-dessous sont **sautés**, ce qui compte comme réussi pour les vérifications obligatoires et économise les minutes d'Actions du dépôt privé ; dans le doute, ou si ce premier job échoue, tout tourne. Sinon : `make fmt` (aucune différence attendue), `make openapi-lint`, `make generate` (le code généré doit être identique à celui du dépôt), `make lint`, `make vuln` (`govulncheck` : échoue sur une vulnérabilité connue que le code atteint), `make test`. D'autres tâches tournent en parallèle : migrations appliquées, annulées puis réappliquées sur une base PostgreSQL vide (`migrations up, down, up`), tests d'intégration contre PostgreSQL (`integration tests`) et build de l'image (`docker image`).
 
+Les images de Docker Hub (`postgres`, `redocly/cli`, `golang`) sont téléchargées avec un compte Docker Hub : sans compte, Docker Hub limite les téléchargements par adresse, et les runners de GitHub partagent les leurs, ce qui fait échouer la CI avant tout test (`429 Too Many Requests`). Les jobs Docker de `ci.yml`, `release.yml` et `deploy.yml` se connectent avec deux secrets du dépôt, créés une fois :
+
+1. Sur Docker Hub, **Account settings → Personal access tokens** : un jeton en lecture seule (« Public Repo Read-only »).
+2. `gh secret set DOCKERHUB_USERNAME` puis `gh secret set DOCKERHUB_TOKEN` (la valeur est demandée sans être affichée), et la même chose avec `--app dependabot` : les pull requests de Dependabot ne reçoivent pas les secrets d'Actions.
+
+Sans ces secrets (pull request d'un fork), le téléchargement reste anonyme : rien n'échoue à cause de la connexion, seule la limite partagée s'applique. Un jeton expiré ou révoqué fait échouer ces jobs (le déploiement compris) : le remplacer avec les mêmes commandes. Le jeton n'est jamais écrit dans le dépôt.
+
 ## Base locale et fuseau horaire
 
 La base locale `sport_challenge` affiche les heures en heure de Montréal (`deploy/initdb/01-timezone.sql`, exécuté à la création du volume ; pour un volume existant, lancer une fois la commande donnée dans ce fichier). La CI, la production et la base `postgres` des tests d'intégration restent en UTC. C'est un réglage d'affichage seulement : **aucune requête SQL ne doit dépendre du fuseau de session**. Un découpage par jour ou par semaine passe toujours le fuseau du challenge (`AT TIME ZONE ?`), jamais un `::date`, `date_trunc` ou `now()::date` nu sur un `timestamptz`.

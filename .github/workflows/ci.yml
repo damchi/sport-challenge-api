@@ -68,8 +68,22 @@ jobs:
           make fmt
           git diff --exit-code
 
+      # Docker Hub limits anonymous pulls per address, which the runners
+      # share: pull with the account when its secrets are given (not to a fork).
+      - name: Docker Hub login
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          if [ -n "$DOCKERHUB_USERNAME" ] && [ -n "$DOCKERHUB_TOKEN" ]; then
+            printf '%s' "$DOCKERHUB_TOKEN" | docker login --username "$DOCKERHUB_USERNAME" --password-stdin
+          fi
+
+      # Logged out at once: the Go steps below run the code of dependencies.
       - name: OpenAPI lint
-        run: make openapi-lint
+        run: |
+          make openapi-lint
+          docker logout
 
       # Fails when api/openapi.yaml and the generated code disagree.
       - name: Generated code is up to date
@@ -114,6 +128,11 @@ jobs:
     services:
       postgres:
         image: postgres:16-alpine
+        # Pulled with the Docker Hub account (see Docker Hub login below); empty
+        # secrets, in a fork, leave the pull anonymous.
+        credentials:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
         env:
           POSTGRES_USER: sport
           POSTGRES_PASSWORD: sport
@@ -172,6 +191,11 @@ jobs:
     services:
       postgres:
         image: postgres:16-alpine
+        # Pulled with the Docker Hub account (see Docker Hub login below); empty
+        # secrets, in a fork, leave the pull anonymous.
+        credentials:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
         env:
           POSTGRES_USER: sport
           POSTGRES_PASSWORD: sport
@@ -209,6 +233,11 @@ jobs:
     services:
       postgres:
         image: postgres:16-alpine
+        # Pulled with the Docker Hub account (see Docker Hub login below); empty
+        # secrets, in a fork, leave the pull anonymous.
+        credentials:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
         env:
           POSTGRES_USER: sport
           POSTGRES_PASSWORD: sport
@@ -224,6 +253,17 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      # Docker Hub limits anonymous pulls per address, which the runners
+      # share: pull with the account when its secrets are given (not to a fork).
+      - name: Docker Hub login
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          if [ -n "$DOCKERHUB_USERNAME" ] && [ -n "$DOCKERHUB_TOKEN" ]; then
+            printf '%s' "$DOCKERHUB_TOKEN" | docker login --username "$DOCKERHUB_USERNAME" --password-stdin
+          fi
 
       # The build facts go through the image: the version and the commit are
       # given here as the release workflow gives them.
