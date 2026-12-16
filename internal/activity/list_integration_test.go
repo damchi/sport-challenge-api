@@ -186,6 +186,7 @@ func TestResultsOfWOD(t *testing.T) {
 		{format: "emom", variant: "max_reps", duration: new(720), reps: new(40)},
 		{format: "for_time", time: new(300)},
 		{format: "max", unit: new("kg"), maxValue: new(112.5)},
+		{format: "max", unit: new("cm"), duration: new(600), maxValue: new(60.0)}, // a time given (Q-Y)
 	} {
 		var wodID string
 		if err := f.pool.QueryRow(t.Context(), `INSERT INTO wods (challenge_id, day, description, created_by, format, variant, duration_seconds, max_unit)

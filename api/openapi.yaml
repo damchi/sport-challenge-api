@@ -5094,7 +5094,7 @@ components:
     WODDuration:
       type: integer
       maximum: 14400
-      description: The time given of an `amrap` (60 to 14400, to the second) or of an `emom` (whole minutes, 60 to 14400), required for them and refused otherwise (README §2.5, Q-I).
+      description: The time given of a WOD, refused for a `for_time` and a `tabata` (README §2.5, Q-I). Required for an `amrap` (60 to 14400, to the second) and an `emom` (whole minutes, 60 to 14400); optional for a `max` (60 to 14400, to the second), displayed only (Q-Y).
     WODTimeCap:
       type: integer
       maximum: 14400
@@ -5152,7 +5152,7 @@ components:
         duration_seconds:
           type: integer
           nullable: true
-          description: The time given of an `amrap` or an `emom`; null otherwise.
+          description: The time given of an `amrap` or an `emom`, or the optional one of a `max` (Q-Y); null otherwise.
         time_cap_seconds:
           type: integer
           nullable: true
@@ -6774,7 +6774,7 @@ components:
         duration_seconds:
           type: integer
           nullable: true
-          description: The time given of its WOD, an `amrap` or an `emom`; null otherwise.
+          description: The time given of its WOD, an `amrap` or an `emom`, or the optional one of a `max` (Q-Y); null otherwise.
         scoring:
           $ref: "#/components/schemas/WODScoring"
         rx:

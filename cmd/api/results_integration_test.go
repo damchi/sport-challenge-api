@@ -232,11 +232,12 @@ func TestReadResults(t *testing.T) {
 }
 
 // The result of a Max: its value, without Rx/Scaled (README §2.5, Q-O, Q-T),
-// entered then read back (rx sent for a Max: internal/wod TestRecordResultsRace).
+// entered then read back with the time given of its WOD, which changes
+// neither (Q-Y) (rx sent for a Max: internal/wod TestRecordResultsRace).
 func TestMaxResult(t *testing.T) {
 	r := newRecording(t)
 	lift := r.forTime(r.crossFit([3]int{2026, 6, 1}, 3, "active", "2026-06-09")[0], "2026-06-10")
-	if _, err := r.pool.Exec(t.Context(), `UPDATE wods SET format = 'max', max_unit = 'kg', time_cap_seconds = NULL WHERE id = $1`, lift.wodID); err != nil {
+	if _, err := r.pool.Exec(t.Context(), `UPDATE wods SET format = 'max', max_unit = 'kg', time_cap_seconds = NULL, duration_seconds = 600 WHERE id = $1`, lift.wodID); err != nil {
 		t.Fatal(err)
 	}
 	value := 102.5
@@ -248,7 +249,7 @@ func TestMaxResult(t *testing.T) {
 	if err != nil || len(mine.Items) != 1 || len(mine.Items[0].Results) != 1 {
 		t.Fatalf("Mine() = %+v, %v, want the result of the Max", mine, err)
 	}
-	if got := mine.Items[0].Results[0]; got.Scoring != "max" || got.Rx != nil || got.MaxValue == nil || *got.MaxValue != 102.5 {
-		t.Errorf("result %+v, want a max of 102.5 without rx", got)
+	if got := mine.Items[0].Results[0]; got.Scoring != "max" || got.Rx != nil || got.MaxValue == nil || *got.MaxValue != 102.5 || got.DurationSeconds == nil || *got.DurationSeconds != 600 {
+		t.Errorf("result %+v, want a max of 102.5 without rx, of 10 min", got)
 	}
 }
