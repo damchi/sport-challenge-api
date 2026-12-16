@@ -18,6 +18,7 @@ import (
 // repository is what the service needs from the storage (Repository).
 type repository interface {
 	Create(ctx context.Context, build func(ctx context.Context) (WOD, error)) (WOD, error)
+	CreateInOrder(ctx context.Context, wods []WOD) error
 	List(ctx context.Context, challengeID, before string) ([]WOD, error)
 	ByID(ctx context.Context, challengeID, wodID string) (WOD, bool, error)
 	Days(ctx context.Context, challengeID string) ([]string, error)
@@ -83,6 +84,28 @@ func (s *Service) Create(ctx context.Context, actorID, challengeID string, draft
 		return WOD{}, fmt.Errorf("create wod: %w", err)
 	}
 	return wod, nil
+}
+
+// CreateWithChallenge validates and writes drafts, the WODs of challenge c
+// being created, in the transaction ctx carries (README §2.1, Q-AA): each as
+// Create would, by the creator of c; a refused one names its place and its
+// field (wods.<i>.), and those of a day keep the order of drafts (Q-M).
+// The right to write them is that of creating c (its creator is the actor):
+// called by challenge.Service.Create only.
+func (s *Service) CreateWithChallenge(ctx context.Context, c challenge.Challenge, drafts []challenge.WODDraft) error {
+	window, err := s.window(c)
+	if err != nil {
+		return err
+	}
+	wods := make([]WOD, len(drafts))
+	for index, draft := range drafts {
+		checked, err := ValidateNew(Draft(draft), window)
+		if err != nil {
+			return entryFields(err, fmt.Sprintf("wods.%d.", index))
+		}
+		wods[index] = newWOD(c.ID, c.CreatedBy, checked)
+	}
+	return s.repo.CreateInOrder(ctx, wods)
 }
 
 // newWOD is the WOD draft, already validated, describes for challenge

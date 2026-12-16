@@ -336,7 +336,7 @@ func TestCreateIsAtomic(t *testing.T) {
 		Title: "Atomic", Visibility: VisibilityPublic, Timezone: "UTC", ReferenceSport: "run",
 		StartsAt: now, EndsAt: now.AddDate(0, 0, 14), CreatedBy: userID,
 		Categories: []Category{{Type: CategoryCumulativeTime, Position: 1}, {Type: CategoryCumulativeTime, Position: 2}},
-	}, now)
+	}, now, func(context.Context, Challenge) error { return nil })
 	if err == nil || !strings.Contains(err.Error(), "insert categories") {
 		t.Fatalf("Create() = %v, want the insert of the categories to fail", err)
 	}

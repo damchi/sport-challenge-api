@@ -25,10 +25,12 @@ func NewRepository(gdb *gorm.DB) *Repository {
 }
 
 // Create inserts c, its creator c.CreatedBy, the creator's participation
-// (active, joined at joinedAt) and c.Categories in one transaction, and
-// returns the challenge as stored.
-func (r *Repository) Create(ctx context.Context, c Challenge, joinedAt time.Time) (Challenge, error) {
-	err := db.WithTx(ctx, r.db, func(tx *gorm.DB) error {
+// (active, joined at joinedAt) and c.Categories in one transaction, then
+// runs with, in that transaction (ctx carries it), on the challenge as
+// stored, which it returns.
+func (r *Repository) Create(ctx context.Context, c Challenge, joinedAt time.Time, with func(ctx context.Context, created Challenge) error) (Challenge, error) {
+	err := db.InTx(ctx, r.db, func(ctx context.Context) error {
+		tx := db.Conn(ctx, r.db)
 		// A creator whose account is being deleted would otherwise keep an
 		// active participation the deletion never saw.
 		if err := lockUser(tx, c.CreatedBy); err != nil {
@@ -50,7 +52,7 @@ func (r *Repository) Create(ctx context.Context, c Challenge, joinedAt time.Time
 		if err := tx.Clauses(clause.Returning{}).Create(&c.Categories).Error; err != nil {
 			return fmt.Errorf("insert categories: %w", err)
 		}
-		return nil
+		return with(ctx, c)
 	})
 	if err != nil {
 		return Challenge{}, fmt.Errorf("create challenge: %w", err)

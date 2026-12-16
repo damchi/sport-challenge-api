@@ -249,6 +249,42 @@ func TestCreateChallengeWithAReferenceSport(t *testing.T) {
 	}
 }
 
+// TestCreateChallengeWithWODs: the WODs of the body reach the module wod
+// as drafts (README §2.1, Q-AA); more than 50 are refused by the contract,
+// nothing created.
+func TestCreateChallengeWithWODs(t *testing.T) {
+	crossFit := `{"title":"Box","visibility":"private","timezone":"America/Toronto","start_date":"2026-03-04","weeks":2,"reference_sport":"crossfit","wods":[%s]}`
+	wodBody := `{"day":"2026-03-05","title":"Fran","format":"max","max_unit":"kg","duration_seconds":600}`
+	repo := &fakeRepository{}
+	created := &createdWODs{}
+	svc := NewService(repo, fakeProfiles{complete: true}, fakeCatalogue{}, fakeStandings{}, clock.NewFake(now)).WithWODs(created)
+	rec, _ := post(t, svc, fmt.Sprintf(crossFit, wodBody))
+	unit, duration, title := "kg", 600, "Fran"
+	want := []WODDraft{{Day: "2026-03-05", Title: &title, Format: "max", DurationSeconds: &duration, MaxUnit: &unit}}
+	if rec.Code != http.StatusCreated || !reflect.DeepEqual(created.wods, want) {
+		t.Fatalf("got %d, wods %+v, want 201 and %+v", rec.Code, created.wods, want)
+	}
+
+	repo, created = &fakeRepository{}, &createdWODs{}
+	svc = NewService(repo, fakeProfiles{complete: true}, fakeCatalogue{}, fakeStandings{}, clock.NewFake(now)).WithWODs(created)
+	rec, out := post(t, svc, fmt.Sprintf(crossFit, strings.Repeat(wodBody+",", 50)+wodBody))
+	refusal, _ := out["error"].(map[string]any)
+	params, _ := refusal["params"].(map[string]any)
+	if rec.Code != http.StatusBadRequest || refusal["code"] != "validation_failed" || params["fields"] != "wods" || repo.created != nil || created.wods != nil {
+		t.Fatalf("51 wods: got %d %v, want 400 validation_failed on wods, nothing created", rec.Code, out)
+	}
+
+	// With another sport, on wods.
+	repo, created = &fakeRepository{}, &createdWODs{}
+	svc = NewService(repo, fakeProfiles{complete: true}, fakeCatalogue{}, fakeStandings{}, clock.NewFake(now)).WithWODs(created)
+	rec, out = post(t, svc, strings.Replace(fmt.Sprintf(crossFit, wodBody), `"crossfit"`, `"ride"`, 1))
+	refusal, _ = out["error"].(map[string]any)
+	params, _ = refusal["params"].(map[string]any)
+	if rec.Code != http.StatusBadRequest || params["fields"] != "wods" || repo.created != nil || created.wods != nil {
+		t.Fatalf("wods of a ride challenge: got %d %v, want 400 validation_failed on wods, nothing created", rec.Code, out)
+	}
+}
+
 func TestCreateChallengeRefusals(t *testing.T) {
 	tests := []struct {
 		name       string

@@ -396,12 +396,15 @@ func (f *fakeRepository) List(_ context.Context, q ListQuery) ([]Summary, error)
 	return out, nil
 }
 
-func (f *fakeRepository) Create(_ context.Context, c Challenge, joinedAt time.Time) (Challenge, error) {
+func (f *fakeRepository) Create(ctx context.Context, c Challenge, joinedAt time.Time, with func(context.Context, Challenge) error) (Challenge, error) {
 	if f.err != nil {
 		return Challenge{}, f.err
 	}
 	// As the database sets them: the id, and the elimination ranking rule.
 	c.ID, c.EliminationProgressRanking = "11111111-1111-1111-1111-111111111111", true
+	if err := with(ctx, c); err != nil {
+		return Challenge{}, err
+	}
 	f.created, f.joinedAt = &c, joinedAt
 	return c, nil
 }
@@ -625,6 +628,50 @@ func TestServiceCreateWithAReferenceSport(t *testing.T) {
 			}
 			if p := c.Categories[2].Params; p.Sport != reference {
 				t.Errorf("elimination in %s, want %s", p.Sport, reference)
+			}
+		})
+	}
+}
+
+// createdWODs records the WODs created with a challenge, refused with err.
+type createdWODs struct {
+	fakeWODs
+	challengeID string
+	wods        []WODDraft
+	err         error
+}
+
+func (c *createdWODs) CreateWithChallenge(_ context.Context, created Challenge, wods []WODDraft) error {
+	c.challengeID, c.wods = created.ID, wods
+	return c.err
+}
+
+// TestServiceCreateWithWODs: the WODs of a CrossFit challenge are created
+// with it, in its transaction (README §2.1, Q-AA); a refused one fails the
+// whole creation; none given, the module wod is not called.
+func TestServiceCreateWithWODs(t *testing.T) {
+	wods := []WODDraft{{Day: "2026-03-05", Format: "for_time"}, {Day: "2026-03-04", Format: "for_time"}}
+	refused := apperr.InvalidFields(nil, "wods.1.day")
+	for _, tt := range []struct {
+		name    string
+		wods    []WODDraft
+		refusal error
+		want    []WODDraft // those passed to the module wod
+	}{
+		{"with its wods", wods, nil, wods},
+		{"a wod refused", wods, refused, wods},
+		{"without wods", nil, nil, nil},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			repo := &fakeRepository{}
+			created := &createdWODs{err: tt.refusal}
+			svc := NewService(repo, fakeProfiles{complete: true}, fakeCatalogue{}, fakeStandings{}, clock.NewFake(now)).WithWODs(created)
+			c, err := svc.Create(t.Context(), actor, noDistance("crossfit", func(d *Draft) { d.WODs = tt.wods }))
+			if !errors.Is(err, tt.refusal) || (err == nil) != (repo.created != nil) {
+				t.Fatalf("Create() = %+v, %v, stored %v, want %v", c, err, repo.created, tt.refusal)
+			}
+			if !reflect.DeepEqual(created.wods, tt.want) || tt.want != nil && created.challengeID != "11111111-1111-1111-1111-111111111111" {
+				t.Errorf("wods created %+v for %q, want %+v for the new challenge", created.wods, created.challengeID, tt.want)
 			}
 		})
 	}
