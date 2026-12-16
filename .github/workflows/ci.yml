@@ -273,6 +273,10 @@ jobs:
       - name: Build
         run: make docker-build VERSION=v0.0.0-ci COMMIT="$GITHUB_SHA"
 
+      - name: Docker Hub logout
+        if: always()
+        run: docker logout
+
       # The three commands start in the minimal image, as a non-root user. Without
       # configuration each one must fail on its own message, not on a missing
       # binary or library.
