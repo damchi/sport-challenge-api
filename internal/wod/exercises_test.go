@@ -24,6 +24,9 @@ func TestValidateParts(t *testing.T) {
 		return item
 	}
 	one := func(exercises ...Exercise) []Part { return []Part{{Exercises: exercises}} }
+	sets := func(rounds *int, scheme []int, exercises ...Exercise) Part {
+		return Part{Exercises: exercises, Rounds: rounds, RepsScheme: scheme}
+	}
 	twenty := make([]Exercise, 20)
 	for index := range twenty {
 		twenty[index] = coded("thruster", "reps", men(1))
@@ -71,7 +74,43 @@ func TestValidateParts(t *testing.T) {
 		{name: "a bad name, unit and quantity on one created exercise", format: FormatForTime, parts: one(coded("thruster", "reps", men(1)), Exercise{Name: text("x"), Unit: "kilograms", Quantity: men(0)}), wantFields: []string{"parts.0.exercises.1.name", "parts.0.exercises.1.unit", "parts.0.exercises.1.quantity"}},
 		{name: "an unknown code and an unknown unit report both", format: FormatForTime, parts: one(coded("burpee", "kilograms", men(1))), wantFields: []string{"parts.0.exercises.0.code", "parts.0.exercises.0.unit"}},
 		// Refusals.
-		{name: "2 parts", format: FormatForTime, parts: append(one(coded("run", "meters", men(1000))), one(coded("thruster", "reps", men(21)))...), wantFields: []string{"parts"}},
+		// Sets, rep schemes and parts (SC-API-765, Q-AF, Q-AH).
+		{name: "3 sets of 400 m, 30 ghd sit-ups and 7 deadlifts", format: FormatForTime, parts: []Part{sets(number(3), nil, coded("run", "meters", men(400)), coded("ghd_sit_up", "reps", men(30)), coded("deadlift", "reps", men(7)))}},
+		{name: "2-4-6-8-10-12 thrusters and bar muscle-ups", format: FormatForTime, parts: []Part{sets(number(6), []int{2, 4, 6, 8, 10, 12}, coded("thruster", "reps", nil), coded("bar_muscle_up", "reps", nil))}},
+		{name: "1 km of run, then 3 sets", format: FormatForTime, parts: []Part{sets(nil, nil, coded("run", "meters", men(1000))), sets(number(3), nil, coded("thruster", "reps", men(10)), coded("row", "calories", men(15)))}},
+		{name: "shoulder press 4 x 8", format: FormatMax, parts: []Part{sets(number(4), nil, coded("shoulder_press", "reps", men(8)))}},
+		{name: "an amrap of 2 parts, sets but in the last", format: FormatAMRAP, parts: []Part{sets(number(2), nil, coded("run", "meters", men(400))), sets(nil, nil, coded("thruster", "reps", men(10)), coded("row", "calories", men(15)))}},
+		{name: "a rep scheme of one set", format: FormatForTime, parts: []Part{sets(nil, []int{50}, coded("thruster", "reps", nil))}},
+		{name: "10 parts of 3 exercises", format: FormatForTime, parts: slices.Repeat([]Part{sets(nil, nil, coded("thruster", "reps", men(1)), coded("row", "calories", men(1)), coded("run", "meters", men(100)))}, 10)},
+		{name: "50 sets", format: FormatForTime, parts: []Part{sets(number(50), nil, coded("thruster", "reps", men(1)))}},
+		{name: "11 parts", format: FormatForTime, parts: slices.Repeat([]Part{sets(nil, nil, coded("thruster", "reps", men(1)))}, 11), wantFields: []string{"parts"}},
+		{name: "31 exercises in all", format: FormatForTime, parts: append(one(twenty...), one(twenty[:11]...)...), wantFields: []string{"parts"}},
+		{name: "2 parts of an emom", format: FormatEMOM, parts: append(one(coded("thruster", "reps", nil)), one(coded("row", "calories", nil))...), wantFields: []string{"parts"}},
+		{name: "2 parts of a max", format: FormatMax, parts: append(one(coded("deadlift", "reps", nil)), one(coded("back_squat", "reps", nil))...), wantFields: []string{"parts"}},
+		{name: "2 parts of a tabata", format: FormatTabata, parts: append(one(coded("thruster", "reps", nil)), one(coded("row", "calories", nil))...), wantFields: []string{"parts"}},
+		{name: "11 parts of an amrap", format: FormatAMRAP, parts: slices.Repeat([]Part{sets(nil, nil, coded("thruster", "reps", men(1)))}, 11), wantFields: []string{"parts"}},
+		{name: "a rep scheme of an emom", format: FormatEMOM, parts: []Part{sets(nil, []int{10}, coded("thruster", "reps", nil))}, wantFields: []string{"parts.0.reps_scheme"}},
+		{name: "a max of 2 exercises", format: FormatMax, parts: one(coded("deadlift", "reps", nil), coded("back_squat", "reps", nil)), wantFields: []string{"parts.0.exercises"}},
+		{name: "30 exercises in all", format: FormatForTime, parts: append(one(twenty...), one(twenty[:10]...)...)},
+		{name: "reps of 10000 in a rep scheme", format: FormatForTime, parts: []Part{sets(number(2), []int{10000, 1}, coded("thruster", "reps", nil))}},
+		{name: "10001 reps in a rep scheme", format: FormatForTime, parts: []Part{sets(number(2), []int{10, 10001}, coded("thruster", "reps", nil))}, wantFields: []string{"parts.0.reps_scheme"}},
+		{name: "more reps than sets", format: FormatForTime, parts: []Part{sets(number(2), []int{21, 15, 9}, coded("thruster", "reps", nil))}, wantFields: []string{"parts.0.reps_scheme"}},
+		{name: "50 sets of a max", format: FormatMax, parts: []Part{sets(number(50), nil, coded("deadlift", "reps", nil))}},
+		{name: "51 sets of a max", format: FormatMax, parts: []Part{sets(number(51), nil, coded("deadlift", "reps", nil))}, wantFields: []string{"parts.0.rounds"}},
+		{name: "sets of the only part of an amrap", format: FormatAMRAP, parts: []Part{sets(number(2), nil, coded("thruster", "reps", men(10)), coded("row", "calories", men(10)))}, wantFields: []string{"parts.0.rounds"}},
+		{name: "a rep scheme in the second part of a for time", format: FormatForTime, parts: []Part{sets(nil, nil, coded("run", "meters", men(1000))), sets(number(3), []int{21, 15, 9}, coded("thruster", "reps", nil))}},
+		{name: "a rep scheme without sets in the second part", format: FormatForTime, parts: []Part{sets(nil, nil, coded("run", "meters", men(1000))), sets(nil, []int{21, 15, 9}, coded("thruster", "reps", nil))}, wantFields: []string{"parts.1.reps_scheme"}},
+		{name: "0 sets", format: FormatForTime, parts: []Part{sets(number(0), nil, coded("thruster", "reps", men(1)))}, wantFields: []string{"parts.0.rounds"}},
+		{name: "51 sets", format: FormatForTime, parts: []Part{sets(number(51), nil, coded("thruster", "reps", men(1)))}, wantFields: []string{"parts.0.rounds"}},
+		{name: "sets of the last part of an amrap", format: FormatAMRAP, parts: []Part{sets(number(2), nil, coded("run", "meters", men(400))), sets(number(3), nil, coded("thruster", "reps", men(10)))}, wantFields: []string{"parts.1.rounds"}},
+		{name: "sets of an emom", format: FormatEMOM, parts: []Part{sets(number(2), nil, coded("thruster", "reps", nil))}, wantFields: []string{"parts.0.rounds"}},
+		{name: "sets of a tabata", format: FormatTabata, parts: []Part{sets(number(2), nil, coded("thruster", "reps", nil))}, wantFields: []string{"parts.0.rounds"}},
+		{name: "a rep scheme of an amrap", format: FormatAMRAP, parts: []Part{sets(nil, []int{10}, coded("thruster", "reps", nil))}, wantFields: []string{"parts.0.reps_scheme"}},
+		{name: "a rep scheme of a max", format: FormatMax, parts: []Part{sets(number(3), []int{5, 3, 1}, coded("deadlift", "reps", nil))}, wantFields: []string{"parts.0.reps_scheme"}},
+		{name: "fewer reps than sets", format: FormatForTime, parts: []Part{sets(number(3), []int{21, 15}, coded("thruster", "reps", nil))}, wantFields: []string{"parts.0.reps_scheme"}},
+		{name: "a rep scheme without sets", format: FormatForTime, parts: []Part{sets(nil, []int{21, 15, 9}, coded("thruster", "reps", nil))}, wantFields: []string{"parts.0.reps_scheme"}},
+		{name: "0 reps in a rep scheme", format: FormatForTime, parts: []Part{sets(number(2), []int{10, 0}, coded("thruster", "reps", nil))}, wantFields: []string{"parts.0.reps_scheme"}},
+		{name: "a quantity with a rep scheme", format: FormatForTime, parts: []Part{sets(number(3), []int{21, 15, 9}, coded("thruster", "reps", nil), coded("strict_pull_up", "reps", men(10)))}, wantFields: []string{"parts.0.exercises.1.quantity"}},
 		{name: "a part without exercises", format: FormatForTime, parts: []Part{{}}, wantFields: []string{"parts.0.exercises"}},
 		{name: "21 exercises", format: FormatForTime, parts: one(append(twenty, coded("thruster", "reps", men(1)))...), wantFields: []string{"parts.0.exercises"}},
 		{name: "an unknown code", format: FormatForTime, parts: one(coded("burpee", "reps", men(10))), wantFields: []string{"parts.0.exercises.0.code"}},
@@ -178,5 +217,46 @@ func TestPartsStorage(t *testing.T) {
 	}
 	if err := read.Scan(42); err == nil {
 		t.Fatal("a number read as parts")
+	}
+}
+
+func TestValidStartInterval(t *testing.T) {
+	number := func(value int) *int { return &value }
+	deadlift := func(rounds *int) []Part {
+		code := "deadlift"
+		return []Part{{Exercises: []Exercise{{Code: &code, Unit: "reps"}}, Rounds: rounds}}
+	}
+	tests := []struct {
+		name  string
+		draft Draft
+		want  bool
+	}{
+		{name: "none", draft: Draft{Format: FormatForTime}, want: true},
+		{name: "deadlift 5 x 3, every 2 min", draft: Draft{Format: FormatMax, Parts: deadlift(number(5)), StartIntervalSeconds: number(120)}, want: true},
+		{name: "bounds: 10 s", draft: Draft{Format: FormatMax, Parts: deadlift(number(2)), StartIntervalSeconds: number(10)}, want: true},
+		{name: "bounds: 60 min, 4 sets", draft: Draft{Format: FormatMax, Parts: deadlift(number(4)), StartIntervalSeconds: number(3600)}, want: true},
+		{name: "9 s", draft: Draft{Format: FormatMax, Parts: deadlift(number(2)), StartIntervalSeconds: number(9)}},
+		{name: "over 60 min", draft: Draft{Format: FormatMax, Parts: deadlift(number(2)), StartIntervalSeconds: number(3601)}},
+		{name: "over 4 h in all", draft: Draft{Format: FormatMax, Parts: deadlift(number(5)), StartIntervalSeconds: number(2881)}},
+		{name: "a single set", draft: Draft{Format: FormatMax, Parts: deadlift(number(1)), StartIntervalSeconds: number(120)}},
+		{name: "no sets", draft: Draft{Format: FormatMax, Parts: deadlift(nil), StartIntervalSeconds: number(120)}},
+		{name: "no parts", draft: Draft{Format: FormatMax, StartIntervalSeconds: number(120)}},
+		{name: "a for time, until SC-API-769", draft: Draft{Format: FormatForTime, Parts: deadlift(number(5)), StartIntervalSeconds: number(210)}},
+		{name: "an amrap", draft: Draft{Format: FormatAMRAP, Parts: deadlift(number(5)), StartIntervalSeconds: number(120)}},
+		{name: "bounds: 4 h in all, 50 sets of 288 s", draft: Draft{Format: FormatMax, Parts: deadlift(number(50)), StartIntervalSeconds: number(288)}, want: true},
+		{name: "over 4 h in all by one second, 50 sets of 289 s", draft: Draft{Format: FormatMax, Parts: deadlift(number(50)), StartIntervalSeconds: number(289)}},
+		{name: "bounds: 2 sets of 60 min", draft: Draft{Format: FormatMax, Parts: deadlift(number(2)), StartIntervalSeconds: number(3600)}, want: true},
+		{name: "an interval of 0 s", draft: Draft{Format: FormatMax, Parts: deadlift(number(2)), StartIntervalSeconds: number(0)}},
+		{name: "a negative interval", draft: Draft{Format: FormatMax, Parts: deadlift(number(2)), StartIntervalSeconds: number(-120)}},
+		{name: "an emom", draft: Draft{Format: FormatEMOM, Parts: deadlift(number(5)), StartIntervalSeconds: number(120)}},
+		{name: "a tabata", draft: Draft{Format: FormatTabata, Parts: deadlift(number(5)), StartIntervalSeconds: number(120)}},
+		{name: "a max of 2 parts (Q-AH)", draft: Draft{Format: FormatMax, Parts: append(deadlift(number(5)), deadlift(number(5))...), StartIntervalSeconds: number(120)}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := validStartInterval(tt.draft); got != tt.want {
+				t.Fatalf("validStartInterval() = %v, want %v", got, tt.want)
+			}
+		})
 	}
 }

@@ -142,12 +142,13 @@ func (r *Repository) list(ctx context.Context, challengeID string, filter func(q
 		DurationSeconds, TimeCapSeconds *int
 		MaxUnit                         *string
 		Parts                           Parts `gorm:"type:jsonb"`
+		StartIntervalSeconds            *int
 		Active                          bool
 		LastLeftAt                      *time.Time
 	}
 	q := db.Conn(ctx, r.db).Table("wods w").
 		Select(`w.id, to_char(w.day, 'YYYY-MM-DD') AS day, w.title, w.description, w.coach_note AS wod_coach_note,
-			w.format, w.variant, w.duration_seconds, w.time_cap_seconds, w.max_unit, w.parts,
+			w.format, w.variant, w.duration_seconds, w.time_cap_seconds, w.max_unit, w.parts, w.start_interval_seconds,
 			authors.active, authors.last_left_at`).
 		// An aggregate gives one row, with or without a result.
 		Joins(`CROSS JOIN LATERAL (SELECT COALESCE(bool_or(pa.status = 'active'), false) AS active, max(pa.abandoned_at) AS last_left_at
@@ -162,7 +163,7 @@ func (r *Repository) list(ctx context.Context, challengeID string, filter func(q
 		wods = append(wods, WOD{
 			ID: row.ID, ChallengeID: challengeID, Day: row.Day, Title: row.Title, Description: row.Description, CoachNote: row.WodCoachNote,
 			Format: row.Format, Variant: row.Variant, DurationSeconds: row.DurationSeconds, TimeCapSeconds: row.TimeCapSeconds, MaxUnit: row.MaxUnit,
-			Parts: row.Parts, Authors: ResultAuthors{Active: row.Active, LastLeftAt: row.LastLeftAt},
+			Parts: row.Parts, StartIntervalSeconds: row.StartIntervalSeconds, Authors: ResultAuthors{Active: row.Active, LastLeftAt: row.LastLeftAt},
 		})
 	}
 	return wods, nil
@@ -284,7 +285,7 @@ func (r *Repository) Update(ctx context.Context, challengeID, id string, countin
 			return err
 		}
 		w.ID, w.ChallengeID = id, challengeID
-		columns := []string{"day", "title", "description", "coach_note", "format", "variant", "duration_seconds", "time_cap_seconds", "max_unit", "parts"}
+		columns := []string{"day", "title", "description", "coach_note", "format", "variant", "duration_seconds", "time_cap_seconds", "max_unit", "parts", "start_interval_seconds"}
 		if err := tx.Model(&w).Where("challenge_id = ?", w.ChallengeID).Select(columns).Updates(&w).Error; err != nil {
 			return fmt.Errorf("update wod: %w", err)
 		}
