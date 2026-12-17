@@ -12,6 +12,7 @@ import (
 	"github.com/damchi/sport-challenge-api/internal/admin"
 	"github.com/damchi/sport-challenge-api/internal/api"
 	"github.com/damchi/sport-challenge-api/internal/challenge"
+	"github.com/damchi/sport-challenge-api/internal/exercise"
 	"github.com/damchi/sport-challenge-api/internal/health"
 	"github.com/damchi/sport-challenge-api/internal/invitation"
 	"github.com/damchi/sport-challenge-api/internal/leaderboard"
@@ -28,6 +29,7 @@ type server struct {
 	health.Handler
 	userHandler
 	sportHandler
+	exerciseHandler
 	challengeHandler
 	activityHandler
 	leaderboardHandler
@@ -42,6 +44,7 @@ type server struct {
 type (
 	userHandler      = *user.Handler
 	sportHandler     = *sport.Handler
+	exerciseHandler  = *exercise.Handler
 	challengeHandler = *challenge.Handler
 	activityHandler  = *activity.Handler
 
