@@ -119,7 +119,7 @@ func run() error {
 		Handler:            health.NewHandler(pool, logger, build),
 		userHandler:        user.NewHandler(svc.users),
 		sportHandler:       sport.NewHandler(svc.sports),
-		exerciseHandler:    exercise.NewHandler(),
+		exerciseHandler:    exercise.NewHandler(svc.exercises),
 		challengeHandler:   challengeHandler,
 		activityHandler:    activity.NewHandler(svc.activities),
 		leaderboardHandler: leaderboard.NewHandler(svc.leaderboards),

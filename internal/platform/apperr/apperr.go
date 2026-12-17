@@ -54,6 +54,12 @@ const (
 	// CodeWODSessionSeparated refuses an admin change of a first day, or of a WOD, that would
 	// take a session out of the week of a WOD it scores (README §2.12).
 	CodeWODSessionSeparated Code = "wod_session_separated"
+	// CodeExerciseAlreadyExists refuses an exercise whose name the user
+	// already gave one, regardless of case (README §2.5).
+	CodeExerciseAlreadyExists Code = "exercise_already_exists"
+	// CodeTooManyExercises refuses an exercise beyond the 200 of a user
+	// (README §2.5).
+	CodeTooManyExercises Code = "too_many_exercises"
 	// CodeChallengeEnded refuses a change to a finished challenge.
 	CodeChallengeEnded Code = "challenge_ended"
 	// CodeDistanceRequired refuses an activity without distance for a sport
@@ -159,6 +165,10 @@ func definitionOf(code Code) (definition, bool) {
 		return definition{http.StatusUnprocessableEntity, "A WOD outside the challenge"}, true
 	case CodeWODSessionSeparated:
 		return definition{http.StatusUnprocessableEntity, "A session out of the week of its WOD"}, true
+	case CodeExerciseAlreadyExists:
+		return definition{http.StatusConflict, "Exercise already exists"}, true
+	case CodeTooManyExercises:
+		return definition{http.StatusUnprocessableEntity, "Too many exercises"}, true
 	case CodeChallengeEnded:
 		return definition{http.StatusUnprocessableEntity, "Challenge ended"}, true
 	case CodeDistanceRequired:

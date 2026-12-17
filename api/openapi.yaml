@@ -421,6 +421,74 @@ paths:
           $ref: "#/components/responses/RateLimited"
         "500":
           $ref: "#/components/responses/InternalError"
+  /api/v1/me/exercises:
+    get:
+      operationId: listMyExercises
+      summary: List my exercises
+      description: |
+        The exercises the user added to their list, the most recent first
+        (README §2.5, Q-AC). Never those of another account: theirs only
+        show in the WODs that hold them. At most 200, hence no pagination.
+      tags: [exercises]
+      responses:
+        "200":
+          description: The user's exercises.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MyExerciseList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AccountBlocked"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    post:
+      operationId: createMyExercise
+      summary: Add an exercise to my list
+      description: |
+        Adds an exercise missing from the base catalogue to the user's list,
+        found in all their challenges (README §2.5, Q-AC). The name is kept
+        with its surrounding spaces removed and inner runs of spaces made
+        one; 2 to 60 characters, 2 of them visible, no hidden character.
+      tags: [exercises]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MyExerciseCreate"
+      responses:
+        "201":
+          description: The exercise added.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MyExercise"
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AccountBlocked"
+        "409":
+          description: The user already has an exercise of this name, regardless of case (`exercise_already_exists`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "422":
+          description: The user already has 200 exercises (`too_many_exercises`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
   /api/v1/challenges:
     get:
       operationId: listChallenges
@@ -3747,6 +3815,8 @@ components:
         - wod_other_week
         - wod_outside_challenge
         - wod_session_separated
+        - exercise_already_exists
+        - too_many_exercises
         - cursor_invalid
         - rate_limited
         - not_found
@@ -5126,6 +5196,62 @@ components:
       type: string
       enum: [reps, meters, calories]
       description: Unit of the quantity of an exercise.
+    MyExerciseList:
+      type: object
+      required: [exercises]
+      additionalProperties: false
+      properties:
+        exercises:
+          type: array
+          maxItems: 200
+          description: The user's exercises, the most recent first.
+          items:
+            $ref: "#/components/schemas/MyExercise"
+    MyExercise:
+      type: object
+      required: [id, name, unit, takes_load, takes_height, created_at]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Identifier of the exercise in the user's list; a WOD keeps a copy of the exercise, never this link.
+        name:
+          type: string
+          description: As the user wrote it, cleaned; shown as plain text, never translated.
+          example: Sled push
+        unit:
+          $ref: "#/components/schemas/ExerciseUnit"
+        takes_load:
+          type: boolean
+          description: Whether the exercise is done with a load.
+        takes_height:
+          type: boolean
+          description: Whether the exercise is done to a height; never with a load.
+        created_at:
+          type: string
+          format: date-time
+          description: The instant the exercise was added (UTC).
+    MyExerciseCreate:
+      type: object
+      required: [name, unit]
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          maxLength: 60
+          description: 2 to 60 characters once cleaned, 2 of them visible, no hidden character; at most 60 as sent too. Unique for the user, regardless of case.
+          example: Sled push
+        unit:
+          $ref: "#/components/schemas/ExerciseUnit"
+        takes_load:
+          type: boolean
+          default: false
+          description: Whether the exercise is done with a load.
+        takes_height:
+          type: boolean
+          default: false
+          description: Whether the exercise is done to a height; refused with `takes_load`.
     WODCreate:
       type: object
       required: [day, format]

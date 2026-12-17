@@ -11,6 +11,7 @@ import (
 	"github.com/damchi/sport-challenge-api/internal/admin"
 	"github.com/damchi/sport-challenge-api/internal/challenge"
 	"github.com/damchi/sport-challenge-api/internal/closure"
+	"github.com/damchi/sport-challenge-api/internal/exercise"
 	"github.com/damchi/sport-challenge-api/internal/invitation"
 	"github.com/damchi/sport-challenge-api/internal/leaderboard"
 	"github.com/damchi/sport-challenge-api/internal/platform/buildinfo"
@@ -24,6 +25,7 @@ import (
 type services struct {
 	users                *user.Service
 	sports               *sport.Service
+	exercises            *exercise.Service
 	challenges           *challenge.Service
 	activities           *activity.Service
 	leaderboards         *leaderboard.Service
@@ -66,6 +68,7 @@ func wire(gdb *gorm.DB, clk clock.Clock, logger *slog.Logger, identities user.Id
 	s.users = user.NewService(user.NewRepository(gdb, subjectKey), deletionLock, erasers, identities, clk, logger)
 
 	s.sports = sport.NewService(sport.NewRepository(gdb))
+	s.exercises = exercise.NewService(exercise.NewRepository(gdb), clk)
 	s.challenges = challenge.NewService(challenge.NewRepository(gdb), challengeProfiles{s.users}, s.sports, standings, clk)
 	s.wods = wod.NewService(s.challenges, wod.NewRepository(gdb), clk)
 	s.challenges = s.challenges.WithWODs(s.wods)
