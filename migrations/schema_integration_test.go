@@ -275,6 +275,23 @@ func TestConstraints(t *testing.T) {
 		{name: "wod with a title only, a description only, both", sql: wodRow("DEFAULT", challengeID, "2026-12-01", "'Fran'", "NULL", userID) + wodRow("DEFAULT", challengeID, "2026-12-01", "NULL", "'For time'", userID) + wodRow("DEFAULT", challengeID, "2026-12-01", "'Fran'", "'For time'", userID)},
 		{name: "wod without a title nor a description", sql: wodRow("DEFAULT", challengeID, "2026-12-01", "NULL", "NULL", userID), constraint: "wods_title_or_description"},
 
+		// exercises and start interval (000057), max in inches (000058)
+		{name: "wod with and without parts", sql: wod + `UPDATE wods SET parts = '[{"exercises": [{"code": "thruster", "quantity": 21}]}]'; UPDATE wods SET parts = '[]'; UPDATE wods SET parts = NULL`},
+		{name: "wod parts not an array", sql: wod + `UPDATE wods SET parts = '{"exercises": []}'`, constraint: "wods_parts_check"},
+		{name: "wod parts of JSON null", sql: wod + `UPDATE wods SET parts = 'null'`, constraint: "wods_parts_check"},
+		{name: "start intervals of 10 s and 1 h, for time and max", sql: wod + `UPDATE wods SET start_interval_seconds = 10; UPDATE wods SET start_interval_seconds = 3600; UPDATE wods SET format = 'max', max_unit = 'kg'`},
+		{name: "start interval of a max with a time given", sql: wod + `UPDATE wods SET format = 'max', max_unit = 'kg', duration_seconds = 600, start_interval_seconds = 60`},
+		{name: "start interval of 9 s", sql: wod + `UPDATE wods SET start_interval_seconds = 9`, constraint: "wods_start_interval_seconds_check"},
+		{name: "start interval over 1 h", sql: wod + `UPDATE wods SET start_interval_seconds = 3601`, constraint: "wods_start_interval_seconds_check"},
+		{name: "start interval with a time cap", sql: wod + typed("'for_time'", "NULL", "NULL", "1200") + `UPDATE wods SET start_interval_seconds = 60`, constraint: "wods_start_interval_by_format"},
+		{name: "start interval of an amrap", sql: wod + typed("'amrap'", "NULL", "600", "NULL") + `UPDATE wods SET start_interval_seconds = 60`, constraint: "wods_start_interval_by_format"},
+		{name: "start interval of an emom", sql: wod + typed("'emom'", "'max_reps'", "720", "NULL") + `UPDATE wods SET start_interval_seconds = 60`, constraint: "wods_start_interval_by_format"},
+		{name: "start interval of a tabata", sql: wod + typed("'tabata'", "'total'", "NULL", "NULL") + `UPDATE wods SET start_interval_seconds = 60`, constraint: "wods_start_interval_by_format"},
+		{name: "start interval of a wod without a format (code of main)", sql: wod + `UPDATE wods SET format = NULL, start_interval_seconds = 60`, constraint: "wods_start_interval_by_format"},
+		{name: "wod without a format, parts nor start interval (code of main)", sql: wod + `UPDATE wods SET format = NULL`},
+		{name: "max in inches", sql: wod + `UPDATE wods SET format = 'max', max_unit = 'in'`},
+		{name: "unit in inches of a for time", sql: wod + `UPDATE wods SET max_unit = 'in'`, constraint: "wods_max_unit_by_format"},
+
 		// wod_results (000039), rounds and reps (000040)
 		{name: "result of 4 h", sql: resultFixture + resultRow(activityID, userID, wodID, "14400")},
 		{name: "0 rounds and 10000 reps", sql: resultFixture + countedRow(activityID, userID, wodID, "0", "10000")},
@@ -1017,6 +1034,64 @@ func TestRequireWODTitleOrDescriptionDown(t *testing.T) {
 	if err := pool.QueryRow(t.Context(), `SELECT count(*) FROM wods WHERE description IS NULL`).Scan(&rows); err != nil || rows != 1 {
 		t.Fatalf("%d WODs without description kept after the refusal (%v), want 1", rows, err)
 	}
+}
+
+// TestAddWODExercisesDown rolls 000057 back once a WOD has parts or a start
+// interval: refused, the WOD kept with them.
+func TestAddWODExercisesDown(t *testing.T) {
+	for name, change := range map[string]string{
+		"parts":          `UPDATE wods SET parts = '[]'`,
+		"start interval": `UPDATE wods SET start_interval_seconds = 60`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			pool := testdb.New(t)
+			if _, err := pool.Exec(t.Context(), fixture+wod+change); err != nil {
+				t.Fatal(err)
+			}
+			// 000058 first, as migrate down does.
+			if err := rollBackMaxInInches(t, pool); err != nil {
+				t.Fatal(err)
+			}
+			sql, err := os.ReadFile("000057_add_wod_exercises.down.sql")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := pool.Exec(t.Context(), string(sql)); err == nil || !strings.Contains(err.Error(), "a WOD has exercises or a start interval") {
+				t.Fatalf("rollback error %v, want one with a WOD has exercises or a start interval", err)
+			}
+			var kept int
+			if err := pool.QueryRow(t.Context(), `SELECT count(*) FROM wods WHERE parts IS NOT NULL OR start_interval_seconds IS NOT NULL`).Scan(&kept); err != nil || kept != 1 {
+				t.Fatalf("%d WODs kept with their %s after the refusal (%v), want 1", kept, name, err)
+			}
+		})
+	}
+}
+
+// TestAllowMaxWODsInInchesDown rolls 000058 back once a Max is in inches:
+// refused, the WOD kept with its unit.
+func TestAllowMaxWODsInInchesDown(t *testing.T) {
+	pool := testdb.New(t)
+	if _, err := pool.Exec(t.Context(), fixture+wod+`UPDATE wods SET format = 'max', max_unit = 'in'`); err != nil {
+		t.Fatal(err)
+	}
+	if err := rollBackMaxInInches(t, pool); err == nil || !strings.Contains(err.Error(), "a Max is in inches") {
+		t.Fatalf("rollback error %v, want one with a Max is in inches", err)
+	}
+	var unit string
+	if err := pool.QueryRow(t.Context(), `SELECT max_unit FROM wods WHERE format = 'max'`).Scan(&unit); err != nil || unit != "in" {
+		t.Fatalf("max unit %q after the refusal (%v), want in", unit, err)
+	}
+}
+
+// rollBackMaxInInches runs the rollback of 000058 on pool.
+func rollBackMaxInInches(t *testing.T, pool *pgxpool.Pool) error {
+	t.Helper()
+	sql, err := os.ReadFile("000058_allow_max_wods_in_inches.down.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = pool.Exec(t.Context(), string(sql))
+	return err
 }
 
 // TestOldWODModelKeptForMain checks the last schema still takes the writes
