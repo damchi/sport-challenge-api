@@ -115,7 +115,7 @@ func newWOD(challengeID, userID string, draft Draft) WOD {
 		ChallengeID: challengeID, Day: draft.Day, Title: draft.Title, Description: draft.Description,
 		CoachNote: draft.CoachNote, CreatedBy: userID,
 		Format: draft.Format, Variant: draft.Variant, DurationSeconds: draft.DurationSeconds, TimeCapSeconds: draft.TimeCapSeconds,
-		MaxUnit: draft.MaxUnit,
+		MaxUnit: draft.MaxUnit, Parts: draft.Parts,
 	}
 }
 

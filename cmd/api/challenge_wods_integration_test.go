@@ -43,6 +43,9 @@ func TestCreateChallengeWithWODs(t *testing.T) {
 		{"a wod refused, named by its place", crossFit(forTime("2026-06-15", "A"), challenge.WODDraft{Day: "2026-06-16", Title: text("B"), Format: "amrap"}), "wods.1.duration_seconds"},
 		{"a past day", crossFit(forTime("2026-06-10", "A")), "wods.0.day"},
 		{"a day after the challenge", crossFit(forTime("2026-06-29", "A")), "wods.0.day"},
+		{"an unknown exercise, named by its place", crossFit(forTime("2026-06-15", "A"), challenge.WODDraft{Day: "2026-06-16", Title: text("B"), Format: "for_time", Parts: []challenge.WODPart{{Exercises: []challenge.WODExercise{
+			{Code: text("burpee"), Unit: "reps", Quantity: &challenge.WODQuantity{Men: 10}},
+		}}}}), "wods.1.parts.0.exercises.0.code"},
 		{"wods of another sport", func() challenge.Draft {
 			draft := crossFit(forTime("2026-06-15", "A"))
 			draft.ReferenceSport = text("run")
@@ -63,7 +66,10 @@ func TestCreateChallengeWithWODs(t *testing.T) {
 	created, err := svc.challenges.Create(t.Context(), r.user, crossFit(
 		forTime("2026-06-16", "B"),
 		forTime("2026-06-15", "A"),
-		challenge.WODDraft{Day: "2026-06-16", Title: text("C"), Format: "amrap", DurationSeconds: seconds(600)},
+		challenge.WODDraft{Day: "2026-06-16", Title: text("C"), Format: "amrap", DurationSeconds: seconds(600), Parts: []challenge.WODPart{{Exercises: []challenge.WODExercise{
+			{Code: text("strict_pull_up"), Unit: "reps", Quantity: &challenge.WODQuantity{Men: 6}},
+			{Name: text("Sled push"), Unit: "meters", Quantity: &challenge.WODQuantity{Men: 20, Women: seconds(15)}},
+		}}}},
 	))
 	if err != nil {
 		t.Fatal(err)
@@ -78,6 +84,10 @@ func TestCreateChallengeWithWODs(t *testing.T) {
 	}
 	if titles != "ABC" || listed[2].DurationSeconds == nil || *listed[2].DurationSeconds != 600 {
 		t.Errorf("List() = %+v, want A on 2026-06-15, then B and C in the order given", listed)
+	}
+	// C keeps its exercises, in order; A and B have none.
+	if parts := listed[2].Parts; len(parts) != 1 || *parts[0].Exercises[0].Code != "strict_pull_up" || *parts[0].Exercises[1].Name != "Sled push" || listed[0].Parts != nil {
+		t.Errorf("parts %+v, want those of C", listed[2].Parts)
 	}
 	var byCreator int
 	if err := r.pool.QueryRow(t.Context(), `SELECT count(*) FROM wods WHERE created_by = $1`, r.user).Scan(&byCreator); err != nil || byCreator != 3 {

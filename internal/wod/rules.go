@@ -39,11 +39,12 @@ const (
 	VariantLowestInterval = "lowest_interval"
 )
 
-// Draft is a WOD as a creator describes it, without parts (Q-N): a local day
-// of the challenge (YYYY-MM-DD), a title and a description, each optional
-// but not both (Q-Z, nil without one), an optional coach note, displayed only
-// (nil without one), its format, required ("" without one), with its variant,
-// duration, time cap or unit (nil without one).
+// Draft is a WOD as a creator describes it: a local day of the challenge
+// (YYYY-MM-DD), a title and a description, each optional but not both (Q-Z,
+// nil without one), an optional coach note, displayed only (nil without
+// one), its format, required ("" without one), with its variant, duration,
+// time cap or unit (nil without one), and its parts of exercises, optional
+// for now (nil without any, Q-AB).
 type Draft struct {
 	Day             string
 	Title           *string
@@ -54,6 +55,7 @@ type Draft struct {
 	DurationSeconds *int
 	TimeCapSeconds  *int
 	MaxUnit         *string
+	Parts           []Part
 }
 
 // The units of a Max (README §2.5, Q-O): a load in kg or lbs, a height in cm.
@@ -93,7 +95,8 @@ func pastDay(w scoring.Window, day string) bool {
 }
 
 // validateDraft checks draft for the challenge of window w, whatever the
-// time, and returns it with its title trimmed. Invalid fields answer
+// time, and returns it with its title trimmed and the names of its created
+// exercises cleaned (validateParts). Invalid fields answer
 // validation_failed, naming them, a day out of the challenge included (before
 // its start is allowed, Q7). An admin adds a WOD with no other check (§2.12).
 func validateDraft(draft Draft, w scoring.Window) (Draft, error) {
@@ -121,6 +124,9 @@ func validateDraft(draft Draft, w scoring.Window) (Draft, error) {
 		draft.Variant = &total
 	}
 	fields = append(fields, invalidFormat(draft)...)
+	parts, partFields := validateParts(draft.Format, draft.Parts)
+	draft.Parts = parts
+	fields = append(fields, partFields...)
 	week := weekOf(w, draft.Day)
 	if week == 0 {
 		fields = append(fields, "day")

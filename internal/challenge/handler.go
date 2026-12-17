@@ -531,6 +531,24 @@ func WODDraftOf(body api.WODCreate) WODDraft {
 	return WODDraft{
 		Day: body.Day.String(), Title: body.Title, Description: body.Description, CoachNote: body.CoachNote,
 		Format: string(body.Format), Variant: (*string)(body.Variant), DurationSeconds: body.DurationSeconds, TimeCapSeconds: body.TimeCapSeconds,
-		MaxUnit: (*string)(body.MaxUnit),
+		MaxUnit: (*string)(body.MaxUnit), Parts: wodPartsOf(body.Parts),
 	}
+}
+
+// wodPartsOf converts the parts of a WOD of the contract, nil without any.
+func wodPartsOf(parts *api.WODParts) []WODPart {
+	if parts == nil {
+		return nil
+	}
+	out := make([]WODPart, len(*parts))
+	for partIndex, part := range *parts {
+		out[partIndex].Exercises = make([]WODExercise, len(part.Exercises))
+		for index, exercise := range part.Exercises {
+			out[partIndex].Exercises[index] = WODExercise{
+				Code: exercise.Code, Name: exercise.Name, Unit: string(exercise.Unit),
+				Quantity: (*WODQuantity)(exercise.Quantity),
+			}
+		}
+	}
+	return out
 }

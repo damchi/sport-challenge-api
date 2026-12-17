@@ -595,6 +595,92 @@ func TestTitleOrDescription(t *testing.T) {
 	}
 }
 
+// tuesday is the AMRAP of README §2.5: 6 strict pull-ups, 8 dumbbell bench
+// press and 12/10 cal of air bike.
+func tuesday() []Part {
+	return []Part{{Exercises: []Exercise{
+		{Code: ptr("strict_pull_up"), Unit: "reps", Quantity: &Quantity{Men: 6}},
+		{Code: ptr("dumbbell_bench_press"), Unit: "reps", Quantity: &Quantity{Men: 8}},
+		{Code: ptr("air_bike"), Unit: "calories", Quantity: &Quantity{Men: 12, Women: ptr(10)}},
+	}}}
+}
+
+// A WOD is published as a list of exercises and read back as it is, in
+// order, whether its creator or an admin writes it; a WOD without exercises
+// is still read (README §2.5, Q-AB to Q-AD).
+func TestPublishExercises(t *testing.T) {
+	svc, pool, users, ids := setup(t, "crossfit", "crossfit")
+	partsOf := func(id string) Parts {
+		t.Helper()
+		found, err := svc.stored(t.Context(), ids[0], id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return found.Parts
+	}
+	amrap := Draft{Day: "2026-03-10", Title: ptr("Tuesday"), Format: FormatAMRAP, DurationSeconds: ptr(900), Parts: tuesday()}
+	published, err := svc.Create(t.Context(), users["creator"], ids[0], amrap)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := partsOf(published.ID); !reflect.DeepEqual([]Part(got), tuesday()) {
+		t.Errorf("parts read %+v, want those of tuesday in order", got)
+	}
+	var stored string
+	if err := pool.QueryRow(t.Context(), `SELECT parts->0->'exercises'->2->>'code' || ' ' || (parts->0->'exercises'->2->'quantity'->>'women') FROM wods WHERE id = $1`, published.ID).Scan(&stored); err != nil || stored != "air_bike 10" {
+		t.Errorf("stored %q, %v, want air_bike for 10 calories for the women", stored, err)
+	}
+
+	// Changed by its creator: a created exercise, its name cleaned.
+	changed := amrap
+	changed.Parts = []Part{{Exercises: []Exercise{{Name: ptr(" Sled  push "), Unit: "meters", Quantity: &Quantity{Men: 20, Women: ptr(15)}}}}}
+	if _, err := svc.Update(t.Context(), users["creator"], ids[0], published.ID, changed); err != nil {
+		t.Fatal(err)
+	}
+	if got := partsOf(published.ID); len(got) != 1 || *got[0].Exercises[0].Name != "Sled push" || *got[0].Exercises[0].Quantity.Women != 15 {
+		t.Errorf("parts read %+v, want the sled push", got)
+	}
+
+	// Added, then changed by an admin.
+	admin := auth.Actor{ID: users["outsider"], Admin: true}
+	added, _, err := svc.AdminCreate(t.Context(), admin, ids[0], amrap)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := partsOf(added); !reflect.DeepEqual([]Part(got), tuesday()) {
+		t.Errorf("parts of the admin read %+v, want those of tuesday", got)
+	}
+	if _, _, err := svc.AdminUpdate(t.Context(), admin, ids[0], added, changed); err != nil {
+		t.Fatal(err)
+	}
+	if got := partsOf(added); len(got) != 1 || *got[0].Exercises[0].Name != "Sled push" {
+		t.Errorf("parts changed by the admin read %+v, want the sled push", got)
+	}
+
+	// Their exercises taken away, by the creator and by the admin: none read.
+	changed.Parts = nil
+	if _, err := svc.Update(t.Context(), users["creator"], ids[0], published.ID, changed); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := svc.AdminUpdate(t.Context(), admin, ids[0], added, changed); err != nil {
+		t.Fatal(err)
+	}
+	var withParts int
+	if err := pool.QueryRow(t.Context(), "SELECT count(*) FROM wods WHERE parts IS NOT NULL").Scan(&withParts); err != nil || withParts != 0 {
+		t.Errorf("%d WODs with parts, %v, want none", withParts, err)
+	}
+
+	// A WOD without exercises, as before: read without parts.
+	plain := create(t, svc, users["creator"], ids[0], "2026-03-11")
+	if got := partsOf(plain.ID); got != nil {
+		t.Errorf("parts of a WOD without exercises %+v, want none", got)
+	}
+	listed, err := svc.List(t.Context(), auth.Actor{ID: users["creator"]}, ids[0])
+	if err != nil || len(listed) != 3 {
+		t.Fatalf("List() = %+v, %v, want the 3 wods", listed, err)
+	}
+}
+
 // The coach note of a WOD is written and read with it, nil without one, and
 // a change replaces it (README §2.5, Q-N).
 func TestListCoachNote(t *testing.T) {

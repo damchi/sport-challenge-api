@@ -24,6 +24,18 @@ type Draft struct {
 	TakesHeight bool
 }
 
+// CleanName returns name with its surrounding spaces removed and its inner
+// runs of spaces made one, and whether it is a valid name of a created
+// exercise: 2 to 60 characters once cleaned, 2 of them visible
+// (textx.VisibleLen), without a hidden character (textx). A WOD keeps the
+// name of such an exercise under the same rule (module wod).
+func CleanName(name string) (string, bool) {
+	// Checked before cleaning, which would remove a line break.
+	hidden := textx.HasHidden(name, "")
+	cleaned := strings.Join(strings.Fields(name), " ")
+	return cleaned, !hidden && textx.VisibleLen(cleaned) >= minName && utf8.RuneCountInString(cleaned) <= maxName
+}
+
 // validateDraft returns draft with its name cleaned (surrounding spaces
 // removed, inner runs of spaces made one), or validation_failed listing the
 // invalid fields: a name of 2 to 60 characters once cleaned, 2 of them
@@ -32,12 +44,11 @@ type Draft struct {
 // never interpreted.
 func validateDraft(draft Draft) (Draft, error) {
 	var fields []string
-	// Checked before cleaning, which would remove a line break.
-	hidden := textx.HasHidden(draft.Name, "")
-	draft.Name = strings.Join(strings.Fields(draft.Name), " ")
-	if hidden || textx.VisibleLen(draft.Name) < minName || utf8.RuneCountInString(draft.Name) > maxName {
+	name, ok := CleanName(draft.Name)
+	if !ok {
 		fields = append(fields, "name")
 	}
+	draft.Name = name
 	switch draft.Unit {
 	case Reps, Meters, Calories:
 	default:
