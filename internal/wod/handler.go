@@ -129,11 +129,33 @@ func partsToAPI(parts Parts) []api.WODPart {
 		for index, item := range part.Exercises {
 			out[partIndex].Exercises[index] = api.WODExercise{
 				Code: item.Code, Name: item.Name, Unit: api.ExerciseUnit(item.Unit),
-				Quantity: (*api.WODQuantity)(item.Quantity),
+				Quantity: (*api.WODQuantity)(item.Quantity), Load: loadToAPI(item.Load), Height: heightToAPI(item.Height),
+			}
+			if scaled := item.Scaled; scaled != nil {
+				out[partIndex].Exercises[index].Scaled = &api.WODScaledExercise{
+					Code: scaled.Code, Name: scaled.Name, Quantity: (*api.WODQuantity)(scaled.Quantity),
+					Load: loadToAPI(scaled.Load), Height: heightToAPI(scaled.Height),
+				}
 			}
 		}
 	}
 	return out
+}
+
+// loadToAPI gives a load in the shape of the contract, nil without one.
+func loadToAPI(load *Measure) *api.WODLoad {
+	if load == nil {
+		return nil
+	}
+	return &api.WODLoad{Men: load.Men, Women: load.Women, Unit: api.WODLoadUnit(load.Unit)}
+}
+
+// heightToAPI gives a height in the shape of the contract, nil without one.
+func heightToAPI(height *Measure) *api.WODHeight {
+	if height == nil {
+		return nil
+	}
+	return &api.WODHeight{Men: height.Men, Women: height.Women, Unit: api.WODHeightUnit(height.Unit)}
 }
 
 // valueOf is the value pointer points to, its zero value for nil.
