@@ -21,6 +21,7 @@ func TestValidateResult(t *testing.T) {
 	kg := WOD{Format: FormatMax, MaxUnit: ptr("kg")}
 	lbs := WOD{Format: FormatMax, MaxUnit: ptr("lbs")}
 	cm := WOD{Format: FormatMax, MaxUnit: ptr("cm")}
+	inches := WOD{Format: FormatMax, MaxUnit: ptr("in"), DurationSeconds: ptr(600)}
 	timedKg := WOD{Format: FormatMax, MaxUnit: ptr("kg"), DurationSeconds: ptr(600)}
 	tests := []struct {
 		name   string
@@ -112,6 +113,19 @@ func TestValidateResult(t *testing.T) {
 		{"a Max in cm, 0.5", cm, ResultDraft{MaxValue: ptr(0.5)}, "max_value"},
 		{"a Max in cm, 501", cm, ResultDraft{MaxValue: ptr(501.0)}, "max_value"},
 		{"a Max in cm, not whole", cm, ResultDraft{MaxValue: ptr(60.5)}, "max_value"},
+		// Box jumps in inches, by 0.5 (Q-AD).
+		{"a Max in inches, 36", inches, ResultDraft{MaxValue: ptr(36.0)}, ""},
+		{"a Max in inches, 36.5", inches, ResultDraft{MaxValue: ptr(36.5)}, ""},
+		{"a Max in inches, 0.5", inches, ResultDraft{MaxValue: ptr(0.5)}, ""},
+		{"a Max in inches, 200", inches, ResultDraft{MaxValue: ptr(200.0)}, ""},
+		{"a Max in inches, 36.3", inches, ResultDraft{MaxValue: ptr(36.3)}, "max_value"},
+		{"a Max in inches, 0", inches, ResultDraft{MaxValue: ptr(0.0)}, "max_value"},
+		{"a Max in inches, 201", inches, ResultDraft{MaxValue: ptr(201.0)}, "max_value"},
+		{"a Max in inches, 200.5", inches, ResultDraft{MaxValue: ptr(200.5)}, "max_value"},
+		{"a Max in inches, 199.5", inches, ResultDraft{MaxValue: ptr(199.5)}, ""},
+		{"a Max in inches, 0.25 is not by 0.5", inches, ResultDraft{MaxValue: ptr(0.25)}, "max_value"},
+		{"a Max in inches, negative", inches, ResultDraft{MaxValue: ptr(-1.0)}, "max_value"},
+		{"a Max in inches without a value", inches, ResultDraft{}, "max_value"},
 		{"a timed Max counts the value like an untimed one (Q-Y)", timedKg, ResultDraft{MaxValue: ptr(102.5)}, ""},
 		{"a timed Max with a time (the duration is not a cap)", timedKg, ResultDraft{MaxValue: ptr(100.0), TimeSeconds: ptr(300)}, "time_seconds"},
 		{"a Max without a value", kg, ResultDraft{}, "max_value"},

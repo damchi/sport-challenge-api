@@ -36,7 +36,7 @@ type ResultDraft struct {
 //     Death by at most its minutes;
 //   - reps: reps of 0 to 10 000;
 //   - max: a value, a load in kg or lbs of 0.5 to 1 000 by 0.5, or a height
-//     of 1 to 500 cm, a whole number (Q-O).
+//     of 1 to 500 cm, a whole number, or of 0.5 to 200 in by 0.5 (Q-O, Q-AD).
 //
 // Missing, extra or out-of-bounds values answer validation_failed, naming
 // them. A stored format and variant without a way of counting, an EMOM
@@ -92,6 +92,8 @@ func ValidateResult(wod WOD, result ResultDraft) error {
 			lower, upper, step = 0.5, 1000, 0.5
 		case "cm":
 			lower, upper, step = 1, 500, 1
+		case "in":
+			lower, upper, step = 0.5, 200, 0.5
 		default:
 			return fmt.Errorf("wod: max without a known unit %q", unit)
 		}

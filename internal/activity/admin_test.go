@@ -261,12 +261,12 @@ func TestAdminJournalResults(t *testing.T) {
 		{ActivityID: "a1", WODID: "w1", Format: "amrap", Rx: ptr(true), Rounds: ptr(9), Reps: ptr(4)},
 		{ActivityID: "a1", WODID: "w2", Format: "emom", Variant: &deathBy, Rx: ptr(false), Rounds: ptr(9), Reps: ptr(4)},
 		{ActivityID: "a1", WODID: "w3", Format: "for_time", Rx: ptr(true), Reps: ptr(42)},
-		{ActivityID: "a1", WODID: "w4", Format: "max", MaxUnit: ptr("kg"), Rx: ptr(false), MaxValue: ptr(112.5)},
+		{ActivityID: "a1", WODID: "w4", Format: "max", MaxUnit: ptr("in"), Rx: ptr(false), MaxValue: ptr(36.5)},
 	}
 	after := []WODResult{before[0], before[1], {ActivityID: "a1", WODID: "w3", Format: "for_time", Rx: ptr(true), TimeSeconds: ptr(250)}, before[3]}
 	amrapValue := map[string]any{"wod_id": "w1", "scoring": "rounds_reps", "variant": nil, "rx": true, "time_seconds": nil, "rounds": 9, "reps": 4, "max_value": nil, "max_unit": nil}
 	deathByValue := map[string]any{"wod_id": "w2", "scoring": "rounds_reps", "variant": "death_by", "rx": false, "time_seconds": nil, "rounds": 9, "reps": 4, "max_value": nil, "max_unit": nil}
-	maxValue := map[string]any{"wod_id": "w4", "scoring": "max", "variant": nil, "rx": nil, "time_seconds": nil, "rounds": nil, "reps": nil, "max_value": 112.5, "max_unit": "kg"}
+	maxValue := map[string]any{"wod_id": "w4", "scoring": "max", "variant": nil, "rx": nil, "time_seconds": nil, "rounds": nil, "reps": nil, "max_value": 36.5, "max_unit": "in"}
 	beforeValues := []map[string]any{amrapValue, deathByValue, {"wod_id": "w3", "scoring": "time", "variant": nil, "rx": true, "time_seconds": nil, "rounds": nil, "reps": 42, "max_value": nil, "max_unit": nil}, maxValue}
 	afterValues := []map[string]any{amrapValue, deathByValue, {"wod_id": "w3", "scoring": "time", "variant": nil, "rx": true, "time_seconds": 250, "rounds": nil, "reps": nil, "max_value": nil, "max_unit": nil}, maxValue}
 	tests := []struct {

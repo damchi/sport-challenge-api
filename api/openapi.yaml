@@ -5519,8 +5519,8 @@ components:
       description: Required for an `emom` (`max_reps`, `death_by` or `cumulative_time`); for a `tabata`, `total` (the default when absent) or `lowest_interval`; refused otherwise (README §2.5, Q-B).
     WODMaxUnit:
       type: string
-      enum: [kg, lbs, cm]
-      description: The unit of a `max`, a load in `kg` or `lbs` or a height in `cm`; required for a `max` and refused otherwise (README §2.5, Q-O).
+      enum: [kg, lbs, cm, in]
+      description: The unit of a `max`, a load in `kg` or `lbs` or a height in `cm` or in inches, `in`; required for a `max` and refused otherwise (README §2.5, Q-O, Q-AD).
     WODScoring:
       type: string
       enum: [time, rounds_reps, reps, max]
@@ -7078,7 +7078,7 @@ components:
         `death_by` (its minutes done) at most its minutes; `reps`, `reps`;
         `max`, `max_value`, in the `max_unit` of the WOD: a load in `kg` or
         `lbs` of 0.5 to 1000 by 0.5, or a height in `cm` of 1 to 500, a whole
-        number (README §2.5, Q-O). `rx` is required for every `scoring` but
+        number, or in `in` of 0.5 to 200 by 0.5 (README §2.5, Q-O, Q-AD). `rx` is required for every `scoring` but
         `max`, and refused for a `max` (`validation_failed` on
         `wod_results.<index>.rx`; README §2.3, Q-T).
       properties:

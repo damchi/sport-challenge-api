@@ -796,7 +796,7 @@ func TestListsShowResults(t *testing.T) {
 		Format: "emom", Variant: &variant, DurationSeconds: &duration, Rx: ptr(true), Rounds: &rounds, Reps: &reps,
 	}, {
 		ActivityID: activityID, ChallengeID: c1.ChallengeID, WODID: maxWODID, Day: time.Date(2026, 6, 9, 0, 0, 0, 0, time.UTC),
-		Format: "max", MaxUnit: ptr("kg"), Rx: ptr(false), MaxValue: ptr(112.5),
+		Format: "max", MaxUnit: ptr("in"), Rx: ptr(false), MaxValue: ptr(36.5),
 	}}}
 	scope := fakeChallenges{scope: c1, members: map[string]Participation{participant: c1}}
 	profiles := fakeProfiles{names: map[string]Name{participant: {}}}
@@ -806,7 +806,7 @@ func TestListsShowResults(t *testing.T) {
 		"scoring": "rounds_reps", "rx": true, "time_seconds": nil, "rounds": 7.0, "reps": 3.0, "max_value": nil, "max_unit": nil,
 	}, map[string]any{
 		"challenge_id": c1.ChallengeID, "wod_id": maxWODID, "wod_title": nil, "day": "2026-06-09", "format": "max", "variant": nil, "duration_seconds": nil,
-		"scoring": "max", "rx": nil, "time_seconds": nil, "rounds": nil, "reps": nil, "max_value": 112.5, "max_unit": "kg",
+		"scoring": "max", "rx": nil, "time_seconds": nil, "rounds": nil, "reps": nil, "max_value": 36.5, "max_unit": "in",
 	}}
 	for _, target := range []string{"/api/v1/me/activities", participantActivities, challengeActivities} {
 		rec, body := serve(t, svc, http.MethodGet, target, "", nil)
