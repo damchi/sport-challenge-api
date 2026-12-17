@@ -37,8 +37,8 @@ type DeletionLock interface {
 }
 
 // Eraser deletes the rows of a user kept by another module (admin journal,
-// challenge, activity, invitation, exercise), in the transaction of the account deletion that
-// ctx carries.
+// challenge, activity, invitation, exercise), in the transaction of the
+// account deletion that ctx carries.
 type Eraser interface {
 	EraseUser(ctx context.Context, userID string) error
 }
