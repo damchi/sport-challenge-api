@@ -41,6 +41,8 @@ tags:
     description: Profile of the authenticated user.
   - name: sports
     description: Catalogue of sports.
+  - name: exercises
+    description: Exercises a WOD is built from (README §2.5, Q-AC).
   - name: challenges
     description: Challenges, their categories and participants.
   - name: activities
@@ -381,6 +383,36 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/SportList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AccountBlocked"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /api/v1/exercises:
+    get:
+      operationId: getExercises
+      summary: List the base exercises
+      description: |
+        The 16 base exercises a WOD is built from, the same for everyone,
+        sorted by code (README §2.5, Q-AC). The apps translate the codes.
+      tags: [exercises]
+      responses:
+        "200":
+          description: The catalogue.
+          headers:
+            Cache-Control:
+              description: The catalogue only changes with a release; private because the request is authenticated.
+              required: true
+              schema:
+                type: string
+                example: private, max-age=300
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExerciseList"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -5060,6 +5092,40 @@ components:
             Whether an activity of this sport may have an elevation gain
             (`elevation_gain_meters`), with a distance; always false for a
             sport without distance.
+    ExerciseList:
+      type: object
+      required: [exercises]
+      additionalProperties: false
+      properties:
+        exercises:
+          type: array
+          items:
+            $ref: "#/components/schemas/Exercise"
+    Exercise:
+      type: object
+      required: [code, units, takes_load, takes_height]
+      additionalProperties: false
+      properties:
+        code:
+          type: string
+          description: Stable code, translated by the apps (`back_squat`, `row`...).
+          example: row
+        units:
+          type: array
+          minItems: 1
+          description: The units its quantity may be given in, the default first.
+          items:
+            $ref: "#/components/schemas/ExerciseUnit"
+        takes_load:
+          type: boolean
+          description: Whether the exercise is done with a load (a barbell, dumbbells).
+        takes_height:
+          type: boolean
+          description: Whether the exercise is done to a height (a box).
+    ExerciseUnit:
+      type: string
+      enum: [reps, meters, calories]
+      description: Unit of the quantity of an exercise.
     WODCreate:
       type: object
       required: [day, format]

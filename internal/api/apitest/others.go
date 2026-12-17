@@ -48,6 +48,10 @@ func (unimplemented) GetSports(context.Context, api.GetSportsRequestObject) (api
 	return nil, errNotImplemented
 }
 
+func (unimplemented) GetExercises(context.Context, api.GetExercisesRequestObject) (api.GetExercisesResponseObject, error) {
+	return nil, errNotImplemented
+}
+
 func (unimplemented) CreateChallenge(context.Context, api.CreateChallengeRequestObject) (api.CreateChallengeResponseObject, error) {
 	return nil, errNotImplemented
 }
