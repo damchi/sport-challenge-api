@@ -182,8 +182,9 @@ paths:
         e-mail, avatar and language erased) and every row tied to it is erased, in
         every challenge, finished ones included: its activities,
         participations, eliminations, creator roles, its entries in the
-        frozen results (the others move up) and its invitation links
-        (people who already joined through them stay participants). The
+        frozen results (the others move up), its invitation links
+        (people who already joined through them stay participants) and the
+        exercises it added to its list (the WODs keep their copy). The
         challenges it created stay. A failure erases nothing. The user is
         also deleted at the auth provider. Every later request with a token of this account, even
         one still valid, answers 401 `account_deleted`; logging in again

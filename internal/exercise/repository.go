@@ -80,6 +80,15 @@ func (r *Repository) Create(ctx context.Context, exercise CreatorExercise, limit
 	return exercise, nil
 }
 
+// EraseUser deletes the exercises of userID, in the transaction of the
+// account deletion that ctx carries. The WODs keep their copy of them.
+func (r *Repository) EraseUser(ctx context.Context, userID string) error {
+	if err := db.Conn(ctx, r.db).Exec("DELETE FROM creator_exercises WHERE user_id = ?", userID).Error; err != nil {
+		return fmt.Errorf("delete exercises: %w", err)
+	}
+	return nil
+}
+
 // List returns the exercises of userID, the most recent first.
 func (r *Repository) List(ctx context.Context, userID string) ([]CreatorExercise, error) {
 	var rows []struct {

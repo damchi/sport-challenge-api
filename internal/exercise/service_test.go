@@ -22,6 +22,8 @@ type fakeRepository struct {
 	listedFor   string
 	exercises   []CreatorExercise
 	createError error
+	erasedFor   string
+	eraseError  error
 }
 
 func (f *fakeRepository) Create(_ context.Context, exercise CreatorExercise, limit int) (CreatorExercise, error) {
@@ -32,6 +34,11 @@ func (f *fakeRepository) Create(_ context.Context, exercise CreatorExercise, lim
 	}
 	exercise.ID = "5f1c2a3b-4d5e-6f70-8192-a3b4c5d6e7f8"
 	return exercise, nil
+}
+
+func (f *fakeRepository) EraseUser(_ context.Context, userID string) error {
+	f.erasedFor = userID
+	return f.eraseError
 }
 
 func (f *fakeRepository) List(_ context.Context, userID string) ([]CreatorExercise, error) {
@@ -92,5 +99,25 @@ func TestListReadsTheActorsListOnly(t *testing.T) {
 	exercises, err := NewService(repo, clock.NewFake(now)).List(t.Context(), actorID)
 	if err != nil || len(exercises) != 1 || repo.listedFor != actorID {
 		t.Fatalf("got %v, %v, listed for %q, want the list of %s", exercises, err, repo.listedFor, actorID)
+	}
+}
+
+func TestEraseUser(t *testing.T) {
+	failure := errors.New("erasure failed")
+	tests := []struct {
+		name      string
+		repoError error
+	}{
+		{name: "erased"},
+		{name: "failure passed on, to roll the deletion back", repoError: failure},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo := &fakeRepository{eraseError: tt.repoError}
+			err := NewService(repo, clock.NewFake(now)).EraseUser(t.Context(), actorID)
+			if !errors.Is(err, tt.repoError) || repo.erasedFor != actorID {
+				t.Fatalf("got %v for %q, want %v for %s", err, repo.erasedFor, tt.repoError, actorID)
+			}
+		})
 	}
 }

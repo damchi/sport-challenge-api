@@ -7,6 +7,7 @@ import (
 
 	"github.com/damchi/sport-challenge-api/internal/activity"
 	"github.com/damchi/sport-challenge-api/internal/challenge"
+	"github.com/damchi/sport-challenge-api/internal/exercise"
 	"github.com/damchi/sport-challenge-api/internal/invitation"
 	"github.com/damchi/sport-challenge-api/internal/leaderboard"
 	"github.com/damchi/sport-challenge-api/internal/platform/auth"
@@ -24,17 +25,19 @@ func (f lockForDeletionFunc) LockForDeletion(ctx context.Context, userID string)
 
 // accountErasers lists what the deletion of an account erases from the
 // other modules, in this order: first (the admin journal in run), then the
-// invitations, the activities and the challenges of the account. The
-// journal must come before the activities: it finds the lines of the
-// activities of the account by them (admin.Journal.EraseUser). The services
-// are given by pointer, as they are built after the user service these
-// erasers serve.
-func accountErasers(first user.Eraser, invitations **invitation.Service, activities **activity.Service, challenges **challenge.Service) []user.Eraser {
+// invitations, the activities, the challenges and the exercises of the
+// account. The journal must come before the activities: it finds the lines
+// of the activities of the account by them (admin.Journal.EraseUser). The
+// services are given by pointer, as they are built after the user service
+// these erasers serve; exercises, which needs no other module, is built
+// before.
+func accountErasers(first user.Eraser, invitations **invitation.Service, activities **activity.Service, challenges **challenge.Service, exercises *exercise.Service) []user.Eraser {
 	return []user.Eraser{
 		first,
 		eraseUserFunc(func(ctx context.Context, userID string) error { return (*invitations).EraseUser(ctx, userID) }),
 		eraseUserFunc(func(ctx context.Context, userID string) error { return (*activities).EraseUser(ctx, userID) }),
 		eraseUserFunc(func(ctx context.Context, userID string) error { return (*challenges).EraseUser(ctx, userID) }),
+		exercises,
 	}
 }
 

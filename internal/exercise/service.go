@@ -16,6 +16,9 @@ type repository interface {
 	Create(ctx context.Context, exercise CreatorExercise, limit int) (CreatorExercise, error)
 	// List returns the exercises of userID, the most recent first.
 	List(ctx context.Context, userID string) ([]CreatorExercise, error)
+	// EraseUser deletes the exercises of userID, in the transaction ctx
+	// carries.
+	EraseUser(ctx context.Context, userID string) error
 }
 
 // Service holds the use cases of the exercises users create. Each one acts
@@ -55,6 +58,13 @@ func (s *Service) Create(ctx context.Context, actorID string, draft Draft) (Crea
 		return CreatorExercise{}, err
 	}
 	return created, nil
+}
+
+// EraseUser deletes the exercises of userID, in the transaction of the
+// account deletion that ctx carries (README §6). It checks no actor: only
+// the deletion of an account calls it (user.Eraser).
+func (s *Service) EraseUser(ctx context.Context, userID string) error {
+	return s.repo.EraseUser(ctx, userID)
 }
 
 // List returns the exercises of actorID, the most recent first.
