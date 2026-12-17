@@ -34,6 +34,10 @@ func (f *fakeRepository) Create(_ context.Context, exercise CreatorExercise, lim
 	return exercise, nil
 }
 
+func (f *fakeRepository) EraseUser(context.Context, string) error {
+	return nil
+}
+
 func (f *fakeRepository) List(_ context.Context, userID string) ([]CreatorExercise, error) {
 	f.listedFor = userID
 	return f.exercises, nil

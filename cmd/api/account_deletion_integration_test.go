@@ -154,6 +154,9 @@ func newErasureFixture(t *testing.T) erasureFixture {
 		}
 		return id
 	}
+	// gone and alice added exercises to their lists, erased with the account
+	// (README §6).
+	f.exec(`INSERT INTO creator_exercises (user_id, name, unit) VALUES ($1, 'Sled push', 'meters'), ($1, 'Farmer carry', 'meters'), ($2, 'Sled push', 'meters')`, f.gone, f.alice)
 	f.goneInvitation = invite(f.ongoing, f.gone, "gone-token", f.carol, f.dave)
 	f.aliceInvitation = invite(f.other, f.alice, "alice-token", f.gone, f.erin)
 
@@ -197,6 +200,7 @@ func (f erasureFixture) rowsOf(userID string) map[string]int {
 		"challenge_creators":    f.count("SELECT count(*) FROM challenge_creators WHERE user_id = $1", userID),
 		"invitations":           f.count("SELECT count(*) FROM invitations WHERE invited_by = $1", userID),
 		"invitation_recipients": f.count("SELECT count(*) FROM invitation_recipients WHERE user_id = $1", userID),
+		"creator_exercises":     f.count("SELECT count(*) FROM creator_exercises WHERE user_id = $1", userID),
 		"result_snapshot": f.count(`SELECT count(*) FROM result_snapshot rs, jsonb_array_elements(rs.payload->'entries') e
 			WHERE e->>'user_id' = $1`, userID),
 		"result_snapshot week_podiums": f.count(`SELECT count(*) FROM result_snapshot rs, jsonb_array_elements(rs.payload->'week_podiums') e
@@ -418,6 +422,32 @@ func TestAccountDeletionErasesWODResults(t *testing.T) {
 	}
 }
 
+// An admin deletes an account as its owner does: every row of it erased,
+// those of the others kept (README §2.12).
+func TestAdminAccountDeletionErasesEveryRow(t *testing.T) {
+	f := newErasureFixture(t)
+	aliceBefore := f.rowsOf(f.alice)
+	for table, n := range f.rowsOf(f.gone) {
+		if n == 0 {
+			t.Fatalf("fixture: gone has no row in %s", table)
+		}
+	}
+
+	if _, err := f.users.AdminDelete(t.Context(), auth.Actor{ID: f.alice, Admin: true}, f.gone); err != nil {
+		t.Fatal(err)
+	}
+
+	for table, n := range f.rowsOf(f.gone) {
+		if n != 0 {
+			t.Errorf("%d rows of the deleted account left in %s, want none", n, table)
+		}
+	}
+	// alice, the admin here, keeps every row of the account untouched.
+	if got := f.rowsOf(f.alice); !reflect.DeepEqual(got, aliceBefore) {
+		t.Errorf("rows of alice = %v, want %v", got, aliceBefore)
+	}
+}
+
 func TestAccountDeletionErasesNothingOnFailure(t *testing.T) {
 	f := newErasureFixture(t)
 	failure := errors.New("erasure failed")
@@ -429,7 +459,7 @@ func TestAccountDeletionErasesNothingOnFailure(t *testing.T) {
 	// Wired by hand, not by wire: the erasers of wire, then one that fails
 	// after every other ran in the transaction.
 	clk := clock.NewFake(recordNow)
-	erasers := append(accountErasers(admin.NewJournal(admin.NewRepository(gdb), clk), &f.svc.invitations, &f.svc.activities, &f.svc.challenges),
+	erasers := append(accountErasers(admin.NewJournal(admin.NewRepository(gdb), clk), &f.svc.invitations, &f.svc.activities, &f.svc.challenges, f.svc.exercises),
 		eraseUserFunc(func(context.Context, string) error { return failure }))
 	users := user.NewService(user.NewRepository(gdb, testSubjectKey), lockForDeletionFunc(func(ctx context.Context, userID string) error {
 		return f.svc.challenges.LockForDeletion(ctx, userID)

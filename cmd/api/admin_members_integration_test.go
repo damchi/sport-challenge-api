@@ -17,6 +17,7 @@ import (
 	"github.com/damchi/sport-challenge-api/internal/admin"
 	"github.com/damchi/sport-challenge-api/internal/challenge"
 	"github.com/damchi/sport-challenge-api/internal/closure"
+	"github.com/damchi/sport-challenge-api/internal/exercise"
 	"github.com/damchi/sport-challenge-api/internal/invitation"
 	"github.com/damchi/sport-challenge-api/internal/leaderboard"
 	"github.com/damchi/sport-challenge-api/internal/platform/apperr"
@@ -107,7 +108,7 @@ func TestAdminMemberChangeAndAccountDeletionInParallel(t *testing.T) {
 			beforeErasure()
 		}
 		return nil
-	}), &invitations, &activities, &challenges)
+	}), &invitations, &activities, &challenges, exercise.NewService(exercise.NewRepository(gdb), clk))
 	users := user.NewService(user.NewRepository(gdb, testSubjectKey), lockForDeletionFunc(func(ctx context.Context, userID string) error {
 		return challenges.LockForDeletion(ctx, userID)
 	}), erasers, deletedAtAuth0{}, clk, logger)

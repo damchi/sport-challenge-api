@@ -64,11 +64,13 @@ func wire(gdb *gorm.DB, clk clock.Clock, logger *slog.Logger, identities user.Id
 	// first, as it finds the lines of the activities by them.
 	adminRepo := admin.NewRepository(gdb)
 	journal := admin.NewJournal(adminRepo, clk)
-	erasers := accountErasers(journal, &s.invitations, &s.activities, &s.challenges)
+	// Built before users, unlike the others: it needs no module, and the
+	// deletion of an account erases its exercises.
+	s.exercises = exercise.NewService(exercise.NewRepository(gdb), clk)
+	erasers := accountErasers(journal, &s.invitations, &s.activities, &s.challenges, s.exercises)
 	s.users = user.NewService(user.NewRepository(gdb, subjectKey), deletionLock, erasers, identities, clk, logger)
 
 	s.sports = sport.NewService(sport.NewRepository(gdb))
-	s.exercises = exercise.NewService(exercise.NewRepository(gdb), clk)
 	s.challenges = challenge.NewService(challenge.NewRepository(gdb), challengeProfiles{s.users}, s.sports, standings, clk)
 	s.wods = wod.NewService(s.challenges, wod.NewRepository(gdb), clk)
 	s.challenges = s.challenges.WithWODs(s.wods)
