@@ -117,13 +117,35 @@ type WODPart struct {
 }
 
 // WODExercise is an exercise of a WOD: Code, one of the base catalogue, or
-// Name, that of an exercise a user created, one of the two (Q-AC); its unit
-// and its quantity, nil without one. The WOD keeps a copy, never a link.
+// Name, that of an exercise a user created, one of the two (Q-AC); its unit,
+// its quantity, its load, its height (Q-AD) and its scaled version (Q-AE),
+// each nil without one. The WOD keeps a copy, never a link.
 type WODExercise struct {
+	Code     *string            `json:"code,omitempty"`
+	Name     *string            `json:"name,omitempty"`
+	Unit     string             `json:"unit"`
+	Quantity *WODQuantity       `json:"quantity,omitempty"`
+	Load     *WODMeasure        `json:"load,omitempty"`
+	Height   *WODMeasure        `json:"height,omitempty"`
+	Scaled   *WODScaledExercise `json:"scaled,omitempty"`
+}
+
+// WODScaledExercise is the scaled version of an exercise (Q-AE): only what
+// changes, nil for what stays that of the exercise.
+type WODScaledExercise struct {
 	Code     *string      `json:"code,omitempty"`
 	Name     *string      `json:"name,omitempty"`
-	Unit     string       `json:"unit"`
 	Quantity *WODQuantity `json:"quantity,omitempty"`
+	Load     *WODMeasure  `json:"load,omitempty"`
+	Height   *WODMeasure  `json:"height,omitempty"`
+}
+
+// WODMeasure is a load or a height of an exercise for the men and the women,
+// in Unit (Q-AD), Women nil when they do as the men.
+type WODMeasure struct {
+	Men   float64  `json:"men"`
+	Women *float64 `json:"women,omitempty"`
+	Unit  string   `json:"unit"`
 }
 
 // WODQuantity is the quantity of an exercise for the men and the women,

@@ -546,9 +546,31 @@ func wodPartsOf(parts *api.WODParts) []WODPart {
 		for index, exercise := range part.Exercises {
 			out[partIndex].Exercises[index] = WODExercise{
 				Code: exercise.Code, Name: exercise.Name, Unit: string(exercise.Unit),
-				Quantity: (*WODQuantity)(exercise.Quantity),
+				Quantity: (*WODQuantity)(exercise.Quantity), Load: wodLoadOf(exercise.Load), Height: wodHeightOf(exercise.Height),
+			}
+			if scaled := exercise.Scaled; scaled != nil {
+				out[partIndex].Exercises[index].Scaled = &WODScaledExercise{
+					Code: scaled.Code, Name: scaled.Name, Quantity: (*WODQuantity)(scaled.Quantity),
+					Load: wodLoadOf(scaled.Load), Height: wodHeightOf(scaled.Height),
+				}
 			}
 		}
 	}
 	return out
+}
+
+// wodLoadOf converts a load of the contract, nil without one.
+func wodLoadOf(load *api.WODLoad) *WODMeasure {
+	if load == nil {
+		return nil
+	}
+	return &WODMeasure{Men: load.Men, Women: load.Women, Unit: string(load.Unit)}
+}
+
+// wodHeightOf converts a height of the contract, nil without one.
+func wodHeightOf(height *api.WODHeight) *WODMeasure {
+	if height == nil {
+		return nil
+	}
+	return &WODMeasure{Men: height.Men, Women: height.Women, Unit: string(height.Unit)}
 }

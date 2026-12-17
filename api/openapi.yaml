@@ -5342,6 +5342,100 @@ components:
           description: Absent where optional, see `WODQuantity`.
           allOf:
             - $ref: "#/components/schemas/WODQuantity"
+        load:
+          description: Its load, absent without one; refused in a `max`, whose result is the load.
+          allOf:
+            - $ref: "#/components/schemas/WODLoad"
+        height:
+          description: Its height, absent without one; refused in a `max`, whose result is the height.
+          allOf:
+            - $ref: "#/components/schemas/WODHeight"
+        scaled:
+          description: Its scaled version (README §2.5, Q-AE), absent without one; refused in a `max`.
+          allOf:
+            - $ref: "#/components/schemas/WODScaledExercise"
+    WODLoad:
+      type: object
+      required: [men, unit]
+      additionalProperties: false
+      description: A load (README §2.5, Q-AD), 0.5 to 1000 by 0.5 (`validation_failed` otherwise).
+      properties:
+        men:
+          type: number
+          format: double
+          minimum: 0.5
+          maximum: 1000
+          description: The load for the men, and for the women without `women`.
+          example: 135
+        women:
+          type: number
+          format: double
+          minimum: 0.5
+          maximum: 1000
+          description: Absent when the women do as the men.
+          example: 95
+        unit:
+          type: string
+          enum: [lbs, kg]
+          description: The unit of the load, for the men and the women.
+    WODHeight:
+      type: object
+      required: [men, unit]
+      additionalProperties: false
+      description: |
+        A height (README §2.5, Q-AD): 1 to 500 cm, a whole number, or 0.5 to
+        200 in by 0.5 (`validation_failed` otherwise).
+      properties:
+        men:
+          type: number
+          format: double
+          minimum: 0.5
+          maximum: 500
+          description: The height for the men, and for the women without `women`.
+          example: 30
+        women:
+          type: number
+          format: double
+          minimum: 0.5
+          maximum: 500
+          description: Absent when the women do as the men.
+          example: 24
+        unit:
+          type: string
+          enum: [in, cm]
+          description: The unit of the height, for the men and the women.
+    WODScaledExercise:
+      type: object
+      additionalProperties: false
+      description: |
+        The scaled version of an exercise (README §2.5, Q-AE), done in Scaled:
+        only what changes, an absent field staying that of the exercise;
+        empty, it is refused (`validation_failed` on `scaled`). Another
+        exercise is a `code` or a `name`, as in `WODExercise`, its quantity
+        in the unit of the exercise (`validation_failed` on `scaled.code` for
+        a code whose catalogue refuses that unit).
+      properties:
+        code:
+          type: string
+          maxLength: 60
+          description: A code of the base catalogue, as in `WODExercise`.
+        name:
+          type: string
+          maxLength: 60
+          description: A created exercise, as in `WODExercise`.
+          example: Hanging knee raises
+        quantity:
+          description: Absent where it stays that of the exercise.
+          allOf:
+            - $ref: "#/components/schemas/WODQuantity"
+        load:
+          description: Absent where it stays that of the exercise.
+          allOf:
+            - $ref: "#/components/schemas/WODLoad"
+        height:
+          description: Absent where it stays that of the exercise.
+          allOf:
+            - $ref: "#/components/schemas/WODHeight"
     WODQuantity:
       type: object
       required: [men]

@@ -4,6 +4,7 @@ import (
 	"database/sql/driver"
 	"encoding/json"
 	"fmt"
+	"math"
 	"slices"
 
 	"github.com/damchi/sport-challenge-api/internal/challenge"
@@ -20,6 +21,10 @@ type (
 	Exercise = challenge.WODExercise
 	// Quantity is the quantity of an exercise for the men and the women.
 	Quantity = challenge.WODQuantity
+	// Measure is a load or a height of an exercise.
+	Measure = challenge.WODMeasure
+	// Scaled is the scaled version of an exercise.
+	Scaled = challenge.WODScaledExercise
 )
 
 // Bounds of the content of a WOD (README §2.5).
@@ -68,7 +73,10 @@ func (parts *Parts) Scan(src any) error {
 // part at most, of 1 to 20 exercises; each one a code of the catalogue or a
 // name, never both nor none (code), with a unit the catalogue allows, and a
 // quantity in its bounds (README §2.5, Q-AB to Q-AD), required in a For
-// Time and in an AMRAP of 2 exercises or more (SC-API-763). parts is not
+// Time and in an AMRAP of 2 exercises or more (SC-API-763); a load and a
+// height in their bounds (validLoad, validHeight), and a scaled version that changes
+// something, as validateScaled describes it (Q-AE); none of the three in a
+// Max, whose result is the load or the height (SC-API-764). parts is not
 // changed. A Max of a single exercise comes with SC-API-765.
 func validateParts(format string, parts []Part) ([]Part, []string) {
 	if len(parts) > maxParts {
@@ -86,7 +94,7 @@ func validateParts(format string, parts []Part) ([]Part, []string) {
 		cleaned[partIndex].Exercises = make([]Exercise, len(part.Exercises))
 		for index, item := range part.Exercises {
 			var invalid []string
-			cleaned[partIndex].Exercises[index], invalid = validateExercise(item, quantityRequired)
+			cleaned[partIndex].Exercises[index], invalid = validateExercise(item, format, quantityRequired)
 			for _, field := range invalid {
 				fields = append(fields, fmt.Sprintf("%sexercises.%d.%s", prefix, index, field))
 			}
@@ -100,36 +108,91 @@ func validateParts(format string, parts []Part) ([]Part, []string) {
 
 // validateExercise returns item with its name cleaned, and its invalid
 // fields, as validateParts describes them.
-func validateExercise(item Exercise, quantityRequired bool) (Exercise, []string) {
-	var fields []string
-	units := []string{string(exercise.Reps), string(exercise.Meters), string(exercise.Calories)}
-	switch {
-	case (item.Code == nil) == (item.Name == nil):
-		fields = append(fields, "code")
-	case item.Code != nil:
-		base, ok := catalogued(*item.Code)
-		if !ok {
-			fields = append(fields, "code")
-			break
-		}
-		units = units[:0]
-		for _, unit := range base.Units {
-			units = append(units, string(unit))
-		}
-	default:
-		name, ok := exercise.CleanName(*item.Name)
-		if !ok {
-			fields = append(fields, "name")
-		}
-		item.Name = &name
-	}
+func validateExercise(item Exercise, format string, quantityRequired bool) (Exercise, []string) {
+	name, units, fields := identify(item.Code, item.Name)
+	item.Name = name
 	if !slices.Contains(units, item.Unit) {
 		fields = append(fields, "unit")
 	}
 	if !validQuantity(item.Quantity, item.Unit, quantityRequired) {
 		fields = append(fields, "quantity")
 	}
+	isMax := format == FormatMax
+	if (isMax && item.Load != nil) || !validLoad(item.Load) {
+		fields = append(fields, "load")
+	}
+	if (isMax && item.Height != nil) || !validHeight(item.Height) {
+		fields = append(fields, "height")
+	}
+	switch {
+	case isMax && item.Scaled != nil:
+		fields = append(fields, "scaled")
+	case item.Scaled != nil:
+		var invalid []string
+		item.Scaled, invalid = validateScaled(*item.Scaled, item.Unit)
+		fields = append(fields, invalid...)
+	}
 	return item, fields
+}
+
+// validateScaled returns scaled with its name cleaned, and its invalid
+// fields (scaled.<field>, scaled when it changes nothing): another exercise
+// as in validateExercise, whose catalogue allows unit, that of the exercise
+// (code otherwise), and a quantity, a load and a height in their bounds,
+// all optional (README §2.5, Q-AE).
+func validateScaled(scaled Scaled, unit string) (*Scaled, []string) {
+	if scaled == (Scaled{}) {
+		return &scaled, []string{"scaled"}
+	}
+	var fields []string
+	if scaled.Code != nil || scaled.Name != nil {
+		name, units, invalid := identify(scaled.Code, scaled.Name)
+		scaled.Name = name
+		if len(invalid) == 0 && !slices.Contains(units, unit) {
+			invalid = []string{"code"}
+		}
+		fields = invalid
+	}
+	if !validQuantity(scaled.Quantity, unit, false) {
+		fields = append(fields, "quantity")
+	}
+	if !validLoad(scaled.Load) {
+		fields = append(fields, "load")
+	}
+	if !validHeight(scaled.Height) {
+		fields = append(fields, "height")
+	}
+	for index := range fields {
+		fields[index] = "scaled." + fields[index]
+	}
+	return &scaled, fields
+}
+
+// identify checks that an exercise is a code of the catalogue or a name,
+// never both nor none (code), and returns the name cleaned
+// (exercise.CleanName), the units the exercise allows and its invalid field.
+func identify(code, name *string) (*string, []string, []string) {
+	units := []string{string(exercise.Reps), string(exercise.Meters), string(exercise.Calories)}
+	switch {
+	case (code == nil) == (name == nil):
+		return name, units, []string{"code"}
+	case code != nil:
+		base, ok := catalogued(*code)
+		if !ok {
+			return name, units, []string{"code"}
+		}
+		units = units[:0]
+		for _, unit := range base.Units {
+			units = append(units, string(unit))
+		}
+		return name, units, nil
+	default:
+		cleaned, ok := exercise.CleanName(*name)
+		if !ok {
+			return &cleaned, units, []string{"name"}
+		}
+		return &cleaned, units, nil
+	}
 }
 
 // catalogued returns the exercise of the base catalogue of code.
@@ -140,6 +203,36 @@ func catalogued(code string) (exercise.Exercise, bool) {
 		}
 	}
 	return exercise.Exercise{}, false
+}
+
+// validLoad reports whether load is absent, or in lbs or kg and of 0.5 to
+// 1000 by 0.5 for the men and the women (README §2.5, bounds of the content
+// of a WOD, Q-AD).
+func validLoad(load *Measure) bool {
+	return load == nil || ((load.Unit == "lbs" || load.Unit == "kg") && measureWithin(*load, 0.5, 1000, 0.5))
+}
+
+// validHeight reports whether height is absent, or of 1 to 500 cm, a whole
+// number, or of 0.5 to 200 in by 0.5, for the men and the women (README
+// §2.5, bounds of the content of a WOD, Q-AD).
+func validHeight(height *Measure) bool {
+	if height == nil {
+		return true
+	}
+	switch height.Unit {
+	case "cm":
+		return measureWithin(*height, 1, 500, 1)
+	case "in":
+		return measureWithin(*height, 0.5, 200, 0.5)
+	}
+	return false
+}
+
+// measureWithin reports whether the values of measure for the men and the
+// women are in [lower, upper] and multiples of step.
+func measureWithin(measure Measure, lower, upper, step float64) bool {
+	inBounds := func(value float64) bool { return value >= lower && value <= upper && math.Mod(value, step) == 0 }
+	return inBounds(measure.Men) && (measure.Women == nil || inBounds(*measure.Women))
 }
 
 // validQuantity reports whether quantity, in unit, is within its bounds (1
