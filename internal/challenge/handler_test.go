@@ -258,9 +258,27 @@ func TestCreateChallengeWithWODs(t *testing.T) {
 	repo := &fakeRepository{}
 	created := &createdWODs{}
 	svc := NewService(repo, fakeProfiles{complete: true}, fakeCatalogue{}, fakeStandings{}, clock.NewFake(now)).WithWODs(created)
-	rec, _ := post(t, svc, fmt.Sprintf(crossFit, wodBody))
+	// Its exercises, with their load, height and scaled version (Q-AD, Q-AE).
+	exercisesBody := `{"day":"2026-03-06","format":"for_time","parts":[{"exercises":[` +
+		`{"code":"box_jump","unit":"reps","quantity":{"men":15},"height":{"men":30,"women":24,"unit":"in"},"scaled":{"quantity":{"men":10},"height":{"men":24,"unit":"in"}}},` +
+		`{"code":"back_squat","unit":"reps","quantity":{"men":10},"load":{"men":135,"women":95,"unit":"lbs"},"scaled":{"name":"Air squats","load":{"men":95,"unit":"lbs"}}}]}]}`
+	rec, _ := post(t, svc, fmt.Sprintf(crossFit, wodBody+","+exercisesBody))
 	unit, duration, title := "kg", 600, "Fran"
-	want := []WODDraft{{Day: "2026-03-05", Title: &title, Format: "max", DurationSeconds: &duration, MaxUnit: &unit}}
+	boxJump, backSquat, airSquats := "box_jump", "back_squat", "Air squats"
+	jumpWomen, squatWomen := 24.0, 95.0
+	want := []WODDraft{
+		{Day: "2026-03-05", Title: &title, Format: "max", DurationSeconds: &duration, MaxUnit: &unit},
+		{Day: "2026-03-06", Format: "for_time", Parts: []WODPart{{Exercises: []WODExercise{
+			{
+				Code: &boxJump, Unit: "reps", Quantity: &WODQuantity{Men: 15}, Height: &WODMeasure{Men: 30, Women: &jumpWomen, Unit: "in"},
+				Scaled: &WODScaledExercise{Quantity: &WODQuantity{Men: 10}, Height: &WODMeasure{Men: 24, Unit: "in"}},
+			},
+			{
+				Code: &backSquat, Unit: "reps", Quantity: &WODQuantity{Men: 10}, Load: &WODMeasure{Men: 135, Women: &squatWomen, Unit: "lbs"},
+				Scaled: &WODScaledExercise{Name: &airSquats, Load: &WODMeasure{Men: 95, Unit: "lbs"}},
+			},
+		}}}},
+	}
 	if rec.Code != http.StatusCreated || !reflect.DeepEqual(created.wods, want) {
 		t.Fatalf("got %d, wods %+v, want 201 and %+v", rec.Code, created.wods, want)
 	}

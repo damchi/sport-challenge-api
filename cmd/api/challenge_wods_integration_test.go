@@ -71,6 +71,7 @@ func TestCreateChallengeWithWODs(t *testing.T) {
 			{Code: text("strict_pull_up"), Unit: "reps", Quantity: &challenge.WODQuantity{Men: 6}},
 			{Name: text("Sled push"), Unit: "meters", Quantity: &challenge.WODQuantity{Men: 20, Women: seconds(15)}},
 			{Code: text("back_squat"), Unit: "reps", Quantity: &challenge.WODQuantity{Men: 10}, Load: &challenge.WODMeasure{Men: 135, Women: &squatWomen, Unit: "lbs"}, Scaled: &challenge.WODScaledExercise{Name: text("Air squats")}},
+			{Code: text("box_jump"), Unit: "reps", Quantity: &challenge.WODQuantity{Men: 15}, Height: &challenge.WODMeasure{Men: 30, Unit: "in"}, Scaled: &challenge.WODScaledExercise{Height: &challenge.WODMeasure{Men: 24, Unit: "in"}}},
 		}}}},
 	))
 	if err != nil {
@@ -87,10 +88,11 @@ func TestCreateChallengeWithWODs(t *testing.T) {
 	if titles != "ABC" || listed[2].DurationSeconds == nil || *listed[2].DurationSeconds != 600 {
 		t.Errorf("List() = %+v, want A on 2026-06-15, then B and C in the order given", listed)
 	}
-	// C keeps its exercises, in order, with their load and scaled version;
+	// C keeps its exercises, in order, with their load, height and scaled version;
 	// A and B have none.
 	if parts := listed[2].Parts; len(parts) != 1 || *parts[0].Exercises[0].Code != "strict_pull_up" || *parts[0].Exercises[1].Name != "Sled push" ||
-		*parts[0].Exercises[2].Load.Women != 95 || parts[0].Exercises[2].Load.Unit != "lbs" || *parts[0].Exercises[2].Scaled.Name != "Air squats" || listed[0].Parts != nil {
+		*parts[0].Exercises[2].Load.Women != 95 || parts[0].Exercises[2].Load.Unit != "lbs" || *parts[0].Exercises[2].Scaled.Name != "Air squats" ||
+		parts[0].Exercises[3].Height.Men != 30 || parts[0].Exercises[3].Scaled.Height.Men != 24 || listed[0].Parts != nil {
 		t.Errorf("parts %+v, want those of C", listed[2].Parts)
 	}
 	var byCreator int
