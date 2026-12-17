@@ -186,6 +186,31 @@ func TestValidateFormat(t *testing.T) {
 	}
 }
 
+// The start interval of a Max is judged on the sets given, even when the
+// exercises of the part are refused: only the exercises are reported.
+func TestValidateStartIntervalWithInvalidParts(t *testing.T) {
+	during := window(t, time.Time{}).WeekLocksAt(1).Add(-time.Second)
+	exercise := func(code string) Exercise { return Exercise{Code: ptr(code), Unit: "reps"} }
+	tests := []struct {
+		name  string
+		parts []Part
+		want  string
+	}{
+		{name: "an unknown exercise", parts: []Part{{Rounds: ptr(5), Exercises: []Exercise{exercise("burpee")}}}, want: "parts.0.exercises.0.code"},
+		{name: "2 exercises in a max", parts: []Part{{Rounds: ptr(5), Exercises: []Exercise{exercise("deadlift"), exercise("back_squat")}}}, want: "parts.0.exercises"},
+		{name: "a single set", parts: []Part{{Rounds: ptr(1), Exercises: []Exercise{exercise("burpee")}}}, want: "parts.0.exercises.0.code,start_interval_seconds"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			draft := valid()
+			draft.Format, draft.TimeCapSeconds, draft.MaxUnit, draft.Parts, draft.StartIntervalSeconds = FormatMax, nil, ptr("lbs"), tt.parts, ptr(120)
+			if _, err := Validate(draft, window(t, during)); outcome(err) != tt.want {
+				t.Fatalf("Validate() = %v, want %q", err, tt.want)
+			}
+		})
+	}
+}
+
 // Each format and variant counts in one of four ways (README §2.3, Q-C, Q-O).
 func TestScoring(t *testing.T) {
 	tests := []struct {
