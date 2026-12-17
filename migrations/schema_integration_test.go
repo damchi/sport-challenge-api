@@ -56,6 +56,11 @@ const otherChallengeFixture = `
 INSERT INTO challenges (id, title, visibility, timezone, starts_at, ends_at, created_by)
 VALUES ('` + otherChallengeID + `', 'Autumn', 'public', 'UTC', '2026-12-01Z', '2026-12-15Z', '` + userID + `');`
 
+// exerciseRow is the insertion of an exercise created by a user.
+func exerciseRow(user, name, unit string) string {
+	return `INSERT INTO creator_exercises (user_id, name, unit) VALUES ('` + user + `', ` + name + `, '` + unit + `');`
+}
+
 // snapshotRow is the insertion of the snapshot of a category.
 func snapshotRow(category, challenge, categoryType string) string {
 	return `INSERT INTO result_snapshot (category_id, challenge_id, category_type, payload, created_at) VALUES ('` + category + `', '` + challenge + `', '` + categoryType + `', '{"entries": []}', '2026-12-15Z');`
@@ -413,12 +418,26 @@ func TestConstraints(t *testing.T) {
 		{name: "reason of 500 characters", sql: adminActionRow("'challenge.update'", "'challenge'", "'{}'", "NULL", "repeat('é', 500)")},
 		{name: "reason of 501 characters", sql: adminActionRow("'challenge.update'", "'challenge'", "'{}'", "NULL", "repeat('é', 501)"), constraint: "admin_actions_reason_check"},
 
+		// creator_exercises (000056)
+		{name: "exercise with its bounds", sql: exerciseRow(userID, "repeat('é', 60)", "reps") + exerciseRow(userID, "'Ab'", "meters") + exerciseRow(userID, "'Sled'", "calories")},
+		{name: "exercise taking a load", sql: `INSERT INTO creator_exercises (user_id, name, unit, takes_load) VALUES ('` + userID + `', 'Sled push', 'meters', true)`},
+		{name: "exercise taking a height", sql: `INSERT INTO creator_exercises (user_id, name, unit, takes_height) VALUES ('` + userID + `', 'Box step-up', 'reps', true)`},
+		{name: "exercise taking a load and a height", sql: `INSERT INTO creator_exercises (user_id, name, unit, takes_load, takes_height) VALUES ('` + userID + `', 'Weighted box jump', 'reps', true, true)`, constraint: "creator_exercises_load_or_height"},
+		{name: "exercise name of 1 character", sql: exerciseRow(userID, "'A'", "reps"), constraint: "creator_exercises_name_check"},
+		{name: "exercise name of 61 characters", sql: exerciseRow(userID, "repeat('a', 61)", "reps"), constraint: "creator_exercises_name_check"},
+		{name: "exercise of an unknown unit", sql: exerciseRow(userID, "'Sled push'", "kilograms"), constraint: "creator_exercises_unit_check"},
+		{name: "exercise of an unknown user", sql: exerciseRow(deadID, "'Sled push'", "meters"), constraint: "creator_exercises_user_id_fkey"},
+		{name: "same exercise name for two users", sql: `INSERT INTO users (id, auth_subject) VALUES ('` + otherUserID + `', 'schema|2');` + exerciseRow(userID, "'Sled push'", "meters") + exerciseRow(otherUserID, "'Sled push'", "meters")},
+		{name: "same exercise name twice for a user", sql: exerciseRow(userID, "'Sled push'", "meters") + exerciseRow(userID, "'Sled push'", "reps"), constraint: "creator_exercises_user_name_key"},
+		{name: "same exercise name in another case", sql: exerciseRow(userID, "'Sled push'", "meters") + exerciseRow(userID, "'SLED PUSH'", "meters"), constraint: "creator_exercises_user_name_key"},
+
 		// No cascade: a challenge is only soft-deleted, and the rows of a deleted
 		// account are erased by the code, never by the database.
 		{name: "deleting a challenge with participants", sql: `INSERT INTO participants VALUES ('` + challengeID + `', '` + userID + `', 'active', '2026-12-02Z', NULL); DELETE FROM challenges WHERE id = '` + challengeID + `'`, constraint: "participants_challenge_id_fkey"},
 		{name: "deleting a user who created a challenge", sql: `DELETE FROM users WHERE id = '` + userID + `'`, constraint: "challenges_created_by_fkey"},
 		{name: "deleting a challenge with a wod", sql: wod + `DELETE FROM challenges WHERE id = '` + challengeID + `'`, constraint: "wods_challenge_id_fkey"},
 		{name: "deleting a user who published a wod", sql: `INSERT INTO users (id, auth_subject) VALUES ('` + otherUserID + `', 'schema|2');` + wodRow("DEFAULT", challengeID, "2026-12-01", "NULL", "'For time'", otherUserID) + `DELETE FROM users WHERE id = '` + otherUserID + `'`, constraint: "wods_created_by_fkey"},
+		{name: "deleting a user who created an exercise", sql: `INSERT INTO users (id, auth_subject) VALUES ('` + otherUserID + `', 'schema|2');` + exerciseRow(otherUserID, "'Sled push'", "meters") + `DELETE FROM users WHERE id = '` + otherUserID + `'`, constraint: "creator_exercises_user_id_fkey"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -507,6 +526,10 @@ func TestQueryIndexes(t *testing.T) {
 		{name: "results of a wod", query: "SELECT user_id FROM wod_results WHERE wod_id = '" + wodID + "'", index: "wod_results_wod_user_key"},
 		// The results of an activity, and the cascade from activities.
 		{name: "results of an activity", query: "SELECT wod_id FROM wod_results WHERE activity_id = '" + activityID + "'", index: "wod_results_pkey"},
+		// The list of a user's exercises (SC-API-760) and their erasure
+		// (SC-API-761).
+		{name: "exercises of a user", query: "SELECT name FROM creator_exercises WHERE user_id = '" + userID + "' ORDER BY created_at DESC", index: "creator_exercises_user_name_key"},
+		{name: "erasure of a user's exercises", query: "DELETE FROM creator_exercises WHERE user_id = '" + userID + "'", index: "creator_exercises_user_name_key"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
