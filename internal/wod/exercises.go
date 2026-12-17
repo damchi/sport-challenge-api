@@ -148,7 +148,9 @@ func validateScaled(scaled Scaled, unit string) (*Scaled, []string) {
 	if scaled.Code != nil || scaled.Name != nil {
 		name, units, invalid := identify(scaled.Code, scaled.Name)
 		scaled.Name = name
-		if len(invalid) == 0 && !slices.Contains(units, unit) {
+		// An invalid unit is reported on the exercise alone.
+		knownUnit := slices.Contains([]string{string(exercise.Reps), string(exercise.Meters), string(exercise.Calories)}, unit)
+		if len(invalid) == 0 && knownUnit && !slices.Contains(units, unit) {
 			invalid = []string{"code"}
 		}
 		fields = invalid
