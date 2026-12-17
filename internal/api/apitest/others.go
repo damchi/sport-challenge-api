@@ -52,6 +52,14 @@ func (unimplemented) GetExercises(context.Context, api.GetExercisesRequestObject
 	return nil, errNotImplemented
 }
 
+func (unimplemented) ListMyExercises(context.Context, api.ListMyExercisesRequestObject) (api.ListMyExercisesResponseObject, error) {
+	return nil, errNotImplemented
+}
+
+func (unimplemented) CreateMyExercise(context.Context, api.CreateMyExerciseRequestObject) (api.CreateMyExerciseResponseObject, error) {
+	return nil, errNotImplemented
+}
+
 func (unimplemented) CreateChallenge(context.Context, api.CreateChallengeRequestObject) (api.CreateChallengeResponseObject, error) {
 	return nil, errNotImplemented
 }
