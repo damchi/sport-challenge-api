@@ -107,6 +107,30 @@ type WODDraft struct {
 	DurationSeconds *int
 	TimeCapSeconds  *int
 	MaxUnit         *string
+	Parts           []WODPart
+}
+
+// WODPart is a part of a WOD, its exercises in order (README §2.5, Q-AB),
+// in the shape wods.parts stores too (module wod).
+type WODPart struct {
+	Exercises []WODExercise `json:"exercises"`
+}
+
+// WODExercise is an exercise of a WOD: Code, one of the base catalogue, or
+// Name, that of an exercise a user created, one of the two (Q-AC); its unit
+// and its quantity, nil without one. The WOD keeps a copy, never a link.
+type WODExercise struct {
+	Code     *string      `json:"code,omitempty"`
+	Name     *string      `json:"name,omitempty"`
+	Unit     string       `json:"unit"`
+	Quantity *WODQuantity `json:"quantity,omitempty"`
+}
+
+// WODQuantity is the quantity of an exercise for the men and the women,
+// Women nil when they do as the men.
+type WODQuantity struct {
+	Men   int  `json:"men"`
+	Women *int `json:"women,omitempty"`
 }
 
 // eliminationFirstWeekMinMeters is the minimum of week 1 of the elimination

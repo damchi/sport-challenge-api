@@ -42,7 +42,7 @@ func NewRepository(gdb *gorm.DB) *Repository {
 	return &Repository{db: gdb}
 }
 
-// Create inserts the WOD build gives, without parts (Q-N), and returns it
+// Create inserts the WOD build gives, with its exercises, and returns it
 // with its id. The week lock is taken shared first, as Delete
 // does, so that build, given the context of the transaction, reads the clock
 // and the challenge and judges the week of the WOD while neither the worker
@@ -141,12 +141,13 @@ func (r *Repository) list(ctx context.Context, challengeID string, filter func(q
 		WodCoachNote                    *string
 		DurationSeconds, TimeCapSeconds *int
 		MaxUnit                         *string
+		Parts                           Parts `gorm:"type:jsonb"`
 		Active                          bool
 		LastLeftAt                      *time.Time
 	}
 	q := db.Conn(ctx, r.db).Table("wods w").
 		Select(`w.id, to_char(w.day, 'YYYY-MM-DD') AS day, w.title, w.description, w.coach_note AS wod_coach_note,
-			w.format, w.variant, w.duration_seconds, w.time_cap_seconds, w.max_unit,
+			w.format, w.variant, w.duration_seconds, w.time_cap_seconds, w.max_unit, w.parts,
 			authors.active, authors.last_left_at`).
 		// An aggregate gives one row, with or without a result.
 		Joins(`CROSS JOIN LATERAL (SELECT COALESCE(bool_or(pa.status = 'active'), false) AS active, max(pa.abandoned_at) AS last_left_at
@@ -161,7 +162,7 @@ func (r *Repository) list(ctx context.Context, challengeID string, filter func(q
 		wods = append(wods, WOD{
 			ID: row.ID, ChallengeID: challengeID, Day: row.Day, Title: row.Title, Description: row.Description, CoachNote: row.WodCoachNote,
 			Format: row.Format, Variant: row.Variant, DurationSeconds: row.DurationSeconds, TimeCapSeconds: row.TimeCapSeconds, MaxUnit: row.MaxUnit,
-			Authors: ResultAuthors{Active: row.Active, LastLeftAt: row.LastLeftAt},
+			Parts: row.Parts, Authors: ResultAuthors{Active: row.Active, LastLeftAt: row.LastLeftAt},
 		})
 	}
 	return wods, nil
@@ -283,7 +284,7 @@ func (r *Repository) Update(ctx context.Context, challengeID, id string, countin
 			return err
 		}
 		w.ID, w.ChallengeID = id, challengeID
-		columns := []string{"day", "title", "description", "coach_note", "format", "variant", "duration_seconds", "time_cap_seconds", "max_unit"}
+		columns := []string{"day", "title", "description", "coach_note", "format", "variant", "duration_seconds", "time_cap_seconds", "max_unit", "parts"}
 		if err := tx.Model(&w).Where("challenge_id = ?", w.ChallengeID).Select(columns).Updates(&w).Error; err != nil {
 			return fmt.Errorf("update wod: %w", err)
 		}
