@@ -43,19 +43,21 @@ const (
 // (YYYY-MM-DD), a title and a description, each optional but not both (Q-Z,
 // nil without one), an optional coach note, displayed only (nil without
 // one), its format, required ("" without one), with its variant, duration,
-// time cap or unit (nil without one), and its parts of exercises, optional
-// for now (nil without any, Q-AB).
+// time cap or unit (nil without one), its parts of exercises, optional for
+// now (nil without any, Q-AB), and the start interval of its sets (nil
+// without one, Q-AF).
 type Draft struct {
-	Day             string
-	Title           *string
-	Description     *string
-	CoachNote       *string
-	Format          string
-	Variant         *string
-	DurationSeconds *int
-	TimeCapSeconds  *int
-	MaxUnit         *string
-	Parts           []Part
+	Day                  string
+	Title                *string
+	Description          *string
+	CoachNote            *string
+	Format               string
+	Variant              *string
+	DurationSeconds      *int
+	TimeCapSeconds       *int
+	MaxUnit              *string
+	Parts                []Part
+	StartIntervalSeconds *int
 }
 
 // The units of a Max (README §2.5, Q-O): a load in kg or lbs, a height in cm.
@@ -125,8 +127,12 @@ func validateDraft(draft Draft, w scoring.Window) (Draft, error) {
 	}
 	fields = append(fields, invalidFormat(draft)...)
 	parts, partFields := validateParts(draft.Format, draft.Parts)
-	draft.Parts = parts
 	fields = append(fields, partFields...)
+	// The parts given, judged with their sets, even when invalid.
+	if !validStartInterval(draft) {
+		fields = append(fields, "start_interval_seconds")
+	}
+	draft.Parts = parts
 	week := weekOf(w, draft.Day)
 	if week == 0 {
 		fields = append(fields, "day")

@@ -113,7 +113,7 @@ func toAPI(w WOD) (api.WOD, error) {
 	out := api.WOD{
 		Id: id, Day: openapi_types.Date{Time: day}, Title: w.Title, Description: w.Description, CoachNote: w.CoachNote, Editable: w.Editable, HasCountingResult: w.HasCountingResult,
 		Format: api.WODFormat(w.Format), Variant: (*api.WODVariant)(w.Variant), DurationSeconds: w.DurationSeconds, TimeCapSeconds: w.TimeCapSeconds,
-		MaxUnit: (*api.WODMaxUnit)(w.MaxUnit), Parts: partsToAPI(w.Parts), Scoring: api.WODScoring(Scoring(w.Format, valueOf(w.Variant))),
+		MaxUnit: (*api.WODMaxUnit)(w.MaxUnit), Parts: partsToAPI(w.Parts), StartIntervalSeconds: w.StartIntervalSeconds, Scoring: api.WODScoring(Scoring(w.Format, valueOf(w.Variant))),
 	}
 	if out.Scoring == "" {
 		return api.WOD{}, fmt.Errorf("wod %s: no way of counting for format %q, variant %q", w.ID, w.Format, valueOf(w.Variant))
@@ -125,6 +125,10 @@ func toAPI(w WOD) (api.WOD, error) {
 func partsToAPI(parts Parts) []api.WODPart {
 	out := make([]api.WODPart, len(parts))
 	for partIndex, part := range parts {
+		out[partIndex].Rounds = part.Rounds
+		if part.RepsScheme != nil {
+			out[partIndex].RepsScheme = &part.RepsScheme
+		}
 		out[partIndex].Exercises = make([]api.WODExercise, len(part.Exercises))
 		for index, item := range part.Exercises {
 			out[partIndex].Exercises[index] = api.WODExercise{

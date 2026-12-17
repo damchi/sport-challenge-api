@@ -21,8 +21,10 @@ type WOD struct {
 	MaxUnit         *string
 	// Parts are its exercises (README §2.5, Q-AB), nil without any. The type
 	// keeps GORM from taking them for a relation.
-	Parts     Parts `gorm:"type:jsonb"`
-	CreatedBy string
+	Parts Parts `gorm:"type:jsonb"`
+	// StartIntervalSeconds starts each of its sets, nil without one (Q-AF).
+	StartIntervalSeconds *int
+	CreatedBy            string
 	// Editable tells whether its creators may still change it (ChangeRefusal:
 	// its week not locked), set by the service.
 	Editable bool `gorm:"-"`

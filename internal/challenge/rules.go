@@ -98,22 +98,27 @@ type Draft struct {
 // (module wod), which converts it: declared here, as the module wod reads
 // the challenges.
 type WODDraft struct {
-	Day             string
-	Title           *string
-	Description     *string
-	CoachNote       *string
-	Format          string
-	Variant         *string
-	DurationSeconds *int
-	TimeCapSeconds  *int
-	MaxUnit         *string
-	Parts           []WODPart
+	Day                  string
+	Title                *string
+	Description          *string
+	CoachNote            *string
+	Format               string
+	Variant              *string
+	DurationSeconds      *int
+	TimeCapSeconds       *int
+	MaxUnit              *string
+	Parts                []WODPart
+	StartIntervalSeconds *int
 }
 
 // WODPart is a part of a WOD, its exercises in order (README §2.5, Q-AB),
 // in the shape wods.parts stores too (module wod).
 type WODPart struct {
 	Exercises []WODExercise `json:"exercises"`
+	// Rounds are its sets, nil for 1; RepsScheme the reps of each set,
+	// nil when they do not change (Q-AF).
+	Rounds     *int  `json:"rounds,omitempty"`
+	RepsScheme []int `json:"reps_scheme,omitempty"`
 }
 
 // WODExercise is an exercise of a WOD: Code, one of the base catalogue, or

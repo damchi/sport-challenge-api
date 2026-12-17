@@ -681,6 +681,36 @@ func TestPublishExercises(t *testing.T) {
 	}
 }
 
+// Sets, a rep scheme, several parts and the start interval of a Max are
+// written and read back; the interval goes when the WOD loses it (README
+// §2.5, Q-AF, Q-AH).
+func TestPublishSets(t *testing.T) {
+	svc, _, users, ids := setup(t, "crossfit", "crossfit")
+	deadlift := []Part{{Rounds: ptr(5), Exercises: []Exercise{{Code: ptr("deadlift"), Unit: "reps", Quantity: &Quantity{Men: 3}}}}}
+	maxWOD := Draft{Day: "2026-03-10", Title: ptr("Deadlift"), Format: FormatMax, MaxUnit: ptr("lbs"), Parts: deadlift, StartIntervalSeconds: ptr(120)}
+	published, err := svc.Create(t.Context(), users["creator"], ids[0], maxWOD)
+	if err != nil {
+		t.Fatal(err)
+	}
+	listed, err := svc.List(t.Context(), auth.Actor{ID: users["creator"]}, ids[0])
+	if err != nil || len(listed) != 1 || !reflect.DeepEqual([]Part(listed[0].Parts), deadlift) || listed[0].StartIntervalSeconds == nil || *listed[0].StartIntervalSeconds != 120 {
+		t.Fatalf("List() = %+v, %v, want deadlift 5 x 3 every 2 min", listed, err)
+	}
+
+	twoParts := []Part{
+		{Exercises: []Exercise{{Code: ptr("run"), Unit: "meters", Quantity: &Quantity{Men: 1000}}}},
+		{Rounds: ptr(3), RepsScheme: []int{21, 15, 9}, Exercises: []Exercise{{Code: ptr("thruster"), Unit: "reps"}}},
+	}
+	forTime := Draft{Day: "2026-03-10", Title: ptr("Deadlift"), Format: FormatForTime, Parts: twoParts}
+	if _, err := svc.Update(t.Context(), users["creator"], ids[0], published.ID, forTime); err != nil {
+		t.Fatal(err)
+	}
+	listed, err = svc.List(t.Context(), auth.Actor{ID: users["creator"]}, ids[0])
+	if err != nil || len(listed) != 1 || !reflect.DeepEqual([]Part(listed[0].Parts), twoParts) || listed[0].StartIntervalSeconds != nil {
+		t.Fatalf("List() = %+v, %v, want the two parts, no interval", listed, err)
+	}
+}
+
 // The coach note of a WOD is written and read with it, nil without one, and
 // a change replaces it (README §2.5, Q-N).
 func TestListCoachNote(t *testing.T) {
