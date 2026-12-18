@@ -7086,7 +7086,7 @@ components:
         `max`, `max_value`, in the `max_unit` of the WOD: a load in `kg` or
         `lbs` of 0.5 to 1000 by 0.5, or a height in `cm` of 1 to 500, a whole
         number, or in `in` of 0.5 to 200 by 0.5 (README §2.5, Q-O, Q-AD);
-        `set_times`, `set_times`, one item per set of the WOD, in order
+        `set_times`, the field of the same name, one item per set of the WOD, in order
         (README §2.5, Q-AG). `rx` is required for every `scoring` but
         `max`, and refused for a `max` (`validation_failed` on
         `wod_results.<index>.rx`; README §2.3, Q-T).
