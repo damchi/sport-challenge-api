@@ -1553,3 +1553,129 @@ func TestByIDAndDays(t *testing.T) {
 		t.Fatalf("Days() of a challenge without WOD = %v, %v, want none", days, err)
 	}
 }
+
+// Once a result counts, its exercises are frozen for the creator, the same
+// ones sent again are no change, and the admin changes them, the journal
+// keeping both lists, none when they stay (README §2.5, §2.12, Q-AI).
+func TestScoredExercisesFrozen(t *testing.T) {
+	svc, pool, users, ids := setup(t, "crossfit", "crossfit")
+	draft := valid()
+	draft.Day, draft.Parts = "2026-03-04", tuesday()
+	scored := createDraft(t, svc, users["creator"], ids[0], draft)
+	result(t, pool, users["participant"], scored.ID)
+	sledPush := draft
+	sledPush.Parts = []Part{{Exercises: []Exercise{{Name: ptr("Sled push"), Unit: "meters", Quantity: &Quantity{Men: 20}}}}}
+	if _, err := svc.Update(t.Context(), users["creator"], ids[0], scored.ID, sledPush); code(err) != apperr.CodeWODScored {
+		t.Errorf("a result counting, other exercises: Update() = %v, want wod_scored", err)
+	}
+	titled := draft
+	titled.Title = ptr("Tuesday")
+	if _, err := svc.Update(t.Context(), users["creator"], ids[0], scored.ID, titled); err != nil {
+		t.Errorf("a result counting, the same exercises and a title: Update() = %v, want accepted", err)
+	}
+	admin := auth.Actor{ID: users["outsider"], Admin: true}
+	former, updated, err := svc.AdminUpdate(t.Context(), admin, ids[0], scored.ID, sledPush)
+	if err != nil || !reflect.DeepEqual(former["parts"], Parts(tuesday())) || !reflect.DeepEqual(updated["parts"], Parts(sledPush.Parts)) {
+		t.Errorf("a result counting: AdminUpdate() journal %+v, %+v, %v, want the exercises of tuesday, then the sled push", former["parts"], updated["parts"], err)
+	}
+	former, updated, err = svc.AdminUpdate(t.Context(), admin, ids[0], scored.ID, sledPush)
+	_, formerParts := former["parts"]
+	if _, updatedParts := updated["parts"]; err != nil || formerParts || updatedParts {
+		t.Errorf("the same exercises: AdminUpdate() journal %+v, %+v, %v, want no exercises", former, updated, err)
+	}
+}
+
+// Edge cases of the freeze of a scored WOD (README §2.5, Q-AI): each change of
+// a part is refused to the creator while a result counts, a name cleaned to
+// the stored value is no change, and nothing is frozen once no result counts.
+func TestScoredExercisesFrozenEdgeCases(t *testing.T) {
+	sled := func(name string) []Part {
+		return []Part{{Exercises: []Exercise{{Name: ptr(name), Unit: "meters", Quantity: &Quantity{Men: 20}}}}}
+	}
+	jumps := func(mutate func(exercise *Exercise)) []Part {
+		exercise := Exercise{Code: ptr("box_jump"), Unit: "reps", Quantity: &Quantity{Men: 10}, Height: &Measure{Men: 24, Unit: "in"}}
+		mutate(&exercise)
+		return []Part{{Exercises: []Exercise{exercise}}}
+	}
+	scheme := func(reps ...int) []Part {
+		return []Part{{Rounds: ptr(len(reps)), RepsScheme: reps, Exercises: []Exercise{{Code: ptr("thruster"), Unit: "reps"}}}}
+	}
+	for _, tt := range []struct {
+		name   string
+		stored []Part
+		sent   []Part
+		want   apperr.Code
+	}{
+		{"a height changed", jumps(func(*Exercise) {}), jumps(func(exercise *Exercise) { exercise.Height.Men = 30 }), apperr.CodeWODScored},
+		{"the same height sent again", jumps(func(*Exercise) {}), jumps(func(*Exercise) {}), ""},
+		{"a women quantity added", jumps(func(*Exercise) {}), jumps(func(exercise *Exercise) { exercise.Quantity.Women = ptr(8) }), apperr.CodeWODScored},
+		{"a reps scheme changed", scheme(21, 15, 9), scheme(21, 15, 10), apperr.CodeWODScored},
+		{"the same reps scheme sent again", scheme(21, 15, 9), scheme(21, 15, 9), ""},
+		{"a name cleaned to the stored value", sled("Sled push"), sled(" Sled  push "), ""},
+		{"a name cleaned to another value", sled("Sled push"), sled(" Sled  pull "), apperr.CodeWODScored},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			svc, pool, users, ids := setup(t, "crossfit", "crossfit")
+			draft := valid()
+			draft.Day, draft.Parts = "2026-03-04", tt.stored
+			scored := createDraft(t, svc, users["creator"], ids[0], draft)
+			result(t, pool, users["participant"], scored.ID)
+			draft.Parts = tt.sent
+			if _, err := svc.Update(t.Context(), users["creator"], ids[0], scored.ID, draft); code(err) != tt.want {
+				t.Errorf("a result counting: Update() = %v, want %q", err, tt.want)
+			}
+			// A result that no longer counts freezes nothing.
+			if _, err := pool.Exec(t.Context(), "DELETE FROM wod_results"); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := svc.Update(t.Context(), users["creator"], ids[0], scored.ID, draft); err != nil {
+				t.Errorf("no result counting: Update() = %v, want accepted", err)
+			}
+		})
+	}
+}
+
+// The start interval of a Max is frozen as the exercises are, and an admin
+// changes it at any time, the journal keeping the old and new values, none
+// when it stays (README §2.5, §2.12, Q-AF, Q-AI).
+func TestScoredStartIntervalFrozen(t *testing.T) {
+	svc, pool, users, ids := setup(t, "crossfit", "crossfit")
+	draft := Draft{
+		Day: "2026-03-04", Title: ptr("Deadlift"), Format: FormatMax, MaxUnit: ptr("lbs"), StartIntervalSeconds: ptr(120),
+		Parts: []Part{{Rounds: ptr(5), Exercises: []Exercise{{Code: ptr("deadlift"), Unit: "reps", Quantity: &Quantity{Men: 3}}}}},
+	}
+	scored := createDraft(t, svc, users["creator"], ids[0], draft)
+	if _, err := pool.Exec(t.Context(), `WITH a AS (INSERT INTO activities (user_id, sport_code, started_at, duration_seconds)
+			VALUES ($1, 'crossfit', '2026-03-04 12:00Z', 1800) RETURNING id, user_id)
+		INSERT INTO wod_results (activity_id, user_id, wod_id, max_value, rx) SELECT a.id, a.user_id, $2, 100, false FROM a`, users["participant"], scored.ID); err != nil {
+		t.Fatal(err)
+	}
+	slower := draft
+	slower.StartIntervalSeconds = ptr(180)
+	if _, err := svc.Update(t.Context(), users["creator"], ids[0], scored.ID, slower); code(err) != apperr.CodeWODScored {
+		t.Errorf("a result counting, another start interval: Update() = %v, want wod_scored", err)
+	}
+	removed := draft
+	removed.StartIntervalSeconds = nil
+	if _, err := svc.Update(t.Context(), users["creator"], ids[0], scored.ID, removed); code(err) != apperr.CodeWODScored {
+		t.Errorf("a result counting, the start interval removed: Update() = %v, want wod_scored", err)
+	}
+	retitled := draft
+	retitled.Title = ptr("Heavy deadlift")
+	if _, err := svc.Update(t.Context(), users["creator"], ids[0], scored.ID, retitled); err != nil {
+		t.Errorf("a result counting, the same start interval and a title: Update() = %v, want accepted", err)
+	}
+	admin := auth.Actor{ID: users["outsider"], Admin: true}
+	former, updated, err := svc.AdminUpdate(t.Context(), admin, ids[0], scored.ID, slower)
+	if err != nil || !reflect.DeepEqual(former["start_interval_seconds"], ptr(120)) || !reflect.DeepEqual(updated["start_interval_seconds"], ptr(180)) {
+		t.Errorf("AdminUpdate() journal %+v, %+v, %v, want the start interval 120, then 180", former, updated, err)
+	}
+	if _, parts := former["parts"]; parts {
+		t.Errorf("the exercises stay: journal %+v, want no parts", former)
+	}
+	former, updated, err = svc.AdminUpdate(t.Context(), admin, ids[0], scored.ID, slower)
+	_, formerInterval := former["start_interval_seconds"]
+	if _, updatedInterval := updated["start_interval_seconds"]; err != nil || formerInterval || updatedInterval {
+		t.Errorf("the same start interval: AdminUpdate() journal %+v, %+v, %v, want none", former, updated, err)
+	}
+}

@@ -1535,8 +1535,9 @@ paths:
         even after abandoning. Once a result of it counts (its author ranked
         in the week of the WOD: an active participant, or one who left at or
         after that week locked), it moves within its week only, keeping its
-        results, and keeps its format, variant, duration, time cap and unit
-        (422 `wod_scored`, Q-H). Its title, description and coach note change
+        results, and keeps its format, variant, duration, time cap, unit,
+        exercises, sets, parts and start interval (422 `wod_scored`, Q-H,
+        Q-AI). Its title, description and coach note change
         until its week is locked. Results that no longer
         count go with a day in another week, or with a format, variant,
         duration or time cap they are no longer valid for, and stay
@@ -1593,7 +1594,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
         "422":
-          description: Not a CrossFit challenge (`not_crossfit_challenge`), the week of the WOD or of its new day is locked (`week_locked`), or a result of the WOD counts and the day leaves its week, the format, variant, duration, time cap or unit changes (`wod_scored`).
+          description: Not a CrossFit challenge (`not_crossfit_challenge`), the week of the WOD or of its new day is locked (`week_locked`), or a result of the WOD counts and the day leaves its week, the format, variant, duration, time cap, unit, exercises, sets, parts or start interval changes (`wod_scored`).
           content:
             application/json:
               schema:
@@ -2802,7 +2803,9 @@ paths:
         format, variant or unit, even with the same way of counting, or a duration
         or time cap that makes it invalid answers 422 `wod_scored`, and a day
         that takes it out of the week of the session of such a result 422
-        `wod_session_separated`. The
+        `wod_session_separated`. Its exercises, sets, parts and start
+        interval change even then (Q-AI), the journal keeping the former and
+        the new ones when they change. The
         activities stay. Judged again, journal and
         `dry_run` as for `POST …/participants`.
       tags: [admin]
@@ -5598,8 +5601,8 @@ components:
 
             It does not cover what a result of it that counts freezes before
             that lock: its deletion, its week, its format, variant, duration,
-            time cap and unit (422 `wod_scored`):
-            `has_counting_result` does.
+            time cap, unit, exercises, sets, parts and start interval (422
+            `wod_scored`): `has_counting_result` does.
         has_counting_result:
           type: boolean
           description: |
@@ -5608,7 +5611,9 @@ components:
             one who left at or after the lock of that week (README §2.5, Q-H).
             Before that lock, its creators may then no longer delete it, move
             it to another week, nor change its format, variant, duration, time
-            cap or unit (422 `wod_scored`); false again once
+            cap, unit, exercises (their order, quantity, load, height and
+            scaled version), sets, parts or start interval (422 `wod_scored`,
+            Q-AI); its title and coach note still change; false again once
             none of its results counts any more. Always false for a WOD just
             created.
     WODList:

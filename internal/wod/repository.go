@@ -269,7 +269,7 @@ func (r *Repository) Update(ctx context.Context, challengeID, id string, countin
 			return err
 		}
 		var locked []StoredWOD
-		err := tx.Raw("SELECT to_char(day, 'YYYY-MM-DD') AS day, format, variant, duration_seconds, time_cap_seconds, max_unit FROM wods WHERE id = ? AND challenge_id = ? FOR UPDATE", id, challengeID).Scan(&locked).Error
+		err := tx.Raw("SELECT to_char(day, 'YYYY-MM-DD') AS day, format, variant, duration_seconds, time_cap_seconds, max_unit, parts, start_interval_seconds FROM wods WHERE id = ? AND challenge_id = ? FOR UPDATE", id, challengeID).Scan(&locked).Error
 		if err != nil {
 			return fmt.Errorf("lock wod: %w", err)
 		}
