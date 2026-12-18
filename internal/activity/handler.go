@@ -436,6 +436,9 @@ func ToWODResults(results []WODResult) ([]api.WODResult, error) {
 			MaxValue:        result.MaxValue,
 			MaxUnit:         (*api.WODMaxUnit)(result.MaxUnit),
 		})
+		if result.SetTimes != nil {
+			out[len(out)-1].SetTimes = &result.SetTimes
+		}
 	}
 	return out, nil
 }

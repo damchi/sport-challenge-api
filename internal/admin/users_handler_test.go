@@ -255,7 +255,7 @@ func TestListAdminUserActivities(t *testing.T) {
 			},
 			"wod_results": []any{map[string]any{
 				"challenge_id": challengeID, "wod_id": annID, "wod_title": nil, "day": "2026-11-23", "format": "amrap", "variant": nil, "duration_seconds": 900.0,
-				"scoring": "rounds_reps", "rx": false, "time_seconds": nil, "rounds": 7.0, "reps": nil, "max_value": nil, "max_unit": nil,
+				"scoring": "rounds_reps", "rx": false, "time_seconds": nil, "rounds": 7.0, "reps": nil, "max_value": nil, "max_unit": nil, "set_times": nil,
 			}},
 			// The admin by its id only.
 			"admin_change": map[string]any{"action": "created", "at": "2026-11-23T14:30:00Z", "admin_id": bobID},

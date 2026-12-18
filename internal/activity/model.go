@@ -67,6 +67,9 @@ type WODResult struct {
 	Rx                             *bool
 	TimeSeconds, Rounds, Reps      *int
 	MaxValue                       *float64
+	// SetTimes are the times of the sets, nil for a set not finished; nil
+	// for the other ways of counting.
+	SetTimes []*int `gorm:"-"`
 }
 
 // ListQuery selects a page of the activities of some users, deleted ones

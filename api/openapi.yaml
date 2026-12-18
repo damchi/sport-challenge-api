@@ -4959,7 +4959,8 @@ components:
         `{wod_id, scoring, variant, rx, time_seconds, rounds, reps,
         max_value, max_unit}`, as in `WODResult` (`variant` null for a
         format without one, `max_unit` null but for a `max`, a value null
-        when not entered): `scoring`, `variant` and `max_unit` are those of
+        when not entered), with `set_times` too for a `set_times` result
+        alone (Q-AG): `scoring`, `variant` and `max_unit` are those of
         its WOD when the line was written, kept even if the WOD changes type
         or is deleted afterwards. Older lines may lack `scoring`, `variant`,
         `max_value` or `max_unit` in their results. When the account of the
@@ -7208,7 +7209,7 @@ components:
             $ref: "#/components/schemas/WODResult"
     WODResult:
       type: object
-      required: [challenge_id, wod_id, wod_title, day, format, variant, duration_seconds, scoring, rx, time_seconds, rounds, reps, max_value, max_unit]
+      required: [challenge_id, wod_id, wod_title, day, format, variant, duration_seconds, scoring, rx, time_seconds, rounds, reps, max_value, max_unit, set_times]
       additionalProperties: false
       description: |
         Result of a typed WOD, with the values of `WODResultCreate`, each
@@ -7268,6 +7269,16 @@ components:
           description: The unit of its WOD when a `max` (README §2.5, Q-O); null for the other formats.
           allOf:
             - $ref: "#/components/schemas/WODMaxUnit"
+        set_times:
+          type: array
+          nullable: true
+          description: |
+            The time of each set of a `set_times` result, in order, `null` for
+            a set not finished (README §2.5, Q-AG); null for the other ways of
+            counting.
+          items:
+            type: integer
+            nullable: true
     ActivityContribution:
       type: object
       required: [challenge_id, challenge_title, distance_meters, duration_seconds]

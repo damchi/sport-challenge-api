@@ -249,7 +249,9 @@ func TestAdminResults(t *testing.T) {
 // before and after it, read in its transaction, each with the way its WOD
 // counts then (scoring, variant and unit of a Max): a replacement of the
 // results alone writes them alone. Before, an AMRAP, an EMOM Death by, a For
-// Time not finished at its time cap and a Max in kg, each in its challenge.
+// Time not finished at its time cap, a Max in kg and the times of the sets
+// of a For Time with a start interval, a set not finished nil (Q-AG), each in
+// its challenge.
 func TestAdminJournalResults(t *testing.T) {
 	june := challengeOf(t, "june")
 	// In week 1 of june, locked on 2026-06-08.
@@ -262,13 +264,22 @@ func TestAdminJournalResults(t *testing.T) {
 		{ActivityID: "a1", WODID: "w2", Format: "emom", Variant: &deathBy, Rx: ptr(false), Rounds: ptr(9), Reps: ptr(4)},
 		{ActivityID: "a1", WODID: "w3", Format: "for_time", Rx: ptr(true), Reps: ptr(42)},
 		{ActivityID: "a1", WODID: "w4", Format: "max", MaxUnit: ptr("in"), Rx: ptr(false), MaxValue: ptr(36.5)},
+		{ActivityID: "a1", WODID: "w5", Format: "for_time", StartIntervalSeconds: ptr(210), Rx: ptr(true), SetTimes: []*int{ptr(180), nil}},
 	}
-	after := []WODResult{before[0], before[1], {ActivityID: "a1", WODID: "w3", Format: "for_time", Rx: ptr(true), TimeSeconds: ptr(250)}, before[3]}
+	after := []WODResult{
+		before[0], before[1],
+		{ActivityID: "a1", WODID: "w3", Format: "for_time", Rx: ptr(true), TimeSeconds: ptr(250)},
+		before[3],
+		{ActivityID: "a1", WODID: "w5", Format: "for_time", StartIntervalSeconds: ptr(210), Rx: ptr(true), SetTimes: []*int{ptr(180), ptr(200)}},
+	}
 	amrapValue := map[string]any{"wod_id": "w1", "scoring": "rounds_reps", "variant": nil, "rx": true, "time_seconds": nil, "rounds": 9, "reps": 4, "max_value": nil, "max_unit": nil}
 	deathByValue := map[string]any{"wod_id": "w2", "scoring": "rounds_reps", "variant": "death_by", "rx": false, "time_seconds": nil, "rounds": 9, "reps": 4, "max_value": nil, "max_unit": nil}
 	maxValue := map[string]any{"wod_id": "w4", "scoring": "max", "variant": nil, "rx": nil, "time_seconds": nil, "rounds": nil, "reps": nil, "max_value": 36.5, "max_unit": "in"}
-	beforeValues := []map[string]any{amrapValue, deathByValue, {"wod_id": "w3", "scoring": "time", "variant": nil, "rx": true, "time_seconds": nil, "rounds": nil, "reps": 42, "max_value": nil, "max_unit": nil}, maxValue}
-	afterValues := []map[string]any{amrapValue, deathByValue, {"wod_id": "w3", "scoring": "time", "variant": nil, "rx": true, "time_seconds": 250, "rounds": nil, "reps": nil, "max_value": nil, "max_unit": nil}, maxValue}
+	setsValue := func(setTimes ...*int) map[string]any {
+		return map[string]any{"wod_id": "w5", "scoring": "set_times", "variant": nil, "rx": true, "time_seconds": nil, "rounds": nil, "reps": nil, "max_value": nil, "max_unit": nil, "set_times": setTimes}
+	}
+	beforeValues := []map[string]any{amrapValue, deathByValue, {"wod_id": "w3", "scoring": "time", "variant": nil, "rx": true, "time_seconds": nil, "rounds": nil, "reps": 42, "max_value": nil, "max_unit": nil}, maxValue, setsValue(ptr(180), nil)}
+	afterValues := []map[string]any{amrapValue, deathByValue, {"wod_id": "w3", "scoring": "time", "variant": nil, "rx": true, "time_seconds": 250, "rounds": nil, "reps": nil, "max_value": nil, "max_unit": nil}, maxValue, setsValue(ptr(180), ptr(200))}
 	tests := []struct {
 		name         string
 		reads        [][]WODResult
