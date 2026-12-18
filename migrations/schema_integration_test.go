@@ -134,6 +134,12 @@ func maxRow(value, rx string) string {
 	return `INSERT INTO wod_results (activity_id, user_id, wod_id, max_value, rx) VALUES ('` + activityID + `', '` + userID + `', '` + wodID + `', ` + value + `, ` + rx + `);`
 }
 
+// setTimesRow is the result of a For Time with a regular start, with an SQL
+// expression for the times of its sets.
+func setTimesRow(setTimes string) string {
+	return `INSERT INTO wod_results (activity_id, user_id, wod_id, set_times, rx) VALUES ('` + activityID + `', '` + userID + `', '` + wodID + `', ` + setTimes + `, true);`
+}
+
 // typed makes every WOD of the fixture one of a format, with SQL expressions
 // for its format, variant, duration and time cap.
 func typed(format, variant, duration, timeCap string) string {
@@ -311,6 +317,20 @@ func TestConstraints(t *testing.T) {
 		{name: "max with rx", sql: resultFixture + maxRow("100", "true"), constraint: "wod_results_values_check"},
 		{name: "max and reps", sql: resultFixture + maxRow("100", "false") + `UPDATE wod_results SET reps = 10;`, constraint: "wod_results_values_check"},
 		{name: "time and max", sql: resultFixture + resultRow(activityID, userID, wodID, "600") + `UPDATE wod_results SET max_value = 100;`, constraint: "wod_results_values_check"},
+		// the times of the sets (000059)
+		{name: "set times at their bounds, sets not finished", sql: resultFixture + setTimesRow("'{1,3600,NULL}'") + `UPDATE wod_results SET set_times = '{NULL,NULL}'; UPDATE wod_results SET set_times = array_fill(60, ARRAY[50]);`},
+		{name: "empty set times", sql: resultFixture + setTimesRow("'{}'"), constraint: "wod_results_set_times_check"},
+		{name: "time of one set", sql: resultFixture + setTimesRow("'{60}'"), constraint: "wod_results_set_times_check"},
+		{name: "one set not finished", sql: resultFixture + setTimesRow("'{NULL}'"), constraint: "wod_results_set_times_check"},
+		{name: "times of 51 sets", sql: resultFixture + setTimesRow("array_fill(60, ARRAY[51])"), constraint: "wod_results_set_times_check"},
+		{name: "set time of 0 s", sql: resultFixture + setTimesRow("'{0,60}'"), constraint: "wod_results_set_times_check"},
+		{name: "set time over 1 h", sql: resultFixture + setTimesRow("'{60,3601}'"), constraint: "wod_results_set_times_check"},
+		{name: "set times in two dimensions", sql: resultFixture + setTimesRow("'{{60,60},{60,60}}'"), constraint: "wod_results_set_times_check"},
+		{name: "set times and a time", sql: resultFixture + setTimesRow("'{60,60}'") + `UPDATE wod_results SET time_seconds = 120;`, constraint: "wod_results_values_check"},
+		{name: "set times and reps", sql: resultFixture + setTimesRow("'{60,60}'") + `UPDATE wod_results SET reps = 10;`, constraint: "wod_results_values_check"},
+		{name: "set times and rounds", sql: resultFixture + setTimesRow("'{60,60}'") + `UPDATE wod_results SET rounds = 3;`, constraint: "wod_results_values_check"},
+		{name: "set times, rounds and reps", sql: resultFixture + setTimesRow("'{60,60}'") + `UPDATE wod_results SET rounds = 3, reps = 10;`, constraint: "wod_results_values_check"},
+		{name: "set times and a max", sql: resultFixture + setTimesRow("'{60,60}'") + `UPDATE wod_results SET max_value = 100;`, constraint: "wod_results_values_check"},
 		{name: "result of 0 s", sql: resultFixture + resultRow(activityID, userID, wodID, "0"), constraint: "wod_results_time_seconds_check"},
 		{name: "result over 4 h", sql: resultFixture + resultRow(activityID, userID, wodID, "14401"), constraint: "wod_results_time_seconds_check"},
 		{name: "same wod twice on an activity", sql: resultFixture + resultRow(activityID, userID, wodID, "600") + resultRow(activityID, userID, wodID, "700"), constraint: "wod_results_pkey"},
@@ -1080,6 +1100,26 @@ func TestAllowMaxWODsInInchesDown(t *testing.T) {
 	var unit string
 	if err := pool.QueryRow(t.Context(), `SELECT max_unit FROM wods WHERE format = 'max'`).Scan(&unit); err != nil || unit != "in" {
 		t.Fatalf("max unit %q after the refusal (%v), want in", unit, err)
+	}
+}
+
+// TestAddWODSetTimesDown rolls 000059 back once a result has set times:
+// refused, the result kept with them.
+func TestAddWODSetTimesDown(t *testing.T) {
+	pool := testdb.New(t)
+	if _, err := pool.Exec(t.Context(), fixture+resultFixture+setTimesRow("'{60,NULL}'")); err != nil {
+		t.Fatal(err)
+	}
+	sql, err := os.ReadFile("000059_add_wod_set_times.down.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(t.Context(), string(sql)); err == nil || !strings.Contains(err.Error(), "a result has set times") {
+		t.Fatalf("rollback error %v, want one with a result has set times", err)
+	}
+	var kept int
+	if err := pool.QueryRow(t.Context(), `SELECT cardinality(set_times) FROM wod_results`).Scan(&kept); err != nil || kept != 2 {
+		t.Fatalf("%d set times kept after the refusal (%v), want 2", kept, err)
 	}
 }
 
