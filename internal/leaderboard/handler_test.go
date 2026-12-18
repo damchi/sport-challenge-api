@@ -927,7 +927,7 @@ func TestGetWodLeaderboard(t *testing.T) {
 	}
 	// Enough results past the podium for two pages.
 	repo.addWOD(emomID, TypedWOD{Day: day, Format: "emom", Variant: "max_reps"}, emomResults)
-	repo.addWOD(maxID, TypedWOD{Day: day, Format: "max", MaxUnit: "kg"}, []scoring.WODResult{
+	repo.addWOD(maxID, TypedWOD{Day: day, Format: "max", MaxUnit: "in"}, []scoring.WODResult{
 		{UserID: ann, MaxValue: 100}, {UserID: bob, MaxValue: 102.5},
 	})
 	base := "/api/v1/challenges/" + challengeID + "/wods/" + forTimeID + "/leaderboard"
@@ -1000,8 +1000,8 @@ func TestGetWodLeaderboard(t *testing.T) {
 	// A max: the highest value first, its unit, its value and no Rx (README §2.3, Q-O, Q-T).
 	maxPage := strings.Replace(base, forTimeID, maxID, 1) + "?division=scratch"
 	if rec, body := get(t, svc, maxPage, true); rec.Code != http.StatusOK ||
-		!reflect.DeepEqual(body["wod"], map[string]any{"format": "max", "variant": nil, "max_unit": "kg", "scoring": "max"}) {
-		t.Errorf("max: status %d (%s), want a max in kg, counted by its value", rec.Code, rec.Body)
+		!reflect.DeepEqual(body["wod"], map[string]any{"format": "max", "variant": nil, "max_unit": "in", "scoring": "max"}) {
+		t.Errorf("max: status %d (%s), want a max in inches, counted by its value", rec.Code, rec.Body)
 	} else {
 		first := body["categories"].([]any)[0].(map[string]any)["entries"].([]any)[0].(map[string]any)
 		want := map[string]any{"rx": nil, "time_seconds": nil, "rounds": nil, "reps": nil, "max_value": 102.5}

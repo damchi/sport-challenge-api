@@ -60,8 +60,9 @@ type Draft struct {
 	StartIntervalSeconds *int
 }
 
-// The units of a Max (README §2.5, Q-O): a load in kg or lbs, a height in cm.
-var maxUnits = []string{"kg", "lbs", "cm"}
+// The units of a Max (README §2.5, Q-O, Q-AD): a load in kg or lbs, a height
+// in cm or in inches.
+var maxUnits = []string{"kg", "lbs", "cm", "in"}
 
 // Validate checks draft as validateDraft does; then a valid WOD on a day
 // whose week is locked at w.Now, where nobody could score it, answers
