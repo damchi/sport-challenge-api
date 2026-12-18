@@ -164,6 +164,20 @@ func TestChangeRefusalOnResults(t *testing.T) {
 	forTime := StoredWOD{Day: storedDay, Format: FormatForTime, TimeCapSeconds: ptr(600)}
 	maxKg := StoredWOD{Day: storedDay, Format: FormatMax, MaxUnit: ptr("kg")}
 	timedMax := StoredWOD{Day: storedDay, Format: FormatMax, MaxUnit: ptr("kg"), DurationSeconds: ptr(600)}
+	// sets is a fresh copy of the exercises of a WOD, each change its own.
+	sets := func() []Part {
+		return []Part{{Rounds: ptr(3), Exercises: []Exercise{
+			{Code: ptr("back_squat"), Unit: "reps", Quantity: &Quantity{Men: 10}, Load: &Measure{Men: 135, Unit: "lbs"}, Scaled: &Scaled{Load: &Measure{Men: 95, Unit: "lbs"}}},
+			{Code: ptr("box_jump"), Unit: "reps", Quantity: &Quantity{Men: 15}},
+		}}}
+	}
+	withSets := StoredWOD{Day: storedDay, Format: FormatForTime, Parts: sets()}
+	withHeight := StoredWOD{Day: storedDay, Format: FormatForTime, Parts: []Part{{Exercises: []Exercise{{Code: ptr("box_jump"), Unit: "reps", Height: &Measure{Men: 24, Unit: "in"}}}}}}
+	withScheme := StoredWOD{Day: storedDay, Format: FormatForTime, Parts: []Part{{Rounds: ptr(3), RepsScheme: []int{21, 15, 9}, Exercises: []Exercise{{Code: ptr("thruster"), Unit: "reps"}}}}}
+	deadlift := StoredWOD{Day: storedDay, Format: FormatMax, MaxUnit: ptr("lbs"), Parts: []Part{{Rounds: ptr(5), Exercises: []Exercise{{Code: ptr("deadlift"), Unit: "reps"}}}}, StartIntervalSeconds: ptr(120)}
+	changed := func(change func(parts []Part) []Part) func(*Draft) {
+		return func(draft *Draft) { draft.Parts = change(sets()) }
+	}
 	for _, tt := range []struct {
 		name   string
 		stored StoredWOD
@@ -184,6 +198,49 @@ func TestChangeRefusalOnResults(t *testing.T) {
 		{"a time given added to a max (Q-Y)", maxKg, func(draft *Draft) { draft.DurationSeconds = ptr(600) }, apperr.CodeWODScored},
 		{"another time given of a max", timedMax, func(draft *Draft) { draft.DurationSeconds = ptr(720) }, apperr.CodeWODScored},
 		{"the time given of a max removed", timedMax, func(draft *Draft) { draft.DurationSeconds = nil }, apperr.CodeWODScored},
+		// Its exercises (Q-AI).
+		{"the same exercises sent again", withSets, changed(func(parts []Part) []Part { return parts }), ""},
+		{"the title, its exercises kept", withSets, func(draft *Draft) { draft.Title = ptr("Squats") }, ""},
+		{"another exercise", withSets, changed(func(parts []Part) []Part { parts[0].Exercises[1].Code = ptr("toes_to_bar"); return parts }), apperr.CodeWODScored},
+		{"its exercises in another order", withSets, changed(func(parts []Part) []Part {
+			parts[0].Exercises[0], parts[0].Exercises[1] = parts[0].Exercises[1], parts[0].Exercises[0]
+			return parts
+		}), apperr.CodeWODScored},
+		{"another quantity", withSets, changed(func(parts []Part) []Part { parts[0].Exercises[1].Quantity.Men = 20; return parts }), apperr.CodeWODScored},
+		{"another load", withSets, changed(func(parts []Part) []Part { parts[0].Exercises[0].Load.Men = 155; return parts }), apperr.CodeWODScored},
+		{"another scaled version", withSets, changed(func(parts []Part) []Part {
+			parts[0].Exercises[0].Scaled = &Scaled{Name: ptr("Air squats")}
+			return parts
+		}), apperr.CodeWODScored},
+		{"a height added", withSets, changed(func(parts []Part) []Part { parts[0].Exercises[1].Height = &Measure{Men: 24, Unit: "in"}; return parts }), apperr.CodeWODScored},
+		{"another height", withHeight, func(draft *Draft) {
+			draft.Parts = []Part{{Exercises: []Exercise{{Code: ptr("box_jump"), Unit: "reps", Height: &Measure{Men: 30, Unit: "in"}}}}}
+		}, apperr.CodeWODScored},
+		{"the height unit", withHeight, func(draft *Draft) {
+			draft.Parts = []Part{{Exercises: []Exercise{{Code: ptr("box_jump"), Unit: "reps", Height: &Measure{Men: 24, Unit: "cm"}}}}}
+		}, apperr.CodeWODScored},
+		{"a women quantity added", withSets, changed(func(parts []Part) []Part { parts[0].Exercises[0].Quantity.Women = ptr(8); return parts }), apperr.CodeWODScored},
+		{"a women load added", withSets, changed(func(parts []Part) []Part { parts[0].Exercises[0].Load.Women = ptr(95.0); return parts }), apperr.CodeWODScored},
+		{"another scaled quantity", withSets, changed(func(parts []Part) []Part {
+			parts[0].Exercises[0].Scaled.Quantity = &Quantity{Men: 5}
+			return parts
+		}), apperr.CodeWODScored},
+		{"the scaled version removed", withSets, changed(func(parts []Part) []Part { parts[0].Exercises[0].Scaled = nil; return parts }), apperr.CodeWODScored},
+		{"another reps scheme", withScheme, func(draft *Draft) {
+			draft.Parts = []Part{{Rounds: ptr(3), RepsScheme: []int{21, 15, 10}, Exercises: []Exercise{{Code: ptr("thruster"), Unit: "reps"}}}}
+		}, apperr.CodeWODScored},
+		{"the reps scheme removed", withScheme, func(draft *Draft) {
+			draft.Parts = []Part{{Rounds: ptr(3), Exercises: []Exercise{{Code: ptr("thruster"), Unit: "reps"}}}}
+		}, apperr.CodeWODScored},
+		{"the same reps scheme sent again", withScheme, func(draft *Draft) {
+			draft.Parts = []Part{{Rounds: ptr(3), RepsScheme: []int{21, 15, 9}, Exercises: []Exercise{{Code: ptr("thruster"), Unit: "reps"}}}}
+		}, ""},
+		{"another number of sets", withSets, changed(func(parts []Part) []Part { parts[0].Rounds = ptr(4); return parts }), apperr.CodeWODScored},
+		{"a part added", withSets, changed(func(parts []Part) []Part { return append(parts, parts[0]) }), apperr.CodeWODScored},
+		{"its exercises removed", withSets, func(draft *Draft) { draft.Parts = nil }, apperr.CodeWODScored},
+		{"exercises added", forTime, func(draft *Draft) { draft.Parts = sets() }, apperr.CodeWODScored},
+		{"another start interval", deadlift, func(draft *Draft) { draft.StartIntervalSeconds = ptr(180) }, apperr.CodeWODScored},
+		{"the start interval removed", deadlift, func(draft *Draft) { draft.StartIntervalSeconds = nil }, apperr.CodeWODScored},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			for _, counted := range []bool{true, false} {
@@ -191,7 +248,7 @@ func TestChangeRefusalOnResults(t *testing.T) {
 				stored.ResultCounted = counted
 				draft := Draft{
 					Day: storedDay, Description: ptr("10 burpees"), Format: stored.Format, Variant: stored.Variant, DurationSeconds: stored.DurationSeconds, TimeCapSeconds: stored.TimeCapSeconds,
-					MaxUnit: stored.MaxUnit,
+					MaxUnit: stored.MaxUnit, Parts: []Part(stored.Parts), StartIntervalSeconds: stored.StartIntervalSeconds,
 				}
 				tt.change(&draft)
 				want := map[bool]apperr.Code{true: tt.want}[counted] // none counts: everything changes

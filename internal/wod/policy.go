@@ -1,6 +1,7 @@
 package wod
 
 import (
+	"reflect"
 	"slices"
 	"time"
 
@@ -117,7 +118,8 @@ func countingResult(w scoring.Window, day string, authors ResultAuthors) bool {
 
 // StoredWOD is a WOD as stored, read for a change or a deletion of it
 // (Repository.Update, Repository.Delete, which reads its day and ResultCounted only):
-// its day, its format, its variant, duration, time cap and unit, nil for none, and
+// its day, its format, its variant, duration, time cap and unit, nil for none,
+// its parts and start interval (Q-AI), nil for none, and
 // whether one of its results counts: its author is ranked in the week of the
 // WOD (README §2.5); the rules of its creators judge it before that week
 // locks only, when nobody has left since, so only an active author counts.
@@ -129,8 +131,11 @@ type StoredWOD struct {
 	DurationSeconds *int
 	TimeCapSeconds  *int
 	MaxUnit         *string
-	ResultCounted   bool
-	CountedResults  []CountedResult `gorm:"-"`
+	// The type keeps GORM from taking the parts for a relation.
+	Parts                Parts `gorm:"type:jsonb"`
+	StartIntervalSeconds *int
+	ResultCounted        bool
+	CountedResults       []CountedResult `gorm:"-"`
 }
 
 // CountedResult is a result of a WOD that counts (StoredWOD.CountedResults)
@@ -145,8 +150,9 @@ type CountedResult struct {
 // Once its week is locked, nothing changes any more, with or without a result, and no WOD
 // moves into a locked week (422 week_locked). Before, once a result counts,
 // the WOD stays in its week, keeping them (Q-H), keeps its format, variant,
-// duration, time cap and unit (422 wod_scored); its title, description and coach
-// note still change (Q-H).
+// duration, time cap, unit, parts with their exercises and sets, and start
+// interval (422 wod_scored, Q-AI); its title, description and coach note
+// still change (Q-H).
 // It moves to today or a later day only (400 validation_failed on day), but
 // may keep a past one.
 func ChangeRefusal(w scoring.Window, stored StoredWOD, draft Draft) error {
@@ -166,11 +172,14 @@ func ChangeRefusal(w scoring.Window, stored StoredWOD, draft Draft) error {
 
 // scoredChangeRefusal is the part of ChangeRefusal for a WOD a result of
 // which counts: it stays in its week (Q-H), keeps its format, variant,
-// duration, time cap and unit (422 wod_scored).
+// duration, time cap, unit, parts and start interval (422 wod_scored, Q-AI).
+// The same parts sent again are no change: compared once cleaned by
+// validateDraft, whose empty slices are nil, as the stored ones read back.
 func scoredChangeRefusal(w scoring.Window, stored StoredWOD, draft Draft) error {
 	if weekOf(w, draft.Day) != weekOf(w, stored.Day) || draft.Format != stored.Format || !samePtr(draft.Variant, stored.Variant) ||
 		!samePtr(draft.DurationSeconds, stored.DurationSeconds) || !samePtr(draft.TimeCapSeconds, stored.TimeCapSeconds) ||
-		!samePtr(draft.MaxUnit, stored.MaxUnit) {
+		!samePtr(draft.MaxUnit, stored.MaxUnit) || !reflect.DeepEqual(draft.Parts, []Part(stored.Parts)) ||
+		!samePtr(draft.StartIntervalSeconds, stored.StartIntervalSeconds) {
 		return apperr.New(apperr.CodeWODScored, nil)
 	}
 	return nil
