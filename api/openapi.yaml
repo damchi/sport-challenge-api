@@ -6485,13 +6485,13 @@ components:
             other rankings.
     WODScore:
       type: object
-      required: [rx, time_seconds, rounds, reps, max_value]
+      required: [rx, time_seconds, rounds, reps, max_value, set_times]
       additionalProperties: false
       description: |
         The result of a participant on a WOD, each value null when not
         entered: `time_seconds`, or `reps` when stopped at the time cap, for
         time; `rounds` and `reps` for rounds and reps; `reps` for reps;
-        `max_value` for a max.
+        `max_value` for a max; `set_times` for set times.
       properties:
         rx:
           type: boolean
@@ -6511,6 +6511,16 @@ components:
           format: double
           nullable: true
           description: The load or the height of a `max`, in the `max_unit` of the WOD.
+        set_times:
+          type: array
+          nullable: true
+          description: |
+            The time of each set, in order, `null` for a set not finished
+            (README §2.3, Q-AG). Ranked by the most sets finished, then the
+            smallest total of their times.
+          items:
+            type: integer
+            nullable: true
     LeaderboardUser:
       type: object
       required: [id, pseudo, first_name, last_name, avatar]

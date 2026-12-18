@@ -895,13 +895,14 @@ func TestGetWodLeaderboardUnscored(t *testing.T) {
 // TestToEntryScore: each value of a score goes to its own field.
 func TestToEntryScore(t *testing.T) {
 	timeSeconds, rounds, reps, rx, maxValue := 1, 2, 3, true, 4.5
+	setTimes := []*int{&timeSeconds, nil}
 	entry, err := toEntry(Ranked{Entry: scoring.Entry{UserID: ann, Rank: 1}, Score: &Score{
-		Rx: &rx, TimeSeconds: &timeSeconds, Rounds: &rounds, Reps: &reps, MaxValue: &maxValue,
+		Rx: &rx, TimeSeconds: &timeSeconds, Rounds: &rounds, Reps: &reps, MaxValue: &maxValue, SetTimes: setTimes,
 	}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := &api.WODScore{Rx: &rx, TimeSeconds: &timeSeconds, Rounds: &rounds, Reps: &reps, MaxValue: &maxValue}
+	want := &api.WODScore{Rx: &rx, TimeSeconds: &timeSeconds, Rounds: &rounds, Reps: &reps, MaxValue: &maxValue, SetTimes: &setTimes}
 	if !reflect.DeepEqual(entry.Score, want) {
 		t.Errorf("score %+v, want %+v", entry.Score, want)
 	}
@@ -911,7 +912,7 @@ func TestToEntryScore(t *testing.T) {
 // variant and the way it counts, the results for the members and the admins
 // alone (Q15), and the refusals (README §2.3, §5.6, Q-J).
 func TestGetWodLeaderboard(t *testing.T) {
-	const forTimeID, emomID, maxID = "66666666-6666-4666-8666-666666666661", "66666666-6666-4666-8666-666666666662", "66666666-6666-4666-8666-666666666663"
+	const forTimeID, emomID, maxID, setsID = "66666666-6666-4666-8666-666666666661", "66666666-6666-4666-8666-666666666662", "66666666-6666-4666-8666-666666666663", "66666666-6666-4666-8666-666666666664"
 	svc := wodService(t)
 	repo, challenges := svc.repo.(*fakeRepo), svc.challenges.(*fakeChallenges)
 	day := scoring.StartOfDay(2026, 6, 9, toronto(t))
@@ -929,6 +930,12 @@ func TestGetWodLeaderboard(t *testing.T) {
 	repo.addWOD(emomID, TypedWOD{Day: day, Format: "emom", Variant: "max_reps"}, emomResults)
 	repo.addWOD(maxID, TypedWOD{Day: day, Format: "max", MaxUnit: "in"}, []scoring.WODResult{
 		{UserID: ann, MaxValue: 100}, {UserID: bob, MaxValue: 102.5},
+	})
+	setTime := func(seconds int) *int { return &seconds }
+	interval := 210
+	repo.addWOD(setsID, TypedWOD{Day: day, Format: "for_time", StartIntervalSeconds: &interval}, []scoring.WODResult{
+		{UserID: ann, SetTimes: []*int{setTime(140), setTime(143), setTime(150), nil, nil}},
+		{UserID: bob, SetTimes: []*int{setTime(189), setTime(189), setTime(189), setTime(189), setTime(189)}},
 	})
 	base := "/api/v1/challenges/" + challengeID + "/wods/" + forTimeID + "/leaderboard"
 
@@ -1004,11 +1011,32 @@ func TestGetWodLeaderboard(t *testing.T) {
 		t.Errorf("max: status %d (%s), want a max in inches, counted by its value", rec.Code, rec.Body)
 	} else {
 		first := body["categories"].([]any)[0].(map[string]any)["entries"].([]any)[0].(map[string]any)
-		want := map[string]any{"rx": nil, "time_seconds": nil, "rounds": nil, "reps": nil, "max_value": 102.5}
+		want := map[string]any{"rx": nil, "time_seconds": nil, "rounds": nil, "reps": nil, "max_value": 102.5, "set_times": nil}
 		if first["rank"] != 1.0 || first["value"] != 25.0 || !reflect.DeepEqual(first["score"], want) {
 			t.Errorf("max: first line %v, want bob first, 25 points, 102.5 without Rx", first)
 		}
 	}
+	// Set times: the 5 sets of bob ahead of the 3 of ann, faster; the times
+	// to the members alone (README §2.3, Q15, Q-AG).
+	setsPage := strings.Replace(base, forTimeID, setsID, 1) + "?division=scratch&limit=1"
+	for _, sees := range []bool{true, false} {
+		challenges.c.ReadsActivities = sees
+		rec, body := get(t, svc, setsPage, true)
+		if rec.Code != http.StatusOK || body["wod"].(map[string]any)["scoring"] != "set_times" {
+			t.Fatalf("set times, reads activities %v: status %d (%s), want a WOD counted by set times", sees, rec.Code, rec.Body)
+		}
+		ranking := body["categories"].([]any)[0].(map[string]any)
+		first := ranking["podium"].([]any)[0].(map[string]any)
+		if first["rank"] != 1.0 || first["user"].(map[string]any)["id"] != bob {
+			t.Errorf("set times: first line %v, want bob", first)
+		}
+		if score, _ := ranking["me"].(map[string]any)["score"].(map[string]any); sees &&
+			!reflect.DeepEqual(score["set_times"], []any{140.0, 143.0, 150.0, nil, nil}) {
+			t.Errorf("set times: my score %v, want my 3 sets and 2 not finished", score)
+		}
+		checkScores(t, ranking, sees)
+	}
+	challenges.c.ReadsActivities = true
 	if _, body := get(t, svc, "/api/v1/challenges/"+challengeID+"/leaderboard", true); body["wod"] != nil {
 		t.Errorf("leaderboard of the challenge: wod %v, want null", body["wod"])
 	}

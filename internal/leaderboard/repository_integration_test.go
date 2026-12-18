@@ -1028,6 +1028,12 @@ func TestWODsOfReadsTheResultsThatCount(t *testing.T) {
 	result(stranger, wod1, at(2, 9), n(100), nil, nil, true)             // not a participant here
 	result(plain, wod3, at(3, 7), nil, n(5), n(7), true)
 	result(man, wodElsewhere, at(2, 7), nil, nil, n(80), false) // another challenge: there only
+	// A For Time with a start interval counts by set times, read in order,
+	// a set not finished null.
+	wodSets := addWOD(crossfit, 4, "for_time", "")
+	s.exec("UPDATE wods SET start_interval_seconds = 210 WHERE id = $1", wodSets)
+	result(woman, wodSets, at(4, 7), nil, nil, n(1), true)
+	s.exec("UPDATE wod_results SET reps = NULL, set_times = '{180,NULL,200}' WHERE wod_id = $1", wodSets)
 	s.exec("UPDATE users SET anonymized_at = now(), pseudo = NULL WHERE id = $1", gone)
 	s.exec("UPDATE activities SET deleted_at = started_at WHERE user_id = $1", eraser)
 
@@ -1049,6 +1055,7 @@ func TestWODsOfReadsTheResultsThatCount(t *testing.T) {
 				scoring.WODResult{UserID: quitter, Rx: true, TimeSeconds: 200},
 			)},
 			{ID: wod3, Day: at(3, 0).UTC(), Counting: scoring.ScoreRoundsReps, Results: []scoring.WODResult{{UserID: plain, Rx: true, Rounds: 5, Reps: 7}}},
+			{ID: wodSets, Day: at(4, 0).UTC(), Counting: scoring.ScoreSetTimes, Results: []scoring.WODResult{{UserID: woman, Rx: true, SetTimes: []*int{n(180), nil, n(200)}}}},
 			{ID: wod2, Day: at(9, 0).UTC(), Counting: scoring.ScoreTime},
 		},
 		other: {{ID: wodElsewhere, Day: at(2, 0).UTC(), Counting: scoring.ScoreReps, Results: []scoring.WODResult{{UserID: man, Reps: 80}}}},

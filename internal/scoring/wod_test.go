@@ -18,6 +18,16 @@ func wodLines(lines []WODLine) string {
 
 func TestRankWOD(t *testing.T) {
 	rx := func(result WODResult) WODResult { result.Rx = true; return result }
+	// sets gives the times of the sets of user, 0 for a set not finished.
+	sets := func(user string, times ...int) WODResult {
+		result := WODResult{UserID: user, SetTimes: make([]*int, len(times))}
+		for index := range times {
+			if times[index] > 0 {
+				result.SetTimes[index] = &times[index]
+			}
+		}
+		return result
+	}
 	tests := []struct {
 		name, counting string
 		results        []WODResult
@@ -43,6 +53,15 @@ func TestRankWOD(t *testing.T) {
 		{"max: the highest value first, a tie (1, 1, 3)", ScoreMax, []WODResult{{UserID: "a", MaxValue: 100}, {UserID: "b", MaxValue: 102.5}, {UserID: "c", MaxValue: 102.5}, {UserID: "d", MaxValue: 0.5}}, "b:1:25 c:1:25 a:3:15 d:4:12"},
 		{"max: half a unit apart is no tie", ScoreMax, []WODResult{{UserID: "a", MaxValue: 60}, {UserID: "b", MaxValue: 60.5}}, "b:1:25 a:2:18"},
 		{"max: no Rx group, a value read with Rx counts as any other", ScoreMax, []WODResult{rx(WODResult{UserID: "a", MaxValue: 80}), {UserID: "b", MaxValue: 90}}, "b:1:25 a:2:18"},
+		{"set times: 5 sets in 15:45 ahead of 3 in 7:13, then the smaller total", ScoreSetTimes, []WODResult{sets("c", 150, 150, 200, 0, 0), sets("b", 140, 143, 150, 0, 0), sets("a", 189, 189, 189, 189, 189)}, "a:1:25 b:2:18 c:3:15"},
+		{"set times: the same order in Rx", ScoreSetTimes, []WODResult{rx(sets("c", 150, 150, 200, 0, 0)), rx(sets("b", 140, 143, 150, 0, 0)), rx(sets("a", 189, 189, 189, 189, 189))}, "a:1:25 b:2:18 c:3:15"},
+		{"set times: an Rx with 1 set ahead of a Scaled with 5", ScoreSetTimes, []WODResult{sets("a", 100, 100, 100, 100, 100), rx(sets("b", 0, 0, 0, 0, 200))}, "b:1:25 a:2:18"},
+		{"set times: an Rx without a set finished is ahead of a Scaled who finished them all", ScoreSetTimes, []WODResult{sets("a", 100, 100), rx(sets("b", 0, 0))}, "b:1:25 a:2:18"},
+		{"set times: no set finished is still ranked, last", ScoreSetTimes, []WODResult{sets("a", 0, 0), sets("b", 0, 210)}, "b:1:25 a:2:18"},
+		{"set times: the same sets and total tie (1, 1, 3), whichever sets", ScoreSetTimes, []WODResult{sets("c", 0, 0, 0), sets("b", 0, 120, 80), sets("a", 100, 100, 0)}, "a:1:25 b:1:25 c:3:15"},
+		{"set times: a nil SetTimes is no set finished, tied with all sets missed, behind one set", ScoreSetTimes, []WODResult{{UserID: "a"}, sets("b", 0, 0), sets("c", 900)}, "c:1:25 a:2:18 b:2:18"},
+		{"set times: all sets exactly at the interval tie, one second less is ahead", ScoreSetTimes, []WODResult{sets("a", 300, 300, 300), sets("b", 300, 300, 300), sets("c", 300, 300, 299)}, "c:1:25 a:2:18 b:2:18"},
+		{"set times: the same sets and total, Rx and Scaled, is no tie", ScoreSetTimes, []WODResult{sets("a", 100, 100), rx(sets("b", 100, 100))}, "b:1:25 a:2:18"},
 		{"max: without a result, nobody is ranked", ScoreMax, nil, ""},
 		{"without a result, nobody is ranked", ScoreReps, nil, ""},
 		{"an unknown counting: Rx only, never the reps", "calories", []WODResult{{UserID: "a", Reps: 90}, rx(WODResult{UserID: "b", Reps: 10}), rx(WODResult{UserID: "c", Reps: 40})}, "b:1:25 c:1:25 a:3:15"},
@@ -68,6 +87,27 @@ func TestRankWODTopTen(t *testing.T) {
 	results[10].Rounds = results[9].Rounds
 	if got := wodLines(RankWOD(ScoreRoundsReps, results).Scratch); got != top+" u11:10:1" {
 		t.Errorf("a tie at the tenth rank = %q, want both tenth with the point", got)
+	}
+}
+
+func TestRankWODSetTimesTieAtTenthAndDivisions(t *testing.T) {
+	finish := func(user, division string, seconds int) WODResult {
+		return WODResult{UserID: user, Division: division, SetTimes: []*int{&seconds}}
+	}
+	results := make([]WODResult, 11)
+	for index := range results {
+		results[index] = finish(fmt.Sprintf("u%02d", index+1), DivisionMen, 100+index)
+	}
+	results[10] = finish("u11", DivisionWomen, 109)
+	got := RankWOD(ScoreSetTimes, results)
+	if want := "u10:10:1 u11:10:1"; !strings.HasSuffix(wodLines(got.Scratch), want) {
+		t.Errorf("set times, a tie at the tenth rank, Scratch = %q, want it to end with %q", wodLines(got.Scratch), want)
+	}
+	if want := "u11:1:25"; wodLines(got.Women) != want {
+		t.Errorf("set times, Women = %q, want %q", wodLines(got.Women), want)
+	}
+	if want := "u10:10:1"; !strings.HasSuffix(wodLines(got.Men), want) {
+		t.Errorf("set times, Men = %q, want it to end with %q", wodLines(got.Men), want)
 	}
 }
 

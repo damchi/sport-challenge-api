@@ -1043,7 +1043,7 @@ func TestChallengeWithCrossFit(t *testing.T) {
 	start := time.Date(2026, 3, 2, 0, 0, 0, 0, loc)
 	lock := time.Date(2026, 3, 16, 7, 0, 0, 0, loc).UTC() // the last of 2 weeks
 	m, w, n := s.user("m"), s.user("w"), s.user("n")
-	var id, wod, maxWOD string
+	var id, wod, maxWOD, setsWOD string
 	s.scan(&id, `INSERT INTO challenges (title, visibility, timezone, reference_sport, starts_at, ends_at, created_by)
 		VALUES ('WOD', 'public', 'America/Toronto', 'crossfit', $1, $2, $3) RETURNING id`, start, start.AddDate(0, 0, 14), m)
 	// The attendance row of a challenge created before SC-API-704, left until
@@ -1061,6 +1061,12 @@ func TestChallengeWithCrossFit(t *testing.T) {
 		s.exec(`INSERT INTO wod_results (activity_id, user_id, wod_id, max_value, rx) VALUES ($1, $2, $3, $4, false)`, activity, user, maxWOD, maxValues[user])
 	}
 	s.exec(`INSERT INTO activities (user_id, sport_code, started_at, duration_seconds) VALUES ($1, 'crossfit', $2, 600)`, m, start.AddDate(0, 0, 8))
+	// In week 2, a For Time with a start interval: m alone, two sets of three
+	// finished (Q-AG).
+	s.scan(&setsWOD, `INSERT INTO wods (challenge_id, day, description, created_by, format, start_interval_seconds) VALUES ($1, '2026-03-10', 'Sets', $2, 'for_time', 210) RETURNING id`, id, m)
+	var setsActivity string
+	s.scan(&setsActivity, `INSERT INTO activities (user_id, sport_code, started_at, duration_seconds) VALUES ($1, 'crossfit', $2, 3600) RETURNING id`, m, start.AddDate(0, 0, 8).Add(18*time.Hour))
+	s.exec(`INSERT INTO wod_results (activity_id, user_id, wod_id, set_times, rx) VALUES ($1, $2, $3, '{180,NULL,200}', true)`, setsActivity, m, setsWOD)
 
 	service := func(now time.Time) *Service {
 		return NewService(NewRepository(gdb), leaderboard.NewRepository(gdb), clock.NewFake(now), slog.New(slog.NewJSONHandler(io.Discard, nil)))
@@ -1116,6 +1122,7 @@ func TestChallengeWithCrossFit(t *testing.T) {
 	// The detail of each line, by week and WOD: m first of the men in Fran
 	// and in the max, with its value.
 	var detail []byte
+	setTimes := []int{180, 200}
 	s.scan(&detail, `SELECT payload->'rankings'->0->'entries'->0->'wod_weeks' FROM result_snapshot WHERE challenge_id = $1 AND category_type = 'wod'`, id)
 	var weeks []wodWeek
 	if err := json.Unmarshal(detail, &weeks); err != nil || !reflect.DeepEqual(weeks, []wodWeek{
@@ -1123,7 +1130,9 @@ func TestChallengeWithCrossFit(t *testing.T) {
 			{WODID: wod, Rank: 1, Points: 25, Result: &wodResult{Rx: true, TimeSeconds: 300}},
 			{WODID: maxWOD, Rank: 1, Points: 25, Result: &wodResult{MaxValue: 100}},
 		}},
-		{Week: 2, Points: 0, WODs: []wodOfAWeek{}},
+		{Week: 2, Points: 25, WODs: []wodOfAWeek{
+			{WODID: setsWOD, Rank: 1, Points: 25, Result: &wodResult{Rx: true, SetTimes: []*int{&setTimes[0], nil, &setTimes[1]}}},
+		}},
 	}) {
 		t.Fatalf("frozen detail of m = %s, %v", detail, err)
 	}
@@ -1144,6 +1153,20 @@ func TestChallengeWithCrossFit(t *testing.T) {
 	}
 	if last := maxPage.Categories[0].Entries[2]; last.UserID != n || last.Rank != 3 || last.Score == nil || last.Score.Rx != nil || *last.Score.MaxValue != 80 {
 		t.Fatalf("frozen max, last line %+v, want n third with 80 and no Rx", last)
+	}
+	// The set times read frozen, in order, a set not finished nil.
+	setsPage, err := board().WODPage(t.Context(), auth.Actor{ID: w}, id, setsWOD, leaderboard.PageRequest{Division: scoring.RankingScratch})
+	if err != nil || len(setsPage.Categories) != 1 || len(setsPage.Categories[0].Entries) != 1 || setsPage.Categories[0].Entries[0].Score == nil ||
+		!reflect.DeepEqual(setsPage.Categories[0].Entries[0].Score.SetTimes, []*int{&setTimes[0], nil, &setTimes[1]}) {
+		t.Fatalf("frozen set times page = %+v, %v; want m alone with 180, not finished, 200", setsPage, err)
+	}
+	// A reader who is not a member: the rank, no set times (Q15).
+	outsider := ch
+	outsider.ReadsActivities = false
+	hidden, err := leaderboard.NewService(staticChallenge{outsider}, noProfiles{}, leaderboard.NewRepository(gdb), clock.NewFake(lock.Add(time.Hour)), time.Hour).
+		WODPage(t.Context(), auth.Actor{ID: w}, id, setsWOD, leaderboard.PageRequest{Division: scoring.RankingScratch})
+	if err != nil || len(hidden.Categories[0].Entries) != 1 || hidden.Categories[0].Entries[0].Rank != 1 || hidden.Categories[0].Entries[0].Score != nil {
+		t.Fatalf("frozen set times page, not a member = %+v, %v; want m first without a score", hidden, err)
 	}
 
 	s.exec(`UPDATE result_snapshot SET payload = '{"rankings": []}' WHERE challenge_id = $1 AND category_type = 'wod'`, id)
