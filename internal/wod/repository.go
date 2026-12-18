@@ -302,7 +302,7 @@ func (r *Repository) Update(ctx context.Context, challengeID, id string, countin
 // read once the WOD is locked FOR UPDATE, as resultCounted is (Update).
 func countedResults(tx *gorm.DB, challengeID, id string, countingFrom *time.Time) ([]CountedResult, error) {
 	var results []CountedResult
-	err := tx.Raw(`SELECT r.time_seconds, r.rounds, r.reps, r.max_value, a.started_at FROM wod_results r
+	err := tx.Raw(`SELECT r.time_seconds, r.rounds, r.reps, r.max_value, r.set_times, a.started_at FROM wod_results r
 		JOIN activities a ON a.id = r.activity_id
 		WHERE r.wod_id = @id
 		AND EXISTS (SELECT 1 FROM participants pa WHERE pa.challenge_id = @challenge AND pa.user_id = r.user_id AND (`+countsSince+`))`,
@@ -316,7 +316,8 @@ func countedResults(tx *gorm.DB, challengeID, id string, countingFrom *time.Time
 // deleteStaleResults deletes the results of WOD changed, of challenge
 // challengeID, that do not count (countsSince, from countingFrom) and that its
 // change separates from their sessions, moved to another week, or makes
-// invalid for its format, variant, duration and time cap (ValidateResult):
+// invalid for its format, variant, duration, time cap, sets and start
+// interval (ValidateResult):
 // a reinstatement does not bring them back (README §2.5). Those that count
 // stay: the rules refuse such a change beforehand (ChangeRefusal,
 // AdminChangeRefusal).
@@ -325,7 +326,7 @@ func deleteStaleResults(tx *gorm.DB, challengeID string, changed WOD, movedWeek 
 		UserID      string
 		ResultDraft `gorm:"embedded"`
 	}
-	err := tx.Raw(`SELECT r.user_id, r.time_seconds, r.rounds, r.reps, r.max_value FROM wod_results r WHERE r.wod_id = @id
+	err := tx.Raw(`SELECT r.user_id, r.time_seconds, r.rounds, r.reps, r.max_value, r.set_times FROM wod_results r WHERE r.wod_id = @id
 		AND NOT EXISTS (SELECT 1 FROM participants pa WHERE pa.challenge_id = @challenge AND pa.user_id = r.user_id AND (`+countsSince+`))`,
 		map[string]any{"id": changed.ID, "challenge": challengeID, "counts_from": countingFrom}).Scan(&results).Error
 	if err != nil {
@@ -400,7 +401,7 @@ func (r *Repository) PeekWODTargets(ctx context.Context, ids []string) ([]WOD, e
 // locks their rows FOR SHARE in that order.
 const (
 	wodTargetsSQL = `SELECT w.id, w.challenge_id, to_char(w.day, 'YYYY-MM-DD') AS day,
-			w.format, w.variant, w.duration_seconds, w.time_cap_seconds, w.max_unit
+			w.format, w.variant, w.duration_seconds, w.time_cap_seconds, w.max_unit, w.parts, w.start_interval_seconds
 		FROM wods w
 		JOIN challenges c ON c.id = w.challenge_id
 		WHERE w.id = ANY(CAST(? AS uuid[])) AND c.deleted_at IS NULL AND c.reference_sport = ?

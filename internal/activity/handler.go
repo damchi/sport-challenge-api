@@ -355,7 +355,11 @@ func ToResults(entered *[]api.WODResultCreate) []Result {
 	}
 	var results []Result
 	for _, result := range *entered {
-		results = append(results, Result{WODID: result.WodId.String(), Rx: result.Rx, TimeSeconds: result.TimeSeconds, Rounds: result.Rounds, Reps: result.Reps, MaxValue: result.MaxValue})
+		var setTimes []*int
+		if result.SetTimes != nil {
+			setTimes = *result.SetTimes
+		}
+		results = append(results, Result{WODID: result.WodId.String(), Rx: result.Rx, TimeSeconds: result.TimeSeconds, Rounds: result.Rounds, Reps: result.Reps, MaxValue: result.MaxValue, SetTimes: setTimes})
 	}
 	return results
 }

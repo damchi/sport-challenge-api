@@ -76,7 +76,7 @@ func (f *fakeRepo) addWOD(id string, typed TypedWOD, results []scoring.WODResult
 		f.typed = make(map[string]TypedWOD)
 	}
 	f.typed[id] = typed
-	f.workouts = append(f.workouts, scoring.Workout{ID: id, Day: typed.Day, Counting: wod.Scoring(typed.Format, typed.Variant), Results: results})
+	f.workouts = append(f.workouts, scoring.Workout{ID: id, Day: typed.Day, Counting: wod.Scoring(typed.Format, typed.Variant, typed.StartIntervalSeconds), Results: results})
 }
 
 func (f *fakeRepo) ParticipantsOf(_ context.Context, ids []string) (map[string][]scoring.Participant, error) {

@@ -1,9 +1,12 @@
 package wod
 
 import (
+	"database/sql/driver"
 	"fmt"
 	"math"
 	"slices"
+	"strconv"
+	"strings"
 
 	"github.com/damchi/sport-challenge-api/internal/platform/apperr"
 	"github.com/damchi/sport-challenge-api/internal/scoring"
@@ -14,10 +17,11 @@ import (
 const (
 	maxCount = 10000 // rounds, reps
 
-	fieldTime   = "time_seconds"
-	fieldRounds = "rounds"
-	fieldReps   = "reps"
-	fieldMax    = "max_value"
+	fieldTime     = "time_seconds"
+	fieldRounds   = "rounds"
+	fieldReps     = "reps"
+	fieldMax      = "max_value"
+	fieldSetTimes = "set_times"
 )
 
 // ResultDraft is the result of a typed WOD as a participant enters it, each
@@ -25,6 +29,62 @@ const (
 type ResultDraft struct {
 	TimeSeconds, Rounds, Reps *int
 	MaxValue                  *float64
+	// The type keeps GORM from taking the set times for a relation.
+	SetTimes SetTimes `gorm:"type:integer[]"`
+}
+
+// SetTimes are the times of the sets of a For Time with a start interval, in
+// seconds, in order, nil for a set not finished (README §2.5, Q-AG), as
+// wod_results.set_times stores them: NULL for none.
+type SetTimes []*int
+
+// Value stores times as an integer array literal, `{60,NULL}`; NULL for none.
+func (times SetTimes) Value() (driver.Value, error) {
+	if times == nil {
+		return nil, nil
+	}
+	items := make([]string, len(times))
+	for index, setTime := range times {
+		items[index] = "NULL"
+		if setTime != nil {
+			items[index] = strconv.Itoa(*setTime)
+		}
+	}
+	return "{" + strings.Join(items, ",") + "}", nil
+}
+
+// Scan reads times from an integer array literal; nil for NULL.
+func (times *SetTimes) Scan(src any) error {
+	var literal string
+	switch value := src.(type) {
+	case nil:
+		*times = nil
+		return nil
+	case string:
+		literal = value
+	case []byte:
+		literal = string(value)
+	default:
+		return fmt.Errorf("set times: unexpected %T", src)
+	}
+	read := SetTimes{}
+	if literal == "{}" {
+		*times = read
+		return nil
+	}
+	for item := range strings.SplitSeq(strings.Trim(literal, "{}"), ",") {
+		if item == "NULL" {
+			read = append(read, nil)
+			continue
+		}
+		setTime, err := strconv.Atoi(item)
+		if err != nil {
+			return fmt.Errorf("set times %q: %w", literal, err)
+		}
+		read = append(read, &setTime)
+	}
+	*times = read
+	return nil
 }
 
 // ValidateResult checks result against the way wod counts (README §2.3,
@@ -36,12 +96,16 @@ type ResultDraft struct {
 //     Death by at most its minutes;
 //   - reps: reps of 0 to 10 000;
 //   - max: a value, a load in kg or lbs of 0.5 to 1 000 by 0.5, or a height
-//     of 1 to 500 cm, a whole number, or of 0.5 to 200 in by 0.5 (Q-O, Q-AD).
+//     of 1 to 500 cm, a whole number, or of 0.5 to 200 in by 0.5 (Q-O, Q-AD);
+//   - set_times: one time per set of its single part, 1 s to its start
+//     interval (equal to it, the set is finished), or nil for a set not
+//     finished (Q-AG).
 //
 // Missing, extra or out-of-bounds values answer validation_failed, naming
 // them. A stored format and variant without a way of counting, an EMOM
-// Temps cumulé or Death by without a duration, or a Max without a known
-// unit, are an error.
+// Temps cumulé or Death by without a duration, a Max without a known unit,
+// or a For Time with a start interval without a single part of sets, are an
+// error.
 func ValidateResult(wod WOD, result ResultDraft) error {
 	var fields []string
 	// within names value unless it is set and in [lower, upper].
@@ -55,7 +119,7 @@ func ValidateResult(wod WOD, result ResultDraft) error {
 		return fmt.Errorf("wod: emom %s without a duration", variant)
 	}
 	var accepted []string
-	switch Scoring(wod.Format, variant) {
+	switch Scoring(wod.Format, variant, wod.StartIntervalSeconds) {
 	case scoring.ScoreTime:
 		capped, limit := wod.TimeCapSeconds != nil, maxTimeCap
 		accepted = []string{fieldTime}
@@ -100,10 +164,21 @@ func ValidateResult(wod WOD, result ResultDraft) error {
 		if value := result.MaxValue; value == nil || *value < lower || *value > upper || math.Mod(*value, step) != 0 {
 			fields = append(fields, fieldMax)
 		}
+	case scoring.ScoreSetTimes:
+		accepted = []string{fieldSetTimes}
+		if len(wod.Parts) != 1 || wod.Parts[0].Rounds == nil {
+			return fmt.Errorf("wod: for time with a start interval without a single part of sets")
+		}
+		interval := *wod.StartIntervalSeconds // set: Scoring counts set times only with one
+		if len(result.SetTimes) != *wod.Parts[0].Rounds || slices.ContainsFunc(result.SetTimes, func(setTime *int) bool {
+			return setTime != nil && (*setTime < 1 || *setTime > interval)
+		}) {
+			fields = append(fields, fieldSetTimes)
+		}
 	default:
 		return fmt.Errorf("wod: no way of counting for format %q, variant %q", wod.Format, variant)
 	}
-	entered := map[string]bool{fieldTime: result.TimeSeconds != nil, fieldRounds: result.Rounds != nil, fieldReps: result.Reps != nil, fieldMax: result.MaxValue != nil}
+	entered := map[string]bool{fieldTime: result.TimeSeconds != nil, fieldRounds: result.Rounds != nil, fieldReps: result.Reps != nil, fieldMax: result.MaxValue != nil, fieldSetTimes: result.SetTimes != nil}
 	for name, set := range entered {
 		if set && !slices.Contains(accepted, name) {
 			fields = append(fields, name)

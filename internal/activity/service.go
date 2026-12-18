@@ -70,11 +70,12 @@ type Challenges interface {
 // wod). RecordResults replaces its results with results, possibly none,
 // those of a deleted challenge kept, judge getting their WODs, nil when not
 // found, its last call under their locks; DeleteResults deletes them all,
-// with the activity. Scoring is the way a WOD of format and variant counts.
+// with the activity. Scoring is the way a WOD of format and variant counts,
+// with its start interval, nil without one.
 type WODs interface {
 	RecordResults(ctx context.Context, activityID, userID string, results []Result, judge func(targets []*ScoreTarget) error) error
 	DeleteResults(ctx context.Context, activityID string) error
-	Scoring(format, variant string) string
+	Scoring(format, variant string, startInterval *int) string
 }
 
 // Service holds the use cases of the activities.
@@ -544,7 +545,7 @@ func (s *Service) scored(result WODResult) WODResult {
 	if result.Variant != nil {
 		variant = *result.Variant
 	}
-	result.Scoring = s.wods.Scoring(result.Format, variant)
+	result.Scoring = s.wods.Scoring(result.Format, variant, result.StartIntervalSeconds)
 	if result.Scoring == scoring.ScoreMax {
 		result.Rx = nil
 	}

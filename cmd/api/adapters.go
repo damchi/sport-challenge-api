@@ -186,7 +186,7 @@ type activityWODs struct{ wods *wod.Service }
 func (a activityWODs) RecordResults(ctx context.Context, activityID, userID string, results []activity.Result, judge func([]*activity.ScoreTarget) error) error {
 	entries := make([]wod.ResultEntry, len(results))
 	for index, result := range results {
-		entries[index] = wod.ResultEntry{WODID: result.WODID, Rx: result.Rx, ResultDraft: wod.ResultDraft{TimeSeconds: result.TimeSeconds, Rounds: result.Rounds, Reps: result.Reps, MaxValue: result.MaxValue}}
+		entries[index] = wod.ResultEntry{WODID: result.WODID, Rx: result.Rx, ResultDraft: wod.ResultDraft{TimeSeconds: result.TimeSeconds, Rounds: result.Rounds, Reps: result.Reps, MaxValue: result.MaxValue, SetTimes: result.SetTimes}}
 	}
 	return a.wods.RecordResults(ctx, activityID, userID, entries, func(targets []*wod.WOD) error {
 		judged := make([]*activity.ScoreTarget, len(targets))
@@ -203,8 +203,8 @@ func (a activityWODs) DeleteResults(ctx context.Context, activityID string) erro
 	return a.wods.DeleteResults(ctx, activityID)
 }
 
-func (activityWODs) Scoring(format, variant string) string {
-	return wod.Scoring(format, variant)
+func (activityWODs) Scoring(format, variant string, startInterval *int) string {
+	return wod.Scoring(format, variant, startInterval)
 }
 
 // activityProfiles gives module activity the profiles, as

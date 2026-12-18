@@ -2,6 +2,7 @@ package wod
 
 import (
 	"context"
+	"reflect"
 	"testing"
 	"time"
 
@@ -23,6 +24,10 @@ func TestValidateResult(t *testing.T) {
 	cm := WOD{Format: FormatMax, MaxUnit: ptr("cm")}
 	inches := WOD{Format: FormatMax, MaxUnit: ptr("in"), DurationSeconds: ptr(600)}
 	timedKg := WOD{Format: FormatMax, MaxUnit: ptr("kg"), DurationSeconds: ptr(600)}
+	// 5 sets for time, every 3 min 30 (Q-AG).
+	sets := WOD{Format: FormatForTime, Parts: Parts{{Rounds: ptr(5)}}, StartIntervalSeconds: ptr(210)}
+	twoSets := WOD{Format: FormatForTime, Parts: Parts{{Rounds: ptr(2)}}, StartIntervalSeconds: ptr(60)}
+	maxInterval := WOD{Format: FormatMax, MaxUnit: ptr("kg"), Parts: Parts{{Rounds: ptr(5)}}, StartIntervalSeconds: ptr(120)}
 	tests := []struct {
 		name   string
 		wod    WOD
@@ -123,6 +128,28 @@ func TestValidateResult(t *testing.T) {
 		{"a Max in inches, 201", inches, ResultDraft{MaxValue: ptr(201.0)}, "max_value"},
 		{"a Max in inches, 200.5", inches, ResultDraft{MaxValue: ptr(200.5)}, "max_value"},
 		{"a Max in inches, 199.5", inches, ResultDraft{MaxValue: ptr(199.5)}, ""},
+		// One time per set of a For Time with a start interval (Q-AG).
+		{"five set times, 1 s to the interval", sets, ResultDraft{SetTimes: SetTimes{ptr(1), ptr(195), ptr(210), ptr(180), ptr(205)}}, ""},
+		{"set times, sets not finished", sets, ResultDraft{SetTimes: SetTimes{ptr(200), ptr(205), nil, ptr(190), nil}}, ""},
+		{"no set finished", sets, ResultDraft{SetTimes: SetTimes{nil, nil, nil, nil, nil}}, ""},
+		{"four set times of five sets", sets, ResultDraft{SetTimes: SetTimes{ptr(200), ptr(200), ptr(200), ptr(200)}}, "set_times"},
+		{"six set times of five sets", sets, ResultDraft{SetTimes: SetTimes{ptr(200), ptr(200), ptr(200), ptr(200), ptr(200), ptr(200)}}, "set_times"},
+		{"a set time over the interval", sets, ResultDraft{SetTimes: SetTimes{ptr(200), ptr(211), ptr(200), ptr(200), ptr(200)}}, "set_times"},
+		{"a set time of 0 s", sets, ResultDraft{SetTimes: SetTimes{ptr(200), ptr(0), ptr(200), ptr(200), ptr(200)}}, "set_times"},
+		{"set times and a time", sets, ResultDraft{SetTimes: SetTimes{ptr(200), ptr(200), ptr(200), ptr(200), ptr(200)}, TimeSeconds: ptr(1000)}, "time_seconds"},
+		{"a time instead of set times", sets, ResultDraft{TimeSeconds: ptr(1000)}, "set_times,time_seconds"},
+		{"no set times", sets, ResultDraft{}, "set_times"},
+		{"two set times, the minimum of sets (Q-AG)", twoSets, ResultDraft{SetTimes: SetTimes{ptr(1), ptr(60)}}, ""},
+		{"two sets, a set time of 61 s over the interval", twoSets, ResultDraft{SetTimes: SetTimes{ptr(1), ptr(61)}}, "set_times"},
+		{"two sets, one finished and one not", twoSets, ResultDraft{SetTimes: SetTimes{nil, ptr(60)}}, ""},
+		{"a negative set time", sets, ResultDraft{SetTimes: SetTimes{ptr(-1), ptr(200), ptr(200), ptr(200), ptr(200)}}, "set_times"},
+		{"an empty list of set times", sets, ResultDraft{SetTimes: SetTimes{}}, "set_times"},
+		{"set times and reps", sets, ResultDraft{SetTimes: SetTimes{nil, nil, nil, nil, nil}, Reps: ptr(10)}, "reps"},
+		{"set times and rounds", sets, ResultDraft{SetTimes: SetTimes{nil, nil, nil, nil, nil}, Rounds: ptr(1)}, "rounds"},
+		{"set times and a max value", sets, ResultDraft{SetTimes: SetTimes{nil, nil, nil, nil, nil}, MaxValue: ptr(10.0)}, "max_value"},
+		{"set times on a Max with an interval", maxInterval, ResultDraft{MaxValue: ptr(100.0), SetTimes: SetTimes{ptr(60), ptr(60)}}, "set_times"},
+		{"a Max with an interval keeps its value", maxInterval, ResultDraft{MaxValue: ptr(100.0)}, ""},
+		{"set times of a For Time without a start interval", forTime, ResultDraft{TimeSeconds: ptr(1000), SetTimes: SetTimes{ptr(200), ptr(200)}}, "set_times"},
 		{"a Max in inches, 0.25 is not by 0.5", inches, ResultDraft{MaxValue: ptr(0.25)}, "max_value"},
 		{"a Max in inches, negative", inches, ResultDraft{MaxValue: ptr(-1.0)}, "max_value"},
 		{"a Max in inches without a value", inches, ResultDraft{}, "max_value"},
@@ -174,6 +201,46 @@ func (racingResults) InsertResults(context.Context, []StoredResult) error { retu
 // A WOD entered at the same time on another activity answers
 // wod_already_entered too (Q3), once its result is valid: Rx/Scaled for every
 // way of counting but a Max, which has none (Q-T).
+// SetTimes are stored as an integer array literal, NULL for a set not
+// finished and for none (README §2.5, Q-AG).
+func TestSetTimesValueScan(t *testing.T) {
+	tests := []struct {
+		name  string
+		times SetTimes
+		want  any
+	}{
+		{"all finished", SetTimes{ptr(200), ptr(1), ptr(210)}, "{200,1,210}"},
+		{"a set not finished", SetTimes{ptr(200), nil, ptr(210)}, "{200,NULL,210}"},
+		{"no set finished", SetTimes{nil, nil}, "{NULL,NULL}"},
+		{"none", nil, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			stored, err := tt.times.Value()
+			if err != nil || stored != tt.want {
+				t.Fatalf("Value() = %v, %v, want %v", stored, err, tt.want)
+			}
+			var read SetTimes
+			if err := read.Scan(stored); err != nil || !reflect.DeepEqual(read, tt.times) {
+				t.Fatalf("Scan(%v) = %+v, %v, want %+v", stored, read, err, tt.times)
+			}
+		})
+	}
+	var read SetTimes
+	if err := read.Scan([]byte("{5,NULL}")); err != nil || len(read) != 2 || *read[0] != 5 || read[1] != nil {
+		t.Fatalf("Scan(bytes) = %+v, %v", read, err)
+	}
+	if err := read.Scan(42); err == nil {
+		t.Fatal("a number read as set times")
+	}
+	if err := read.Scan("{abc}"); err == nil {
+		t.Fatal("a non-number item read as a set time")
+	}
+	if err := read.Scan("{}"); err != nil || read == nil || len(read) != 0 {
+		t.Fatalf("Scan({}) = %+v, %v, want no set time", read, err)
+	}
+}
+
 func TestRecordResultsRace(t *testing.T) {
 	forTime := WOD{ID: "wod", Format: FormatForTime}
 	maxWOD := WOD{ID: "wod", Format: FormatMax, MaxUnit: ptr("kg")}

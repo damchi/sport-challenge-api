@@ -221,11 +221,14 @@ func validDuration(format string, duration *int) bool {
 	return format != FormatEMOM || *duration%secondsPerMinute == 0
 }
 
-// Scoring is the way a WOD of format and variant counts: a time, rounds and
-// reps, reps, or a Max value (README §2.3, Q-C, Q-O); "" for a combination
-// Validate refuses.
-func Scoring(format, variant string) string {
+// Scoring is the way a WOD of format and variant counts, with its start
+// interval, nil without one: a time, rounds and reps, reps, a Max value, or
+// one time per set of a For Time with a start interval (README §2.3, Q-C,
+// Q-O, Q-AG); "" for a combination Validate refuses.
+func Scoring(format, variant string, startInterval *int) string {
 	switch {
+	case format == FormatForTime && variant == "" && startInterval != nil:
+		return scoring.ScoreSetTimes
 	case format == FormatForTime && variant == "", format == FormatEMOM && variant == VariantCumulativeTime:
 		return scoring.ScoreTime
 	case format == FormatAMRAP && variant == "", format == FormatEMOM && variant == VariantDeathBy:

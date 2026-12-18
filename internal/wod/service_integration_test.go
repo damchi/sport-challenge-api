@@ -1679,3 +1679,63 @@ func TestScoredStartIntervalFrozen(t *testing.T) {
 		t.Errorf("the same start interval: AdminUpdate() journal %+v, %+v, %v, want none", former, updated, err)
 	}
 }
+
+// TestSetTimes: a For Time of 5 sets, every 3 min 30, takes one time per set,
+// read back on an admin change, which keeps every result that counts valid
+// (README §2.5, §2.12, Q-AG).
+func TestSetTimes(t *testing.T) {
+	svc, pool, users, ids := setup(t, "crossfit", "crossfit")
+	gdb, err := db.NewGorm(pool, slog.New(slog.NewJSONHandler(io.Discard, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	draft := Draft{
+		Day: "2026-03-04", Title: ptr("Run"), Format: FormatForTime, StartIntervalSeconds: ptr(210),
+		Parts: []Part{{Rounds: ptr(5), Exercises: []Exercise{{Code: ptr("run"), Unit: "meters", Quantity: &Quantity{Men: 400}}}}},
+	}
+	sets := createDraft(t, svc, users["creator"], ids[0], draft)
+	entered := ResultEntry{WODID: sets.ID, Rx: ptr(true), ResultDraft: ResultDraft{SetTimes: SetTimes{ptr(200), ptr(205), nil, ptr(190), nil}}}
+	err = db.InTx(t.Context(), gdb, func(ctx context.Context) error {
+		return svc.RecordResults(ctx, newActivity(ctx, t, gdb, users["participant"]), users["participant"], []ResultEntry{entered}, func([]*WOD) error { return nil })
+	})
+	if err != nil {
+		t.Fatalf("RecordResults() = %v, want accepted", err)
+	}
+	var stored string
+	if err := pool.QueryRow(t.Context(), "SELECT set_times::text FROM wod_results WHERE wod_id = $1", sets.ID).Scan(&stored); err != nil || stored != "{200,205,NULL,190,NULL}" {
+		t.Errorf("set_times = %q, %v, want {200,205,NULL,190,NULL}", stored, err)
+	}
+	admin := auth.Actor{ID: users["outsider"], Admin: true}
+	for _, tt := range []struct {
+		name string
+		edit func(*Draft)
+		want apperr.Code
+	}{
+		{"a start interval under a set time", func(changed *Draft) { changed.StartIntervalSeconds = ptr(204) }, apperr.CodeWODScored},
+		{"the start interval removed", func(changed *Draft) { changed.StartIntervalSeconds = nil }, apperr.CodeWODScored},
+		{"another number of sets", func(changed *Draft) { changed.Parts = []Part{{Rounds: ptr(6), Exercises: draft.Parts[0].Exercises}} }, apperr.CodeWODScored},
+		{"a start interval at the longest set time", func(changed *Draft) { changed.StartIntervalSeconds = ptr(205) }, ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			changed := draft
+			tt.edit(&changed)
+			if _, _, err := svc.AdminUpdate(t.Context(), admin, ids[0], sets.ID, changed); code(err) != tt.want {
+				t.Errorf("AdminUpdate() = %v, want %q", err, tt.want)
+			}
+		})
+	}
+	// Once it no longer counts, its author gone before, the start interval
+	// removed deletes it rather than refusing (README §2.5).
+	if _, err := pool.Exec(t.Context(), "UPDATE participants SET status = 'abandoned', abandoned_at = '2026-03-03 11:00Z' WHERE user_id = $1", users["participant"]); err != nil {
+		t.Fatal(err)
+	}
+	unstarted := draft
+	unstarted.StartIntervalSeconds = nil
+	if _, err := svc.Update(t.Context(), users["creator"], ids[0], sets.ID, unstarted); err != nil {
+		t.Fatalf("a result that no longer counts, the start interval removed: Update() = %v, want accepted", err)
+	}
+	var results int
+	if err := pool.QueryRow(t.Context(), "SELECT count(*) FROM wod_results WHERE wod_id = $1", sets.ID).Scan(&results); err != nil || results != 0 {
+		t.Errorf("wod_results = %d, %v, want the set times deleted", results, err)
+	}
+}
