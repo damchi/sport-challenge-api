@@ -556,7 +556,10 @@ paths:
         (`elimination_first_week_minimum_meters`).
         A one-week challenge may have an elimination. A CrossFit challenge
         may come with its WODs (`wods`, Q-AA), created in the same
-        transaction.
+        transaction. Its body may weigh up to 256 KiB (262144 bytes), for 50
+        detailed WODs; the body of any other route, 64 KiB. A heavier body
+        answers 400 `validation_failed`.
+      x-max-body-bytes: 262144
       tags: [challenges]
       requestBody:
         required: true

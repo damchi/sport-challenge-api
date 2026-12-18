@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"net/http"
 	"slices"
 	"strconv"
@@ -18,8 +19,17 @@ import (
 	"github.com/damchi/sport-challenge-api/internal/platform/apperr"
 )
 
-// maxRequestBody bounds the JSON bodies read and validated.
+// maxRequestBody bounds the JSON bodies read and validated, but for an
+// operation of the contract with its own bound in bodyLimitExtension.
 const maxRequestBody = 64 << 10
+
+// bodyLimitExtension is the extension of an operation of the contract that
+// bounds its body instead of maxRequestBody, in whole bytes, at most
+// maxBodyLimit.
+const (
+	bodyLimitExtension = "x-max-body-bytes"
+	maxBodyLimit       = 1 << 20
+)
 
 // uuidPattern is the canonical text form of a uuid: 32 hex digits in groups
 // of 8-4-4-4-12. uuid.Parse also takes braces, a urn and no dashes: none of
@@ -39,8 +49,8 @@ func SchemaFormats() openapi3.SchemaValidationOption {
 // formats of SchemaFormats, enums, null refused where not nullable, unknown
 // fields refused). A request that does not match answers 400
 // validation_failed with the invalid fields, comma-separated, in
-// params.fields. An unknown field, a body that is not JSON or one over
-// maxRequestBody answers without params: only the client's text names the
+// params.fields. An unknown field, a body that is not JSON or one over its
+// bound (bodyLimit) answers without params: only the client's text names the
 // problem, and the validation messages, which echo the client's values, are
 // never sent back. A request that gate refuses answers
 // the gate's error instead, whatever was invalid. Authentication is not
@@ -49,6 +59,14 @@ func RequestValidator(doc *openapi3.T, logger *slog.Logger, gate Gate) (gin.Hand
 	router, err := legacy.NewRouter(doc)
 	if err != nil {
 		return nil, fmt.Errorf("build contract router: %w", err)
+	}
+	for _, path := range doc.Paths.Map() {
+		for _, operation := range path.Operations() {
+			value, set := operation.Extensions[bodyLimitExtension]
+			if limit, isNumber := value.(float64); set && (!isNumber || limit != math.Trunc(limit) || limit < maxRequestBody || limit > maxBodyLimit) {
+				return nil, fmt.Errorf("%s of %s: %v, want whole bytes from %d to %d", bodyLimitExtension, operation.OperationID, value, maxRequestBody, maxBodyLimit)
+			}
+		}
 	}
 	opts := &openapi3filter.Options{
 		MultiError:              true,
@@ -66,7 +84,7 @@ func RequestValidator(doc *openapi3.T, logger *slog.Logger, gate Gate) (gin.Hand
 			return
 		}
 		if c.Request.Body != nil {
-			c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxRequestBody)
+			c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, bodyLimit(route))
 		}
 		err = openapi3filter.ValidateRequest(c.Request.Context(), &openapi3filter.RequestValidationInput{
 			Request:    c.Request,
@@ -78,6 +96,18 @@ func RequestValidator(doc *openapi3.T, logger *slog.Logger, gate Gate) (gin.Hand
 			respondInvalid(c, logger, gate, apperr.InvalidFields(err, fieldsOf(err, bodySchema(route))...))
 		}
 	}, nil
+}
+
+// bodyLimit is the bound of the body of route: its bodyLimitExtension, else
+// maxRequestBody.
+func bodyLimit(route *routers.Route) int64 {
+	if route.Operation != nil {
+		// A number of the contract reads as a float64, checked by RequestValidator.
+		if limit, ok := route.Operation.Extensions[bodyLimitExtension].(float64); ok {
+			return int64(limit)
+		}
+	}
+	return maxRequestBody
 }
 
 // bodySchema returns the JSON body schema of the route, nil without one.
