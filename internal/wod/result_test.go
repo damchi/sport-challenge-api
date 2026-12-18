@@ -174,33 +174,6 @@ func TestValidateResult(t *testing.T) {
 	}
 }
 
-// racingResults is the storage of a WOD userID entered on another activity
-// while their result was being recorded: not seen before, refused at the
-// insertion.
-type racingResults struct {
-	repository
-	wod WOD
-}
-
-func (r racingResults) PeekWODTargets(context.Context, []string) ([]WOD, error) {
-	return []WOD{r.wod}, nil
-}
-
-func (r racingResults) WODTargets(context.Context, []string) ([]WOD, error) {
-	return []WOD{r.wod}, nil
-}
-
-func (racingResults) CarriedElsewhere(context.Context, string, string, []string) (bool, error) {
-	return false, nil
-}
-
-func (racingResults) DeleteReplacedResults(context.Context, string, []string) error { return nil }
-
-func (racingResults) InsertResults(context.Context, []StoredResult) error { return errResultEntered }
-
-// A WOD entered at the same time on another activity answers
-// wod_already_entered too (Q3), once its result is valid: Rx/Scaled for every
-// way of counting but a Max, which has none (Q-T).
 // SetTimes are stored as an integer array literal, NULL for a set not
 // finished and for none (README §2.5, Q-AG).
 func TestSetTimesValueScan(t *testing.T) {
@@ -241,6 +214,33 @@ func TestSetTimesValueScan(t *testing.T) {
 	}
 }
 
+// racingResults is the storage of a WOD userID entered on another activity
+// while their result was being recorded: not seen before, refused at the
+// insertion.
+type racingResults struct {
+	repository
+	wod WOD
+}
+
+func (r racingResults) PeekWODTargets(context.Context, []string) ([]WOD, error) {
+	return []WOD{r.wod}, nil
+}
+
+func (r racingResults) WODTargets(context.Context, []string) ([]WOD, error) {
+	return []WOD{r.wod}, nil
+}
+
+func (racingResults) CarriedElsewhere(context.Context, string, string, []string) (bool, error) {
+	return false, nil
+}
+
+func (racingResults) DeleteReplacedResults(context.Context, string, []string) error { return nil }
+
+func (racingResults) InsertResults(context.Context, []StoredResult) error { return errResultEntered }
+
+// A WOD entered at the same time on another activity answers
+// wod_already_entered too (Q3), once its result is valid: Rx/Scaled for every
+// way of counting but a Max, which has none (Q-T).
 func TestRecordResultsRace(t *testing.T) {
 	forTime := WOD{ID: "wod", Format: FormatForTime}
 	maxWOD := WOD{ID: "wod", Format: FormatMax, MaxUnit: ptr("kg")}
