@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -207,7 +208,7 @@ func TestCreateChallengeWithFiftyDetailedWODs(t *testing.T) {
 
 	// Valid bodies, padded with white space: only their size is refused.
 	padded := func(body []byte, size int) []byte {
-		return append(body, strings.Repeat(" ", size-len(body))...)
+		return append(slices.Clone(body), strings.Repeat(" ", size-len(body))...)
 	}
 	if response := post("/challenges", padded(body, 256<<10+1)); response.Code != http.StatusBadRequest || !strings.Contains(response.Body.String(), "validation_failed") {
 		t.Errorf("a challenge a byte over 256 KiB: got %d %s, want 400 validation_failed", response.Code, response.Body)

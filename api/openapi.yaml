@@ -23,7 +23,9 @@ info:
     whose response can be kept declares its own `Cache-Control`, which
     replaces it (`GET /api/v1/sports`).
 
-    A JSON body is read up to 64 KiB: beyond, 400 `validation_failed`. The
+    A JSON body is read up to 64 KiB, or up to the `x-max-body-bytes` of its
+    operation (256 KiB to create a challenge): beyond, 400
+    `validation_failed`. The
     upper bounds of the input fields are technical, above the rules the
     service checks (given in their descriptions), so that a value too long
     is refused before the service reads it.
