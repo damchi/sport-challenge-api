@@ -323,7 +323,7 @@ func (s *Service) RecordResults(ctx context.Context, activityID, userID string, 
 		}
 		target := *targets[index]
 		// Rx/Scaled for every way of counting but a Max (Q-T); stored false for a Max.
-		if (entry.Rx == nil) != (Scoring(target.Format, valueOf(target.Variant)) == scoring.ScoreMax) {
+		if (entry.Rx == nil) != (Scoring(target.Format, valueOf(target.Variant), target.StartIntervalSeconds) == scoring.ScoreMax) {
 			return apperr.InvalidFields(nil, fmt.Sprintf("wod_results.%d.rx", index))
 		}
 		if err := ValidateResult(target, entry.ResultDraft); err != nil {

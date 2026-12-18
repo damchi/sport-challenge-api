@@ -7,12 +7,13 @@ import (
 	"time"
 )
 
-// The ways a WOD counts (README §2.3, Q-C, Q-O).
+// The ways a WOD counts (README §2.3, Q-C, Q-O, Q-AG).
 const (
 	ScoreTime       = "time"
 	ScoreRoundsReps = "rounds_reps"
 	ScoreReps       = "reps"
 	ScoreMax        = "max"
+	ScoreSetTimes   = "set_times"
 )
 
 // Divisions of a participant of a CrossFit challenge.

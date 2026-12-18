@@ -5508,10 +5508,12 @@ components:
       minimum: 10
       maximum: 3600
       description: |
-        A set starts every so many seconds (README §2.5, Q-AF): optional for
-        a `max` of 2 sets or more, displayed only, its sets times the
-        interval 4 h at most; refused otherwise (`validation_failed` on
-        `start_interval_seconds`; a `for_time`: SC-API-769).
+        A set starts every so many seconds (README §2.5, Q-AF, Q-AG), its sets
+        times the interval 4 h at most: optional for a `max` of 2 sets or
+        more, displayed only, and for a `for_time` of a single part of 2 sets
+        or more, without a `time_cap_seconds`, whose participants then enter
+        one time per set (`scoring` `set_times`); refused otherwise
+        (`validation_failed` on `start_interval_seconds`).
     WODFormat:
       type: string
       enum: [amrap, for_time, emom, tabata, max]
@@ -5526,8 +5528,8 @@ components:
       description: The unit of a `max`, a load in `kg` or `lbs` or a height in `cm` or in inches, `in`; required for a `max` and refused otherwise (README §2.5, Q-O, Q-AD).
     WODScoring:
       type: string
-      enum: [time, rounds_reps, reps, max]
-      description: The way a WOD counts (README §2.3, Q-C, Q-O).
+      enum: [time, rounds_reps, reps, max, set_times]
+      description: The way a WOD counts (README §2.3, Q-C, Q-O); `set_times`, one time per set, for a `for_time` with a `start_interval_seconds` (Q-AG).
     WODText:
       type: string
       maxLength: 4000
@@ -7083,7 +7085,9 @@ components:
         `death_by` (its minutes done) at most its minutes; `reps`, `reps`;
         `max`, `max_value`, in the `max_unit` of the WOD: a load in `kg` or
         `lbs` of 0.5 to 1000 by 0.5, or a height in `cm` of 1 to 500, a whole
-        number, or in `in` of 0.5 to 200 by 0.5 (README §2.5, Q-O, Q-AD). `rx` is required for every `scoring` but
+        number, or in `in` of 0.5 to 200 by 0.5 (README §2.5, Q-O, Q-AD);
+        `set_times`, the field of the same name, one item per set of the WOD, in order
+        (README §2.5, Q-AG). `rx` is required for every `scoring` but
         `max`, and refused for a `max` (`validation_failed` on
         `wod_results.<index>.rx`; README §2.3, Q-T).
       properties:
@@ -7116,6 +7120,20 @@ components:
           minimum: 0.5
           maximum: 1000
           description: The load or the height of a `max`, in the `max_unit` of the WOD.
+        set_times:
+          type: array
+          minItems: 2
+          maxItems: 50
+          description: |
+            The time of each set of a `for_time` with a
+            `start_interval_seconds`, in order, as many as its sets: 1 s to
+            the interval (equal to it, the set is finished), or `null` for a
+            set not finished (README §2.5, Q-AG).
+          items:
+            type: integer
+            nullable: true
+            minimum: 1
+            maximum: 3600
     Activity:
       type: object
       required: [id, sport_code, sport_label, started_at, duration_seconds, distance_meters, elevation_gain_meters, source, speed_mps, pace_seconds_per_km, contributions, locked]

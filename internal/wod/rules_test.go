@@ -214,7 +214,8 @@ func TestValidateStartIntervalWithInvalidParts(t *testing.T) {
 	}
 }
 
-// Each format and variant counts in one of four ways (README §2.3, Q-C, Q-O).
+// Each format and variant counts in one of five ways (README §2.3, Q-C, Q-O),
+// a For Time with a start interval one time per set (Q-AG).
 func TestScoring(t *testing.T) {
 	tests := []struct {
 		format, variant, want string
@@ -235,9 +236,22 @@ func TestScoring(t *testing.T) {
 		{FormatAMRAP, VariantTotal, ""},
 	}
 	for _, tt := range tests {
-		if got := Scoring(tt.format, tt.variant); got != tt.want {
-			t.Errorf("Scoring(%q, %q) = %q, want %q", tt.format, tt.variant, got, tt.want)
+		if got := Scoring(tt.format, tt.variant, nil); got != tt.want {
+			t.Errorf("Scoring(%q, %q, nil) = %q, want %q", tt.format, tt.variant, got, tt.want)
 		}
+	}
+	// A start interval makes a For Time count set times; a Max still counts its value.
+	interval := 210
+	if got := Scoring(FormatForTime, "", &interval); got != scoring.ScoreSetTimes {
+		t.Errorf("for time with a start interval counts %q, want %q", got, scoring.ScoreSetTimes)
+	}
+	for _, variant := range []string{VariantTotal, VariantCumulativeTime, "ladder"} {
+		if got := Scoring(FormatForTime, variant, &interval); got != "" {
+			t.Errorf("for time with variant %q and an interval counts %q, want none", variant, got)
+		}
+	}
+	if got := Scoring(FormatMax, "", &interval); got != scoring.ScoreMax {
+		t.Errorf("max with a start interval counts %q, want %q", got, scoring.ScoreMax)
 	}
 }
 

@@ -57,7 +57,7 @@ func (s *Service) WODPage(ctx context.Context, actor auth.Actor, id, wodID strin
 	}
 	// A format and variant without a way to count are no case of the product:
 	// such a WOD cannot be ranked.
-	counting := wod.Scoring(typed.Format, typed.Variant)
+	counting := wod.Scoring(typed.Format, typed.Variant, typed.StartIntervalSeconds)
 	if counting == "" {
 		return Page{}, fmt.Errorf("wod %s: no way to count format %q, variant %q", wodID, typed.Format, typed.Variant)
 	}

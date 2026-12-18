@@ -85,6 +85,8 @@ type TypedWOD struct {
 	Variant string
 	// MaxUnit is the unit of a max, empty for the other formats.
 	MaxUnit string
+	// StartIntervalSeconds is nil without one (wod.Scoring).
+	StartIntervalSeconds *int
 }
 
 // WODSettings is what the results of a WOD are given back with: the way it

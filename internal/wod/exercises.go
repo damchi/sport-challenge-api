@@ -147,15 +147,16 @@ func invalidSets(format string, part Part, last bool) []string {
 }
 
 // validStartInterval reports whether the start interval of draft is absent,
-// or that of a Max of 2 sets or more, displayed only, of 10 s to 60 min, its
-// sets times the interval 4 h at most (README §2.5, Q-AF). A For Time takes
-// one with SC-API-769.
+// or of 10 s to 60 min, its sets times the interval 4 h at most, for a single
+// part of 2 sets or more: of a Max, displayed only (Q-AF), or of a For Time
+// without a time cap, entered one time per set (README §2.5, Q-AG).
 func validStartInterval(draft Draft) bool {
 	interval := draft.StartIntervalSeconds
 	if interval == nil {
 		return true
 	}
-	if draft.Format != FormatMax || len(draft.Parts) != 1 || draft.Parts[0].Rounds == nil {
+	forTime := draft.Format == FormatForTime && draft.TimeCapSeconds == nil
+	if (draft.Format != FormatMax && !forTime) || len(draft.Parts) != 1 || draft.Parts[0].Rounds == nil {
 		return false
 	}
 	sets := *draft.Parts[0].Rounds

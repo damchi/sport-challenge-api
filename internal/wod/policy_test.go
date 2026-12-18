@@ -241,6 +241,7 @@ func TestChangeRefusalOnResults(t *testing.T) {
 		{"exercises added", forTime, func(draft *Draft) { draft.Parts = sets() }, apperr.CodeWODScored},
 		{"another start interval", deadlift, func(draft *Draft) { draft.StartIntervalSeconds = ptr(180) }, apperr.CodeWODScored},
 		{"the start interval removed", deadlift, func(draft *Draft) { draft.StartIntervalSeconds = nil }, apperr.CodeWODScored},
+		{"a start interval added to a for time of sets (Q-AG)", withSets, func(draft *Draft) { draft.StartIntervalSeconds = ptr(210) }, apperr.CodeWODScored},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			for _, counted := range []bool{true, false} {
@@ -414,6 +415,10 @@ func TestAdminChangeRefusalOfACountedResult(t *testing.T) {
 	cumulative := StoredWOD{Format: FormatEMOM, Variant: ptr(VariantCumulativeTime), DurationSeconds: ptr(600)}
 	deathBy := StoredWOD{Format: FormatEMOM, Variant: ptr(VariantDeathBy), DurationSeconds: ptr(600)}
 	maxKg := StoredWOD{Format: FormatMax, MaxUnit: ptr("kg")}
+	// 5 sets for time, every 3 min 30 (Q-AG), and without a start interval.
+	sets := StoredWOD{Format: FormatForTime, Parts: Parts{{Rounds: ptr(5)}}, StartIntervalSeconds: ptr(210)}
+	unstarted := StoredWOD{Format: FormatForTime, Parts: Parts{{Rounds: ptr(5)}}}
+	setTimes := ResultDraft{SetTimes: SetTimes{ptr(200), ptr(205), nil, ptr(190), nil}}
 	for _, tt := range []struct {
 		name    string
 		stored  StoredWOD
@@ -441,6 +446,12 @@ func TestAdminChangeRefusalOfACountedResult(t *testing.T) {
 		{"another time given of a max", StoredWOD{Format: FormatMax, MaxUnit: ptr("kg"), DurationSeconds: ptr(600)}, []ResultDraft{{MaxValue: ptr(100.0)}}, func(changed *Draft) { changed.DurationSeconds = ptr(60) }, ""},
 		{"the time given of a max removed", StoredWOD{Format: FormatMax, MaxUnit: ptr("kg"), DurationSeconds: ptr(600)}, []ResultDraft{{MaxValue: ptr(100.0)}}, func(changed *Draft) { changed.DurationSeconds = nil }, ""},
 		{"a duration at the minutes done", deathBy, []ResultDraft{{Rounds: ptr(10), Reps: ptr(3)}}, func(changed *Draft) { changed.DurationSeconds = ptr(600) }, ""},
+		{"the start interval removed, set times", sets, []ResultDraft{setTimes}, func(changed *Draft) { changed.StartIntervalSeconds = nil }, apperr.CodeWODScored},
+		{"a start interval added, a time", unstarted, []ResultDraft{{TimeSeconds: ptr(900)}}, func(changed *Draft) { changed.StartIntervalSeconds = ptr(210) }, apperr.CodeWODScored},
+		{"a start interval under a set time", sets, []ResultDraft{setTimes}, func(changed *Draft) { changed.StartIntervalSeconds = ptr(204) }, apperr.CodeWODScored},
+		{"a start interval at the longest set time", sets, []ResultDraft{setTimes}, func(changed *Draft) { changed.StartIntervalSeconds = ptr(205) }, ""},
+		{"another number of sets, set times", sets, []ResultDraft{setTimes}, func(changed *Draft) { changed.Parts = []Part{{Rounds: ptr(6)}} }, apperr.CodeWODScored},
+		{"the start interval removed, no result counted", sets, nil, func(changed *Draft) { changed.StartIntervalSeconds = nil }, ""},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			for _, result := range tt.results {
@@ -450,6 +461,7 @@ func TestAdminChangeRefusalOfACountedResult(t *testing.T) {
 			draft := valid()
 			draft.Day = storedDay
 			draft.Format, draft.Variant, draft.DurationSeconds, draft.TimeCapSeconds, draft.MaxUnit = tt.stored.Format, tt.stored.Variant, tt.stored.DurationSeconds, tt.stored.TimeCapSeconds, tt.stored.MaxUnit
+			draft.Parts, draft.StartIntervalSeconds = tt.stored.Parts, tt.stored.StartIntervalSeconds
 			tt.change(&draft)
 			if got := code(AdminChangeRefusal(window(t, time.Time{}), tt.stored, draft)); got != tt.want {
 				t.Errorf("AdminChangeRefusal() = %q, want %q", got, tt.want)

@@ -336,6 +336,7 @@ func (r *Repository) WODsOf(ctx context.Context, scopes []Scope) (map[string][]s
 	}
 	var rows []struct {
 		ChallengeID, WodID, Format, Variant string
+		StartIntervalSeconds                *int
 		Day                                 time.Time
 		UserID                              *string
 		Rx                                  bool
@@ -346,7 +347,7 @@ func (r *Repository) WODsOf(ctx context.Context, scopes []Scope) (map[string][]s
 	// result has only the values of the way its WOD counts, the others read
 	// as 0, as the time of a For Time not finished.
 	err = db.Conn(ctx, r.db).Raw(
-		`SELECT w.challenge_id, d.id AS wod_id, d.day, d.format, COALESCE(d.variant, '') AS variant,
+		`SELECT w.challenge_id, d.id AS wod_id, d.day, d.format, COALESCE(d.variant, '') AS variant, d.start_interval_seconds,
 			res.user_id, COALESCE(res.rx, false) AS rx, COALESCE(res.time_seconds, 0) AS time_seconds,
 			COALESCE(res.rounds, 0) AS rounds, COALESCE(res.reps, 0) AS reps, COALESCE(res.max_value, 0) AS max_value
 		FROM jsonb_to_recordset(CAST(@windows AS jsonb)) AS w(challenge_id uuid, from_at timestamptz, to_at timestamptz)
@@ -369,7 +370,7 @@ func (r *Repository) WODsOf(ctx context.Context, scopes []Scope) (map[string][]s
 	for _, row := range rows {
 		workouts := out[row.ChallengeID]
 		if row.WodID != lastWOD {
-			counting := wod.Scoring(row.Format, row.Variant)
+			counting := wod.Scoring(row.Format, row.Variant, row.StartIntervalSeconds)
 			// A format and variant without a way to count are no case of the
 			// product: such a WOD cannot be ranked (as in WODPage).
 			if counting == "" {
@@ -399,9 +400,10 @@ func (r *Repository) TypedWOD(ctx context.Context, challengeID, wodID string, w 
 	var rows []struct {
 		Day                      time.Time
 		Format, Variant, MaxUnit string
+		StartIntervalSeconds     *int
 	}
 	err := db.Conn(ctx, r.db).Raw(
-		`SELECT day, format, COALESCE(variant, '') AS variant, COALESCE(max_unit, '') AS max_unit
+		`SELECT day, format, COALESCE(variant, '') AS variant, COALESCE(max_unit, '') AS max_unit, start_interval_seconds
 		FROM wods WHERE id = @wod AND challenge_id = @challenge`,
 		map[string]any{"wod": wodID, "challenge": challengeID},
 	).Scan(&rows).Error
@@ -414,10 +416,11 @@ func (r *Repository) TypedWOD(ctx context.Context, challengeID, wodID string, w 
 	// A date reads as its midnight in UTC: only its date counts.
 	day := rows[0].Day.UTC()
 	return TypedWOD{
-		Day:     scoring.StartOfDay(day.Year(), day.Month(), day.Day(), w.Location),
-		Format:  rows[0].Format,
-		Variant: rows[0].Variant,
-		MaxUnit: rows[0].MaxUnit,
+		Day:                  scoring.StartOfDay(day.Year(), day.Month(), day.Day(), w.Location),
+		Format:               rows[0].Format,
+		Variant:              rows[0].Variant,
+		MaxUnit:              rows[0].MaxUnit,
+		StartIntervalSeconds: rows[0].StartIntervalSeconds,
 	}, true, nil
 }
 

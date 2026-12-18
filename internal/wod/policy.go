@@ -191,8 +191,8 @@ func scoredChangeRefusal(w scoring.Window, stored StoredWOD, draft Draft) error 
 // counts, the WOD does not leave the week of its session, when that session
 // is in the week of the WOD (422 wod_session_separated); it keeps its type,
 // variant and unit, even with the same way of counting (2026-12-09), and every result
-// that counts stays valid (ValidateResult) for its duration and time cap (422
-// wod_scored).
+// that counts stays valid (ValidateResult) for its duration, time cap, sets
+// and start interval (422 wod_scored, Q-AG).
 func AdminChangeRefusal(w scoring.Window, stored StoredWOD, draft Draft) error {
 	if len(stored.CountedResults) == 0 {
 		return nil
@@ -207,7 +207,10 @@ func AdminChangeRefusal(w scoring.Window, stored StoredWOD, draft Draft) error {
 	if draft.Format != stored.Format || !samePtr(draft.Variant, stored.Variant) || !samePtr(draft.MaxUnit, stored.MaxUnit) {
 		return apperr.New(apperr.CodeWODScored, nil)
 	}
-	changed := WOD{Format: draft.Format, Variant: draft.Variant, DurationSeconds: draft.DurationSeconds, TimeCapSeconds: draft.TimeCapSeconds, MaxUnit: draft.MaxUnit}
+	changed := WOD{
+		Format: draft.Format, Variant: draft.Variant, DurationSeconds: draft.DurationSeconds, TimeCapSeconds: draft.TimeCapSeconds, MaxUnit: draft.MaxUnit,
+		Parts: draft.Parts, StartIntervalSeconds: draft.StartIntervalSeconds,
+	}
 	for _, result := range stored.CountedResults {
 		invalid, err := invalidResult(changed, result.ResultDraft)
 		if err != nil {

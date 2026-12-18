@@ -31,6 +31,7 @@ type Result struct {
 	Rx                        *bool
 	TimeSeconds, Rounds, Reps *int
 	MaxValue                  *float64
+	SetTimes                  []*int
 }
 
 // Recorded is an activity once recorded, with what it brings now to each
@@ -51,7 +52,8 @@ type Recorded struct {
 
 // WODResult is the result of a typed WOD an activity carries, as the lists
 // read it: its WOD (challenge, title, local day, format, variant, duration,
-// unit of a max and the way it counts), each value nil when not set.
+// unit of a max, start interval and the way it counts), each value nil when
+// not set.
 type WODResult struct {
 	ActivityID, ChallengeID, WODID string
 	WODTitle                       *string
@@ -60,6 +62,7 @@ type WODResult struct {
 	Variant                        *string
 	DurationSeconds                *int
 	MaxUnit                        *string
+	StartIntervalSeconds           *int
 	Scoring                        string
 	Rx                             *bool
 	TimeSeconds, Rounds, Reps      *int

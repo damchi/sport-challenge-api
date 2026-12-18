@@ -176,11 +176,14 @@ func (r *recordedResults) DeleteResults(context.Context, string) error {
 }
 
 // Scoring counts the WODs the tests list as wod.Scoring does: an amrap and
-// an emom death_by in rounds and reps, a for_time in time.
-func (r *recordedResults) Scoring(format, variant string) string {
+// an emom death_by in rounds and reps, a for_time in time, or in set times
+// with a start interval.
+func (r *recordedResults) Scoring(format, variant string, startInterval *int) string {
 	switch {
 	case format == "amrap" && variant == "", format == "emom" && variant == "death_by":
 		return "rounds_reps"
+	case format == "for_time" && variant == "" && startInterval != nil:
+		return "set_times"
 	case format == "for_time" && variant == "":
 		return "time"
 	case format == "max" && variant == "":
@@ -227,18 +230,20 @@ func TestCreateActivityResults(t *testing.T) {
 	rec, body := postActivity(t, svc, resultsBody(`[
 		{"wod_id":"`+partID+`","rx":true,"time_seconds":300},
 		{"wod_id":"4c9e5a7b-2d4f-4a6c-8e1b-5f7a9c0d2e4b","rx":false,"rounds":4,"reps":12},
-		{"wod_id":"5c9e5a7b-2d4f-4a6c-8e1b-5f7a9c0d2e4b","rx":true,"reps":80}]`), nil)
+		{"wod_id":"5c9e5a7b-2d4f-4a6c-8e1b-5f7a9c0d2e4b","rx":true,"reps":80},
+		{"wod_id":"6c9e5a7b-2d4f-4a6c-8e1b-5f7a9c0d2e4b","rx":true,"set_times":[200,null,190]}]`), nil)
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("status %d (%s), want 201", rec.Code, rec.Body)
 	}
 	if _, present := body["wod_results"]; present {
 		t.Errorf("body %v, want no results", body)
 	}
-	seconds, rounds, reps, total := 300, 4, 12, 80
+	seconds, rounds, reps, total, first, third := 300, 4, 12, 80, 200, 190
 	want := []Result{
 		{WODID: partID, Rx: ptr(true), TimeSeconds: &seconds},
 		{WODID: "4c9e5a7b-2d4f-4a6c-8e1b-5f7a9c0d2e4b", Rx: ptr(false), Rounds: &rounds, Reps: &reps},
 		{WODID: "5c9e5a7b-2d4f-4a6c-8e1b-5f7a9c0d2e4b", Rx: ptr(true), Reps: &total},
+		{WODID: "6c9e5a7b-2d4f-4a6c-8e1b-5f7a9c0d2e4b", Rx: ptr(true), SetTimes: []*int{&first, nil, &third}},
 	}
 	if !reflect.DeepEqual(wods.results, want) {
 		t.Errorf("results %+v, want %+v", wods.results, want)
@@ -280,6 +285,9 @@ func TestActivityResultsRefusals(t *testing.T) {
 		{name: "wod_id not a UUID", results: `[{"wod_id":"wod","rx":true}]`, status: 400, code: "validation_failed", fields: "wod_results.0.wod_id"},
 		{name: "rx missing", results: `[{"wod_id":"` + partID + `"}]`, refusal: apperr.InvalidFields(nil, "wod_results.0.rx"), status: 400, code: "validation_failed", fields: "wod_results.0.rx"},
 		{name: "max value out of bounds", results: `[{"wod_id":"` + partID + `","max_value":1000.5}]`, status: 400, code: "validation_failed", fields: "wod_results.0.max_value"},
+		{name: "a set time out of bounds", results: `[{"wod_id":"` + partID + `","rx":true,"set_times":[200,3601]}]`, status: 400, code: "validation_failed", fields: "wod_results.0.set_times.1"},
+		{name: "a single set time", results: `[{"wod_id":"` + partID + `","rx":true,"set_times":[200]}]`, status: 400, code: "validation_failed", fields: "wod_results.0.set_times"},
+		{name: "set times of another count", results: "[" + `{"wod_id":"` + partID + `","rx":true,"set_times":[200,190]}` + "]", refusal: apperr.InvalidFields(nil, "wod_results.0.set_times"), status: 400, code: "validation_failed", fields: "wod_results.0.set_times"},
 		{name: "time out of bounds", results: `[{"wod_id":"` + partID + `","rx":true,"time_seconds":0}]`, status: 400, code: "validation_failed", fields: "wod_results.0.time_seconds"},
 		{name: "101 results", results: "[" + strings.Repeat(result+",", 100) + result + "]", status: 400, code: "validation_failed", fields: "wod_results"},
 		{name: "value of another scoring", results: "[" + result + "]", refusal: apperr.InvalidFields(nil, "wod_results.0.reps"), status: 400, code: "validation_failed", fields: "wod_results.0.reps"},
