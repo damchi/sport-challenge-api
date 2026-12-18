@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"reflect"
 	"slices"
 	"testing"
 	"time"
@@ -251,5 +252,29 @@ func TestMaxResult(t *testing.T) {
 	}
 	if got := mine.Items[0].Results[0]; got.Scoring != "max" || got.Rx != nil || got.MaxValue == nil || *got.MaxValue != 102.5 || got.DurationSeconds == nil || *got.DurationSeconds != 600 {
 		t.Errorf("result %+v, want a max of 102.5 without rx, of 10 min", got)
+	}
+}
+
+// The times of the sets of a For Time with a start interval, a set not
+// finished null, entered then read back with the activity (README §2.5,
+// Q-AG).
+func TestSetTimesResult(t *testing.T) {
+	r := newRecording(t)
+	sets := r.forTime(r.crossFit([3]int{2026, 6, 1}, 3, "active", "2026-06-09")[0], "2026-06-10")
+	if _, err := r.pool.Exec(t.Context(), `UPDATE wods SET start_interval_seconds = 210,
+		parts = '[{"rounds": 2, "exercises": [{"code": "burpee", "unit": "reps", "quantity": {"men": 10}}]}]' WHERE id = $1`, sets.wodID); err != nil {
+		t.Fatal(err)
+	}
+	finished, rx := 180, true
+	draft := activity.Draft{SportCode: "crossfit", StartedAt: toronto(t, 2026, 6, 10, 6), DurationSeconds: 3600, Results: []activity.Result{{WODID: sets.wodID, Rx: &rx, SetTimes: []*int{&finished, nil}}}}
+	if _, err := r.activities.Record(t.Context(), r.user, nil, draft); err != nil {
+		t.Fatal(err)
+	}
+	mine, err := r.activities.Mine(t.Context(), r.user, activity.Filter{}, 20, nil)
+	if err != nil || len(mine.Items) != 1 || len(mine.Items[0].Results) != 1 {
+		t.Fatalf("Mine() = %+v, %v, want the result of the sets", mine, err)
+	}
+	if got := mine.Items[0].Results[0]; got.Scoring != "set_times" || got.TimeSeconds != nil || !reflect.DeepEqual(got.SetTimes, []*int{&finished, nil}) {
+		t.Errorf("result %+v, want set times of 180 s, then a set not finished", got)
 	}
 }

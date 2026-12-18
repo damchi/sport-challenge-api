@@ -2,6 +2,7 @@ package activity
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -273,9 +274,14 @@ func (r *Repository) List(ctx context.Context, q ListQuery) ([]Activity, error) 
 // day of their WOD, then challenge, then creation of the WOD; Scoring is left
 // for the service.
 func (r *Repository) Results(ctx context.Context, ids []string, challengeID *string) ([]WODResult, error) {
-	var rows []WODResult
+	// GORM skips WODResult.SetTimes (gorm:"-"): the set times come as JSON,
+	// a set not finished null, read below.
+	var rows []struct {
+		WODResult
+		SetTimesJSON []byte
+	}
 	err := db.Conn(ctx, r.db).Raw(`SELECT result.activity_id, w.challenge_id, w.id AS wod_id, w.title AS wod_title, w.day, w.format, w.variant, w.duration_seconds, w.max_unit, w.start_interval_seconds,
-			result.rx, result.time_seconds, result.rounds, result.reps, result.max_value
+			result.rx, result.time_seconds, result.rounds, result.reps, result.max_value, array_to_json(result.set_times) AS set_times_json
 		FROM wod_results result
 		JOIN wods w ON w.id = result.wod_id
 		JOIN challenges c ON c.id = w.challenge_id AND c.deleted_at IS NULL
@@ -284,7 +290,16 @@ func (r *Repository) Results(ctx context.Context, ids []string, challengeID *str
 	if err != nil {
 		return nil, fmt.Errorf("read wod results: %w", err)
 	}
-	return rows, nil
+	results := make([]WODResult, len(rows))
+	for index, row := range rows {
+		results[index] = row.WODResult
+		if row.SetTimesJSON != nil {
+			if err := json.Unmarshal(row.SetTimesJSON, &results[index].SetTimes); err != nil {
+				return nil, fmt.Errorf("read set times: %w", err)
+			}
+		}
+	}
+	return results, nil
 }
 
 // DayTotals returns the totals of the activities of userID, deleted ones

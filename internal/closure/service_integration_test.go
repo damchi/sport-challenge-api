@@ -1107,6 +1107,15 @@ func TestChallengeWithCrossFit(t *testing.T) {
 		return wk
 	}
 	computed := weekOne()
+	setsOf := func() leaderboard.Page {
+		t.Helper()
+		page, err := board().WODPage(t.Context(), auth.Actor{ID: w}, id, setsWOD, leaderboard.PageRequest{Division: scoring.RankingScratch})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return page
+	}
+	setsComputed := setsOf()
 
 	if got, err := service(lock).FinalizeChallenges(t.Context()); err != nil || got != (FinalizeResult{Challenges: 1}) {
 		t.Fatalf("result = %+v, err = %v, want 1 challenge", got, err)
@@ -1154,11 +1163,12 @@ func TestChallengeWithCrossFit(t *testing.T) {
 	if last := maxPage.Categories[0].Entries[2]; last.UserID != n || last.Rank != 3 || last.Score == nil || last.Score.Rx != nil || *last.Score.MaxValue != 80 {
 		t.Fatalf("frozen max, last line %+v, want n third with 80 and no Rx", last)
 	}
-	// The set times read frozen, in order, a set not finished nil.
-	setsPage, err := board().WODPage(t.Context(), auth.Actor{ID: w}, id, setsWOD, leaderboard.PageRequest{Division: scoring.RankingScratch})
-	if err != nil || len(setsPage.Categories) != 1 || len(setsPage.Categories[0].Entries) != 1 || setsPage.Categories[0].Entries[0].Score == nil ||
-		!reflect.DeepEqual(setsPage.Categories[0].Entries[0].Score.SetTimes, []*int{&setTimes[0], nil, &setTimes[1]}) {
-		t.Fatalf("frozen set times page = %+v, %v; want m alone with 180, not finished, 200", setsPage, err)
+	// The set times read frozen, in order, a set not finished nil: the same
+	// lines as computed before the freeze.
+	setsPage := setsOf()
+	if !setsPage.ComputedAt.Equal(lock) || len(setsPage.Categories) != 1 || len(setsPage.Categories[0].Entries) != 1 || setsPage.Categories[0].Entries[0].Score == nil ||
+		!reflect.DeepEqual(setsPage.Categories[0].Entries[0].Score.SetTimes, []*int{&setTimes[0], nil, &setTimes[1]}) || !reflect.DeepEqual(setsPage.Categories, setsComputed.Categories) {
+		t.Fatalf("frozen set times page = %+v; want m alone with 180, not finished, 200, as computed: %+v", setsPage, setsComputed)
 	}
 	// A reader who is not a member: the rank, no set times (Q15).
 	outsider := ch
@@ -1167,6 +1177,14 @@ func TestChallengeWithCrossFit(t *testing.T) {
 		WODPage(t.Context(), auth.Actor{ID: w}, id, setsWOD, leaderboard.PageRequest{Division: scoring.RankingScratch})
 	if err != nil || len(hidden.Categories[0].Entries) != 1 || hidden.Categories[0].Entries[0].Rank != 1 || hidden.Categories[0].Entries[0].Score != nil {
 		t.Fatalf("frozen set times page, not a member = %+v, %v; want m first without a score", hidden, err)
+	}
+	// Frozen before the set times were kept: read without them, the rank
+	// unchanged. m is first of rankings 0 (men) and 2 (scratch), week 2 its
+	// second.
+	s.exec(`UPDATE result_snapshot SET payload = payload #- '{rankings,0,entries,0,wod_weeks,1,wods,0,result,set_times}' #- '{rankings,2,entries,0,wod_weeks,1,wods,0,result,set_times}'
+		WHERE challenge_id = $1 AND category_type = 'wod'`, id)
+	if old := setsOf().Categories[0].Entries[0]; old.Rank != 1 || old.Score == nil || old.Score.SetTimes != nil {
+		t.Fatalf("set times page frozen before = %+v, want m first without set times", old)
 	}
 
 	s.exec(`UPDATE result_snapshot SET payload = '{"rankings": []}' WHERE challenge_id = $1 AND category_type = 'wod'`, id)

@@ -274,6 +274,10 @@ func (s *Service) journalValues(ctx context.Context, a Activity) (map[string]any
 			"time_seconds": deref(result.TimeSeconds), "rounds": deref(result.Rounds), "reps": deref(result.Reps), "max_value": deref(result.MaxValue),
 			"max_unit": deref(result.MaxUnit),
 		}
+		// Only for set times: the entries of the other ways keep their fields.
+		if result.SetTimes != nil {
+			entered[index]["set_times"] = result.SetTimes
+		}
 	}
 	values := journalFields(a)
 	values["wod_results"] = entered
