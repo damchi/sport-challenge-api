@@ -143,7 +143,7 @@ func (f thawed) workout(categories []Category, wodID string) rankedWOD {
 					}
 					lines = append(lines, scoring.WODLine{UserID: entry.UserID, Rank: line.Rank, Points: line.Points})
 					result := line.Result
-					ranked.results[entry.UserID] = scoring.WODResult{UserID: entry.UserID, Rx: result.Rx, TimeSeconds: result.TimeSeconds, Rounds: result.Rounds, Reps: result.Reps, MaxValue: result.MaxValue}
+					ranked.results[entry.UserID] = scoring.WODResult{UserID: entry.UserID, Rx: result.Rx, TimeSeconds: result.TimeSeconds, Rounds: result.Rounds, Reps: result.Reps, MaxValue: result.MaxValue, SetTimes: result.SetTimes}
 				}
 			}
 		}

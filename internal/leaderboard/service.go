@@ -426,6 +426,7 @@ type frozenWOD struct {
 		Rounds      int     `json:"rounds"`
 		Reps        int     `json:"reps"`
 		MaxValue    float64 `json:"max_value"`
+		SetTimes    []*int  `json:"set_times"`
 	} `json:"result"`
 }
 

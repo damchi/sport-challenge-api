@@ -342,6 +342,8 @@ func (r *Repository) WODsOf(ctx context.Context, scopes []Scope) (map[string][]s
 		Rx                                  bool
 		TimeSeconds, Rounds, Reps           int
 		MaxValue                            float64
+		// The type keeps GORM from taking the set times for a relation.
+		SetTimes wod.SetTimes `gorm:"type:integer[]"`
 	}
 	// One line per WOD and result that counts, one per WOD without any. A
 	// result has only the values of the way its WOD counts, the others read
@@ -349,7 +351,7 @@ func (r *Repository) WODsOf(ctx context.Context, scopes []Scope) (map[string][]s
 	err = db.Conn(ctx, r.db).Raw(
 		`SELECT w.challenge_id, d.id AS wod_id, d.day, d.format, COALESCE(d.variant, '') AS variant, d.start_interval_seconds,
 			res.user_id, COALESCE(res.rx, false) AS rx, COALESCE(res.time_seconds, 0) AS time_seconds,
-			COALESCE(res.rounds, 0) AS rounds, COALESCE(res.reps, 0) AS reps, COALESCE(res.max_value, 0) AS max_value
+			COALESCE(res.rounds, 0) AS rounds, COALESCE(res.reps, 0) AS reps, COALESCE(res.max_value, 0) AS max_value, res.set_times
 		FROM jsonb_to_recordset(CAST(@windows AS jsonb)) AS w(challenge_id uuid, from_at timestamptz, to_at timestamptz)
 		JOIN wods d ON d.challenge_id = w.challenge_id
 		LEFT JOIN LATERAL (
@@ -386,7 +388,7 @@ func (r *Repository) WODsOf(ctx context.Context, scopes []Scope) (map[string][]s
 		if row.UserID != nil {
 			workout := &workouts[len(workouts)-1]
 			workout.Results = append(workout.Results, scoring.WODResult{
-				UserID: *row.UserID, Rx: row.Rx, TimeSeconds: row.TimeSeconds, Rounds: row.Rounds, Reps: row.Reps, MaxValue: row.MaxValue,
+				UserID: *row.UserID, Rx: row.Rx, TimeSeconds: row.TimeSeconds, Rounds: row.Rounds, Reps: row.Reps, MaxValue: row.MaxValue, SetTimes: row.SetTimes,
 			})
 		}
 		out[row.ChallengeID] = workouts

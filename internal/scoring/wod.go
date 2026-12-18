@@ -36,6 +36,9 @@ type WODResult struct {
 	Reps int
 	// MaxValue is the load or the height of a max, in steps of 0.5 (Q-O).
 	MaxValue float64
+	// SetTimes are the times of the sets of a WOD for set times, in order,
+	// nil for a set not finished (Q-AG).
+	SetTimes []*int
 }
 
 // WODLine is the line of a participant in a ranking of a WOD.
@@ -51,14 +54,16 @@ type WODRankings struct {
 }
 
 // RankWOD ranks the results of a typed WOD by the way it counts, counting
-// (ScoreTime, ScoreRoundsReps, ScoreReps or ScoreMax, README §2.3, Q-C,
-// Q-O), in the men, the women and the scratch rankings, and gives the points
-// of the top 10, 25 to 1 (Q-F). Rx comes before Scaled, but in a max, which
-// has no Rx (Q-T); then for time the fastest first, and those who did not
-// finish a For Time within its cap (TimeSeconds 0) behind all who finished,
-// by the most reps (Q-D); for rounds and reps the most rounds, then the most
-// reps; for reps the most reps; for a max the highest value. Equal results share the rank and the points (1, 1, 3), at the edge
-// of the top too. A participant without a result is neither ranked nor
+// (ScoreTime, ScoreRoundsReps, ScoreReps, ScoreMax or ScoreSetTimes, README
+// §2.3, Q-C, Q-O, Q-AG), in the men, the women and the scratch rankings, and
+// gives the points of the top 10, 25 to 1 (Q-F). Rx comes before Scaled, but
+// in a max, which has no Rx (Q-T); then for time the fastest first, and
+// those who did not finish a For Time within its cap (TimeSeconds 0) behind
+// all who finished, by the most reps (Q-D); for rounds and reps the most
+// rounds, then the most reps; for reps the most reps; for a max the highest
+// value; for set times the most sets finished, then the smallest total of
+// their times. Equal results share the rank and the points (1, 1, 3), at the
+// edge of the top too. A participant without a result is neither ranked nor
 // scores; without a division, they are in the scratch only (Q16). Any other
 // counting compares Rx only.
 func RankWOD(counting string, results []WODResult) WODRankings {
@@ -94,6 +99,15 @@ func keyOf(scoreType string, s WODResult) resultKey {
 	case ScoreMax:
 		// In tenths: the steps of 0.5 compare exactly.
 		return resultKey{int(math.Round(s.MaxValue * 10))}
+	case ScoreSetTimes:
+		finished, total := 0, 0
+		for _, setTime := range s.SetTimes {
+			if setTime != nil {
+				finished++
+				total += *setTime
+			}
+		}
+		return resultKey{rx, finished, -total}
 	}
 	// No other counting is a case of the product (its callers refuse one):
 	// nothing but Rx is compared, rather than another way's values.

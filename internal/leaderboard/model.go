@@ -74,6 +74,7 @@ type Score struct {
 	Rx                        *bool
 	TimeSeconds, Rounds, Reps *int
 	MaxValue                  *float64
+	SetTimes                  []*int
 }
 
 // TypedWOD is a WOD of a challenge as its ranking needs it: its day, as its

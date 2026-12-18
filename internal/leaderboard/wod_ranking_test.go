@@ -24,6 +24,7 @@ func TestWODSettingsEntered(t *testing.T) {
 		{"reps before a full round", scoring.ScoreRoundsReps, scoring.WODResult{Reps: 7}, Score{Rx: &scaled, Rounds: number(0), Reps: number(7)}},
 		{"reps", scoring.ScoreReps, scoring.WODResult{Reps: 30}, Score{Rx: &scaled, Reps: number(30)}},
 		{"a max: its value, no Rx", scoring.ScoreMax, scoring.WODResult{MaxValue: 102.5}, Score{MaxValue: &value}},
+		{"set times, a set not finished", scoring.ScoreSetTimes, scoring.WODResult{Rx: true, SetTimes: []*int{number(180), nil}}, Score{Rx: &rx, SetTimes: []*int{number(180), nil}}},
 	} {
 		settings := WODSettings{ScoreType: tt.scoreType}
 		if got := settings.entered(tt.score); !reflect.DeepEqual(*got, tt.want) {

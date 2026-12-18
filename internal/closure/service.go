@@ -678,6 +678,7 @@ type wodResult struct {
 	Rounds      int     `json:"rounds"`
 	Reps        int     `json:"reps"`
 	MaxValue    float64 `json:"max_value"`
+	SetTimes    []*int  `json:"set_times,omitempty"`
 }
 
 // wodPayloadOf ranks the WOD category c of window w, every week locked, with
@@ -694,7 +695,7 @@ func wodPayloadOf(c scoring.WOD, w scoring.Window, participants []scoring.Partic
 				for index, line := range wk.WODs {
 					week.WODs[index] = wodOfAWeek{WODID: line.WODID, Rank: line.Rank, Points: line.Points}
 					if result := line.Result; result != nil {
-						week.WODs[index].Result = &wodResult{Rx: result.Rx, TimeSeconds: result.TimeSeconds, Rounds: result.Rounds, Reps: result.Reps, MaxValue: result.MaxValue}
+						week.WODs[index].Result = &wodResult{Rx: result.Rx, TimeSeconds: result.TimeSeconds, Rounds: result.Rounds, Reps: result.Reps, MaxValue: result.MaxValue, SetTimes: result.SetTimes}
 					}
 				}
 				weeks = append(weeks, week)

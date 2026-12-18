@@ -113,6 +113,8 @@ func (p WODSettings) entered(score scoring.WODResult) *Score {
 		out.Reps = &score.Reps
 	case scoring.ScoreMax:
 		out.Rx, out.MaxValue = nil, &score.MaxValue
+	case scoring.ScoreSetTimes:
+		out.SetTimes = score.SetTimes
 	}
 	return out
 }

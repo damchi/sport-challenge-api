@@ -400,6 +400,9 @@ func toEntry(r Ranked) (api.LeaderboardEntry, error) {
 		entry.Score = &api.WODScore{
 			Rx: r.Score.Rx, TimeSeconds: r.Score.TimeSeconds, Rounds: r.Score.Rounds, Reps: r.Score.Reps, MaxValue: r.Score.MaxValue,
 		}
+		if r.Score.SetTimes != nil {
+			entry.Score.SetTimes = &r.Score.SetTimes
+		}
 	}
 	return entry, nil
 }
