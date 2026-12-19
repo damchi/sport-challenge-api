@@ -3,13 +3,20 @@
 package main
 
 import (
+	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/damchi/sport-challenge-api/internal/activity"
 	"github.com/damchi/sport-challenge-api/internal/challenge"
 	"github.com/damchi/sport-challenge-api/internal/platform/apperr"
 	"github.com/damchi/sport-challenge-api/internal/platform/auth"
@@ -138,5 +145,79 @@ func TestCreateChallengeWithWODsBounds(t *testing.T) {
 	}
 	if len(listed) != 50 || *listed[0].Title != "00" || *listed[48].Title != "48" || *listed[49].Title != "last" {
 		t.Fatalf("List() = %d WODs, want 50: today's in the order given, then the last day's", len(listed))
+	}
+}
+
+// TestCreateChallengeWithFiftyDetailedWODs: a challenge comes with 50 WODs of
+// a Wednesday of the posters, 9 exercises each, with their loads and scaled
+// versions, in one request of more than 64 KiB; past 256 KiB, its body is
+// refused, as one of more than 64 KiB on any other route (README §2.1,
+// Q-AA).
+func TestCreateChallengeWithFiftyDetailedWODs(t *testing.T) {
+	fixture := newRecording(t) // at Thursday 2026-06-11
+	services := wire(fixture.gdb, fixture.clock, slog.New(slog.DiscardHandler), deletedAtAuth0{}, 24*time.Hour, buildinfo.Get(), testSubjectKey)
+	handlers := testHandlers()
+	handlers.challengeHandler = challenge.NewHandler(services.challenges)
+	handlers.activityHandler = activity.NewHandler(services.activities)
+	options := routerOptions{allowedOrigins: []string{webOrigin}, ipLimiter: testLimiter(1000), userLimiter: testLimiter(1000)}
+	router := newTestRouterWith(t, options, handlers, acceptingVerifier{}, func(context.Context, auth.Claims, string) (string, error) { return fixture.user, nil })
+	post := func(path string, body []byte) *httptest.ResponseRecorder {
+		t.Helper()
+		request := httptest.NewRequest(http.MethodPost, "/api/v1"+path, strings.NewReader(string(body)))
+		request.Header.Set("Authorization", "Bearer some.access.token")
+		request.Header.Set("Content-Type", "application/json")
+		response := httptest.NewRecorder()
+		router.ServeHTTP(response, request)
+		return response
+	}
+
+	squat := map[string]any{
+		"code": "back_squat", "unit": "reps", "quantity": map[string]any{"men": 12, "women": 10},
+		"load":   map[string]any{"men": 135, "women": 95, "unit": "lbs"},
+		"scaled": map[string]any{"name": "Goblet squat", "quantity": map[string]any{"men": 10, "women": 8}, "load": map[string]any{"men": 53, "women": 35, "unit": "lbs"}},
+	}
+	exercises := make([]any, 9)
+	for index := range exercises {
+		exercises[index] = squat
+	}
+	wods := make([]any, 50)
+	for index := range wods {
+		wods[index] = map[string]any{
+			"day": "2026-06-17", "title": fmt.Sprintf("Wednesday %02d", index), "coach_note": strings.Repeat("Steady pace. ", 23),
+			"format": "for_time", "time_cap_seconds": 1500, "parts": []any{map[string]any{"rounds": 3, "exercises": exercises}},
+		}
+	}
+	draft := map[string]any{
+		"title": "Box", "visibility": "private", "timezone": "America/Toronto", "start_date": "2026-06-15", "weeks": 2,
+		"reference_sport": "crossfit", "wods": wods,
+	}
+	body, err := json.Marshal(draft)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(body) <= 64<<10 {
+		t.Fatalf("body of %d bytes, want more than 64 KiB", len(body))
+	}
+	if response := post("/challenges", body); response.Code != http.StatusCreated {
+		t.Fatalf("50 detailed WODs, %d bytes: got %d %s, want 201", len(body), response.Code, response.Body)
+	}
+	var stored int
+	if err := fixture.pool.QueryRow(t.Context(), "SELECT count(*) FROM wods WHERE created_by = $1 AND jsonb_array_length(parts->0->'exercises') = 9", fixture.user).Scan(&stored); err != nil || stored != 50 {
+		t.Fatalf("%d WODs of 9 exercises, %v, want 50", stored, err)
+	}
+
+	// Valid bodies, padded with white space: only their size is refused.
+	padded := func(body []byte, size int) []byte {
+		return append(slices.Clone(body), strings.Repeat(" ", size-len(body))...)
+	}
+	if response := post("/challenges", padded(body, 256<<10+1)); response.Code != http.StatusBadRequest || !strings.Contains(response.Body.String(), "validation_failed") {
+		t.Errorf("a challenge a byte over 256 KiB: got %d %s, want 400 validation_failed", response.Code, response.Body)
+	}
+	run := []byte(`{"sport_code": "run", "started_at": "2026-06-10T10:00:00Z", "duration_seconds": 1800, "distance_meters": 5000}`)
+	if response := post("/activities", padded(run, 64<<10+1)); response.Code != http.StatusBadRequest || !strings.Contains(response.Body.String(), "validation_failed") {
+		t.Errorf("an activity a byte over 64 KiB: got %d %s, want 400 validation_failed", response.Code, response.Body)
+	}
+	if response := post("/activities", padded(run, 64<<10)); response.Code != http.StatusCreated {
+		t.Errorf("an activity of 64 KiB: got %d %s, want 201", response.Code, response.Body)
 	}
 }
