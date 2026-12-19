@@ -1481,8 +1481,8 @@ paths:
       summary: Publish a WOD
       description: |
         Adds a WOD to a CrossFit challenge (README §2.5), with its exercises
-        in order (`parts`, Q-AB, optional until SC-API-773) and a title or a
-        description, at least one (Q-Z). Creators only, even after abandoning;
+        in order (`parts`, at least one, Q-AB) and an optional title.
+        Creators only, even after abandoning;
         several WODs a day (Q-M), today or a later day. A past day of a week not locked answers
         `validation_failed` (`params.fields` = `day`); one of a locked week,
         422 `week_locked`. A refused exercise answers `validation_failed` on
@@ -1504,7 +1504,7 @@ paths:
               $ref: "#/components/schemas/WODCreate"
       responses:
         "201":
-          description: The WOD, its exercises in `parts` (`[]` for none).
+          description: The WOD, its exercises in `parts`.
           content:
             application/json:
               schema:
@@ -1533,16 +1533,15 @@ paths:
       summary: Change a WOD
       description: |
         Replaces every field of a WOD of a CrossFit challenge, as its creation
-        sets them: an omitted title, description or coach note is removed (README §2.5),
-        but not both the title and the description (Q-Z).
-        Omitted `parts` removes its exercises, refused as at its creation. It
+        sets them: an omitted title or coach note is removed (README §2.5).
+        Its exercises are required as at its creation. It
         has no nature (Q-X). Creators only,
         even after abandoning. Once a result of it counts (its author ranked
         in the week of the WOD: an active participant, or one who left at or
         after that week locked), it moves within its week only, keeping its
         results, and keeps its format, variant, duration, time cap, unit,
         exercises, sets, parts and start interval (422 `wod_scored`, Q-H,
-        Q-AI). Its title, description and coach note change
+        Q-AI). Its title and coach note change
         until its week is locked. Results that no longer
         count go with a day in another week, or with a format, variant,
         duration or time cap they are no longer valid for, and stay
@@ -2798,8 +2797,7 @@ paths:
       description: |
         Admin only (404 `not_found` otherwise). Replaces every field of a WOD
         at any time, scored or in a locked week included (README §2.12): an
-        omitted title, description or coach note is removed, but not both the
-        title and the description (Q-Z). Preview
+        omitted title or coach note is removed. Preview
         it with `dry_run`, whose answer shows who would lose points. A day in another week
         deletes the results that do not count in its former week,
         and a format, variant, duration or time cap the results that do not
@@ -4391,7 +4389,7 @@ components:
           description: As in `ActivityCreate`, without the week lock; on a change, leaving it out removes them (see `updateAdminActivity`).
     AdminWODCreate:
       type: object
-      required: [day, format]
+      required: [day, format, parts]
       additionalProperties: false
       description: |
         A WOD added or changed by an admin: the fields of `WODCreate`, with their bounds
@@ -4411,8 +4409,6 @@ components:
           description: Any local day of the challenge, past ones included.
         title:
           $ref: "#/components/schemas/WODTitle"
-        description:
-          $ref: "#/components/schemas/WODText"
         coach_note:
           type: string
           maxLength: 1000
@@ -5272,7 +5268,7 @@ components:
           description: Whether the exercise is done to a height; refused with `takes_load`.
     WODCreate:
       type: object
-      required: [day, format]
+      required: [day, format, parts]
       additionalProperties: false
       description: A WOD published or changed by its creators, as a list of exercises (README §2.5, Q-AB).
       properties:
@@ -5282,8 +5278,6 @@ components:
           description: Local day of the challenge, today or later (before its start included); a change may keep a past day.
         title:
           $ref: "#/components/schemas/WODTitle"
-        description:
-          $ref: "#/components/schemas/WODText"
         coach_note:
           type: string
           maxLength: 1000
@@ -5305,15 +5299,13 @@ components:
           $ref: "#/components/schemas/WODStartInterval"
     WODParts:
       type: array
+      minItems: 1
       maxItems: 10
       description: |
         The parts of the WOD, its exercises in order (README §2.5, Q-AB, Q-AH):
         1 to 10 for a `for_time` or an `amrap`, one for the other formats,
         that of a `max` of a single exercise, 30 exercises at most in all
-        (`validation_failed` on `parts` otherwise). Optional until SC-API-773,
-        which makes at least one exercise required and drops the free
-        description, still read and written until then; absent or `[]` for
-        none.
+        (`validation_failed` on `parts` otherwise).
       items:
         $ref: "#/components/schemas/WODPart"
     WODPart:
@@ -5536,14 +5528,9 @@ components:
       type: string
       enum: [time, rounds_reps, reps, max, set_times]
       description: The way a WOD counts (README §2.3, Q-C, Q-O); `set_times`, one time per set, for a `for_time` with a `start_interval_seconds` (Q-AG).
-    WODText:
-      type: string
-      maxLength: 4000
-      nullable: true
-      description: Optional, absent or `null` for none, but a WOD has a title or a description, at least one (README §2.5, Q-Z; without both, `validation_failed` on `title`). Something visible, 2000 characters at most, no hidden character but line breaks and tabs (checked by the service).
     WOD:
       type: object
-      required: [id, day, title, description, coach_note, format, variant, duration_seconds, time_cap_seconds, max_unit, parts, start_interval_seconds, scoring, editable, has_counting_result]
+      required: [id, day, title, coach_note, format, variant, duration_seconds, time_cap_seconds, max_unit, parts, start_interval_seconds, scoring, editable, has_counting_result]
       additionalProperties: false
       properties:
         id:
@@ -5555,10 +5542,7 @@ components:
         title:
           type: string
           nullable: true
-        description:
-          type: string
-          nullable: true
-          description: "`null` for a WOD without one."
+          description: "`null` for a WOD without one (README §2.5, Q-AB)."
         coach_note:
           type: string
           nullable: true
@@ -5587,7 +5571,7 @@ components:
             - $ref: "#/components/schemas/WODMaxUnit"
         parts:
           type: array
-          description: Its parts, its exercises in order; `[]` for a WOD without exercises.
+          description: Its parts, its exercises in order; `[]` for a WOD made before exercises were required (SC-API-773).
           items:
             $ref: "#/components/schemas/WODPart"
         start_interval_seconds:
@@ -5601,7 +5585,7 @@ components:
         editable:
           type: boolean
           description: |
-            Whether its creators may still change its title, description
+            Whether its creators may still change its title
             and coach note (`updateWod`), the same for every
             reader. True until the week of its day is locked (7 am, local time
             of the challenge, on the first day of the next week), with or

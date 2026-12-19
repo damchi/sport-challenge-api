@@ -277,9 +277,8 @@ func TestConstraints(t *testing.T) {
 		{name: "empty wod coach note", sql: wod + `UPDATE wods SET coach_note = ''`, constraint: "wods_coach_note_check"},
 		{name: "wod coach note of 501 characters", sql: wod + `UPDATE wods SET coach_note = repeat('a', 501)`, constraint: "wods_coach_note_check"},
 
-		// a title or a description (000055)
-		{name: "wod with a title only, a description only, both", sql: wodRow("DEFAULT", challengeID, "2026-12-01", "'Fran'", "NULL", userID) + wodRow("DEFAULT", challengeID, "2026-12-01", "NULL", "'For time'", userID) + wodRow("DEFAULT", challengeID, "2026-12-01", "'Fran'", "'For time'", userID)},
-		{name: "wod without a title nor a description", sql: wodRow("DEFAULT", challengeID, "2026-12-01", "NULL", "NULL", userID), constraint: "wods_title_or_description"},
+		// a title or a description (000055), neither since 000060 (Q-AB)
+		{name: "wod with a title only, a description only, both, neither", sql: wodRow("DEFAULT", challengeID, "2026-12-01", "'Fran'", "NULL", userID) + wodRow("DEFAULT", challengeID, "2026-12-01", "NULL", "'For time'", userID) + wodRow("DEFAULT", challengeID, "2026-12-01", "'Fran'", "'For time'", userID) + wodRow("DEFAULT", challengeID, "2026-12-01", "NULL", "NULL", userID)},
 
 		// exercises and start interval (000057), max in inches (000058)
 		{name: "wod with and without parts", sql: wod + `UPDATE wods SET parts = '[{"exercises": [{"code": "thruster", "quantity": 21}]}]'; UPDATE wods SET parts = '[]'; UPDATE wods SET parts = NULL`},
@@ -1053,6 +1052,26 @@ func TestRequireWODTitleOrDescriptionDown(t *testing.T) {
 	var rows int
 	if err := pool.QueryRow(t.Context(), `SELECT count(*) FROM wods WHERE description IS NULL`).Scan(&rows); err != nil || rows != 1 {
 		t.Fatalf("%d WODs without description kept after the refusal (%v), want 1", rows, err)
+	}
+}
+
+// TestDropWODTitleOrDescriptionDown rolls 000060 back once a WOD has
+// neither a title nor a description: refused, the WOD kept without them.
+func TestDropWODTitleOrDescriptionDown(t *testing.T) {
+	pool := testdb.New(t)
+	if _, err := pool.Exec(t.Context(), fixture+wodRow("DEFAULT", challengeID, "2026-12-01", "NULL", "NULL", userID)); err != nil {
+		t.Fatal(err)
+	}
+	sql, err := os.ReadFile("000060_drop_wod_title_or_description.down.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(t.Context(), string(sql)); err == nil || !strings.Contains(err.Error(), "a WOD has no title nor description") {
+		t.Fatalf("rollback error %v, want one with a WOD has no title nor description", err)
+	}
+	var rows int
+	if err := pool.QueryRow(t.Context(), `SELECT count(*) FROM wods WHERE title IS NULL AND description IS NULL`).Scan(&rows); err != nil || rows != 1 {
+		t.Fatalf("%d WODs without title nor description kept after the refusal (%v), want 1", rows, err)
 	}
 }
 

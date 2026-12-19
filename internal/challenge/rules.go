@@ -100,7 +100,6 @@ type Draft struct {
 type WODDraft struct {
 	Day                  string
 	Title                *string
-	Description          *string
 	CoachNote            *string
 	Format               string
 	Variant              *string

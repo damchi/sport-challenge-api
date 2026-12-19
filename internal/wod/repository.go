@@ -137,7 +137,7 @@ func (r *Repository) Days(ctx context.Context, challengeID string) ([]string, er
 func (r *Repository) list(ctx context.Context, challengeID string, filter func(q *gorm.DB) *gorm.DB) ([]WOD, error) {
 	var rows []struct {
 		ID, Day, Format                 string
-		Title, Description, Variant     *string
+		Title, Variant                  *string
 		WodCoachNote                    *string
 		DurationSeconds, TimeCapSeconds *int
 		MaxUnit                         *string
@@ -147,7 +147,7 @@ func (r *Repository) list(ctx context.Context, challengeID string, filter func(q
 		LastLeftAt                      *time.Time
 	}
 	q := db.Conn(ctx, r.db).Table("wods w").
-		Select(`w.id, to_char(w.day, 'YYYY-MM-DD') AS day, w.title, w.description, w.coach_note AS wod_coach_note,
+		Select(`w.id, to_char(w.day, 'YYYY-MM-DD') AS day, w.title, w.coach_note AS wod_coach_note,
 			w.format, w.variant, w.duration_seconds, w.time_cap_seconds, w.max_unit, w.parts, w.start_interval_seconds,
 			authors.active, authors.last_left_at`).
 		// An aggregate gives one row, with or without a result.
@@ -161,7 +161,7 @@ func (r *Repository) list(ctx context.Context, challengeID string, filter func(q
 	var wods []WOD
 	for _, row := range rows {
 		wods = append(wods, WOD{
-			ID: row.ID, ChallengeID: challengeID, Day: row.Day, Title: row.Title, Description: row.Description, CoachNote: row.WodCoachNote,
+			ID: row.ID, ChallengeID: challengeID, Day: row.Day, Title: row.Title, CoachNote: row.WodCoachNote,
 			Format: row.Format, Variant: row.Variant, DurationSeconds: row.DurationSeconds, TimeCapSeconds: row.TimeCapSeconds, MaxUnit: row.MaxUnit,
 			Parts: row.Parts, StartIntervalSeconds: row.StartIntervalSeconds, Authors: ResultAuthors{Active: row.Active, LastLeftAt: row.LastLeftAt},
 		})
@@ -285,7 +285,7 @@ func (r *Repository) Update(ctx context.Context, challengeID, id string, countin
 			return err
 		}
 		w.ID, w.ChallengeID = id, challengeID
-		columns := []string{"day", "title", "description", "coach_note", "format", "variant", "duration_seconds", "time_cap_seconds", "max_unit", "parts", "start_interval_seconds"}
+		columns := []string{"day", "title", "coach_note", "format", "variant", "duration_seconds", "time_cap_seconds", "max_unit", "parts", "start_interval_seconds"}
 		if err := tx.Model(&w).Where("challenge_id = ?", w.ChallengeID).Select(columns).Updates(&w).Error; err != nil {
 			return fmt.Errorf("update wod: %w", err)
 		}

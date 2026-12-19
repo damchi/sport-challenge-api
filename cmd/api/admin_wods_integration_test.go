@@ -73,7 +73,7 @@ func TestAdminDeletesAScoredWOD(t *testing.T) {
 		var stored string
 		if err := r.pool.QueryRow(t.Context(), `SELECT concat_ws(' ', (SELECT count(*) FROM wods WHERE challenge_id = $1), (SELECT count(*) FROM wod_results),
 			(SELECT count(*) FROM activities), (SELECT count(*) FROM admin_actions WHERE action = 'wod.delete' AND target_type = 'wod' AND target_id = $2
-				AND challenge_ids = ARRAY[$1::uuid] AND new_value IS NULL AND old_value = $3))`, id, wodID, `{"day": "2026-06-02", "title": null, "description": "Fran", "coach_note": null,
+				AND challenge_ids = ARRAY[$1::uuid] AND new_value IS NULL AND old_value = $3))`, id, wodID, `{"day": "2026-06-02", "title": null, "coach_note": null,
 			"format": "for_time", "variant": null, "duration_seconds": null, "time_cap_seconds": null, "max_unit": null, "parts": null, "start_interval_seconds": null}`).Scan(&stored); err != nil || stored != tt.stored {
 			t.Errorf("%s: stored %s, %v, want %s", tt.name, stored, err, tt.stored)
 		}
@@ -125,7 +125,7 @@ func TestAdminAddsAWOD(t *testing.T) {
 		{"the addition, in a locked week", id, "2026-06-04", "WOD oublié", false, "", "2 1"},
 		{"a second WOD the same day (Q-M)", id, "2026-06-04", "WOD oublié", false, "", "3 2"},
 	} {
-		draft := wod.Draft{Day: tt.day, Description: new("Cindy"), CoachNote: new("Unbroken"), Format: wod.FormatAMRAP, DurationSeconds: new(1200)}
+		draft := wod.Draft{Day: tt.day, CoachNote: new("Unbroken"), Format: wod.FormatAMRAP, DurationSeconds: new(1200), Parts: thrusters()}
 		previews, err := svc.wodCorrections.Create(t.Context(), adminActor, tt.challenge, draft, tt.reason, tt.dryRun)
 		refusal, _ := errors.AsType[*apperr.Error](err)
 		if tt.want == "" && (err != nil || len(previews) != 1 || previews[0].Results != admin.ResultsRefrozen || len(previews[0].Points) != 0) || tt.want != "" && (refusal == nil || refusal.Code != tt.want) {
@@ -134,8 +134,9 @@ func TestAdminAddsAWOD(t *testing.T) {
 		var stored string
 		if err := fixture.pool.QueryRow(t.Context(), `SELECT concat_ws(' ', (SELECT count(*) FROM wods WHERE challenge_id = $1),
 			(SELECT count(*) FROM admin_actions a JOIN wods w ON w.id = a.target_id WHERE a.action = 'wod.create' AND a.target_type = 'wod'
-				AND a.challenge_ids = ARRAY[$1::uuid] AND a.old_value IS NULL AND a.new_value = $2))`, id, `{"day": "2026-06-04", "title": null, "description": "Cindy", "coach_note": "Unbroken",
-			"format": "amrap", "variant": null, "duration_seconds": 1200, "time_cap_seconds": null, "max_unit": null, "parts": null, "start_interval_seconds": null}`).Scan(&stored); err != nil || stored != tt.stored {
+				AND a.challenge_ids = ARRAY[$1::uuid] AND a.old_value IS NULL AND a.new_value = $2))`, id, `{"day": "2026-06-04", "title": null, "coach_note": "Unbroken",
+			"format": "amrap", "variant": null, "duration_seconds": 1200, "time_cap_seconds": null, "max_unit": null,
+			"parts": [{"exercises": [{"code": "thruster", "unit": "reps", "quantity": {"men": 21}}]}], "start_interval_seconds": null}`).Scan(&stored); err != nil || stored != tt.stored {
 			t.Errorf("%s: stored %s, %v, want %s", tt.name, stored, err, tt.stored)
 		}
 	}
@@ -196,7 +197,7 @@ func TestAdminChangesACountedWOD(t *testing.T) {
 		if _, err := fixture.pool.Exec(t.Context(), tt.sql); err != nil {
 			t.Fatal(err)
 		}
-		draft := wod.Draft{Day: tt.day, Description: new("Fran"), Format: tt.format}
+		draft := wod.Draft{Day: tt.day, Format: tt.format, Parts: thrusters()}
 		if tt.format == wod.FormatAMRAP {
 			draft.DurationSeconds = new(1200)
 		} else {
@@ -307,4 +308,9 @@ func TestAdminSettingsKeepSessions(t *testing.T) {
 			t.Errorf("%s = %v, want %v", tt.name, err, tt.want)
 		}
 	}
+}
+
+// thrusters is the parts of a WOD of 21 thrusters, its only exercise (Q-AB).
+func thrusters() []wod.Part {
+	return []wod.Part{{Exercises: []wod.Exercise{{Code: new("thruster"), Unit: "reps", Quantity: &wod.Quantity{Men: 21}}}}}
 }

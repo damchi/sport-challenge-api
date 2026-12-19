@@ -14,10 +14,9 @@ import (
 
 // Limits of README §2.5.
 const (
-	maxTitle       = 80
-	maxDescription = 2000
-	maxCoachNote   = 500
-	maxTimeCap     = 4 * 60 * 60 // seconds
+	maxTitle     = 80
+	maxCoachNote = 500
+	maxTimeCap   = 4 * 60 * 60 // seconds
 	// The duration of an AMRAP or an EMOM, and the time given of a Max, in seconds (Q-I, Q-Y).
 	minDuration      = 60
 	maxDuration      = 4 * 60 * 60
@@ -40,16 +39,14 @@ const (
 )
 
 // Draft is a WOD as a creator describes it: a local day of the challenge
-// (YYYY-MM-DD), a title and a description, each optional but not both (Q-Z,
-// nil without one), an optional coach note, displayed only (nil without
-// one), its format, required ("" without one), with its variant, duration,
-// time cap or unit (nil without one), its parts of exercises, optional for
-// now (nil without any, Q-AB), and the start interval of its sets (nil
-// without one, Q-AF).
+// (YYYY-MM-DD), an optional title (nil without one, Q-AB), an optional
+// coach note, displayed only (nil without one), its format, required (""
+// without one), with its variant, duration, time cap or unit (nil without
+// one), its parts of exercises, at least one (Q-AB), and the start interval
+// of its sets (nil without one, Q-AF).
 type Draft struct {
 	Day                  string
 	Title                *string
-	Description          *string
 	CoachNote            *string
 	Format               string
 	Variant              *string
@@ -110,14 +107,6 @@ func validateDraft(draft Draft, w scoring.Window) (Draft, error) {
 			fields = append(fields, "title")
 		}
 		draft.Title = &trimmed
-	}
-	if d := draft.Description; d != nil && !validText(*d, maxDescription) {
-		fields = append(fields, "description")
-	}
-	// A title or a description, at least one (Q-Z): the client shows the
-	// error under the title.
-	if draft.Title == nil && draft.Description == nil {
-		fields = append(fields, "title")
 	}
 	if note := draft.CoachNote; note != nil && !validText(*note, maxCoachNote) {
 		fields = append(fields, "coach_note")
@@ -242,7 +231,7 @@ func Scoring(format, variant string, startInterval *int) string {
 	return ""
 }
 
-// validText checks a description or a coach note of a WOD:
+// validText checks the coach note of a WOD:
 // something visible (textx.VisibleLen), maxLength characters at most, no
 // hidden character except line breaks and tabs.
 func validText(text string, maxLength int) bool {

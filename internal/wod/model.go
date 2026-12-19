@@ -9,7 +9,6 @@ type WOD struct {
 	ChallengeID string
 	Day         string `gorm:"type:date"`
 	Title       *string
-	Description *string
 	// CoachNote is displayed only, nil without one (README §2.5).
 	CoachNote *string
 	// Format is always set (README §5.4); Variant, DurationSeconds,

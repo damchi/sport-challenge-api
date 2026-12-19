@@ -105,7 +105,7 @@ func TestCreate(t *testing.T) {
 
 // withoutScoreType is a For Time on day, without a time cap (Q-A).
 func withoutScoreType(day string) Draft {
-	return Draft{Day: day, Description: ptr("Squats, then an AMRAP"), Format: FormatForTime}
+	return Draft{Day: day, Format: FormatForTime, Parts: thrusters()}
 }
 
 // A WOD is published with its format, read back by List, changed by its
@@ -195,7 +195,7 @@ func TestPublishMax(t *testing.T) {
 
 // The stored value of a Max result is read back on a change: a result that
 // counts locks the unit only, so the admin corrects the title, and a result
-// that no longer counts stays valid through a new description (README §2.5,
+// that no longer counts stays valid through a new coach note (README §2.5,
 // §2.12, Q-O).
 func TestMaxResultsKept(t *testing.T) {
 	svc, pool, users, ids := setup(t, "crossfit", "crossfit")
@@ -231,11 +231,11 @@ func TestMaxResultsKept(t *testing.T) {
 	kept("the admin title")
 	exec("UPDATE participants SET status = 'abandoned', abandoned_at = '2026-03-03 11:00Z' WHERE user_id = $1", users["participant"])
 	described := titled
-	described.Description = ptr("Work up to a heavy triple")
+	described.CoachNote = ptr("Work up to a heavy triple")
 	if _, err := svc.Update(t.Context(), users["creator"], ids[0], wod.ID, described); err != nil {
-		t.Errorf("a result that no longer counts, the description: Update() = %v, want accepted", err)
+		t.Errorf("a result that no longer counts, the coach note: Update() = %v, want accepted", err)
 	}
-	kept("the creator description")
+	kept("the creator coach note")
 }
 
 // A typed WOD stays typed, for its creator and the admin (README §5.4): its
@@ -506,8 +506,8 @@ func TestUpdate(t *testing.T) {
 		{"a missing wod", "creator", "00000000-0000-0000-0000-000000000000", draft("2026-03-04", same), apperr.CodeWODNotFound},
 		{"a participant, a missing wod", "participant", "00000000-0000-0000-0000-000000000000", draft("2026-03-04", same), apperr.CodeForbidden},
 		{"an outsider, a missing wod", "outsider", "00000000-0000-0000-0000-000000000000", draft("2026-03-04", same), apperr.CodeChallengeNotFound},
-		{"a missing wod, its draft invalid", "creator", "00000000-0000-0000-0000-000000000000", draft("2026-03-04", func(changed *Draft) { changed.Description = ptr("") }), apperr.CodeWODNotFound},
-		{"an invalid draft", "creator", free.ID, draft("2026-03-04", func(changed *Draft) { changed.Description = ptr("") }), apperr.CodeValidationFailed},
+		{"a missing wod, its draft invalid", "creator", "00000000-0000-0000-0000-000000000000", draft("2026-03-04", func(changed *Draft) { changed.Parts = nil }), apperr.CodeWODNotFound},
+		{"an invalid draft", "creator", free.ID, draft("2026-03-04", func(changed *Draft) { changed.Parts = nil }), apperr.CodeValidationFailed},
 		{"moved to yesterday", "creator", free.ID, draft("2026-03-02", same), apperr.CodeValidationFailed},
 		{"a scored wod moved to a past day of its week", "creator", scored.ID, draft("2026-03-02", same), apperr.CodeValidationFailed},
 		{"a scored wod moved to another week", "creator", scored.ID, draft("2026-03-11", same), apperr.CodeWODScored},
@@ -519,12 +519,12 @@ func TestUpdate(t *testing.T) {
 	if _, err := svc.Update(t.Context(), users["creator"], ids[2], free.ID, draft("2026-03-04", same)); code(err) != apperr.CodeChallengeNotFound {
 		t.Errorf("Update() in a deleted challenge = %v, want challenge_not_found", err)
 	}
-	// A result counting, its description changes (the lock by WOD, Q-H); a
-	// WOD without a result changes entirely.
+	// A result counting, its title changes (the lock by WOD, Q-H); a WOD
+	// without a result changes entirely.
 	got, err := svc.Update(t.Context(), users["creator"], ids[0], scored.ID, draft("2026-03-05", func(changed *Draft) {
-		changed.Description = ptr("Fran")
+		changed.Title = ptr("Fran")
 	}))
-	if err != nil || !got.Editable || *got.Description != "Fran" {
+	if err != nil || !got.Editable || valueOf(got.Title) != "Fran" {
 		t.Errorf("Update(scored) = %+v, %v, want it changed and editable", got, err)
 	}
 	var results int
@@ -534,7 +534,7 @@ func TestUpdate(t *testing.T) {
 	if free, err = svc.Update(t.Context(), users["creator"], ids[0], free.ID, draft("2026-03-06", same)); err != nil {
 		t.Errorf("Update(free) = %v", err)
 	}
-	if l, err := svc.List(t.Context(), auth.Actor{ID: users["creator"]}, ids[0]); err != nil || len(l) != 2 || l[1].Day != "2026-03-06" || *l[0].Description != "Fran" {
+	if l, err := svc.List(t.Context(), auth.Actor{ID: users["creator"]}, ids[0]); err != nil || len(l) != 2 || l[1].Day != "2026-03-06" || valueOf(l[0].Title) != "Fran" {
 		t.Errorf("List() = %+v, %v, want the changes stored", l, err)
 	}
 	// A scored WOD moves within its week, keeping its results (Q-H), to a day
@@ -559,39 +559,44 @@ func TestUpdate(t *testing.T) {
 	}
 }
 
-// A WOD has a title or a description, at least one (README §2.5, Q-Z):
-// without both, validation_failed on the title, the stored WOD unchanged; a
-// title alone is written with a null description and read back so.
-func TestTitleOrDescription(t *testing.T) {
+// A WOD is a list of exercises, at least one, its title optional (README
+// §2.5, Q-AB): without exercises, validation_failed on parts, the stored WOD
+// unchanged; without a title, published and read back so. A WOD made before,
+// without exercises, reads back without any, and changes once given one; its
+// former description is neither read nor written.
+func TestExercisesRequired(t *testing.T) {
 	svc, pool, users, ids := setup(t, "crossfit", "crossfit")
 	stored := create(t, svc, users["creator"], ids[0], "2026-03-04")
 	draft := withoutScoreType("2026-03-04")
-	draft.Description = nil
-	if _, err := svc.Create(t.Context(), users["creator"], ids[0], draft); outcome(err) != "title" {
-		t.Errorf("Create() without a title nor a description = %v, want validation_failed on title", err)
+	draft.Parts = nil
+	if _, err := svc.Create(t.Context(), users["creator"], ids[0], draft); outcome(err) != "parts" {
+		t.Errorf("Create() without exercises = %v, want validation_failed on parts", err)
 	}
-	if _, err := svc.Update(t.Context(), users["creator"], ids[0], stored.ID, draft); outcome(err) != "title" {
-		t.Errorf("Update() without a title nor a description = %v, want validation_failed on title", err)
+	if _, err := svc.Update(t.Context(), users["creator"], ids[0], stored.ID, draft); outcome(err) != "parts" {
+		t.Errorf("Update() without exercises = %v, want validation_failed on parts", err)
 	}
-	var kept string
-	if err := pool.QueryRow(t.Context(), "SELECT description FROM wods").Scan(&kept); err != nil || kept != *valid().Description {
-		t.Errorf("stored description %q, %v, want it unchanged", kept, err)
+	var exercises int
+	if err := pool.QueryRow(t.Context(), "SELECT count(*) FROM wods WHERE jsonb_array_length(parts) = 1").Scan(&exercises); err != nil || exercises != 1 {
+		t.Errorf("%d WODs with their exercise, %v, want the stored one unchanged", exercises, err)
 	}
-	draft.Title = ptr("Fran")
-	if _, err := svc.Update(t.Context(), users["creator"], ids[0], stored.ID, draft); err != nil {
-		t.Fatalf("Update() with a title, without a description = %v", err)
-	}
-	if _, err := svc.Create(t.Context(), users["creator"], ids[0], draft); err != nil {
-		t.Fatalf("Create() with a title, without a description = %v", err)
+	var former string
+	if err := pool.QueryRow(t.Context(), `INSERT INTO wods (challenge_id, day, description, created_by, format)
+		VALUES ($1, '2026-03-05', 'Fran', $2, 'for_time') RETURNING id`, ids[0], users["creator"]).Scan(&former); err != nil {
+		t.Fatal(err)
 	}
 	listed, err := svc.List(t.Context(), auth.Actor{ID: users["creator"]}, ids[0])
-	if err != nil || len(listed) != 2 {
-		t.Fatalf("List() = %+v, %v, want the two WODs", listed, err)
+	if err != nil || len(listed) != 2 || listed[0].Title != nil || listed[1].ID != former || listed[1].Parts != nil {
+		t.Fatalf("List() = %+v, %v, want the WOD without a title, then the former one without exercises", listed, err)
 	}
-	for _, wod := range listed {
-		if valueOf(wod.Title) != "Fran" || wod.Description != nil {
-			t.Errorf("listed %+v, want Fran without a description", wod)
-		}
+	if _, err := svc.Update(t.Context(), users["creator"], ids[0], former, draft); outcome(err) != "parts" {
+		t.Errorf("Update() of the former WOD without exercises = %v, want validation_failed on parts", err)
+	}
+	if _, err := svc.Update(t.Context(), users["creator"], ids[0], former, withoutScoreType("2026-03-05")); err != nil {
+		t.Errorf("Update() of the former WOD with an exercise = %v, want accepted", err)
+	}
+	var description string
+	if err := pool.QueryRow(t.Context(), "SELECT description FROM wods WHERE id = $1", former).Scan(&description); err != nil || description != "Fran" {
+		t.Errorf("former description %q, %v, want it untouched", description, err)
 	}
 }
 
@@ -657,27 +662,18 @@ func TestPublishExercises(t *testing.T) {
 		t.Errorf("parts changed by the admin read %+v, want the sled push", got)
 	}
 
-	// Their exercises taken away, by the creator and by the admin: none read.
+	// Their exercises taken away, by the creator and by the admin: refused
+	// (Q-AB), the exercises kept.
 	changed.Parts = nil
-	if _, err := svc.Update(t.Context(), users["creator"], ids[0], published.ID, changed); err != nil {
-		t.Fatal(err)
+	if _, err := svc.Update(t.Context(), users["creator"], ids[0], published.ID, changed); outcome(err) != "parts" {
+		t.Errorf("Update() without exercises = %v, want validation_failed on parts", err)
 	}
-	if _, _, err := svc.AdminUpdate(t.Context(), admin, ids[0], added, changed); err != nil {
-		t.Fatal(err)
+	if _, _, err := svc.AdminUpdate(t.Context(), admin, ids[0], added, changed); outcome(err) != "parts" {
+		t.Errorf("AdminUpdate() without exercises = %v, want validation_failed on parts", err)
 	}
 	var withParts int
-	if err := pool.QueryRow(t.Context(), "SELECT count(*) FROM wods WHERE parts IS NOT NULL").Scan(&withParts); err != nil || withParts != 0 {
-		t.Errorf("%d WODs with parts, %v, want none", withParts, err)
-	}
-
-	// A WOD without exercises, as before: read without parts.
-	plain := create(t, svc, users["creator"], ids[0], "2026-03-11")
-	if got := partsOf(plain.ID); got != nil {
-		t.Errorf("parts of a WOD without exercises %+v, want none", got)
-	}
-	listed, err := svc.List(t.Context(), auth.Actor{ID: users["creator"]}, ids[0])
-	if err != nil || len(listed) != 3 {
-		t.Fatalf("List() = %+v, %v, want the 3 wods", listed, err)
+	if err := pool.QueryRow(t.Context(), "SELECT count(*) FROM wods WHERE jsonb_array_length(parts) > 0").Scan(&withParts); err != nil || withParts != 2 {
+		t.Errorf("%d WODs with exercises, %v, want both kept", withParts, err)
 	}
 }
 
@@ -770,7 +766,7 @@ func TestResultLocksFormat(t *testing.T) {
 		}
 	}
 	if err := change(func(changed *Draft) {
-		changed.Title, changed.Description, changed.CoachNote = ptr("Fran"), ptr("21-15-9"), ptr("Unbroken")
+		changed.Title, changed.CoachNote = ptr("Fran"), ptr("Unbroken")
 	}); err != nil {
 		t.Errorf("a result counting, the texts: Update() = %v, want accepted", err)
 	}
@@ -1220,16 +1216,19 @@ func TestAdminFirstDayJudgesSessionsThatCount(t *testing.T) {
 	}
 }
 
-// The journal of an admin change speaks of no part (Q-N).
+// The journal of an admin change speaks of what changes only: neither the
+// same exercises (Q-N) nor the description (Q-AB).
 func TestAdminUpdateJournalWithoutParts(t *testing.T) {
 	svc, _, users, ids := setup(t, "crossfit", "crossfit")
 	stored := create(t, svc, users["creator"], ids[0], "2026-03-04")
 	draft := valid()
-	draft.Day, draft.Description = "2026-03-04", ptr("Fran")
+	draft.Day, draft.Title = "2026-03-04", ptr("Fran")
 	former, updated, err := svc.AdminUpdate(t.Context(), auth.Actor{ID: users["outsider"], Admin: true}, ids[0], stored.ID, draft)
 	_, formerParts := former["parts"]
-	if _, updatedParts := updated["parts"]; err != nil || formerParts || updatedParts || former["description"] == nil {
-		t.Errorf("AdminUpdate() journal %v, %v, %v, want the description changed, no part", former, updated, err)
+	_, titled := updated["title"]
+	_, described := updated["description"]
+	if _, updatedParts := updated["parts"]; err != nil || formerParts || updatedParts || !titled || described {
+		t.Errorf("AdminUpdate() journal %v, %v, %v, want the title changed, no part nor description", former, updated, err)
 	}
 }
 
