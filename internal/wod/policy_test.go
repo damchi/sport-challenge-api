@@ -60,7 +60,7 @@ func TestWriteRefusal(t *testing.T) {
 // counted is the WOD of valid stored on storedDay, a result of which counts
 // when resultCounted.
 func counted(resultCounted bool) StoredWOD {
-	return StoredWOD{Day: storedDay, Format: FormatForTime, TimeCapSeconds: ptr(600), ResultCounted: resultCounted}
+	return StoredWOD{Day: storedDay, Format: FormatForTime, TimeCapSeconds: ptr(600), Parts: thrusters(), ResultCounted: resultCounted}
 }
 
 const storedDay = "2026-03-04"
@@ -122,14 +122,14 @@ func TestChangeRefusal(t *testing.T) {
 		{"without a result, anything", false, false, func(d *Draft) {
 			d.Day, d.Format, d.TimeCapSeconds = "2026-03-11", FormatTabata, nil
 		}, ""},
-		{"a result counted: the title, description and coach note (Q-H, Q-N)", true, false, func(d *Draft) {
-			d.Title, d.Description, d.CoachNote = ptr("Fran"), ptr("21-15-9 thrusters"), ptr("Build to a heavy triple")
+		{"a result counted: the title and coach note (Q-H, Q-N)", true, false, func(d *Draft) {
+			d.Title, d.CoachNote = ptr("Fran"), ptr("Build to a heavy triple")
 		}, ""},
 		{"its week locked, a result counted: not the coach note", true, true, func(d *Draft) { d.CoachNote = ptr("Unbroken") }, apperr.CodeWeekLocked},
 		{"a result counted: not moved to another week", true, false, func(d *Draft) { d.Day = "2026-03-10" }, apperr.CodeWODScored},
 		{"its week locked, without a result: not even the title", false, true, func(d *Draft) { d.Title = ptr("Fran") }, apperr.CodeWeekLocked},
 		{"its week locked, without a result: not moved to an open week", false, true, func(d *Draft) { d.Day = "2026-03-11" }, apperr.CodeWeekLocked},
-		{"its week locked, a result counted: not even a description", true, true, func(d *Draft) { d.Description = ptr("Fran") }, apperr.CodeWeekLocked},
+		{"its week locked, a result counted: not even the title", true, true, func(d *Draft) { d.Title = ptr("Fran") }, apperr.CodeWeekLocked},
 		{"its week locked, without a result: not another format", false, true, func(d *Draft) { d.Format, d.TimeCapSeconds = FormatTabata, nil }, apperr.CodeWeekLocked},
 	}
 	lock1 := window(t, time.Time{}).WeekLocksAt(1)
@@ -184,8 +184,8 @@ func TestChangeRefusalOnResults(t *testing.T) {
 		change func(*Draft)
 		want   apperr.Code
 	}{
-		{"the title and the texts", emom, func(draft *Draft) {
-			draft.Title, draft.Description = ptr("Fran"), ptr("15 burpees")
+		{"the title and the coach note", emom, func(draft *Draft) {
+			draft.Title, draft.CoachNote = ptr("Fran"), ptr("Unbroken")
 		}, ""},
 		{"moved within its week", emom, func(draft *Draft) { draft.Day = "2026-03-08" }, ""},
 		{"another format", emom, func(draft *Draft) { draft.Format, draft.Variant = FormatAMRAP, nil }, apperr.CodeWODScored},
@@ -248,7 +248,7 @@ func TestChangeRefusalOnResults(t *testing.T) {
 				stored := tt.stored
 				stored.ResultCounted = counted
 				draft := Draft{
-					Day: storedDay, Description: ptr("10 burpees"), Format: stored.Format, Variant: stored.Variant, DurationSeconds: stored.DurationSeconds, TimeCapSeconds: stored.TimeCapSeconds,
+					Day: storedDay, Format: stored.Format, Variant: stored.Variant, DurationSeconds: stored.DurationSeconds, TimeCapSeconds: stored.TimeCapSeconds,
 					MaxUnit: stored.MaxUnit, Parts: []Part(stored.Parts), StartIntervalSeconds: stored.StartIntervalSeconds,
 				}
 				tt.change(&draft)
@@ -394,7 +394,7 @@ func TestAdminChangeRefusal(t *testing.T) {
 		{"the texts, another week, format and time cap", func(d *Draft) {
 			d.Title, d.Day, d.Format, d.TimeCapSeconds = ptr("Fran"), "2026-03-09", FormatTabata, nil
 		}, ""},
-		{"the description and coach note", func(d *Draft) { d.Description, d.CoachNote = ptr("Fran"), ptr("Unbroken") }, ""},
+		{"the title and coach note", func(d *Draft) { d.Title, d.CoachNote = ptr("Fran"), ptr("Unbroken") }, ""},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			draft := valid()

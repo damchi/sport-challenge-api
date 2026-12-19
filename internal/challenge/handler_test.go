@@ -254,7 +254,7 @@ func TestCreateChallengeWithAReferenceSport(t *testing.T) {
 // nothing created.
 func TestCreateChallengeWithWODs(t *testing.T) {
 	crossFit := `{"title":"Box","visibility":"private","timezone":"America/Toronto","start_date":"2026-03-04","weeks":2,"reference_sport":"crossfit","wods":[%s]}`
-	wodBody := `{"day":"2026-03-05","title":"Fran","format":"max","max_unit":"kg","duration_seconds":600}`
+	wodBody := `{"day":"2026-03-05","title":"Fran","format":"max","max_unit":"kg","duration_seconds":600,"parts":[{"exercises":[{"code":"deadlift","unit":"reps"}]}]}`
 	repo := &fakeRepository{}
 	created := &createdWODs{}
 	svc := NewService(repo, fakeProfiles{complete: true}, fakeCatalogue{}, fakeStandings{}, clock.NewFake(now)).WithWODs(created)
@@ -271,7 +271,7 @@ func TestCreateChallengeWithWODs(t *testing.T) {
 	jumpWomen, squatWomen := 24.0, 95.0
 	deadlift, thruster, lbs, interval, rounds := "deadlift", "thruster", "lbs", 120, 5
 	want := []WODDraft{
-		{Day: "2026-03-05", Title: &title, Format: "max", DurationSeconds: &duration, MaxUnit: &unit},
+		{Day: "2026-03-05", Title: &title, Format: "max", DurationSeconds: &duration, MaxUnit: &unit, Parts: []WODPart{{Exercises: []WODExercise{{Code: &deadlift, Unit: "reps"}}}}},
 		{Day: "2026-03-06", Format: "for_time", Parts: []WODPart{{Exercises: []WODExercise{
 			{
 				Code: &boxJump, Unit: "reps", Quantity: &WODQuantity{Men: 15}, Height: &WODMeasure{Men: 30, Women: &jumpWomen, Unit: "in"},
@@ -298,6 +298,24 @@ func TestCreateChallengeWithWODs(t *testing.T) {
 	params, _ := refusal["params"].(map[string]any)
 	if rec.Code != http.StatusBadRequest || refusal["code"] != "validation_failed" || params["fields"] != "wods" || repo.created != nil || created.wods != nil {
 		t.Fatalf("51 wods: got %d %v, want 400 validation_failed on wods, nothing created", rec.Code, out)
+	}
+
+	// A WOD without exercises (Q-AB), on its parts.
+	repo, created = &fakeRepository{}, &createdWODs{}
+	svc = NewService(repo, fakeProfiles{complete: true}, fakeCatalogue{}, fakeStandings{}, clock.NewFake(now)).WithWODs(created)
+	rec, out = post(t, svc, fmt.Sprintf(crossFit, strings.Replace(wodBody, `,"parts":[{"exercises":[{"code":"deadlift","unit":"reps"}]}]`, "", 1)))
+	refusal, _ = out["error"].(map[string]any)
+	params, _ = refusal["params"].(map[string]any)
+	if rec.Code != http.StatusBadRequest || params["fields"] != "wods.0.parts" || repo.created != nil || created.wods != nil {
+		t.Fatalf("a wod without exercises: got %d %v, want 400 validation_failed on wods.0.parts, nothing created", rec.Code, out)
+	}
+
+	// A WOD with a description, refused by the contract (Q-AB).
+	repo, created = &fakeRepository{}, &createdWODs{}
+	svc = NewService(repo, fakeProfiles{complete: true}, fakeCatalogue{}, fakeStandings{}, clock.NewFake(now)).WithWODs(created)
+	rec, out = post(t, svc, fmt.Sprintf(crossFit, strings.Replace(wodBody, `"format"`, `"description":"21-15-9","format"`, 1)))
+	if refusal, _ = out["error"].(map[string]any); rec.Code != http.StatusBadRequest || refusal["code"] != "validation_failed" || repo.created != nil || created.wods != nil {
+		t.Fatalf("a wod with a description: got %d %v, want 400 validation_failed, nothing created", rec.Code, out)
 	}
 
 	// With another sport, on wods.

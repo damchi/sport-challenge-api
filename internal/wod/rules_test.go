@@ -39,8 +39,13 @@ func outcome(err error) string {
 
 func valid() Draft {
 	return Draft{
-		Day: "2026-03-10", Description: ptr("Fran, then a heavy squat"), Format: FormatForTime, TimeCapSeconds: ptr(600),
+		Day: "2026-03-10", Format: FormatForTime, TimeCapSeconds: ptr(600), Parts: thrusters(),
 	}
+}
+
+// thrusters is the parts of a WOD of 21 thrusters, its only exercise (Q-AB).
+func thrusters() []Part {
+	return []Part{{Exercises: []Exercise{{Code: ptr("thruster"), Unit: "reps", Quantity: &Quantity{Men: 21}}}}}
 }
 
 func TestValidate(t *testing.T) {
@@ -68,19 +73,10 @@ func TestValidate(t *testing.T) {
 		{"a blank title", during, func(d *Draft) { d.Title = ptr("   ") }, "title"},
 		{"a title of joiners only, which shows empty", during, func(d *Draft) { d.Title = ptr("\u200d\u200d") }, "title"},
 		{"a title with a hidden character", during, func(d *Draft) { d.Title = ptr("Fran\u200b") }, "title"},
-		{"a description only (Q-Z)", during, func(*Draft) {}, ""},
-		{"a title only (Q-Z)", during, func(d *Draft) { d.Title, d.Description = ptr("Fran"), nil }, ""},
-		{"a title and a description", during, func(d *Draft) { d.Title = ptr("Fran") }, ""},
-		{"neither a title nor a description: named under the title (Q-Z)", during, func(d *Draft) { d.Description = nil }, "title"},
-		{"a blank title, no description", during, func(d *Draft) { d.Title, d.Description = ptr("   "), nil }, "title"},
-		{"a title, a blank description", during, func(d *Draft) { d.Title, d.Description = ptr("Fran"), ptr(" ") }, "description"},
-		{"a blank title and a blank description: both named, title once (Q-Z)", during, func(d *Draft) { d.Title, d.Description = ptr(" "), ptr(" ") }, "description,title"},
-		{"an overlong description, no title: only the description (Q-Z)", during, func(d *Draft) { d.Description = ptr(strings.Repeat("a", 2001)) }, "description"},
-		{"a description of spaces only", during, func(d *Draft) { d.Description = ptr(" \n") }, "description"},
-		{"an empty description", during, func(d *Draft) { d.Description = ptr("") }, "description"},
-		{"a description of 2000 characters", during, func(d *Draft) { d.Description = ptr(strings.Repeat("a", 2000)) }, ""},
-		{"a description of 2001 characters", during, func(d *Draft) { d.Description = ptr(strings.Repeat("a", 2001)) }, "description"},
-		{"a description that turns around", during, func(d *Draft) { d.Description = ptr("Fran\u202e") }, "description"},
+		{"without a title (Q-AB)", during, func(*Draft) {}, ""},
+		{"a title (Q-AB)", during, func(d *Draft) { d.Title = ptr("Fran") }, ""},
+		{"without exercises (Q-AB)", during, func(d *Draft) { d.Parts = nil }, "parts"},
+		{"an empty list of exercises (Q-AB)", during, func(d *Draft) { d.Parts = []Part{} }, "parts"},
 		{"a WOD with a coach note (Q-N)", during, func(d *Draft) { d.CoachNote = ptr("Scale\nto 30 kg") }, ""},
 		{"a WOD coach note of 500 characters", during, func(d *Draft) { d.CoachNote = ptr(strings.Repeat("é", 500)) }, ""},
 		{"a WOD coach note of 501 characters", during, func(d *Draft) { d.CoachNote = ptr(strings.Repeat("é", 501)) }, "coach_note"},
@@ -88,8 +84,8 @@ func TestValidate(t *testing.T) {
 		{"a WOD coach note that turns around", during, func(d *Draft) { d.CoachNote = ptr("Go\u202e") }, "coach_note"},
 		{"no format: a typed WOD stays typed (README §5.4)", during, func(d *Draft) { d.Format, d.TimeCapSeconds = "", nil }, "format"},
 		{"no format on a day of a locked week: validation_failed before week_locked", lock1, func(d *Draft) { d.Day, d.Format, d.TimeCapSeconds = "2026-03-08", "", nil }, "format"},
-		{"no format, no title and no description, sorted", during, func(d *Draft) { d.Format, d.TimeCapSeconds, d.Description = "", nil, nil }, "format,title"},
-		{"every invalid field, sorted", lock1, func(d *Draft) { d.Day, d.Description, d.CoachNote = "2026-03-08", ptr(""), ptr("") }, "coach_note,description"},
+		{"no format and no exercise, sorted", during, func(d *Draft) { d.Format, d.TimeCapSeconds, d.Parts = "", nil, nil }, "format,parts"},
+		{"every invalid field, sorted", lock1, func(d *Draft) { d.Day, d.Parts, d.CoachNote = "2026-03-08", nil, ptr("") }, "coach_note,parts"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

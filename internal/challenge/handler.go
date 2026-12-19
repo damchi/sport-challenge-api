@@ -529,19 +529,16 @@ func (h *Handler) DeleteChallenge(ctx context.Context, req api.DeleteChallengeRe
 // module wod (wod.DraftOf).
 func WODDraftOf(body api.WODCreate) WODDraft {
 	return WODDraft{
-		Day: body.Day.String(), Title: body.Title, Description: body.Description, CoachNote: body.CoachNote,
+		Day: body.Day.String(), Title: body.Title, CoachNote: body.CoachNote,
 		Format: string(body.Format), Variant: (*string)(body.Variant), DurationSeconds: body.DurationSeconds, TimeCapSeconds: body.TimeCapSeconds,
 		MaxUnit: (*string)(body.MaxUnit), Parts: wodPartsOf(body.Parts), StartIntervalSeconds: body.StartIntervalSeconds,
 	}
 }
 
-// wodPartsOf converts the parts of a WOD of the contract, nil without any.
-func wodPartsOf(parts *api.WODParts) []WODPart {
-	if parts == nil {
-		return nil
-	}
-	out := make([]WODPart, len(*parts))
-	for partIndex, part := range *parts {
+// wodPartsOf converts the parts of a WOD of the contract.
+func wodPartsOf(parts api.WODParts) []WODPart {
+	out := make([]WODPart, len(parts))
+	for partIndex, part := range parts {
 		out[partIndex].Rounds = part.Rounds
 		if part.RepsScheme != nil {
 			out[partIndex].RepsScheme = *part.RepsScheme

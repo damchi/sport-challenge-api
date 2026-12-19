@@ -73,8 +73,9 @@ func (parts *Parts) Scan(src any) error {
 // validateParts returns parts with the names of the created exercises
 // cleaned (exercise.CleanName), and the invalid fields of parts for a WOD of
 // format, named after their place (parts.<i>.exercises.<j>.<field>): 1 to
-// 10 parts for a For Time or an AMRAP, one for the other formats, that of a
-// Max of a single exercise, 30 exercises at most in all (parts), each part
+// 10 parts for a For Time or an AMRAP, one for the other formats (never
+// none, Q-AB), that of a Max of a single exercise, 30 exercises at most in
+// all (parts), each part
 // of 1 to 20 exercises, with sets and reps that fit format (invalidSets,
 // Q-AF, Q-AH); each exercise a code of the catalogue or a
 // name, never both nor none (code), with a unit the catalogue allows, and a
@@ -90,7 +91,7 @@ func validateParts(format string, parts []Part) ([]Part, []string) {
 		exercises += len(part.Exercises)
 	}
 	severalParts := format == FormatForTime || format == FormatAMRAP
-	if len(parts) > maxParts || (!severalParts && len(parts) > 1) || exercises > maxExercises {
+	if len(parts) == 0 || len(parts) > maxParts || (!severalParts && len(parts) > 1) || exercises > maxExercises {
 		return nil, []string{"parts"}
 	}
 	var fields []string
@@ -117,9 +118,6 @@ func validateParts(format string, parts []Part) ([]Part, []string) {
 				fields = append(fields, fmt.Sprintf("%sexercises.%d.%s", prefix, index, field))
 			}
 		}
-	}
-	if len(parts) == 0 {
-		cleaned = nil
 	}
 	return cleaned, fields
 }

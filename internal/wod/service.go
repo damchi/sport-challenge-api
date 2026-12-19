@@ -112,7 +112,7 @@ func (s *Service) CreateWithChallenge(ctx context.Context, c challenge.Challenge
 // challengeID, created by userID.
 func newWOD(challengeID, userID string, draft Draft) WOD {
 	return WOD{
-		ChallengeID: challengeID, Day: draft.Day, Title: draft.Title, Description: draft.Description,
+		ChallengeID: challengeID, Day: draft.Day, Title: draft.Title,
 		CoachNote: draft.CoachNote, CreatedBy: userID,
 		Format: draft.Format, Variant: draft.Variant, DurationSeconds: draft.DurationSeconds, TimeCapSeconds: draft.TimeCapSeconds,
 		MaxUnit: draft.MaxUnit, Parts: draft.Parts, StartIntervalSeconds: draft.StartIntervalSeconds,

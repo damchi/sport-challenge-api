@@ -37,7 +37,7 @@ func TestValidateParts(t *testing.T) {
 		parts      []Part
 		wantFields []string
 	}{
-		{name: "no parts", format: FormatForTime},
+		{name: "no parts (Q-AB)", format: FormatForTime, wantFields: []string{"parts"}},
 		{name: "the amrap of tuesday", format: FormatAMRAP, parts: one(coded("strict_pull_up", "reps", men(6)), coded("dumbbell_bench_press", "reps", men(8)), coded("air_bike", "calories", &Quantity{Men: 12, Women: number(10)}))},
 		{name: "a created exercise, any unit", format: FormatForTime, parts: one(Exercise{Name: text("Sled push"), Unit: "meters", Quantity: men(20)}, Exercise{Name: text("Ski erg"), Unit: "calories", Quantity: men(15)})},
 		{name: "20 exercises", format: FormatForTime, parts: one(twenty...)},
@@ -57,7 +57,7 @@ func TestValidateParts(t *testing.T) {
 		{name: "the meters of a catalogue exercise take the meters bound", format: FormatForTime, parts: one(coded("air_bike", "meters", &Quantity{Men: 100000, Women: number(100000)}))},
 		{name: "a name of 2 characters", format: FormatForTime, parts: one(Exercise{Name: text("Ab"), Unit: "reps", Quantity: men(1)})},
 		{name: "a name of 60 characters", format: FormatForTime, parts: one(Exercise{Name: text(strings.Repeat("a", 60)), Unit: "reps", Quantity: men(1)})},
-		{name: "an empty parts slice", format: FormatForTime, parts: []Part{}},
+		{name: "an empty parts slice (Q-AB)", format: FormatForTime, parts: []Part{}, wantFields: []string{"parts"}},
 		{name: "a tabata of 2 exercises with a quantity partly absent", format: FormatTabata, parts: one(coded("thruster", "reps", men(5)), coded("row", "calories", nil))},
 		{name: "an amrap of 2 exercises with every quantity", format: FormatAMRAP, parts: one(coded("thruster", "reps", men(5)), coded("row", "calories", men(5)))},
 		{name: "an optional quantity still bounded", format: FormatEMOM, parts: one(coded("thruster", "reps", men(0))), wantFields: []string{"parts.0.exercises.0.quantity"}},
@@ -112,6 +112,11 @@ func TestValidateParts(t *testing.T) {
 		{name: "0 reps in a rep scheme", format: FormatForTime, parts: []Part{sets(number(2), []int{10, 0}, coded("thruster", "reps", nil))}, wantFields: []string{"parts.0.reps_scheme"}},
 		{name: "a quantity with a rep scheme", format: FormatForTime, parts: []Part{sets(number(3), []int{21, 15, 9}, coded("thruster", "reps", nil), coded("strict_pull_up", "reps", men(10)))}, wantFields: []string{"parts.0.exercises.1.quantity"}},
 		{name: "a part without exercises", format: FormatForTime, parts: []Part{{}}, wantFields: []string{"parts.0.exercises"}},
+		{name: "an amrap part without exercises (Q-AB)", format: FormatAMRAP, parts: []Part{{}}, wantFields: []string{"parts.0.exercises"}},
+		{name: "an emom part without exercises (Q-AB)", format: FormatEMOM, parts: []Part{{}}, wantFields: []string{"parts.0.exercises"}},
+		{name: "a tabata part without exercises (Q-AB)", format: FormatTabata, parts: []Part{{}}, wantFields: []string{"parts.0.exercises"}},
+		{name: "a max part without exercises (Q-AB)", format: FormatMax, parts: []Part{{}}, wantFields: []string{"parts.0.exercises"}},
+		{name: "a second part without exercises (Q-AB)", format: FormatForTime, parts: append(one(coded("thruster", "reps", men(21))), Part{}), wantFields: []string{"parts.1.exercises"}},
 		{name: "21 exercises", format: FormatForTime, parts: one(append(twenty, coded("thruster", "reps", men(1)))...), wantFields: []string{"parts.0.exercises"}},
 		{name: "an unknown code", format: FormatForTime, parts: one(coded("burpee", "reps", men(10))), wantFields: []string{"parts.0.exercises.0.code"}},
 		{name: "a code and a name", format: FormatForTime, parts: one(Exercise{Code: text("thruster"), Name: text("Thruster"), Unit: "reps", Quantity: men(10)}), wantFields: []string{"parts.0.exercises.0.code"}},

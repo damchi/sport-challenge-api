@@ -38,8 +38,9 @@ func TestCreateChallengeWithWODs(t *testing.T) {
 			ReferenceSport: text("crossfit"), WODs: wods,
 		}
 	}
+	thrusters := []challenge.WODPart{{Exercises: []challenge.WODExercise{{Code: text("thruster"), Unit: "reps", Quantity: &challenge.WODQuantity{Men: 21}}}}}
 	forTime := func(day, title string) challenge.WODDraft {
-		return challenge.WODDraft{Day: day, Title: text(title), Format: "for_time"}
+		return challenge.WODDraft{Day: day, Title: text(title), Format: "for_time", Parts: thrusters}
 	}
 
 	for _, tt := range []struct {
@@ -47,7 +48,8 @@ func TestCreateChallengeWithWODs(t *testing.T) {
 		draft challenge.Draft
 		want  string // the fields of validation_failed
 	}{
-		{"a wod refused, named by its place", crossFit(forTime("2026-06-15", "A"), challenge.WODDraft{Day: "2026-06-16", Title: text("B"), Format: "amrap"}), "wods.1.duration_seconds"},
+		{"a wod refused, named by its place", crossFit(forTime("2026-06-15", "A"), challenge.WODDraft{Day: "2026-06-16", Title: text("B"), Format: "amrap", Parts: thrusters}), "wods.1.duration_seconds"},
+		{"a wod without exercises (Q-AB)", crossFit(forTime("2026-06-15", "A"), challenge.WODDraft{Day: "2026-06-16", Format: "for_time"}), "wods.1.parts"},
 		{"a past day", crossFit(forTime("2026-06-10", "A")), "wods.0.day"},
 		{"a day after the challenge", crossFit(forTime("2026-06-29", "A")), "wods.0.day"},
 		{"an unknown exercise, named by its place", crossFit(forTime("2026-06-15", "A"), challenge.WODDraft{Day: "2026-06-16", Title: text("B"), Format: "for_time", Parts: []challenge.WODPart{{Exercises: []challenge.WODExercise{
@@ -96,10 +98,10 @@ func TestCreateChallengeWithWODs(t *testing.T) {
 		t.Errorf("List() = %+v, want A on 2026-06-15, then B and C in the order given", listed)
 	}
 	// C keeps its exercises, in order, with their load, height and scaled version;
-	// A and B have none.
+	// A and B have their thrusters.
 	if parts := listed[2].Parts; len(parts) != 1 || *parts[0].Exercises[0].Code != "strict_pull_up" || *parts[0].Exercises[1].Name != "Sled push" ||
 		*parts[0].Exercises[2].Load.Women != 95 || parts[0].Exercises[2].Load.Unit != "lbs" || *parts[0].Exercises[2].Scaled.Name != "Air squats" ||
-		parts[0].Exercises[3].Height.Men != 30 || parts[0].Exercises[3].Scaled.Height.Men != 24 || listed[0].Parts != nil {
+		parts[0].Exercises[3].Height.Men != 30 || parts[0].Exercises[3].Scaled.Height.Men != 24 || len(listed[0].Parts) != 1 {
 		t.Errorf("parts %+v, want those of C", listed[2].Parts)
 	}
 	var byCreator int
@@ -121,8 +123,9 @@ func TestCreateChallengeWithWODsBounds(t *testing.T) {
 			ReferenceSport: &crossfit, WODs: wods,
 		}
 	}
+	thruster := "thruster"
 	forTime := func(day string, title string) challenge.WODDraft {
-		return challenge.WODDraft{Day: day, Title: &title, Format: "for_time"}
+		return challenge.WODDraft{Day: day, Title: &title, Format: "for_time", Parts: []challenge.WODPart{{Exercises: []challenge.WODExercise{{Code: &thruster, Unit: "reps", Quantity: &challenge.WODQuantity{Men: 21}}}}}}
 	}
 
 	if _, err := svc.challenges.Create(t.Context(), r.user, crossFit([]challenge.WODDraft{forTime("2026-06-11", "A"), forTime("2026-06-25", "B")})); err == nil {
