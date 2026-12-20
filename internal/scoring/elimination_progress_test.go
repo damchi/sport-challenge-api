@@ -8,7 +8,8 @@ import (
 )
 
 // Survivors ranked by total progress over their base week (README §2.3,
-// decision of 2026-12-10, SC-API-557).
+// decisions of 2026-12-10, SC-API-557, and 2026-12-20, SC-API-777: each week
+// against the week before).
 func TestEliminationProgressRanking(t *testing.T) {
 	// 6 weeks across the time change of March 8.
 	period := window(t, "America/Toronto", [3]int{2026, 3, 2}, 6)
@@ -16,7 +17,7 @@ func TestEliminationProgressRanking(t *testing.T) {
 	locked := period.WeekLocksAt
 	joined := func(user string, at time.Time) Participant { return Participant{UserID: user, JoinedAt: at} }
 	line := func(user string, rank, value int) Entry { return Entry{UserID: user, Rank: rank, Value: value} }
-	// The example of the README, X = 2 km: scores A 30, B 40, C 70, D 43 km.
+	// The example of the README, X = 2 km: scores A 10, B 20, C 18, D 23 km.
 	example := slices.Concat(
 		weeklyRuns(period, "a", 10000, 12000, 14000, 16000, 18000, 20000),
 		weeklyRuns(period, "b", 10000, 12000, 14000, 16000, 18000, 30000),
@@ -33,11 +34,11 @@ func TestEliminationProgressRanking(t *testing.T) {
 		want         []Entry
 	}{
 		{
-			name:         "the example of the README, after the end, before the last lock: C, D, B, A",
+			name:         "the example of the README, after the end, before the last lock: D, B, C, A",
 			now:          period.End,
 			participants: users("a", "b", "c", "d"),
 			activities:   example,
-			want:         []Entry{line("c", 1, 130000), line("d", 2, 55000), line("b", 3, 100000), line("a", 4, 90000)},
+			want:         []Entry{line("d", 1, 55000), line("b", 2, 100000), line("c", 3, 130000), line("a", 4, 90000)},
 		},
 		{
 			name:         "the choice off ranks by cumulative distance, as before",
@@ -113,8 +114,8 @@ func TestEliminationProgressRanking(t *testing.T) {
 			now:          locked(3).Add(time.Hour),
 			participants: []Participant{{UserID: "a"}, {UserID: "b"}, {UserID: "c"}, {UserID: "d", Abandoned: true}, {UserID: "f"}},
 			activities: slices.Concat(
-				// In week 4, under both bases: a 2 + 4 + 0 = 6 km, b 2 + 4 + 0 =
-				// 6 km; the larger cumulative distance, a, is ahead.
+				// In week 4, under week 3: a 2 + 2 + 0 = 4 km, b 2 + 2 + 0 =
+				// 4 km; the larger cumulative distance, a, is ahead.
 				weeklyRuns(period, "a", 10000, 12000, 14000), weeklyRuns(period, "b", 2000, 4000, 6000),
 				// c misses week 2 then its double (eliminated in week 3), f week 1
 				// then its double (week 2): ahead of them, c.
@@ -137,8 +138,8 @@ func TestEliminationProgressRanking(t *testing.T) {
 }
 
 // The total progress given with a survivor (SC-API-558): 0 in the base week,
-// positive or zero after it, never below 0 (SC-API-728: a week under the base
-// counts 0), the final one after the end; none when eliminated, before the
+// positive or zero after it, never below 0 (SC-API-728: a week under the
+// week before counts 0), the final one after the end; none when eliminated, before the
 // start, or ranked by cumulative distance.
 func TestEliminationProgressMeters(t *testing.T) {
 	period := window(t, "America/Toronto", [3]int{2026, 3, 2}, 3)
@@ -160,8 +161,8 @@ func TestEliminationProgressMeters(t *testing.T) {
 		{name: "the running week under the base counts 0, above it only what is above", now: weekStart(2).Add(48 * time.Hour), participants: users("under", "over"), want: map[string]*int{"under": meters(0), "over": meters(500)}},
 		{name: "in week 2: positive, zero, and 0 in the base week of a late arrival", now: weekStart(2).Add(48 * time.Hour), participants: append(users("up", "flat"), late), want: map[string]*int{"up": meters(3000), "flat": meters(0), "late": meters(0)}},
 		{name: "in week 3, a late arrival under its base week: 0, not −4 km", now: weekStart(3).Add(48 * time.Hour), participants: []Participant{late}, want: map[string]*int{"late": meters(0)}},
-		{name: "after the end, before the last lock: the final one", now: period.End, participants: users("up"), want: map[string]*int{"up": meters(9000)}},
-		{name: "after the end: the final one; eliminated: none", now: period.WeekLocksAt(3), participants: users("up", "flat"), want: map[string]*int{"up": meters(9000), "flat": nil}},
+		{name: "after the end, before the last lock: the final one", now: period.End, participants: users("up"), want: map[string]*int{"up": meters(6000)}},
+		{name: "after the end: the final one; eliminated: none", now: period.WeekLocksAt(3), participants: users("up", "flat"), want: map[string]*int{"up": meters(6000), "flat": nil}},
 		{name: "before the start: none", now: period.Start.Add(-time.Hour), participants: users("up"), want: map[string]*int{"up": nil}},
 		{name: "ranked by cumulative distance: none", cumulative: true, now: weekStart(2).Add(48 * time.Hour), participants: users("up"), want: map[string]*int{"up": nil}},
 	}
@@ -231,7 +232,7 @@ func TestEliminationProgressFloorEdges(t *testing.T) {
 // The week medals keep the raw progress: the floor at 0 of the total does not
 // apply to them, and a value at 0 or below gives no medal (SC-API-728). Only
 // the running week can show such values: a locked week of a survivor is above
-// its base.
+// the week before.
 func TestEliminationWeekRankingsKeepRawProgress(t *testing.T) {
 	period := window(t, "America/Toronto", [3]int{2026, 3, 2}, 4)
 	start, _ := period.WeekBounds(2)
@@ -255,5 +256,94 @@ func TestEliminationWeekRankingsKeepRawProgress(t *testing.T) {
 		if OnPodium(entry) != wantMedal[entry.UserID] {
 			t.Errorf("%s: week 2 medal %v, want %v", entry.UserID, OnPodium(entry), wantMedal[entry.UserID])
 		}
+	}
+}
+
+// The progress of a week is measured against the week before, or the missed
+// minimum for the week after a reached double (README §2.3, decision of
+// 2026-12-20, SC-API-777), in the total, the week medals and the weeks of a
+// participant alike.
+func TestEliminationProgressAgainstWeekBefore(t *testing.T) {
+	period := window(t, "America/Toronto", [3]int{2026, 3, 2}, 6)
+	weekStart := func(week int) time.Time { start, _ := period.WeekBounds(week); return start }
+	tests := []struct {
+		name         string
+		firstWeekMin int
+		now          time.Time
+		distances    []int
+		wantTotal    int
+		wantLastWeek int  // the progress of the last week with a distance
+		medal        *int // the raw progress of the last week, wantLastWeek when nil
+		uncounted    bool // the last week is the missed or the double week: no progress
+		joinedWeek   int  // the arrival week of a late joiner, 0 for one there at the start
+	}{
+		{
+			name: "week 1 not judged: 0, 8.7 then 14.7 km give 8.7 + 6 km", now: weekStart(3).Add(48 * time.Hour),
+			distances: []int{0, 8700, 14700}, wantTotal: 14700, wantLastWeek: 6000,
+		},
+		{
+			name: "exactly the minimum each week: the last week minus the base", firstWeekMin: firstWeekMinimum, now: period.WeekLocksAt(6),
+			distances: []int{2000, 4000, 6000, 8000, 10000, 12000}, wantTotal: 10000, wantLastWeek: 2000,
+		},
+		{
+			// Week 2 misses 12 km, week 3 reaches its double (24 km): both are
+			// out; week 4 counts against M = 12 km, week 5 against week 4.
+			name: "after a reached double: against the missed minimum, then the week before", firstWeekMin: firstWeekMinimum, now: weekStart(5).Add(48 * time.Hour),
+			distances: []int{10000, 5000, 24000, 14000, 17000}, wantTotal: 5000, wantLastWeek: 3000,
+		},
+		{
+			name: "week after a double: exactly M plus the step gives the step", firstWeekMin: firstWeekMinimum, now: period.WeekLocksAt(4),
+			distances: []int{10000, 5000, 24000, 14000}, wantTotal: 2000, wantLastWeek: 2000,
+		},
+		{
+			name: "week after a double, live under M: 0 in total and weeks, raw negative medal", firstWeekMin: firstWeekMinimum, now: weekStart(4).Add(48 * time.Hour),
+			distances: []int{10000, 5000, 24000, 11000}, wantTotal: 0, wantLastWeek: 0, medal: meters(-1000),
+		},
+		{
+			name: "live week under the week before but above the base: counts 0", firstWeekMin: firstWeekMinimum, now: weekStart(3).Add(48 * time.Hour),
+			distances: []int{10000, 14000, 13000}, wantTotal: 4000, wantLastWeek: 0, medal: meters(-1000),
+		},
+		{
+			name: "between the end of the double week and its lock: still not counted", firstWeekMin: firstWeekMinimum, now: weekStart(4).Add(3 * time.Hour),
+			distances: []int{10000, 5000, 24000}, wantTotal: 0, uncounted: true,
+		},
+		{
+			name: "late joiner, arrival week missed then double reached: week after counts from M", now: weekStart(4).Add(48 * time.Hour), joinedWeek: 2,
+			distances: []int{5000, 3000, 14000, 9000}, wantTotal: 2000, wantLastWeek: 2000,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			current := period
+			current.Now = tt.now
+			participants := users("u")
+			if tt.joinedWeek > 0 {
+				participants[0].JoinedAt = weekStart(tt.joinedWeek).Add(30 * time.Minute)
+			}
+			scorer := Elimination{Sport: "run", StepMeters: firstWeekStep, FirstWeekMinMeters: tt.firstWeekMin, ProgressRanking: true}
+			activities := weeklyRuns(period, "u", tt.distances...)
+			last := len(tt.distances)
+			if got := scorer.Score(current, participants, activities)[0].Progress.ProgressMeters; got == nil || *got != tt.wantTotal {
+				t.Errorf("total progress %v, want %d", deref(got), tt.wantTotal)
+			}
+			wantMedal := tt.wantLastWeek
+			if tt.medal != nil {
+				wantMedal = *tt.medal
+			}
+			gotMedal := 0 // a week without a line: not counted
+			if ranked := scorer.WeekRankings(current, participants, activities)[last-1]; len(ranked) > 0 {
+				gotMedal = ranked[0].Value
+			}
+			if got := gotMedal; got != wantMedal {
+				t.Errorf("week %d medal value %d, want %d", last, got, wantMedal)
+			}
+			weeks, total := ParticipantWeeks(scorer, current, participants[0], activities)
+			if got := weeks[last-1].Elimination.ProgressMeters; tt.uncounted != (got == nil) || got != nil && *got != tt.wantLastWeek {
+				t.Errorf("week %d progress %v, want %d", last, deref(got), tt.wantLastWeek)
+			}
+			if total == nil || *total != tt.wantTotal {
+				t.Errorf("weeks total %v, want %d", deref(total), tt.wantTotal)
+			}
+		})
 	}
 }
