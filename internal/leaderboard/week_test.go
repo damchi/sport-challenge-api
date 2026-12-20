@@ -2,6 +2,7 @@ package leaderboard
 
 import (
 	"encoding/json"
+	"slices"
 	"testing"
 	"time"
 
@@ -181,6 +182,34 @@ func TestCategoryWeekPageOnceFrozen(t *testing.T) {
 	got, err := svc.Page(t.Context(), auth.Actor{ID: "a"}, "c1", PageRequest{Category: CategoryCumulativeTime, Week: 1})
 	if err != nil || got.Week == nil || !got.Week.Locked || partLines(got.Categories[0].Entries) != "a:1:1000:-" {
 		t.Fatalf("frozen week 1 %+v, %v; want a first, from the activities", got, err)
+	}
+}
+
+// TestCategoryWeekPageAfterLeaving: one who left once week 1 was locked is
+// ranked in it, unmarked, equal values sharing the rank, and out of week 2
+// (README §2.3).
+func TestCategoryWeekPageAfterLeaving(t *testing.T) {
+	challenge, repo, now := categoryWeeks(t)
+	loc := toronto(t)
+	left := time.Date(2026, 6, 8, 8, 0, 0, 0, loc)
+	repo.participants = append(repo.participants, scoring.Participant{UserID: "q", Abandoned: true, AbandonedAt: &left})
+	repo.activities = append(repo.activities, scoring.Activity{UserID: "q", SportCode: "run", StartedAt: time.Date(2026, 6, 4, 7, 0, 0, 0, loc).UTC(), DurationSeconds: 1000, DistanceMeters: meters(1000)})
+	svc := NewService(&fakeChallenges{c: challenge}, pseudos, repo, clock.NewFake(now), 24*time.Hour)
+	for _, tt := range []struct {
+		week int
+		want string
+	}{
+		{1, "b:1:2000:- a:2:1000:- q:2:1000:-"},
+		{2, "a:1:1500:- b:2:1200:-"},
+	} {
+		got, err := svc.Page(t.Context(), auth.Actor{ID: "a"}, "c1", PageRequest{Category: CategoryCumulativeTime, Week: tt.week})
+		if err != nil {
+			t.Fatalf("week %d: %v", tt.week, err)
+		}
+		entries := got.Categories[0].Entries
+		if partLines(entries) != tt.want || slices.ContainsFunc(entries, func(line Ranked) bool { return line.Abandoned }) {
+			t.Errorf("week %d = %q (%+v), want %q, nobody marked abandoned", tt.week, partLines(entries), entries, tt.want)
+		}
 	}
 }
 
