@@ -32,6 +32,9 @@ type WOD struct {
 	// HasCountingResult tells whether one of its results counts
 	// (countingResult), set by the service.
 	HasCountingResult bool `gorm:"-"`
+	// MyResultActivityID is the activity carrying the result of the reader
+	// of Repository.List, nil without one; always nil from Repository.ByID.
+	MyResultActivityID *string `gorm:"-"`
 }
 
 // ResultAuthors sums up the authors of the results of a WOD: whether one is

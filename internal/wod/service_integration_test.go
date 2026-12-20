@@ -330,6 +330,44 @@ func TestList(t *testing.T) {
 	}
 }
 
+// Each WOD gives the activity of the result of the reader, not that of
+// another participant (SC-API-775).
+func TestListMyResult(t *testing.T) {
+	svc, pool, users, ids := setup(t, "crossfit", "crossfit")
+	first := create(t, svc, users["creator"], ids[0], "2026-03-04")
+	second := create(t, svc, users["creator"], ids[0], "2026-03-05")
+	result(t, pool, users["participant"], first.ID)
+	result(t, pool, users["creator"], second.ID)
+	activityOf := func(user, wodID string) string {
+		var activityID string
+		if err := pool.QueryRow(t.Context(), "SELECT activity_id FROM wod_results WHERE user_id = $1 AND wod_id = $2", user, wodID).Scan(&activityID); err != nil {
+			t.Fatal(err)
+		}
+		return activityID
+	}
+	for _, tt := range []struct {
+		reader auth.Actor
+		want   string
+	}{
+		{auth.Actor{ID: users["participant"]}, "2026-03-04:" + activityOf(users["participant"], first.ID) + " 2026-03-05:<nil>"},
+		{auth.Actor{ID: users["creator"]}, "2026-03-04:<nil> 2026-03-05:" + activityOf(users["creator"], second.ID)},
+		{auth.Actor{ID: users["outsider"], Admin: true}, "2026-03-04:<nil> 2026-03-05:<nil>"},
+	} {
+		wods, err := svc.List(t.Context(), tt.reader, ids[0])
+		var got []string
+		for _, w := range wods {
+			mine := "<nil>"
+			if w.MyResultActivityID != nil {
+				mine = *w.MyResultActivityID
+			}
+			got = append(got, w.Day+":"+mine)
+		}
+		if err != nil || strings.Join(got, " ") != tt.want {
+			t.Errorf("List(%+v) = %q, %v, want %q", tt.reader, strings.Join(got, " "), err, tt.want)
+		}
+	}
+}
+
 // execer runs a statement: the pool, or a transaction.
 type execer interface {
 	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)

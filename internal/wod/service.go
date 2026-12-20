@@ -19,7 +19,7 @@ import (
 type repository interface {
 	Create(ctx context.Context, build func(ctx context.Context) (WOD, error)) (WOD, error)
 	CreateInOrder(ctx context.Context, wods []WOD) error
-	List(ctx context.Context, challengeID, before string) ([]WOD, error)
+	List(ctx context.Context, challengeID, readerID, before string) ([]WOD, error)
 	ByID(ctx context.Context, challengeID, wodID string) (WOD, bool, error)
 	Days(ctx context.Context, challengeID string) ([]string, error)
 	Sessions(ctx context.Context, challengeID string) ([]challenge.WODSession, error)
@@ -189,8 +189,8 @@ func (s *Service) Update(ctx context.Context, actorID, challengeID, wodID string
 
 // List returns the WODs of challenge challengeID that actor sees
 // (ReadRefusal: 404), by day, each WOD telling whether one of its results
-// counts and whether it is Editable, at the
-// clock's now: those of the next weeks to its creators
+// counts, the activity of the result of actor, and whether it is Editable,
+// at the clock's now: those of the next weeks to its creators
 // and the admins only (visibleBefore); none for a challenge that is not a
 // CrossFit one.
 func (s *Service) List(ctx context.Context, actor auth.Actor, challengeID string) ([]WOD, error) {
@@ -215,7 +215,7 @@ func (s *Service) List(ctx context.Context, actor auth.Actor, challengeID string
 	if !ahead {
 		before = visibleBefore(w)
 	}
-	wods, err := s.repo.List(ctx, c.ID, before)
+	wods, err := s.repo.List(ctx, c.ID, actor.ID, before)
 	if err != nil {
 		return nil, fmt.Errorf("list wods: %w", err)
 	}

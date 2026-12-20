@@ -118,6 +118,13 @@ func toAPI(w WOD) (api.WOD, error) {
 	if out.Scoring == "" {
 		return api.WOD{}, fmt.Errorf("wod %s: no way of counting for format %q, variant %q", w.ID, w.Format, valueOf(w.Variant))
 	}
+	if w.MyResultActivityID != nil {
+		activityID, err := uuid.Parse(*w.MyResultActivityID)
+		if err != nil {
+			return api.WOD{}, fmt.Errorf("wod %s: result activity id %q: %w", w.ID, *w.MyResultActivityID, err)
+		}
+		out.MyResultActivityId = &activityID
+	}
 	return out, nil
 }
 
