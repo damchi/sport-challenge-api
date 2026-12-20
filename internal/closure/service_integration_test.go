@@ -454,16 +454,17 @@ func TestFinalizeChallengesFromTheDatabase(t *testing.T) {
 				t.Fatalf("snapshot %d = %s at %v, want %s at the instant of the clock", i, snap.Type, snap.CreatedAt, wantTypes[i])
 			}
 		}
-		// Week 1 is the base week; a and b tie in weeks 2 and 3 (ordered by
+		// Week 1 is the base week, each next one counts over the week before;
+		// a and b tie in weeks 2 and 3 (ordered by
 		// ID), a is eliminated in week 4; quitter left before the first lock.
 		tied := func(week, value int) []payloadPodium {
 			lines := []payloadPodium{{week, a, 1, value}, {week, b, 1, value}}
 			slices.SortFunc(lines, func(first, second payloadPodium) int { return strings.Compare(first.UserID, second.UserID) })
 			return lines
 		}
-		podiums := slices.Concat(tied(2, 2000), tied(3, 4000), []payloadPodium{{4, b, 1, 6000}})
+		podiums := slices.Concat(tied(2, 2000), tied(3, 2000), []payloadPodium{{4, b, 1, 2000}})
 		want := payload{Entries: []payloadEntry{
-			{UserID: b, Rank: 1, Value: 32000, ProgressMeters: &[]int{12000}[0]}, // 2 + 4 + 6 km over week 1
+			{UserID: b, Rank: 1, Value: 32000, ProgressMeters: &[]int{6000}[0]}, // 2 + 2 + 2 km, 11 − 5 km
 			{UserID: a, Rank: 2, Value: 31000, EliminatedWeek: 4},
 			{UserID: quitter, Abandoned: true},
 		}, WeekPodiums: &podiums}

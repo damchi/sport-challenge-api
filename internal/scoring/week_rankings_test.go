@@ -219,7 +219,7 @@ func TestEliminationWeekRankings(t *testing.T) {
 			// week 2 only (weeks 3 and 4 are around its double). c joined in
 			// week 2 (its base), d ties a on the progress of each week with
 			// less cumulative distance.
-			name:         "week progress over the base week, cumulative distance breaking ties",
+			name:         "week progress over the week before, cumulative distance breaking ties",
 			now:          period.End.Add(24 * time.Hour),
 			participants: []Participant{{UserID: "a"}, {UserID: "b"}, {UserID: "c", JoinedAt: weekStart(2).Add(time.Hour)}, {UserID: "d"}},
 			activities: slices.Concat(
@@ -229,8 +229,8 @@ func TestEliminationWeekRankings(t *testing.T) {
 			want: [][]Entry{
 				{},
 				{line("b", 1, 3000), line("a", 2, 2000), line("d", 3, 2000)},
-				{line("a", 1, 4000), line("d", 2, 4000), line("c", 3, 4000)},
-				{line("c", 1, 7000), line("a", 2, 6000), line("d", 3, 6000)},
+				{line("c", 1, 4000), line("a", 2, 2000), line("d", 3, 2000)},
+				{line("c", 1, 3000), line("a", 2, 2000), line("d", 3, 2000)},
 			},
 		},
 		{
@@ -241,7 +241,7 @@ func TestEliminationWeekRankings(t *testing.T) {
 			want:         [][]Entry{{}, {line("a", 1, 2000), line("b", 1, 2000)}},
 		},
 		{
-			name:         "the current week is ranked live, its progress below the base included",
+			name:         "the current week is ranked live, its progress below the week before included",
 			now:          weekStart(2).Add(48 * time.Hour),
 			participants: users("a", "b"),
 			activities:   slices.Concat(weeklyRuns(period, "a", 10000, 3000), weeklyRuns(period, "b", 10000, 13000)),
@@ -252,14 +252,14 @@ func TestEliminationWeekRankings(t *testing.T) {
 			now:          period.End.Add(24 * time.Hour),
 			participants: []Participant{{UserID: "a"}, {UserID: "z", Abandoned: true, AbandonedAt: at(period.WeekLocksAt(2))}},
 			activities:   slices.Concat(weeklyRuns(period, "a", 10000, 12000, 14000, 16000), weeklyRuns(period, "z", 10000, 15000, 20000, 25000)),
-			want:         [][]Entry{{}, {line("z", 1, 5000), line("a", 2, 2000)}, {line("a", 1, 4000)}, {line("a", 1, 6000)}},
+			want:         [][]Entry{{}, {line("z", 1, 5000), line("a", 2, 2000)}, {line("a", 1, 2000)}, {line("a", 1, 2000)}},
 		},
 		{
 			name:         "week 1 missed then its double: eliminated in week 2, ranked in no week",
 			now:          period.WeekLocksAt(2).Add(time.Hour),
 			participants: users("a", "b"),
 			activities:   slices.Concat(weeklyRuns(period, "a", 10000, 12000, 14000), weeklyRuns(period, "b", 500, 0, 30000)),
-			want:         [][]Entry{{}, {line("a", 1, 2000)}, {line("a", 1, 4000)}},
+			want:         [][]Entry{{}, {line("a", 1, 2000)}, {line("a", 1, 2000)}},
 		},
 		{
 			name:         "joined in week 1 after the start, week 1 is its base",
@@ -294,8 +294,9 @@ func TestEliminationWeekRankings(t *testing.T) {
 }
 
 // TestEliminationWeekRankingsAroundADouble: the missed week and the
-// double-or-nothing week rank nobody once the missed week is locked, and a
-// missed base week counts the progress from its minimum (README §2.3).
+// double-or-nothing week rank nobody once the missed week is locked, and the
+// week after the double counts from the missed minimum, the base week
+// included (README §2.3, SC-API-777).
 func TestEliminationWeekRankingsAroundADouble(t *testing.T) {
 	period := window(t, "America/Toronto", [3]int{2026, 3, 2}, 6)
 	weekStart := func(week int) time.Time { start, _ := period.WeekBounds(week); return start }
@@ -311,7 +312,8 @@ func TestEliminationWeekRankingsAroundADouble(t *testing.T) {
 	}{
 		{
 			// b misses 14 km in week 3, runs its 28 km in week 4, then 16 km
-			// (14 + 2) and 18 km.
+			// (14 + 2: 2 km over the missed minimum) and 18 km; ties broken by
+			// the larger cumulative distance, b's.
 			name:         "double reached: ranked again from the week after the double",
 			now:          period.End.Add(24 * time.Hour),
 			participants: users("a", "b"),
@@ -319,10 +321,10 @@ func TestEliminationWeekRankingsAroundADouble(t *testing.T) {
 			want: [][]Entry{
 				{},
 				{line("a", 1, 2000), line("b", 1, 2000)},
-				{line("a", 1, 4000)},
-				{line("a", 1, 6000)},
-				{line("a", 1, 8000), line("b", 2, 6000)},
-				{line("a", 1, 10000), line("b", 2, 8000)},
+				{line("a", 1, 2000)},
+				{line("a", 1, 2000)},
+				{line("b", 1, 2000), line("a", 2, 2000)},
+				{line("b", 1, 2000), line("a", 2, 2000)},
 			},
 		},
 		{
@@ -333,10 +335,10 @@ func TestEliminationWeekRankingsAroundADouble(t *testing.T) {
 			want: [][]Entry{
 				{},
 				{line("a", 1, 2000), line("b", 1, 2000)},
-				{line("a", 1, 4000)},
-				{line("a", 1, 6000)},
-				{line("a", 1, 8000)},
-				{line("a", 1, 10000)},
+				{line("a", 1, 2000)},
+				{line("a", 1, 2000)},
+				{line("a", 1, 2000)},
+				{line("a", 1, 2000)},
 			},
 		},
 		{
@@ -347,8 +349,8 @@ func TestEliminationWeekRankingsAroundADouble(t *testing.T) {
 			want: [][]Entry{
 				{},
 				{line("a", 1, 2000), line("b", 1, 2000)},
-				{line("a", 1, 4000), line("b", 2, 0)},
-				{line("a", 1, -10000), line("b", 2, -10000)},
+				{line("a", 1, 2000), line("b", 2, -2000)},
+				{line("b", 1, -10000), line("a", 2, -14000)},
 			},
 		},
 		{
@@ -359,8 +361,8 @@ func TestEliminationWeekRankingsAroundADouble(t *testing.T) {
 			want: [][]Entry{
 				{},
 				{line("a", 1, 2000), line("b", 1, 2000)},
-				{line("a", 1, 4000)},
-				{line("a", 1, -10000)},
+				{line("a", 1, 2000)},
+				{line("a", 1, -14000)},
 			},
 		},
 		{
@@ -371,15 +373,16 @@ func TestEliminationWeekRankingsAroundADouble(t *testing.T) {
 			want: [][]Entry{
 				{},
 				{line("a", 1, 2000), line("z", 1, 2000)},
-				{line("a", 1, 4000)},
-				{line("a", 1, 6000)},
-				{line("a", 1, 8000)},
-				{line("a", 1, 10000)},
+				{line("a", 1, 2000)},
+				{line("a", 1, 2000)},
+				{line("a", 1, 2000)},
+				{line("a", 1, 2000)},
 			},
 		},
 		{
 			// b runs 0.3 km of its 1 km in week 1, its 2 km in week 2, then
-			// 3 km (1 + 2) and more: its progress counts from 1 km.
+			// 3 km (1 + 2): week 3 counts from 1 km, the next ones from the
+			// week before.
 			name:         "week 1 missed then its double: progress from the missed minimum",
 			now:          period.End.Add(24 * time.Hour),
 			participants: users("a", "b"),
@@ -387,10 +390,10 @@ func TestEliminationWeekRankingsAroundADouble(t *testing.T) {
 			want: [][]Entry{
 				{},
 				{line("a", 1, 2000)},
-				{line("a", 1, 4000), line("b", 2, 2000)},
-				{line("a", 1, 6000), line("b", 2, 4000)},
-				{line("a", 1, 8000), line("b", 2, 6000)},
-				{line("a", 1, 10000), line("b", 2, 8000)},
+				{line("a", 1, 2000), line("b", 2, 2000)},
+				{line("a", 1, 2000), line("b", 2, 2000)},
+				{line("a", 1, 2000), line("b", 2, 2000)},
+				{line("a", 1, 2000), line("b", 2, 2000)},
 			},
 		},
 	}
@@ -558,9 +561,9 @@ func TestParticipantWeeksOfTheElimination(t *testing.T) {
 			want: []WeekValue{
 				judged(1, 10000, 1000, StatusReached, nil),
 				judged(2, 12000, 12000, StatusReached, meters(2000)),
-				judged(3, 15000, 14000, StatusInProgress, meters(5000)),
+				judged(3, 15000, 14000, StatusInProgress, meters(3000)),
 			},
-			wantTotal: meters(7000),
+			wantTotal: meters(5000),
 		},
 		{
 			name:      "a week without activity under the base counts 0",
@@ -585,16 +588,16 @@ func TestParticipantWeeksOfTheElimination(t *testing.T) {
 			wantTotal: meters(4000),
 		},
 		{
-			name:      "the double reached: neither the missed week nor the double counts",
+			name:      "the double reached: neither the missed week nor the double counts, the next week from the missed minimum",
 			now:       afterEnd,
 			distances: []int{10000, 5000, 24000, 15000},
 			want: []WeekValue{
 				judged(1, 10000, 1000, StatusReached, nil),
 				judged(2, 5000, 12000, OutcomeMissed, nil),
 				judged(3, 24000, 24000, StatusReached, nil),
-				judged(4, 15000, 14000, StatusReached, meters(5000)),
+				judged(4, 15000, 14000, StatusReached, meters(3000)),
 			},
-			wantTotal: meters(5000),
+			wantTotal: meters(3000),
 		},
 		{
 			name:      "in the double-or-nothing week",
@@ -629,7 +632,7 @@ func TestParticipantWeeksOfTheElimination(t *testing.T) {
 			wantTotal: meters(3000),
 		},
 		{
-			name:      "between the end of week 2 and its lock: both in progress, week 3 under the base at 0",
+			name:      "between the end of week 2 and its lock: both in progress, week 3 under week 2 at 0",
 			now:       weekStart(3).Add(time.Hour),
 			distances: []int{10000, 13000, 1000},
 			want: []WeekValue{
@@ -732,14 +735,14 @@ func TestParticipantWeeksTotalMatchesTheRanking(t *testing.T) {
 		wantWeeks   int
 		wantTotal   *int
 	}{
-		{name: "survivor live", category: byProgress, now: liveInWeek3, distances: []int{10000, 12000, 15000}, wantWeeks: 3, wantTotal: meters(7000)},
-		{name: "survivor after the end", category: byProgress, now: afterEnd, distances: []int{10000, 12000, 14000, 16000}, wantWeeks: 4, wantTotal: meters(12000)},
-		{name: "double reached", category: byProgress, now: afterEnd, distances: []int{10000, 5000, 24000, 15000}, wantWeeks: 4, wantTotal: meters(5000)},
-		{name: "missed base week: progress counts from its minimum", category: byProgress, now: afterEnd, distances: []int{500, 2500, 4000, 6500}, wantWeeks: 4, wantTotal: meters(8500)},
-		{name: "late joiner", category: byProgress, now: afterEnd, participant: Participant{JoinedAt: weekStart(2).Add(time.Hour)}, distances: []int{0, 5000, 9000, 12000}, wantWeeks: 4, wantTotal: meters(11000)},
+		{name: "survivor live", category: byProgress, now: liveInWeek3, distances: []int{10000, 12000, 15000}, wantWeeks: 3, wantTotal: meters(5000)},
+		{name: "survivor after the end", category: byProgress, now: afterEnd, distances: []int{10000, 12000, 14000, 16000}, wantWeeks: 4, wantTotal: meters(6000)},
+		{name: "double reached", category: byProgress, now: afterEnd, distances: []int{10000, 5000, 24000, 15000}, wantWeeks: 4, wantTotal: meters(3000)},
+		{name: "missed base week: the week after the double counts from its minimum", category: byProgress, now: afterEnd, distances: []int{500, 2500, 4000, 6500}, wantWeeks: 4, wantTotal: meters(5500)},
+		{name: "late joiner", category: byProgress, now: afterEnd, participant: Participant{JoinedAt: weekStart(2).Add(time.Hour)}, distances: []int{0, 5000, 9000, 12000}, wantWeeks: 4, wantTotal: meters(7000)},
 		{name: "a miss in the last week", category: byProgress, now: afterEnd, distances: []int{10000, 12000, 14000, 3000}, wantWeeks: 4},
 		{name: "never ran: eliminated in week 1", category: byProgress, now: afterEnd, distances: nil, wantWeeks: 1},
-		{name: "abandoned after the lock of week 3", category: byProgress, now: afterEnd, participant: Participant{Abandoned: true, AbandonedAt: at(period.WeekLocksAt(3))}, distances: []int{10000, 12000, 15000, 30000}, wantWeeks: 3, wantTotal: meters(7000)},
+		{name: "abandoned after the lock of week 3", category: byProgress, now: afterEnd, participant: Participant{Abandoned: true, AbandonedAt: at(period.WeekLocksAt(3))}, distances: []int{10000, 12000, 15000, 30000}, wantWeeks: 3, wantTotal: meters(5000)},
 		{name: "ranked by distance, live", category: byDistance, now: liveInWeek3, distances: []int{10000, 12000, 15000}, wantWeeks: 3, wantTotal: meters(37000)},
 		{name: "ranked by distance, after the end", category: byDistance, now: afterEnd, distances: []int{10000, 12000, 14000, 16000}, wantWeeks: 4, wantTotal: meters(52000)},
 		{name: "ranked by distance, abandoned", category: byDistance, now: afterEnd, participant: Participant{Abandoned: true, AbandonedAt: at(period.WeekLocksAt(2))}, distances: []int{10000, 12000, 15000}, wantWeeks: 2, wantTotal: meters(22000)},

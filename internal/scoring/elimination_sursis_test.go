@@ -202,8 +202,9 @@ func TestEliminationNoFinalMedalInSursis(t *testing.T) {
 	}
 }
 
-// The missed week and the double week stay out of the total progress, and a
-// missed base week gives the missed minimum as the base.
+// The missed week and the double week stay out of the total progress, and
+// the week after the double counts from the missed minimum (SC-API-777), the
+// base week included.
 func TestEliminationProgressAroundADouble(t *testing.T) {
 	period := window(t, "America/Toronto", [3]int{2026, 3, 2}, 6)
 
@@ -214,16 +215,16 @@ func TestEliminationProgressAroundADouble(t *testing.T) {
 		want       int
 	}{
 		{
-			name:       "without a double: every week after the base",
+			name:       "without a double: every week after the base, the last one minus the base",
 			now:        period.WeekLocksAt(5),
 			activities: weeklyRuns(period, "u", 10000, 12000, 14000, 16000, 18000, 20000),
-			want:       30000,
+			want:       10000,
 		},
 		{
-			name:       "double reached: weeks 3 and 4 left out",
+			name:       "double reached: weeks 3 and 4 left out, week 5 from the missed minimum",
 			now:        period.WeekLocksAt(5),
 			activities: weeklyRuns(period, "u", 10000, 12000, 13000, 28000, 16000, 18000),
-			want:       2000 + 6000 + 8000,
+			want:       2000 + (16000 - 14000) + (18000 - 16000),
 		},
 		{
 			name:       "in the double week: the missed week is already out",
@@ -235,7 +236,7 @@ func TestEliminationProgressAroundADouble(t *testing.T) {
 			name:       "week 1 missed: the base is its minimum, 1 km",
 			now:        period.WeekLocksAt(3).Add(24 * time.Hour),
 			activities: weeklyRuns(period, "u", 300, 2000, 3000, 5000),
-			want:       (3000 - 1000) + (5000 - 1000),
+			want:       (3000 - 1000) + (5000 - 3000),
 		},
 	}
 	for _, tt := range tests {

@@ -480,8 +480,9 @@ func TestFinalizeChallenges(t *testing.T) {
 				t.Fatalf("snapshot %d = %s %s, want %s %s", i, s.CategoryID, s.Type, cat.ID, cat.Type)
 			}
 		}
-		// Week 1 is the base week; a, eliminated in week 4, is not on its podium.
-		podiums := []payloadPodium{{2, "a", 1, 2000}, {2, "b", 1, 2000}, {3, "a", 1, 4000}, {3, "b", 1, 4000}, {4, "b", 1, 6000}}
+		// Week 1 is the base week, each next one counts over the week before;
+		// a, eliminated in week 4, is not on its podium.
+		podiums := []payloadPodium{{2, "a", 1, 2000}, {2, "b", 1, 2000}, {3, "a", 1, 2000}, {3, "b", 1, 2000}, {4, "b", 1, 2000}}
 		want := payload{Entries: []payloadEntry{
 			{UserID: "b", Rank: 1, Value: 32000},
 			{UserID: "a", Rank: 2, Value: 31000, EliminatedWeek: 4},
