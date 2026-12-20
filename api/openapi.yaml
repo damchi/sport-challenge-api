@@ -745,7 +745,7 @@ paths:
         equal ones still sharing a rank.
 
         In the `elimination` category, `elimination` gives the live situation: the
-        survivors first, by total progress over their base week
+        survivors first, by total progress, week over week
         (`progress_meters`) then by distance, or by distance alone in a
         challenge whose `elimination_ranking` is `cumulative_distance`
         (finished before the rule); then the participants in a
@@ -5161,8 +5161,9 @@ components:
           minimum: 0
           nullable: true
           description: |
-            What the distance of the week is above the distance of the base
-            week, 0 under it (README §2.3), when the week counts; null when
+            What the distance of the week is above the distance of the week
+            before, or above the missed minimum for the week after a reached
+            double, 0 under it (README §2.3), when the week counts; null when
             it does not, and in a challenge whose `elimination_ranking` is
             `cumulative_distance`.
         counts:
@@ -5339,15 +5340,16 @@ components:
             The total progress that ranks a survivor (README §2.3): the sum,
             over each week after their base week (week 1, or the week they
             joined in) up to the current one, of what its distance is above
-            the distance of the base week, 0 for a week under it: never below
-            0. 0 during the base week; at the start of a week, that week
-            counts 0 until its distance passes the base. After the end of the
-            challenge, the final score. The missed week and the
+            the distance of the week before, 0 for a week under it: never
+            below 0. Without a double-or-nothing, once the weeks are locked,
+            the last week minus the base week. 0 during the base week; at the start of a week, that week
+            counts 0 until its distance passes the week before. After the end
+            of the challenge, the final score. The missed week and the
             double-or-nothing week of a participant who had one never count,
-            and when the missed week is
-            the base week, the base is the missed minimum, not the distance
-            covered. Given in a double-or-nothing week too, where it does not
-            rank (`double_or_nothing`). Null when eliminated, before the
+            and the week after a reached double counts from the missed
+            minimum, not the distance of the double. Given in a
+            double-or-nothing week too, where it does not rank
+            (`double_or_nothing`). Null when eliminated, before the
             start, and in a challenge whose `elimination_ranking` is
             `cumulative_distance`.
         double_or_nothing:
