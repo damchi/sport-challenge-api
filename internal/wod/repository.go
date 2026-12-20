@@ -102,8 +102,8 @@ func (r *Repository) CreateInOrder(ctx context.Context, wods []WOD) error {
 // List returns the WODs of challenge challengeID by day, then creation,
 // in one query; only those of a day before before (YYYY-MM-DD),
 // unless it is "".
-func (r *Repository) List(ctx context.Context, challengeID, before string) ([]WOD, error) {
-	return r.list(ctx, challengeID, func(q *gorm.DB) *gorm.DB {
+func (r *Repository) List(ctx context.Context, challengeID, readerID, before string) ([]WOD, error) {
+	return r.list(ctx, challengeID, &readerID, func(q *gorm.DB) *gorm.DB {
 		if before != "" {
 			return q.Where("w.day < ?", before)
 		}
@@ -114,7 +114,7 @@ func (r *Repository) List(ctx context.Context, challengeID, before string) ([]WO
 // ByID returns WOD wodID of challenge challengeID;
 // false when the challenge has none of that id.
 func (r *Repository) ByID(ctx context.Context, challengeID, wodID string) (WOD, bool, error) {
-	wods, err := r.list(ctx, challengeID, func(q *gorm.DB) *gorm.DB { return q.Where("w.id = ?", wodID) })
+	wods, err := r.list(ctx, challengeID, nil, func(q *gorm.DB) *gorm.DB { return q.Where("w.id = ?", wodID) })
 	if err != nil || len(wods) == 0 {
 		return WOD{}, false, err
 	}
@@ -133,8 +133,9 @@ func (r *Repository) Days(ctx context.Context, challengeID string) ([]string, er
 }
 
 // list returns the WODs of challenge challengeID that filter keeps, by day,
-// then creation, each with the authors of its results, in one query.
-func (r *Repository) list(ctx context.Context, challengeID string, filter func(q *gorm.DB) *gorm.DB) ([]WOD, error) {
+// then creation, each with the authors of its results and the activity of
+// the result of readerID (none for nil), in one query.
+func (r *Repository) list(ctx context.Context, challengeID string, readerID *string, filter func(q *gorm.DB) *gorm.DB) ([]WOD, error) {
 	var rows []struct {
 		ID, Day, Format                 string
 		Title, Variant                  *string
@@ -145,15 +146,18 @@ func (r *Repository) list(ctx context.Context, challengeID string, filter func(q
 		StartIntervalSeconds            *int
 		Active                          bool
 		LastLeftAt                      *time.Time
+		MyResultActivityID              *string
 	}
 	q := db.Conn(ctx, r.db).Table("wods w").
 		Select(`w.id, to_char(w.day, 'YYYY-MM-DD') AS day, w.title, w.coach_note AS wod_coach_note,
 			w.format, w.variant, w.duration_seconds, w.time_cap_seconds, w.max_unit, w.parts, w.start_interval_seconds,
-			authors.active, authors.last_left_at`).
+			authors.active, authors.last_left_at, mine.activity_id AS my_result_activity_id`).
 		// An aggregate gives one row, with or without a result.
 		Joins(`CROSS JOIN LATERAL (SELECT COALESCE(bool_or(pa.status = 'active'), false) AS active, max(pa.abandoned_at) AS last_left_at
 			FROM wod_results r JOIN participants pa ON pa.challenge_id = w.challenge_id AND pa.user_id = r.user_id
 			WHERE r.wod_id = w.id) authors`).
+		// One result at most per user and WOD (wod_results_wod_user_key).
+		Joins("LEFT JOIN wod_results mine ON mine.wod_id = w.id AND mine.user_id = ?", readerID).
 		Where("w.challenge_id = ?", challengeID)
 	if err := filter(q).Order("w.day, w.created_at, w.id").Scan(&rows).Error; err != nil {
 		return nil, fmt.Errorf("list wods: %w", err)
@@ -164,6 +168,7 @@ func (r *Repository) list(ctx context.Context, challengeID string, filter func(q
 			ID: row.ID, ChallengeID: challengeID, Day: row.Day, Title: row.Title, CoachNote: row.WodCoachNote,
 			Format: row.Format, Variant: row.Variant, DurationSeconds: row.DurationSeconds, TimeCapSeconds: row.TimeCapSeconds, MaxUnit: row.MaxUnit,
 			Parts: row.Parts, StartIntervalSeconds: row.StartIntervalSeconds, Authors: ResultAuthors{Active: row.Active, LastLeftAt: row.LastLeftAt},
+			MyResultActivityID: row.MyResultActivityID,
 		})
 	}
 	return wods, nil

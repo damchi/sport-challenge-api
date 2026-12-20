@@ -5530,7 +5530,7 @@ components:
       description: The way a WOD counts (README §2.3, Q-C, Q-O); `set_times`, one time per set, for a `for_time` with a `start_interval_seconds` (Q-AG).
     WOD:
       type: object
-      required: [id, day, title, coach_note, format, variant, duration_seconds, time_cap_seconds, max_unit, parts, start_interval_seconds, scoring, editable, has_counting_result]
+      required: [id, day, title, coach_note, format, variant, duration_seconds, time_cap_seconds, max_unit, parts, start_interval_seconds, scoring, editable, has_counting_result, my_result_activity_id]
       additionalProperties: false
       properties:
         id:
@@ -5608,6 +5608,16 @@ components:
             Q-AI); its title and coach note still change; false again once
             none of its results counts any more. Always false for a WOD just
             created.
+        my_result_activity_id:
+          type: string
+          format: uuid
+          nullable: true
+          description: |
+            The activity that carries the reader's own result for this WOD, one
+            at most (README §5.4); `null` when the reader has none, never the
+            result of another participant. Given by `listWods`; always `null`
+            in the responses of `createWod` and `updateWod`: read the program
+            again (SC-API-775).
     WODList:
       type: object
       required: [wods]
