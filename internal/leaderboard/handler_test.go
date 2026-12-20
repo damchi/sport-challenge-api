@@ -253,7 +253,7 @@ func TestGetLeaderboardAnswersProvisionalPoints(t *testing.T) {
 func TestGetLeaderboardHidesAChallengeTheActorMayNotRead(t *testing.T) {
 	// A page asked for, even of a category the challenge may not have, is
 	// still not found: nothing is checked before the rights.
-	for _, query := range []string{"", "?limit=10", "?category=points&limit=10", "?category=overall&limit=10"} {
+	for _, query := range []string{"", "?limit=10", "?category=points&limit=10", "?category=overall&limit=10", "?category=cumulative_distance&week=1"} {
 		svc := handlerService(t, &fakeChallenges{err: apperr.New(apperr.CodeChallengeNotFound, nil)})
 		rec, body := get(t, svc, "/api/v1/challenges/"+challengeID+"/leaderboard"+query, true)
 		if rec.Code != http.StatusNotFound || errorCode(body) != "challenge_not_found" {
@@ -811,5 +811,41 @@ func TestGetParticipantWeeks(t *testing.T) {
 				t.Fatalf("status %d (%s), want %d %s", rec.Code, rec.Body, tc.status, tc.code)
 			}
 		})
+	}
+}
+
+// TestGetLeaderboardWeek: with week, a category answers the ranking of that
+// week with the week and its lock, and the overall ranking is null.
+func TestGetLeaderboardWeek(t *testing.T) {
+	svc := handlerService(t, &fakeChallenges{})
+	base := "/api/v1/challenges/" + challengeID + "/leaderboard"
+	for _, tt := range []struct {
+		name, query string
+		week        map[string]any
+		annValue    float64
+	}{
+		{"week 1, locked", "?category=cumulative_distance&week=1", map[string]any{"number": 1.0, "locked": true}, 5000},
+		{"week 2, provisional", "?category=cumulative_distance&week=2&limit=10", map[string]any{"number": 2.0, "locked": false}, 4000},
+		{"elimination, progress of the week", "?category=elimination&week=2", map[string]any{"number": 2.0, "locked": false}, -1000},
+	} {
+		rec, body := get(t, svc, base+tt.query, true)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s: status %d (%s), want 200", tt.name, rec.Code, rec.Body)
+		}
+		categories := body["categories"].([]any)
+		if !reflect.DeepEqual(body["week"], tt.week) || body["overall"] != nil || len(categories) != 1 {
+			t.Fatalf("%s: week %v, overall %v, %d categories", tt.name, body["week"], body["overall"], len(categories))
+		}
+		if me := categories[0].(map[string]any)["me"].(map[string]any); me["value"] != tt.annValue || me["elimination"] != nil || me["provisional_points"] != nil {
+			t.Errorf("%s: ann's line %v, want the distance of the week %v", tt.name, me, tt.annValue)
+		}
+	}
+	if _, body := get(t, svc, base+"?category=cumulative_distance", true); body["week"] != nil {
+		t.Errorf("without week: week %v, want null", body["week"])
+	}
+	for _, query := range []string{"?category=cumulative_distance&week=3", "?category=cumulative_distance&week=0", "?category=cumulative_distance&week=53", "?week=1", "?category=overall&week=1"} {
+		if rec, body := get(t, svc, base+query, true); rec.Code != http.StatusBadRequest || errorCode(body) != "validation_failed" {
+			t.Errorf("%s: status %d, %v, want 400 validation_failed", query, rec.Code, body)
+		}
 	}
 }

@@ -18,11 +18,12 @@ const podiumRanks = 3
 
 // Page returns the part of the leaderboard of challenge id that req asks
 // for, as actor may read it (Get, whose rules and computation it keeps: it
-// only cuts the ranking computed), or with req.Week the rankings of that
-// week of the WOD category (week). The overall ranking comes with the
+// only cuts the ranking computed), or with req.Week the ranking of that
+// week of req.Category (week). The overall ranking comes with the
 // categories when none is asked for, and alone with CategoryOverall. A
 // category not in the challenge (the overall ranking of a CrossFit challenge
-// too), a division or a week outside the WOD category, or a cursor of another
+// too), a division outside the WOD category, a week without a category or
+// with the overall ranking, or a cursor of another
 // category, division or week, answers 400 validation_failed; a cursor given
 // in a ranking that has changed since answers 400 cursor_invalid.
 func (s *Service) Page(ctx context.Context, actor auth.Actor, id string, req PageRequest) (Page, error) {
@@ -33,14 +34,14 @@ func (s *Service) Page(ctx context.Context, actor auth.Actor, id string, req Pag
 	if req.Division != "" && req.Category != CategoryWOD {
 		return Page{}, apperr.InvalidFields(nil, "division")
 	}
-	if req.Week < 0 || (req.Week != 0 && req.Category != CategoryWOD) {
+	if req.Week < 0 || (req.Week != 0 && (req.Category == "" || req.Category == CategoryOverall)) {
 		return Page{}, apperr.InvalidFields(nil, "week")
 	}
 	var board Leaderboard
 	var week *PageWeek
 	var err error
 	if req.Week != 0 {
-		board, week, err = s.week(ctx, actor, id, req.Week)
+		board, week, err = s.week(ctx, actor, id, req.Category, req.Week)
 	} else {
 		board, err = s.Get(ctx, actor, id)
 	}

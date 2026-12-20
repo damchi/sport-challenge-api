@@ -25,7 +25,7 @@ func NewHandler(service *Service) *Handler {
 }
 
 // GetLeaderboard answers the leaderboard of a challenge, whole or the part
-// asked for (category, limit, cursor).
+// asked for (category, week, limit, cursor).
 func (h *Handler) GetLeaderboard(ctx context.Context, req api.GetLeaderboardRequestObject) (api.GetLeaderboardResponseObject, error) {
 	actor, ok := auth.ActorFrom(ctx)
 	if !ok {
@@ -42,6 +42,9 @@ func (h *Handler) GetLeaderboard(ctx context.Context, req api.GetLeaderboardRequ
 	out := api.Leaderboard{
 		ComputedAt: page.ComputedAt.UTC(),
 		Categories: make([]api.CategoryRanking, 0, len(page.Categories)),
+	}
+	if page.Week != nil {
+		out.Week = &api.LeaderboardWeek{Number: page.Week.Number, Locked: page.Week.Locked}
 	}
 	for _, category := range page.Categories {
 		ranking, err := toRanking(category)
@@ -162,6 +165,9 @@ func pageRequest(p api.GetLeaderboardParams) (PageRequest, error) {
 	}
 	if p.Limit != nil {
 		req.Limit = *p.Limit
+	}
+	if p.Week != nil {
+		req.Week = *p.Week
 	}
 	if p.Cursor == nil {
 		return req, nil
