@@ -296,6 +296,7 @@ func TestEliminationProgressFirstWeekEdges(t *testing.T) {
 	oneWeek := window(t, "America/Toronto", [3]int{2026, 3, 2}, 1)
 	_, weekEnd := period.WeekBounds(1)
 	_, secondWeekEnd := period.WeekBounds(2)
+	_, thirdWeekEnd := period.WeekBounds(3)
 	_, oneWeekEnd := oneWeek.WeekBounds(1)
 	late := Participant{UserID: "a", JoinedAt: period.Start.Add(time.Second)}
 
@@ -328,6 +329,22 @@ func TestEliminationProgressFirstWeekEdges(t *testing.T) {
 			now:         weekEnd.Add(-24 * time.Hour),
 			participant: late,
 			want:        &Progress{WeekEndsAt: weekEnd},
+		},
+		{
+			name:        "arrived in week 3, seen in week 2 (clock behind): no minimum and no status",
+			window:      period,
+			now:         secondWeekEnd.Add(-time.Hour),
+			participant: Participant{UserID: "a", JoinedAt: secondWeekEnd},
+			distances:   []int{0, 500},
+			want:        &Progress{DistanceMeters: 500, WeekEndsAt: secondWeekEnd},
+		},
+		{
+			name:        "arrived in week 3: minimum is week 2 distance plus the step",
+			window:      period,
+			now:         secondWeekEnd.Add(48 * time.Hour),
+			participant: Participant{UserID: "a", JoinedAt: secondWeekEnd},
+			distances:   []int{0, 500, 1000},
+			want:        &Progress{Status: StatusInProgress, MinimumMeters: meters(2500), DistanceMeters: 1000, WeekEndsAt: thirdWeekEnd},
 		},
 		{
 			name:        "week 1 missed, then its double: eliminated in week 2, still in week 3",
