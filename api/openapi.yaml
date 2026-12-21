@@ -1006,10 +1006,10 @@ paths:
             week on, nor the weeks around a double or nothing (`me` is then
             null); one who abandoned once the week was locked is ranked
             there, with `abandoned` false. `elimination` and
-            `provisional_points` are null, `overall` too. Always computed
-            from the activities, even once the results are frozen, except the
-            `wod` category, then read in its frozen results: a deleted
-            account is left out and the participants after it move up.
+            `provisional_points` are null, `overall` too. Once the results
+            are frozen, the `wod` category is read in them; the others are
+            still computed from the activities. In both, a deleted account is
+            left out and the participants after it move up.
           schema:
             type: integer
             minimum: 1
@@ -6210,12 +6210,12 @@ components:
           description: |
             Without `limit`, every participant but the deleted accounts (those
             of the `division` for the `men` and `women` rankings; those ranked
-            in it for a week or a WOD of the `wod` category); with
+            in it for a week of any category or a WOD); with
             `limit`, a page of the lines after the podium. Ranked ones first,
             best first; abandoned ones last. `value` is in seconds for
             `cumulative_time`, in meters for `cumulative_distance`,
             `elimination` and `cumulative_elevation`, in points acquired for
-            `points` and `wod` (for a week or a WOD of `wod`, its points,
+            `points` and `wod` (for a week of either or a WOD, its points,
             provisional until the week locks).
           items:
             $ref: "#/components/schemas/LeaderboardEntry"
@@ -6493,7 +6493,7 @@ components:
             started but not locked yet, not counted in `value` nor in the
             rank. Null in the other categories, for a participant who
             abandoned, once every started week is locked, in the frozen
-            results, and in the rankings of a week or a WOD of the `wod` category.
+            results, and in the rankings of a week or of a WOD.
         score:
           type: object
           nullable: true
