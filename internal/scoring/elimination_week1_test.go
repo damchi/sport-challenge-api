@@ -142,6 +142,14 @@ func TestEliminationsFirstWeek(t *testing.T) {
 			participants: []Participant{{UserID: "a"}},
 		},
 		{
+			name:         "started before its creation (start moved by the admin): joined by then, judged from week 1",
+			minimum:      firstWeekMinimum,
+			now:          locked(1),
+			createdAt:    locked(2),
+			participants: []Participant{{UserID: "a", JoinedAt: locked(2)}},
+			want:         []Eliminated{out("a", 1, 0, 1000)},
+		},
+		{
 			name:         "one-week challenge: judged at its only lock",
 			window:       &oneWeek,
 			minimum:      firstWeekMinimum,
@@ -199,6 +207,15 @@ func TestEliminationScoreFirstWeek(t *testing.T) {
 			participants: []Participant{{UserID: "a"}, {UserID: "b", JoinedAt: period.Start.Add(time.Second)}},
 			activities:   weeklyRuns(period, "a", 999),
 			want:         []Entry{{UserID: "b", Rank: 1, Value: 0}, {UserID: "a", Rank: 2, Value: 999}},
+		},
+		{
+			name:         "arrived in week 3, missed after a run: in the double, above one eliminated in week 3",
+			window:       period,
+			minimum:      firstWeekMinimum,
+			now:          period.WeekLocksAt(3),
+			participants: []Participant{{UserID: "a", JoinedAt: period.WeekLocksAt(2)}, {UserID: "b"}},
+			activities:   slices.Concat(weeklyRuns(period, "a", 0, 0, 500), weeklyRuns(period, "b", 1000, 2999, 5000)),
+			want:         []Entry{{UserID: "a", Rank: 1, Value: 500}, {UserID: "b", Rank: 2, Value: 8999}},
 		},
 		{
 			name:         "former rule: everyone survives week 1",

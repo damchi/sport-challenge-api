@@ -21,8 +21,9 @@ import (
 // challenge, for the participants there at the start: JoinedAt not after
 // Window.Start, or not after ChallengeCreatedAt (a challenge created on its
 // first day starts at local midnight, before its creator joins). One who
-// joined later is not judged in week 1, and nobody is when FirstWeekMinMeters
-// is 0 (a challenge started before SC-API-447).
+// joined later is not judged in week 1, nor in any week before the one they
+// joined in, and nobody is judged in week 1 when FirstWeekMinMeters is 0 (a
+// challenge started before SC-API-447).
 //
 // Value is the cumulative distance of a survivor, and of an eliminated
 // participant up to the week of the elimination: later activities change
@@ -76,7 +77,7 @@ func (e Elimination) Score(w Window, participants []Participant, activities []Ac
 	towards := make(map[string]fraction, len(participants))
 	for _, participant := range participants {
 		user, distances := participant.UserID, weekly[participant.UserID]
-		judgement := e.judge(distances, judged, e.firstWeekMinimum(w, participant))
+		judgement := e.judge(distances, judged, e.firstWeekMinimum(w, participant), e.arrivalWeek(w, participant))
 		last, tier := weeks, survivorTier
 		switch {
 		case judgement.eliminatedWeek > 0:
@@ -189,7 +190,7 @@ func (e Elimination) Eliminations(w Window, participants []Participant, activiti
 			upTo = lockedWhenLeft(w, p.AbandonedAt, judged)
 		}
 		distances := weekly[p.UserID]
-		judgement := e.judge(distances, upTo, e.firstWeekMinimum(w, p))
+		judgement := e.judge(distances, upTo, e.firstWeekMinimum(w, p), e.arrivalWeek(w, p))
 		if n := judgement.eliminatedWeek; n > 0 {
 			out = append(out, Eliminated{
 				UserID: p.UserID, Week: n, DistanceMeters: distances[n], MinimumMeters: judgement.minimums[n],
@@ -235,20 +236,35 @@ func (e Elimination) weeklyDistances(w Window, participants []Participant, activ
 	return weekly
 }
 
+// late reports whether participant joined after the start of the challenge
+// and after its creation: one who joined at the creation at the latest is
+// there at the start, even in a challenge started before it.
+func (e Elimination) late(w Window, participant Participant) bool {
+	return participant.JoinedAt.After(w.Start) && participant.JoinedAt.After(e.ChallengeCreatedAt)
+}
+
 // firstWeekMinimum is the minimum of week 1 for participant:
-// FirstWeekMinMeters when they were there at the start of the challenge (or
-// at its creation, when later), 0 (not judged in week 1) when they joined
-// after both.
+// FirstWeekMinMeters when they were there at the start, 0 (not judged in
+// week 1) for a late one.
 func (e Elimination) firstWeekMinimum(w Window, participant Participant) int {
-	if participant.JoinedAt.After(w.Start) && participant.JoinedAt.After(e.ChallengeCreatedAt) {
+	if e.late(w, participant) {
 		return 0
 	}
 	return e.FirstWeekMinMeters
 }
 
+// arrivalWeek is the week participant is judged from: the one they joined in
+// for a late one, week 1 otherwise.
+func (e Elimination) arrivalWeek(w Window, participant Participant) int {
+	if e.late(w, participant) {
+		return baseWeek(w, participant)
+	}
+	return 1
+}
+
 // judgement is the elimination path of a participant through the weeks:
 // the minimum of each week (minimums[n] for week n, index 0 unused; 0 in a
-// week 1 not judged, and after the elimination), the double-or-nothing week
+// week not judged, and after the elimination), the double-or-nothing week
 // (0 if none) and the week of the elimination (0 if none).
 type judgement struct {
 	minimums       []int
@@ -256,8 +272,9 @@ type judgement struct {
 	eliminatedWeek int
 }
 
-// judge walks the weeks of a participant (README §2.3). The minimum of week
-// 1 is firstWeekMinimum, then the distance of the week before plus the step
+// judge walks the weeks of a participant (README §2.3). The weeks before
+// arrivalWeek are not judged. The minimum of week 1 is
+// firstWeekMinimum, then the distance of the week before plus the step
 // (minimumMeters). Only the first judged weeks are judged (exactly the
 // minimum is enough): a first miss in week s, not the last one, gives the
 // double-or-nothing week s+1, at twice the missed minimum; reached, the
@@ -266,13 +283,15 @@ type judgement struct {
 // having ever run (0 cumulative meters up to that week) eliminates. A week
 // not judged yet keeps the rule of the minimum: its distance plus the step
 // makes the minimum of the next one, provisional.
-func (e Elimination) judge(distances []int, judged, firstWeekMinimum int) judgement {
+func (e Elimination) judge(distances []int, judged, firstWeekMinimum, arrivalWeek int) judgement {
 	weeks := len(distances) - 1
 	out := judgement{minimums: make([]int, weeks+1)}
 	ran := 0
 	for week := 1; week <= weeks; week++ {
 		ran += distances[week]
 		switch {
+		case week < arrivalWeek:
+			// Not judged: a minimum of 0 is never missed.
 		case week == 1:
 			out.minimums[week] = firstWeekMinimum
 		case week == out.doubleWeek:
@@ -327,8 +346,8 @@ func (e Elimination) progress(distances []int, path judgement, week int, weekEnd
 		return &Progress{Status: StatusEliminated, EliminatedWeek: path.eliminatedWeek}
 	case week == 0:
 		return &Progress{}
-	case week == 1 && path.minimums[1] == 0:
-		return &Progress{DistanceMeters: distances[1], WeekEndsAt: weekEnd}
+	case path.minimums[week] == 0:
+		return &Progress{DistanceMeters: distances[week], WeekEndsAt: weekEnd}
 	}
 	minimum := path.minimums[week]
 	p := &Progress{MinimumMeters: &minimum, DistanceMeters: distances[week], WeekEndsAt: weekEnd}

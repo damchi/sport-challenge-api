@@ -17,6 +17,7 @@ func TestEliminationsFirstWeekEdges(t *testing.T) {
 	oneWeek := window(t, "America/Toronto", [3]int{2026, 3, 2}, 1)
 	loc := period.Location
 	late := period.Start.Add(time.Second)
+	weekThree, _ := period.WeekBounds(3)
 	run := func(user string, at time.Time, distance *int) Activity {
 		return Activity{UserID: user, SportCode: "run", StartedAt: at, DurationSeconds: 1800, DistanceMeters: distance}
 	}
@@ -101,10 +102,36 @@ func TestEliminationsFirstWeekEdges(t *testing.T) {
 			want:         []Eliminated{out("a", 3, 0, 14000)},
 		},
 		{
-			name:         "late arrival joined in week 3: week 1 not judged, week 2 judged from an empty week 1, at 0 km without a double",
+			name:         "arrived in week 3: judged from week 3, the step exactly is enough, at 0 km out without a double",
 			now:          period.WeekLocksAt(3),
-			participants: []Participant{{UserID: "a", JoinedAt: period.Start.Add(15 * 24 * time.Hour)}},
+			participants: []Participant{{UserID: "a", JoinedAt: weekThree}, {UserID: "b", JoinedAt: weekThree}, {UserID: "c", JoinedAt: weekThree}},
+			activities:   slices.Concat(weeklyRuns(period, "a", 0, 0, 2000), weeklyRuns(period, "b", 0, 0, 500)),
+			want:         []Eliminated{out("c", 3, 0, 2000)},
+		},
+		{
+			name:         "arrived in week 3: the double missed in week 4",
+			now:          period.WeekLocksAt(4),
+			participants: []Participant{{UserID: "a", JoinedAt: weekThree}, {UserID: "b", JoinedAt: weekThree}},
+			activities:   slices.Concat(weeklyRuns(period, "a", 0, 0, 500, 4000), weeklyRuns(period, "b", 0, 0, 500, 3999)),
+			want:         []Eliminated{out("b", 4, 3999, 4000)},
+		},
+		{
+			name:         "arrived in the last week: missed after a run, out without a double",
+			now:          period.WeekLocksAt(4),
+			participants: []Participant{{UserID: "a", JoinedAt: period.WeekLocksAt(3)}},
+			activities:   weeklyRuns(period, "a", 0, 0, 0, 500),
+			want:         []Eliminated{out("a", 4, 500, 2000)},
+		},
+		{
+			name:         "arrived 1 ns before week 3: arrival week 2, judged from it at 0 km, while one at the start of week 3 is not",
+			now:          period.WeekLocksAt(2),
+			participants: []Participant{{UserID: "a", JoinedAt: weekThree.Add(-time.Nanosecond)}, {UserID: "b", JoinedAt: weekThree}},
 			want:         []Eliminated{out("a", 2, 0, 2000)},
+		},
+		{
+			name:         "arrived in week 3 and left before its lock: not judged in it",
+			now:          period.WeekLocksAt(4),
+			participants: []Participant{abandonedAt("a", weekThree, period.WeekLocksAt(3).Add(-time.Nanosecond))},
 		},
 		{
 			name:         "late arrival: not judged before week 2 locks",
