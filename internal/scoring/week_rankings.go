@@ -86,7 +86,7 @@ func (e Elimination) WeekRankings(w Window, participants []Participant, activiti
 		if participant.Abandoned {
 			upTo = lockedWhenLeft(w, participant.AbandonedAt, judged)
 		}
-		paths[participant.UserID] = e.judge(weekly[participant.UserID], upTo, e.firstWeekMinimum(w, participant))
+		paths[participant.UserID] = e.judge(weekly[participant.UserID], upTo, e.firstWeekMinimum(w, participant), e.arrivalWeek(w, participant))
 	}
 	return eachStartedWeek(w, participants, func(week int, inWeek []Participant) []Entry {
 		var ranked []Participant
@@ -158,7 +158,8 @@ const (
 	// OutcomeMissed is a week whose minimum was missed, which gave the
 	// double-or-nothing week after it.
 	OutcomeMissed = "missed"
-	// OutcomeNotJudged is a week 1 without minimum.
+	// OutcomeNotJudged is a week without minimum: week 1, or one before the
+	// arrival of the participant.
 	OutcomeNotJudged = "not_judged"
 )
 
@@ -176,7 +177,7 @@ type WeekValue struct {
 // WeekJudgement is a week of a participant in the elimination category.
 type WeekJudgement struct {
 	// MinimumMeters is the minimum of the week, provisional until the week
-	// before locks; nil in a week 1 not judged.
+	// before locks; nil in a week not judged.
 	MinimumMeters *int
 	// Outcome is StatusReached, StatusEliminated, OutcomeMissed,
 	// StatusInProgress until the week locks, or OutcomeNotJudged.
@@ -238,7 +239,7 @@ func (e Elimination) participantWeeks(window Window, participant Participant, ac
 	if participant.Abandoned {
 		judged = shown
 	}
-	path := e.judge(distances, judged, e.firstWeekMinimum(window, participant))
+	path := e.judge(distances, judged, e.firstWeekMinimum(window, participant), e.arrivalWeek(window, participant))
 	if path.eliminatedWeek > 0 {
 		shown = min(shown, path.eliminatedWeek)
 	}
@@ -275,7 +276,7 @@ func (e Elimination) participantWeeks(window Window, participant Participant, ac
 // outcome is how week ended on path, judged weeks locked.
 func (path judgement) outcome(week, judged int) string {
 	switch {
-	case week == 1 && path.minimums[1] == 0:
+	case path.minimums[week] == 0:
 		return OutcomeNotJudged
 	case week > judged:
 		return StatusInProgress
