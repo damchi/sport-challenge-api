@@ -66,13 +66,14 @@ func TestAdminCreate(t *testing.T) {
 	}
 }
 
-// An admin change gives the journal the fields changed only, none without
-// effect, and no field of a refusal.
+// An admin change gives the journal the fields changed only, the format with
+// changed parts too, none without effect, and no field of a refusal.
 func TestAdminUpdateChangedFields(t *testing.T) {
 	week := window(t, time.Date(2026, 5, 1, 0, 0, 0, 0, time.UTC))
 	crossFit := challenge.Challenge{ID: "c1", ReferenceSport: "crossfit", Timezone: "America/Toronto", StartsAt: week.Start, EndsAt: week.End}
 	stored := newWOD("c1", "creator", valid())
 	stored.ID = "w1"
+	runParts := []Part{{Exercises: []Exercise{{Code: ptr("run"), Unit: "meters", Quantity: &Quantity{Men: 400}}}}}
 	repo := fakeRepository{day: stored.Day, wods: func() []WOD { return []WOD{stored} }}
 	svc := NewService(fakeChallenges{c: crossFit}, repo, clock.NewFake(week.Now))
 	for _, tt := range []struct {
@@ -83,6 +84,20 @@ func TestAdminUpdateChangedFields(t *testing.T) {
 	}{
 		{"without effect", "w1", func(*Draft) {}, map[string]any{}, map[string]any{}, ""},
 		{"the title", "w1", func(d *Draft) { d.Title = ptr("Fran") }, map[string]any{"title": (*string)(nil)}, map[string]any{"title": ptr("Fran")}, ""},
+		{
+			"the exercises only: with the format, unchanged", "w1", func(d *Draft) { d.Parts = runParts },
+			map[string]any{"parts": Parts(thrusters()), "format": FormatForTime},
+			map[string]any{"parts": Parts(runParts), "format": FormatForTime},
+			"",
+		},
+		{
+			"the exercises and the type", "w1", func(d *Draft) {
+				d.Parts, d.Format, d.TimeCapSeconds, d.DurationSeconds = runParts, FormatAMRAP, nil, ptr(600)
+			},
+			map[string]any{"parts": Parts(thrusters()), "format": FormatForTime, "time_cap_seconds": ptr(600), "duration_seconds": (*int)(nil)},
+			map[string]any{"parts": Parts(runParts), "format": FormatAMRAP, "time_cap_seconds": (*int)(nil), "duration_seconds": ptr(600)},
+			"",
+		},
 		{"without exercises (Q-AB)", "w1", func(d *Draft) { d.Parts = nil }, nil, nil, apperr.CodeValidationFailed},
 		{"the coach note of the WOD (Q-N)", "w1", func(d *Draft) { d.CoachNote = ptr("Heavy") }, map[string]any{"coach_note": (*string)(nil)}, map[string]any{"coach_note": ptr("Heavy")}, ""},
 		{"without a format: a typed WOD stays typed", "w1", func(d *Draft) { d.Format, d.TimeCapSeconds = "", nil }, nil, nil, apperr.CodeValidationFailed},

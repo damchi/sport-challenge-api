@@ -70,7 +70,8 @@ func (s *Service) AdminDelete(ctx context.Context, actor auth.Actor, challengeID
 // do not count in its former one, and changed, the results that do not count
 // and that it makes invalid (README §2.12). It runs in the transaction of
 // admin.Corrections, as AdminDelete does, and gives the fields changed,
-// former and new, for the journal: none for a change without effect.
+// former and new, for the journal: none for a change without effect. The
+// format goes with changed parts, even unchanged: how they read depends on it.
 func (s *Service) AdminUpdate(ctx context.Context, actor auth.Actor, challengeID, wodID string, draft Draft) (former, updated map[string]any, err error) {
 	crossFit, err := s.adminChallenge(ctx, actor, challengeID)
 	if err != nil {
@@ -109,8 +110,9 @@ func (s *Service) AdminUpdate(ctx context.Context, actor auth.Actor, challengeID
 		return nil, nil, fmt.Errorf("admin update wod: %w", err)
 	}
 	former, updated = journalFields(stored), journalFields(changed)
+	partsChanged := !reflect.DeepEqual(former["parts"], updated["parts"])
 	for name, value := range former {
-		if reflect.DeepEqual(value, updated[name]) {
+		if reflect.DeepEqual(value, updated[name]) && (name != "format" || !partsChanged) {
 			delete(former, name)
 			delete(updated, name)
 		}

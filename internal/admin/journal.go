@@ -47,9 +47,10 @@ type Entry struct {
 	TargetID string
 	// ChallengeIDs are every challenge the change touches.
 	ChallengeIDs []string
-	// OldValue and NewValue hold the changed fields only; nil when the
-	// change created (OldValue) or removed (NewValue) the target. Never a
-	// token nor a secret: the journal is read back as is.
+	// OldValue and NewValue hold the changed fields only (and the format of a
+	// WOD with its changed parts); nil when the change created (OldValue) or
+	// removed (NewValue) the target. Never a token nor a secret: the journal
+	// is read back as is.
 	OldValue map[string]any
 	NewValue map[string]any
 	Reason   string

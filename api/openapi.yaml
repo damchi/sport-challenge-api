@@ -4985,6 +4985,10 @@ components:
         `max_value` or `max_unit` in their results. When the account of the
         activity is deleted, `old_value` and `new_value` are emptied
         (`{}`); a null one stays null.
+
+        For a `wod.update` line that changes `parts`, `old_value` and
+        `new_value` also hold `format`, even unchanged: how the exercises
+        read depends on it. Older lines may lack it.
       properties:
         id:
           type: string
@@ -5013,12 +5017,12 @@ components:
           type: object
           nullable: true
           additionalProperties: true
-          description: What the change replaced, the fields it changed only; null when it created the target.
+          description: What the change replaced, the fields it changed only (and `format` with `parts`, above); null when it created the target.
         new_value:
           type: object
           nullable: true
           additionalProperties: true
-          description: What the change wrote, the fields it changed only; null when it removed the target.
+          description: What the change wrote, the fields it changed only (and `format` with `parts`, above); null when it removed the target.
         reason:
           type: string
           minLength: 3
