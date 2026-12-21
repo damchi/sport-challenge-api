@@ -117,17 +117,16 @@ func baseWeek(w Window, participant Participant) int {
 }
 
 // progressScore is the total progress over the base week up to week last:
-// the sum, over each week after base, of its distance minus the base
-// distance (path.baseDistance), without the missed week and the
-// double-or-nothing week of path. A week under the base counts 0, never less
-// (README §2.3, decision of 2026-12-14, SC-API-728): the week that starts no
-// longer takes the base away; a small base is kept.
+// the sum, over each week after base, of its distance minus its reference
+// (path.reference), without the missed week and the double-or-nothing week
+// of path. A week under its reference counts 0, never less (README §2.3,
+// decisions of 2026-12-14, SC-API-728, and 2026-12-20, SC-API-777): the
+// week that starts takes nothing away.
 func progressScore(distances []int, path judgement, base, last int) int {
-	from := path.baseDistance(distances, base)
 	score := 0
 	for week := base + 1; week <= last; week++ {
 		if !path.aroundDouble(week) {
-			score += max(0, distances[week]-from)
+			score += max(0, distances[week]-path.reference(distances, week))
 		}
 	}
 	return score
@@ -318,14 +317,15 @@ func (path judgement) aroundDouble(week int) bool {
 	return path.doubleWeek > 0 && (week == path.doubleWeek-1 || week == path.doubleWeek)
 }
 
-// baseDistance is the distance the progress counts from: the distance of
-// the base week, or its minimum when the base week is the one missed
-// (README §2.3).
-func (path judgement) baseDistance(distances []int, base int) int {
-	if path.doubleWeek == base+1 {
-		return path.minimums[base]
+// reference is the distance the progress of week counts from: the distance
+// of the week before, or, for the week after a double-or-nothing week, the
+// minimum missed the week before the double, on which its own minimum
+// builds (missed + step) (README §2.3, decision of 2026-12-20, SC-API-777).
+func (path judgement) reference(distances []int, week int) int {
+	if path.doubleWeek > 0 && week == path.doubleWeek+1 {
+		return path.minimums[path.doubleWeek-1]
 	}
-	return distances[base]
+	return distances[week-1]
 }
 
 // progress is the live situation of a participant on their path while

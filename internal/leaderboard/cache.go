@@ -34,6 +34,10 @@ type computed struct {
 	activities   []scoring.Activity
 	workouts     []scoring.Workout
 	names        map[string]Name
+	// weeks are the rankings of each week of each category, by category
+	// index then week, for a challenge with an overall ranking (nil
+	// without one); read only, like board.
+	weeks [][][]scoring.Entry
 	// board is read only: every reader shares it.
 	board Leaderboard
 }

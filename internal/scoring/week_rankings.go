@@ -69,8 +69,8 @@ func (p Points) WeekRankings(w Window, participants []Participant, activities []
 }
 
 // WeekRankings ranks the participants week by week, as the package
-// function does, on the progress of each week: its distance minus the
-// base distance (judgement.baseDistance), the value of each line. Only the
+// function does, on the progress of each week: its distance minus its
+// reference (judgement.reference), the value of each line. Only the
 // weeks after the base week of a participant rank them, up to the week
 // before their elimination, and neither the missed week nor the
 // double-or-nothing week once the missed week is judged (judged as
@@ -102,7 +102,7 @@ func (e Elimination) WeekRankings(w Window, participants []Participant, activiti
 			ranked = append(ranked, participant)
 			// Raw on purpose, unlike progressScore: no floor at 0, a value
 			// of 0 or less gives no medal (README §2.3, SC-API-728).
-			progress[user] = distances[week] - path.baseDistance(distances, base)
+			progress[user] = distances[week] - path.reference(distances, week)
 			for _, distance := range distances[1 : week+1] {
 				cumulative[user] += distance
 			}
@@ -187,8 +187,9 @@ type WeekJudgement struct {
 	// week of the elimination (README §2.3).
 	Counts bool
 	// ProgressMeters is the progress of a week that counts, in a category
-	// ranked by progress: its distance above the base distance, 0 under it
-	// (progressScore); nil otherwise.
+	// ranked by progress: its distance above its reference (the week before,
+	// or the missed minimum after a double), 0 under it (progressScore); nil
+	// otherwise.
 	ProgressMeters *int
 }
 
@@ -244,7 +245,6 @@ func (e Elimination) participantWeeks(window Window, participant Participant, ac
 		shown = min(shown, path.eliminatedWeek)
 	}
 	base := baseWeek(window, participant)
-	from := path.baseDistance(distances, base)
 	weeks := make([]WeekValue, shown)
 	sum, progress := 0, 0
 	for week := 1; week <= shown; week++ {
@@ -257,7 +257,7 @@ func (e Elimination) participantWeeks(window Window, participant Participant, ac
 			judgement.MinimumMeters = &minimum
 		}
 		if judgement.Counts && e.ProgressRanking {
-			weekProgress := max(0, distances[week]-from)
+			weekProgress := max(0, distances[week]-path.reference(distances, week))
 			judgement.ProgressMeters = &weekProgress
 			progress += weekProgress
 		}

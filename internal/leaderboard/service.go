@@ -197,7 +197,7 @@ func (s *Service) compute(ctx context.Context, c Challenge, w scoring.Window, sc
 	}
 	// The final medals count once the challenge is over (README §2.3).
 	board.Overall = overallOf(board.Categories, weeks, !w.Now.Before(w.End))
-	return computed{window: w, participants: participants, activities: activities, workouts: workouts, names: names, board: board}, nil
+	return computed{window: w, participants: participants, activities: activities, workouts: workouts, names: names, weeks: weeks, board: board}, nil
 }
 
 // named gives each line of entries the public name of its participant.
