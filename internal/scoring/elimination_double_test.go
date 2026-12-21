@@ -16,6 +16,7 @@ func TestEliminationJudge(t *testing.T) {
 		distances    []int
 		judged       int
 		firstWeekMin int
+		arrivalWeek  int
 		wantMinimums []int
 		wantDouble   int
 		wantOut      int
@@ -129,6 +130,27 @@ func TestEliminationJudge(t *testing.T) {
 			wantDouble:   3,
 		},
 		{
+			// README §2.3: 0.5 km in the week of arrival, 4 km in the double, then 2 + 2.
+			name:         "arrived in week 3: not judged before, then the double from the week of arrival",
+			distances:    []int{0, 0, 500, 4000, 4000, 6000},
+			judged:       6,
+			arrivalWeek:  3,
+			wantMinimums: []int{0, 0, 2000, 4000, 4000, 6000},
+			wantDouble:   4,
+		},
+		{
+			name: "arrived in week 2: judged from week 2", distances: []int{0, 2000, 4000, 6000}, judged: 4, arrivalWeek: 2,
+			wantMinimums: []int{0, 2000, 4000, 6000},
+		},
+		{
+			name:         "arrived in week 3 after runs in week 2: they set the minimum, and give the double at 0 km",
+			distances:    []int{0, 5000, 0, 14000, 9000, 11000},
+			judged:       6,
+			arrivalWeek:  3,
+			wantMinimums: []int{0, 0, 7000, 14000, 9000, 11000},
+			wantDouble:   4,
+		},
+		{
 			name:         "a miss is not judged before its lock: the next minimum stays the distance plus X",
 			distances:    []int{8000, 9000, 3000, 0, 0, 0},
 			judged:       1,
@@ -146,7 +168,7 @@ func TestEliminationJudge(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := Elimination{StepMeters: 2000}.judge(append([]int{0}, tt.distances...), tt.judged, tt.firstWeekMin)
+			got := Elimination{StepMeters: 2000}.judge(append([]int{0}, tt.distances...), tt.judged, tt.firstWeekMin, tt.arrivalWeek)
 			if !reflect.DeepEqual(got.minimums[1:], tt.wantMinimums) || got.doubleWeek != tt.wantDouble || got.eliminatedWeek != tt.wantOut {
 				t.Fatalf("judge = minimums %v, double %d, out %d; want %v, %d, %d",
 					got.minimums[1:], got.doubleWeek, got.eliminatedWeek, tt.wantMinimums, tt.wantDouble, tt.wantOut)

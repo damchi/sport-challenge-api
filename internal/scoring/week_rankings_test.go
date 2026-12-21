@@ -234,6 +234,13 @@ func TestEliminationWeekRankings(t *testing.T) {
 			},
 		},
 		{
+			name:         "joined in week 3 (its base): ranked in week 4 only",
+			now:          period.End.Add(24 * time.Hour),
+			participants: []Participant{{UserID: "a"}, {UserID: "c", JoinedAt: weekStart(3)}},
+			activities:   slices.Concat(weeklyRuns(period, "a", 10000, 12000, 14000, 16000), weeklyRuns(period, "c", 0, 0, 2000, 5000)),
+			want:         [][]Entry{{}, {line("a", 1, 2000)}, {line("a", 1, 2000)}, {line("c", 1, 3000), line("a", 2, 2000)}},
+		},
+		{
 			name:         "same progress and cumulative distance share the rank",
 			now:          weekStart(2).Add(48 * time.Hour),
 			participants: users("a", "b"),
@@ -586,6 +593,19 @@ func TestParticipantWeeksOfTheElimination(t *testing.T) {
 				judged(3, 9000, 7000, StatusInProgress, meters(4000)),
 			},
 			wantTotal: meters(4000),
+		},
+		{
+			name:        "joined in week 3: weeks 1 and 2 not judged, week 3 its base",
+			now:         afterEnd,
+			participant: Participant{JoinedAt: weekStart(3).Add(time.Hour)},
+			distances:   []int{0, 0, 2000, 5000},
+			want: []WeekValue{
+				{Week: 1, Elimination: &WeekJudgement{Outcome: OutcomeNotJudged}},
+				{Week: 2, Elimination: &WeekJudgement{Outcome: OutcomeNotJudged}},
+				judged(3, 2000, 2000, StatusReached, nil),
+				judged(4, 5000, 4000, StatusReached, meters(3000)),
+			},
+			wantTotal: meters(3000),
 		},
 		{
 			name:      "the double reached: neither the missed week nor the double counts, the next week from the missed minimum",

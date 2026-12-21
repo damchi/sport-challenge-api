@@ -6369,7 +6369,7 @@ components:
           description: |
             The minimum of the week (README §2.3); in a double-or-nothing
             week, twice the missed minimum. Until the week before locks, it
-            may still rise. Null in a week 1 not judged.
+            may still rise. Null in a week not judged.
         outcome:
           type: string
           enum: [reached, missed, eliminated, in_progress, not_judged]
@@ -6378,8 +6378,9 @@ components:
             first time, which gave the double-or-nothing week after it;
             `eliminated`: the week of the elimination (after a missed double,
             the double-or-nothing week); `in_progress`: not locked yet;
-            `not_judged`: a week 1 without minimum (joined after the start,
-            or week 1 of the challenge not judged).
+            `not_judged`: a week without minimum (week 1 for one who joined
+            after the start or in a challenge whose week 1 is not judged, and
+            every week before the one they joined in).
         progress_meters:
           type: integer
           minimum: 0
