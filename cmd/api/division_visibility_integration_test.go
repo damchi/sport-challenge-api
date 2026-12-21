@@ -30,11 +30,7 @@ func TestDivisionOnlyInTheWODRankings(t *testing.T) {
 	fixture := newRecording(t)
 	logger := slog.New(slog.DiscardHandler)
 	services := wire(fixture.gdb, fixture.clock, logger, deletedAtAuth0{}, 24*time.Hour, buildinfo.Get(), testSubjectKey)
-	parts := fixture.crossFit([3]int{2026, 6, 1}, 3, "active", "2026-06-02")
-	var crossFit, wodID string
-	if err := fixture.pool.QueryRow(t.Context(), "SELECT w.challenge_id, w.id FROM wods w JOIN wod_parts p ON p.wod_id = w.id WHERE p.id = $1", parts[0]).Scan(&crossFit, &wodID); err != nil {
-		t.Fatal(err)
-	}
+	crossFit, wodID := fixture.crossFit([3]int{2026, 6, 1}, 3, "active", "2026-06-02")
 	// A CrossFit challenge has no points category: its breakdown is read in
 	// another challenge of the same members.
 	points := fixture.challenge([3]int{2026, 6, 1}, 3, "active", false)

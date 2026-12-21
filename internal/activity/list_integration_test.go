@@ -119,8 +119,8 @@ func TestResultsFilters(t *testing.T) {
 			toronto(t, 2026, 6, 1, 0), toronto(t, 2026, 6, 15, 0), f.user, deleted).Scan(&challengeID); err != nil {
 			t.Fatal(err)
 		}
-		if err := f.pool.QueryRow(t.Context(), `INSERT INTO wods (challenge_id, day, description, created_by, format, time_cap_seconds)
-			VALUES ($1, '2026-06-03', 'WOD', $2, 'for_time', 600) RETURNING id`, challengeID, f.user).Scan(&wodID); err != nil {
+		if err := f.pool.QueryRow(t.Context(), `INSERT INTO wods (challenge_id, day, created_by, format, time_cap_seconds)
+			VALUES ($1, '2026-06-03', $2, 'for_time', 600) RETURNING id`, challengeID, f.user).Scan(&wodID); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := f.pool.Exec(t.Context(), `INSERT INTO wod_results (activity_id, user_id, wod_id, time_seconds, rx)
@@ -189,8 +189,8 @@ func TestResultsOfWOD(t *testing.T) {
 		{format: "max", unit: new("cm"), duration: new(600), maxValue: new(60.0)}, // a time given (Q-Y)
 	} {
 		var wodID string
-		if err := f.pool.QueryRow(t.Context(), `INSERT INTO wods (challenge_id, day, description, created_by, format, variant, duration_seconds, max_unit)
-			VALUES ($1, '2026-06-03', 'WOD', $2, $3, NULLIF($4, ''), $5, $6) RETURNING id`,
+		if err := f.pool.QueryRow(t.Context(), `INSERT INTO wods (challenge_id, day, created_by, format, variant, duration_seconds, max_unit)
+			VALUES ($1, '2026-06-03', $2, $3, NULLIF($4, ''), $5, $6) RETURNING id`,
 			challengeID, f.user, wod.format, wod.variant, wod.duration, wod.unit).Scan(&wodID); err != nil {
 			t.Fatal(err)
 		}

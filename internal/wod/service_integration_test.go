@@ -65,13 +65,13 @@ func setup(t *testing.T, sports ...string) (*Service, *pgxpool.Pool, map[string]
 	return NewService(challenges, NewRepository(gdb), clk), pool, users, ids
 }
 
-// counts are the WODs and the parts stored.
-func counts(t *testing.T, pool *pgxpool.Pool) (wods, parts int) {
+// count is the number of WODs stored.
+func count(t *testing.T, pool *pgxpool.Pool) (wods int) {
 	t.Helper()
-	if err := pool.QueryRow(t.Context(), "SELECT (SELECT count(*) FROM wods), (SELECT count(*) FROM wod_parts)").Scan(&wods, &parts); err != nil {
+	if err := pool.QueryRow(t.Context(), "SELECT count(*) FROM wods").Scan(&wods); err != nil {
 		t.Fatal(err)
 	}
-	return wods, parts
+	return wods
 }
 
 func TestCreate(t *testing.T) {
@@ -83,14 +83,14 @@ func TestCreate(t *testing.T) {
 		t.Fatalf("Create() = %+v, %v", w, err)
 	}
 	var stored string
-	if err := pool.QueryRow(t.Context(), `SELECT w.day || ' ' || w.title || ' ' || w.format || ' ' || (SELECT count(*) FROM wod_parts p WHERE p.wod_id = w.id)
+	if err := pool.QueryRow(t.Context(), `SELECT w.day || ' ' || w.title || ' ' || w.format
 		FROM wods w WHERE w.id = $1 AND w.created_by = $2`, w.ID, users["creator"]).Scan(&stored); err != nil {
 		t.Fatal(err)
 	}
-	if want := "2026-03-10 Fran for_time 0"; stored != want { // no part written (Q-N)
+	if want := "2026-03-10 Fran for_time"; stored != want {
 		t.Errorf("stored %q, want %q", stored, want)
 	}
-	// The same day twice more: accepted, listed without parts in creation order (Q-M, Q-N).
+	// The same day twice more: accepted, listed in creation order (Q-M).
 	for _, title := range []string{"Grace", "Helen"} {
 		draft.Title = ptr(title)
 		if _, err := svc.Create(t.Context(), users["creator"], ids[0], draft); err != nil {
@@ -288,8 +288,8 @@ func TestCreateRefused(t *testing.T) {
 	if _, err := svc.Create(t.Context(), users["creator"], ids[0], locked); code(err) != apperr.CodeWeekLocked {
 		t.Errorf("Create() in a locked week = %v, want week_locked", err)
 	}
-	if wods, parts := counts(t, pool); wods != 0 || parts != 0 {
-		t.Errorf("stored %d wods, %d parts, want none", wods, parts)
+	if wods := count(t, pool); wods != 0 {
+		t.Errorf("stored %d wods, want none", wods)
 	}
 }
 
@@ -474,11 +474,10 @@ func TestDelete(t *testing.T) {
 			t.Errorf("%s: Delete() = %v, want %s", tt.name, err, tt.want)
 		}
 	}
-	if wods, parts := counts(t, pool); wods != 3 || parts != 0 {
-		t.Fatalf("stored %d wods, %d parts after the refusals, want 3 and 0", wods, parts)
+	if wods := count(t, pool); wods != 3 {
+		t.Fatalf("stored %d wods after the refusals, want 3", wods)
 	}
-	// Its result gone, a WOD is deleted again (the lock by WOD, Q-H), its
-	// parts with it.
+	// Its result gone, a WOD is deleted again (the lock by WOD, Q-H).
 	if _, err := pool.Exec(t.Context(), "DELETE FROM wod_results"); err != nil {
 		t.Fatal(err)
 	}
@@ -487,8 +486,8 @@ func TestDelete(t *testing.T) {
 			t.Errorf("Delete(%s) = %v", w.Day, err)
 		}
 	}
-	if wods, parts := counts(t, pool); wods != 1 || parts != 0 {
-		t.Errorf("stored %d wods, %d parts, want only the other challenge's: 1 and 0", wods, parts)
+	if wods := count(t, pool); wods != 1 {
+		t.Errorf("stored %d wods, want only the other challenge's", wods)
 	}
 }
 
@@ -516,8 +515,8 @@ func TestDeleteRace(t *testing.T) {
 	if err := <-done; code(err) != apperr.CodeWODScored {
 		t.Errorf("Delete() = %v, want wod_scored", err)
 	}
-	if wods, parts := counts(t, pool); wods != 1 || parts != 0 {
-		t.Errorf("stored %d wods, %d parts, want 1 and 0", wods, parts)
+	if wods := count(t, pool); wods != 1 {
+		t.Errorf("stored %d wods, want 1", wods)
 	}
 }
 
@@ -600,8 +599,7 @@ func TestUpdate(t *testing.T) {
 // A WOD is a list of exercises, at least one, its title optional (README
 // §2.5, Q-AB): without exercises, validation_failed on parts, the stored WOD
 // unchanged; without a title, published and read back so. A WOD made before,
-// without exercises, reads back without any, and changes once given one; its
-// former description is neither read nor written.
+// without exercises, reads back without any, and changes once given one.
 func TestExercisesRequired(t *testing.T) {
 	svc, pool, users, ids := setup(t, "crossfit", "crossfit")
 	stored := create(t, svc, users["creator"], ids[0], "2026-03-04")
@@ -618,8 +616,8 @@ func TestExercisesRequired(t *testing.T) {
 		t.Errorf("%d WODs with their exercise, %v, want the stored one unchanged", exercises, err)
 	}
 	var former string
-	if err := pool.QueryRow(t.Context(), `INSERT INTO wods (challenge_id, day, description, created_by, format)
-		VALUES ($1, '2026-03-05', 'Fran', $2, 'for_time') RETURNING id`, ids[0], users["creator"]).Scan(&former); err != nil {
+	if err := pool.QueryRow(t.Context(), `INSERT INTO wods (challenge_id, day, created_by, format)
+		VALUES ($1, '2026-03-05', $2, 'for_time') RETURNING id`, ids[0], users["creator"]).Scan(&former); err != nil {
 		t.Fatal(err)
 	}
 	listed, err := svc.List(t.Context(), auth.Actor{ID: users["creator"]}, ids[0])
@@ -631,10 +629,6 @@ func TestExercisesRequired(t *testing.T) {
 	}
 	if _, err := svc.Update(t.Context(), users["creator"], ids[0], former, withoutScoreType("2026-03-05")); err != nil {
 		t.Errorf("Update() of the former WOD with an exercise = %v, want accepted", err)
-	}
-	var description string
-	if err := pool.QueryRow(t.Context(), "SELECT description FROM wods WHERE id = $1", former).Scan(&description); err != nil || description != "Fran" {
-		t.Errorf("former description %q, %v, want it untouched", description, err)
 	}
 }
 

@@ -458,13 +458,9 @@ func TestCrossFitChallengeFromCreationToItsEmptyLeaderboard(t *testing.T) {
 func TestMyWeekOfACrossFitChallenge(t *testing.T) {
 	r := newRecording(t)
 	services := wire(r.gdb, r.clock, slog.New(slog.NewJSONHandler(io.Discard, nil)), deletedAtAuth0{}, 24*time.Hour, buildinfo.Get(), testSubjectKey)
-	parts := r.crossFit([3]int{2026, 6, 1}, 3, "active", "2026-06-02")
+	crossFit, wodID := r.crossFit([3]int{2026, 6, 1}, 3, "active", "2026-06-02")
 	running := r.challenge([3]int{2026, 6, 1}, 3, "active", false)
 	r.distanceCategory(running, "Running", `{"run": 1}`)
-	var crossFit string
-	if err := r.pool.QueryRow(t.Context(), "SELECT w.challenge_id FROM wod_parts p JOIN wods w ON w.id = p.wod_id WHERE p.id = $1", parts[0]).Scan(&crossFit); err != nil {
-		t.Fatal(err)
-	}
 	man, undivided := r.newUser("man"), r.newUser("undivided")
 	divisions := map[string]string{r.user: "women", man: "men", undivided: ""}
 	for _, userID := range []string{man, undivided} {
@@ -474,16 +470,14 @@ func TestMyWeekOfACrossFitChallenge(t *testing.T) {
 	exec(t, r.pool, "INSERT INTO categories (challenge_id, type, position) VALUES ($1, 'wod', 7)", crossFit)
 	// The WOD of week 1 is for time; a Tabata of week 2, not locked yet:
 	// provisional points.
-	exec(t, r.pool, "UPDATE wods SET format = 'for_time' WHERE id = (SELECT wod_id FROM wod_parts WHERE id = $1)", parts[0])
-	exec(t, r.pool, `WITH w AS (INSERT INTO wods (challenge_id, day, description, created_by, format, variant) VALUES ($1, '2026-06-09', 'Cindy', $2, 'tabata', 'total') RETURNING id)
-		INSERT INTO wod_parts (wod_id, position, description) SELECT id, 1, 'Tabata' FROM w`, crossFit, r.user)
+	exec(t, r.pool, `INSERT INTO wods (challenge_id, day, created_by, format, variant) VALUES ($1, '2026-06-09', $2, 'tabata', 'total')`, crossFit, r.user)
 	// The fastest of week 1, locked, is first at the scratch.
 	scores := map[string]int{r.user: 300, man: 200, undivided: 250} // seconds in week 1, reps in week 2
 	scratchRanks := map[string]int{man: 1, undivided: 2, r.user: 3}
 	for userID, division := range divisions {
 		exec(t, r.pool, "UPDATE participants SET division = NULLIF($3, '') WHERE challenge_id = $1 AND user_id = $2", crossFit, userID, division)
 		exec(t, r.pool, `WITH a AS (INSERT INTO activities (user_id, sport_code, started_at, duration_seconds) VALUES ($1, 'crossfit', '2026-06-02 22:00Z', 3600) RETURNING id)
-			INSERT INTO wod_results (activity_id, user_id, wod_id, time_seconds, rx) SELECT a.id, $1, p.wod_id, $3, true FROM a, wod_parts p WHERE p.id = $2`, userID, parts[0], scores[userID])
+			INSERT INTO wod_results (activity_id, user_id, wod_id, time_seconds, rx) SELECT id, $1, $2, $3, true FROM a`, userID, wodID, scores[userID])
 		exec(t, r.pool, `WITH a AS (INSERT INTO activities (user_id, sport_code, started_at, duration_seconds) VALUES ($1, 'crossfit', '2026-06-09 22:00Z', 3600) RETURNING id)
 			INSERT INTO wod_results (activity_id, user_id, wod_id, reps, rx)
 			SELECT a.id, $1, d.id, $2, true FROM a, wods d WHERE d.challenge_id = $3 AND d.day = '2026-06-09'`, userID, scores[userID], crossFit)
