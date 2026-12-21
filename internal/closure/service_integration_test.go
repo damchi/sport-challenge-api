@@ -1047,13 +1047,10 @@ func TestChallengeWithCrossFit(t *testing.T) {
 	var id, wod, maxWOD, setsWOD string
 	s.scan(&id, `INSERT INTO challenges (title, visibility, timezone, reference_sport, starts_at, ends_at, created_by)
 		VALUES ('WOD', 'public', 'America/Toronto', 'crossfit', $1, $2, $3) RETURNING id`, start, start.AddDate(0, 0, 14), m)
-	// The attendance row of a challenge created before SC-API-704, left until
-	// SC-API-672, is skipped.
-	s.exec(`INSERT INTO categories (challenge_id, type, position) VALUES ($1, 'attendance', 6), ($1, 'wod', 7)`, id)
+	s.exec(`INSERT INTO categories (challenge_id, type, position) VALUES ($1, 'wod', 7)`, id)
 	s.exec(`INSERT INTO participants (challenge_id, user_id, division, joined_at) VALUES ($1, $2, 'men', $5), ($1, $3, 'women', $5), ($1, $4, NULL, $5)`, id, m, w, n, start)
-	s.scan(&wod, `INSERT INTO wods (challenge_id, day, description, created_by, format) VALUES ($1, '2026-03-02', 'Fran', $2, 'for_time') RETURNING id`, id, m)
-	s.exec(`INSERT INTO wod_parts (wod_id, position, description) VALUES ($1, 1, '21-15-9')`, wod)
-	s.scan(&maxWOD, `INSERT INTO wods (challenge_id, day, description, created_by, format, max_unit) VALUES ($1, '2026-03-03', 'Deadlift', $2, 'max', 'kg') RETURNING id`, id, m)
+	s.scan(&wod, `INSERT INTO wods (challenge_id, day, created_by, format) VALUES ($1, '2026-03-02', $2, 'for_time') RETURNING id`, id, m)
+	s.scan(&maxWOD, `INSERT INTO wods (challenge_id, day, created_by, format, max_unit) VALUES ($1, '2026-03-03', $2, 'max', 'kg') RETURNING id`, id, m)
 	maxValues := map[string]float64{m: 100, w: 100, n: 80}
 	for user, seconds := range map[string]int{m: 300, w: 400, n: 350} {
 		var activity string
@@ -1064,7 +1061,7 @@ func TestChallengeWithCrossFit(t *testing.T) {
 	s.exec(`INSERT INTO activities (user_id, sport_code, started_at, duration_seconds) VALUES ($1, 'crossfit', $2, 600)`, m, start.AddDate(0, 0, 8))
 	// In week 2, a For Time with a start interval: m alone, two sets of three
 	// finished (Q-AG).
-	s.scan(&setsWOD, `INSERT INTO wods (challenge_id, day, description, created_by, format, start_interval_seconds) VALUES ($1, '2026-03-10', 'Sets', $2, 'for_time', 210) RETURNING id`, id, m)
+	s.scan(&setsWOD, `INSERT INTO wods (challenge_id, day, created_by, format, start_interval_seconds) VALUES ($1, '2026-03-10', $2, 'for_time', 210) RETURNING id`, id, m)
 	var setsActivity string
 	s.scan(&setsActivity, `INSERT INTO activities (user_id, sport_code, started_at, duration_seconds) VALUES ($1, 'crossfit', $2, 3600) RETURNING id`, m, start.AddDate(0, 0, 8).Add(18*time.Hour))
 	s.exec(`INSERT INTO wod_results (activity_id, user_id, wod_id, set_times, rx) VALUES ($1, $2, $3, '{180,NULL,200}', true)`, setsActivity, m, setsWOD)

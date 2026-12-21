@@ -491,11 +491,7 @@ func TestAdminCorrectsWODResults(t *testing.T) {
 	fixture := newRecording(t)
 	svc := wire(fixture.gdb, fixture.clock, slog.New(slog.NewJSONHandler(io.Discard, nil)), deletedAtAuth0{}, 24*time.Hour, buildinfo.Get(), testSubjectKey)
 	// Week 1, which holds the WOD of 2026-06-02, is locked at recordNow.
-	parts := fixture.crossFit([3]int{2026, 6, 1}, 3, "active", "2026-06-02")
-	var challengeID, wodID string
-	if err := fixture.pool.QueryRow(t.Context(), `SELECT w.challenge_id, w.id FROM wods w JOIN wod_parts p ON p.wod_id = w.id WHERE p.id = $1`, parts[0]).Scan(&challengeID, &wodID); err != nil {
-		t.Fatal(err)
-	}
+	challengeID, wodID := fixture.crossFit([3]int{2026, 6, 1}, 3, "active", "2026-06-02")
 	rival := fixture.newUser("rival")
 	fixture.join(challengeID, rival, "active")
 	if _, err := fixture.pool.Exec(t.Context(), `WITH c AS (INSERT INTO categories (challenge_id, type, position) VALUES ($1, 'wod', 2)),
@@ -602,7 +598,7 @@ func TestAdminCorrectsWODResults(t *testing.T) {
 		t.Fatal(err)
 	}
 	reps := 50
-	sameDay, sameDaySeconds := fixture.forTime(parts[0], "2026-06-02"), 270
+	sameDay, sameDaySeconds := fixture.forTime(challengeID, "2026-06-02"), 270
 	for _, tt := range []struct {
 		name, sql string
 		draft     activity.Draft
@@ -611,7 +607,7 @@ func TestAdminCorrectsWODResults(t *testing.T) {
 	}{
 		{"reps for a WOD without a time cap", "SELECT 1", draft(activity.Result{WODID: wodID, Rx: &prescribed, Reps: &reps}), apperr.CodeValidationFailed, 300},
 		{"replaced", "SELECT 1", draft(timed(250)), "", 250},
-		{"two WODs of its day (Q-S)", "SELECT 1", draft(timed(250), activity.Result{WODID: sameDay.wodID, Rx: &prescribed, TimeSeconds: &sameDaySeconds}), "", 270},
+		{"two WODs of its day (Q-S)", "SELECT 1", draft(timed(250), activity.Result{WODID: sameDay, Rx: &prescribed, TimeSeconds: &sameDaySeconds}), "", 270},
 		{"its author left after the lock: still counted", `UPDATE participants SET status = 'abandoned', abandoned_at = '2026-06-09 12:00Z' WHERE user_id = '` + fixture.user + `'`, draft(timed(260)), "", 260},
 		{"left out: removed", "SELECT 1", draft(), "", 0},
 	} {

@@ -26,12 +26,8 @@ func TestAdminDeletesAScoredWOD(t *testing.T) {
 	r := newRecording(t)
 	logger := slog.New(slog.NewJSONHandler(io.Discard, nil))
 	svc := wire(r.gdb, r.clock, logger, deletedAtAuth0{}, 24*time.Hour, buildinfo.Get(), testSubjectKey)
-	parts := r.crossFit([3]int{2026, 6, 1}, 3, "active", "2026-06-02")
+	id, wodID := r.crossFit([3]int{2026, 6, 1}, 3, "active", "2026-06-02")
 	other := r.challenge([3]int{2026, 6, 1}, 3, "active", false)
-	var id, wodID string
-	if err := r.pool.QueryRow(t.Context(), `SELECT w.challenge_id, w.id FROM wods w JOIN wod_parts p ON p.wod_id = w.id WHERE p.id = $1`, parts[0]).Scan(&id, &wodID); err != nil {
-		t.Fatal(err)
-	}
 	for _, sql := range []string{
 		`INSERT INTO categories (challenge_id, type, position) VALUES ($1, 'wod', 7)`,
 		`UPDATE challenges SET reference_sport = 'crossfit' WHERE id <> $1`,
@@ -94,11 +90,7 @@ func TestAdminAddsAWOD(t *testing.T) {
 	fixture := newRecording(t)
 	logger := slog.New(slog.NewJSONHandler(io.Discard, nil))
 	svc := wire(fixture.gdb, fixture.clock, logger, deletedAtAuth0{}, 24*time.Hour, buildinfo.Get(), testSubjectKey)
-	parts := fixture.crossFit([3]int{2026, 6, 1}, 3, "active", "2026-06-02")
-	var id string
-	if err := fixture.pool.QueryRow(t.Context(), `SELECT w.challenge_id FROM wods w JOIN wod_parts p ON p.wod_id = w.id WHERE p.id = $1`, parts[0]).Scan(&id); err != nil {
-		t.Fatal(err)
-	}
+	id, _ := fixture.crossFit([3]int{2026, 6, 1}, 3, "active", "2026-06-02")
 	if _, err := fixture.pool.Exec(t.Context(), `INSERT INTO categories (challenge_id, type, position) VALUES ($1, 'wod', 7)`, id); err != nil {
 		t.Fatal(err)
 	}
@@ -153,11 +145,7 @@ func TestAdminChangesACountedWOD(t *testing.T) {
 	fixture := newRecording(t)
 	logger := slog.New(slog.NewJSONHandler(io.Discard, nil))
 	svc := wire(fixture.gdb, fixture.clock, logger, deletedAtAuth0{}, 24*time.Hour, buildinfo.Get(), testSubjectKey)
-	parts := fixture.crossFit([3]int{2026, 6, 1}, 3, "active", "2026-06-02")
-	var id, wodID string
-	if err := fixture.pool.QueryRow(t.Context(), `SELECT w.challenge_id, w.id FROM wods w JOIN wod_parts p ON p.wod_id = w.id WHERE p.id = $1`, parts[0]).Scan(&id, &wodID); err != nil {
-		t.Fatal(err)
-	}
+	id, wodID := fixture.crossFit([3]int{2026, 6, 1}, 3, "active", "2026-06-02")
 	// The quitter left before the lock of week 1: their result does not count.
 	fixture.join(id, fixture.newUser("quitter"), string(challenge.ParticipantAbandoned))
 	if _, err := fixture.pool.Exec(t.Context(), `WITH c AS (INSERT INTO categories (challenge_id, type, position) VALUES ($1, 'wod', 7)),
@@ -221,11 +209,7 @@ func TestAdminChangesACountedWOD(t *testing.T) {
 func TestAdminSettingsKeepWODs(t *testing.T) {
 	r := newRecording(t)
 	svc := wire(r.gdb, r.clock, slog.New(slog.NewJSONHandler(io.Discard, nil)), deletedAtAuth0{}, 24*time.Hour, buildinfo.Get(), testSubjectKey)
-	parts := r.crossFit([3]int{2026, 6, 1}, 3, "active", "2026-06-16")
-	var id, wodID string
-	if err := r.pool.QueryRow(t.Context(), `SELECT w.challenge_id, w.id FROM wods w JOIN wod_parts p ON p.wod_id = w.id WHERE p.id = $1`, parts[0]).Scan(&id, &wodID); err != nil {
-		t.Fatal(err)
-	}
+	id, wodID := r.crossFit([3]int{2026, 6, 1}, 3, "active", "2026-06-16")
 	if _, err := r.pool.Exec(t.Context(), `INSERT INTO categories (challenge_id, type, position) VALUES ($1, 'wod', 7)`, id); err != nil {
 		t.Fatal(err)
 	}
@@ -255,13 +239,8 @@ func TestAdminSettingsKeepWODs(t *testing.T) {
 func TestAdminSettingsKeepSessions(t *testing.T) {
 	fixture := newRecording(t)
 	svc := wire(fixture.gdb, fixture.clock, slog.New(slog.NewJSONHandler(io.Discard, nil)), deletedAtAuth0{}, 24*time.Hour, buildinfo.Get(), testSubjectKey)
-	parts := fixture.crossFit([3]int{2026, 6, 1}, 3, "active", "2026-06-09")
-	secondParts := fixture.crossFit([3]int{2026, 6, 8}, 2, "active", "2026-06-12")
-	var id, secondID string
-	if err := fixture.pool.QueryRow(t.Context(), `SELECT (SELECT w.challenge_id FROM wods w JOIN wod_parts p ON p.wod_id = w.id WHERE p.id = $1),
-		(SELECT w.challenge_id FROM wods w JOIN wod_parts p ON p.wod_id = w.id WHERE p.id = $2)`, parts[0], secondParts[0]).Scan(&id, &secondID); err != nil {
-		t.Fatal(err)
-	}
+	id, _ := fixture.crossFit([3]int{2026, 6, 1}, 3, "active", "2026-06-09")
+	secondID, _ := fixture.crossFit([3]int{2026, 6, 8}, 2, "active", "2026-06-12")
 	// The activity carries a result of both WODs.
 	if _, err := fixture.pool.Exec(t.Context(), `WITH c AS (INSERT INTO categories (challenge_id, type, position)
 			SELECT id, 'wod', 7 FROM challenges),

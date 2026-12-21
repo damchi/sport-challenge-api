@@ -17,19 +17,14 @@ import (
 )
 
 // crossFit inserts a CrossFit challenge as challenge does, and on day its For
-// Time WOD, without a time cap, of two parts: their ids.
-func (r recording) crossFit(start [3]int, weeks int, status, day string) [2]string {
+// Time WOD, without a time cap: their ids.
+func (r recording) crossFit(start [3]int, weeks int, status, day string) (challengeID, wodID string) {
 	r.t.Helper()
-	challengeID := r.challenge(start, weeks, status, false)
-	var parts [2]string
-	if err := r.pool.QueryRow(r.t.Context(), `WITH c AS (UPDATE challenges SET reference_sport = 'crossfit' WHERE id = $1 RETURNING id, created_by),
-		w AS (INSERT INTO wods (challenge_id, day, description, created_by, format) SELECT id, $2, 'Fran', created_by, 'for_time' FROM c RETURNING id),
-		p AS (INSERT INTO wod_parts (wod_id, position, description)
-			SELECT id, 1, '21-15-9' FROM w UNION ALL SELECT id, 2, 'Squat' FROM w RETURNING id, position)
-		SELECT (SELECT id FROM p WHERE position = 1), (SELECT id FROM p WHERE position = 2)`, challengeID, day).Scan(&parts[0], &parts[1]); err != nil {
+	challengeID = r.challenge(start, weeks, status, false)
+	if _, err := r.pool.Exec(r.t.Context(), "UPDATE challenges SET reference_sport = 'crossfit' WHERE id = $1", challengeID); err != nil {
 		r.t.Fatal(err)
 	}
-	return parts
+	return challengeID, r.forTime(challengeID, day)
 }
 
 // recordTogether runs first and second, two records of r.user, at the same
@@ -61,20 +56,14 @@ func (r recording) recordTogether(first, second func() error) []error {
 	return []error{<-ended, <-ended}
 }
 
-// typedWOD is a WOD of a type and its single part.
-type typedWOD struct{ wodID, partID string }
-
-// forTime adds a For Time WOD on day to the challenge of part, with a single
-// part, and returns their ids.
-func (r recording) forTime(part, day string) typedWOD {
+// forTime adds a For Time WOD on day to the challenge, and returns its id.
+func (r recording) forTime(challengeID, day string) (wodID string) {
 	r.t.Helper()
-	var added typedWOD
-	if err := r.pool.QueryRow(r.t.Context(), `WITH added AS (INSERT INTO wods (challenge_id, day, description, format, created_by)
-		SELECT w.challenge_id, $2, '21-15-9', 'for_time', w.created_by FROM wod_parts p JOIN wods w ON w.id = p.wod_id WHERE p.id = $1 RETURNING id)
-		INSERT INTO wod_parts (wod_id, position, description) SELECT id, 1, '21-15-9' FROM added RETURNING wod_id, id`, part, day).Scan(&added.wodID, &added.partID); err != nil {
+	if err := r.pool.QueryRow(r.t.Context(), `INSERT INTO wods (challenge_id, day, format, created_by)
+		SELECT id, $2, 'for_time', created_by FROM challenges WHERE id = $1 RETURNING id`, challengeID, day).Scan(&wodID); err != nil {
 		r.t.Fatal(err)
 	}
-	return added
+	return wodID
 }
 
 // The results of an activity follow the rules of an entry (README §2.5),
@@ -83,14 +72,14 @@ func (r recording) forTime(part, day string) typedWOD {
 // time included.
 func TestRecordResults(t *testing.T) {
 	r := newRecording(t)
-	anchor := r.crossFit([3]int{2026, 6, 1}, 3, "active", "2026-06-08")
-	wods := map[int]typedWOD{} // the WOD of each day of june
+	challengeID, _ := r.crossFit([3]int{2026, 6, 1}, 3, "active", "2026-06-08")
+	wods := map[int]string{} // the WOD of each day of june
 	for day := 9; day <= 14; day++ {
-		wods[day] = r.forTime(anchor[0], fmt.Sprintf("2026-06-%02d", day))
+		wods[day] = r.forTime(challengeID, fmt.Sprintf("2026-06-%02d", day))
 	}
 	seconds, prescribed := 300, true
 	result := func(day int) []activity.Result {
-		return []activity.Result{{WODID: wods[day].wodID, Rx: &prescribed, TimeSeconds: &seconds}}
+		return []activity.Result{{WODID: wods[day], Rx: &prescribed, TimeSeconds: &seconds}}
 	}
 	record := func(day, hour int, results []activity.Result) func() error {
 		return func() error {
@@ -100,7 +89,7 @@ func TestRecordResults(t *testing.T) {
 	}
 	recorded, err := r.activities.Record(t.Context(), r.user, nil, activity.Draft{
 		SportCode: "crossfit", StartedAt: toronto(t, 2026, 6, 9, 6), DurationSeconds: 3600,
-		Results: []activity.Result{{WODID: wods[9].wodID, Rx: &prescribed, TimeSeconds: &seconds}},
+		Results: []activity.Result{{WODID: wods[9], Rx: &prescribed, TimeSeconds: &seconds}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -111,9 +100,9 @@ func TestRecordResults(t *testing.T) {
 		timeSeconds, rounds, reps *int
 	)
 	if err := r.pool.QueryRow(t.Context(), "SELECT wod_id, rx, time_seconds, rounds, reps FROM wod_results WHERE activity_id = $1", recorded.ID).Scan(&wodID, &rx, &timeSeconds, &rounds, &reps); err != nil ||
-		wodID != wods[9].wodID || !rx || timeSeconds == nil || *timeSeconds != seconds || rounds != nil || reps != nil {
+		wodID != wods[9] || !rx || timeSeconds == nil || *timeSeconds != seconds || rounds != nil || reps != nil {
 		t.Errorf("stored result: WOD %s, rx %t, time %v, rounds %v, reps %v, %v; want WOD %s, rx, %d s, no rounds nor reps",
-			wodID, rx, timeSeconds, rounds, reps, err, wods[9].wodID, seconds)
+			wodID, rx, timeSeconds, rounds, reps, err, wods[9], seconds)
 	}
 	// A second session of the day carries another WOD; a change adds one of
 	// another day of the week (Q-S).
@@ -131,8 +120,8 @@ func TestRecordResults(t *testing.T) {
 		t.Errorf("results of a deleted activity: %d, %v, want none", left, err)
 	}
 	// Two WODs of one day and one of another day on a session (Q-S).
-	sameDay := r.forTime(anchor[0], "2026-06-12")
-	twoDays := append(append(result(12), activity.Result{WODID: sameDay.wodID, Rx: &prescribed, TimeSeconds: &seconds}), result(9)...)
+	sameDay := r.forTime(challengeID, "2026-06-12")
+	twoDays := append(append(result(12), activity.Result{WODID: sameDay, Rx: &prescribed, TimeSeconds: &seconds}), result(9)...)
 	if err := record(10, 20, twoDays)(); err != nil {
 		t.Errorf("results of two WODs of a day and of another day: %v", err)
 	}
@@ -142,7 +131,7 @@ func TestRecordResults(t *testing.T) {
 		t.Errorf("a WOD already entered: %v, %d activities, want wod_already_entered and %d", err, r.count(), before)
 	}
 	var written int
-	if err := r.pool.QueryRow(t.Context(), "SELECT count(*) FROM wod_results WHERE wod_id = $1", wods[14].wodID).Scan(&written); err != nil || written != 0 {
+	if err := r.pool.QueryRow(t.Context(), "SELECT count(*) FROM wod_results WHERE wod_id = $1", wods[14]).Scan(&written); err != nil || written != 0 {
 		t.Errorf("results of a refused activity: %d, %v, want none", written, err)
 	}
 	for _, tt := range []struct {
@@ -173,15 +162,13 @@ func TestRecordResultsUnavailable(t *testing.T) {
 		{name: "abandoned", status: "abandoned"},
 		{name: "deleted challenge", status: "active", deleted: true},
 	} {
-		uncapped := r.crossFit([3]int{2026, 6, 1}, 3, tt.status, "2026-06-09")
-		typed := r.forTime(uncapped[0], "2026-06-10")
-		var uncappedID string
-		if err := r.pool.QueryRow(t.Context(), `WITH capped AS (UPDATE wods SET time_cap_seconds = 600 WHERE id = $1 RETURNING challenge_id)
-			UPDATE challenges SET deleted_at = CASE WHEN $2 THEN now() END WHERE id = (SELECT challenge_id FROM capped)
-			RETURNING (SELECT wod_id FROM wod_parts WHERE id = $3)`, typed.wodID, tt.deleted, uncapped[0]).Scan(&uncappedID); err != nil {
+		challengeID, uncapped := r.crossFit([3]int{2026, 6, 1}, 3, tt.status, "2026-06-09")
+		typed := r.forTime(challengeID, "2026-06-10")
+		if _, err := r.pool.Exec(t.Context(), `WITH capped AS (UPDATE wods SET time_cap_seconds = 600 WHERE id = $1 RETURNING challenge_id)
+			UPDATE challenges SET deleted_at = CASE WHEN $2 THEN now() END WHERE id = (SELECT challenge_id FROM capped)`, typed, tt.deleted); err != nil {
 			t.Fatal(err)
 		}
-		for _, result := range []activity.Result{{WODID: typed.wodID, TimeSeconds: &overCap}, {WODID: uncappedID, TimeSeconds: &overCap}} {
+		for _, result := range []activity.Result{{WODID: typed, TimeSeconds: &overCap}, {WODID: uncapped, TimeSeconds: &overCap}} {
 			before := r.count()
 			_, err := r.activities.Record(t.Context(), r.user, nil, activity.Draft{SportCode: "crossfit", StartedAt: toronto(t, 2026, 6, 10, 6), DurationSeconds: 3600, Results: []activity.Result{result}})
 			if !errors.Is(err, apperr.New(apperr.CodeWODPartUnavailable, nil)) || r.count() != before {
@@ -197,17 +184,17 @@ func TestRecordResultsUnavailable(t *testing.T) {
 // the title, day, format and way of counting of their WOD.
 func TestReadResults(t *testing.T) {
 	r := newRecording(t)
-	first := r.forTime(r.crossFit([3]int{2026, 6, 1}, 3, "active", "2026-06-09")[0], "2026-06-10")
-	second := r.forTime(r.crossFit([3]int{2026, 6, 8}, 2, "active", "2026-06-09")[0], "2026-06-10")
-	deleted := r.forTime(r.crossFit([3]int{2026, 6, 1}, 3, "active", "2026-06-09")[0], "2026-06-10")
+	_, first := r.crossFit([3]int{2026, 6, 1}, 3, "active", "2026-06-10")
+	_, second := r.crossFit([3]int{2026, 6, 8}, 2, "active", "2026-06-10")
+	_, deleted := r.crossFit([3]int{2026, 6, 1}, 3, "active", "2026-06-10")
 	seconds, rx, scaled := 300, true, false
-	results := []activity.Result{{WODID: second.wodID, Rx: &scaled, TimeSeconds: &seconds}, {WODID: first.wodID, Rx: &rx, TimeSeconds: &seconds}, {WODID: deleted.wodID, Rx: &scaled, TimeSeconds: &seconds}}
+	results := []activity.Result{{WODID: second, Rx: &scaled, TimeSeconds: &seconds}, {WODID: first, Rx: &rx, TimeSeconds: &seconds}, {WODID: deleted, Rx: &scaled, TimeSeconds: &seconds}}
 	if _, err := r.activities.Record(t.Context(), r.user, nil, activity.Draft{SportCode: "crossfit", StartedAt: toronto(t, 2026, 6, 10, 6), DurationSeconds: 3600, Results: results}); err != nil {
 		t.Fatal(err)
 	}
 	var firstChallenge string
 	if err := r.pool.QueryRow(t.Context(), `WITH removed AS (UPDATE challenges SET deleted_at = now() WHERE id = (SELECT challenge_id FROM wods WHERE id = $2))
-		UPDATE wods SET title = 'Fran' WHERE id = $1 RETURNING challenge_id`, first.wodID, deleted.wodID).Scan(&firstChallenge); err != nil {
+		UPDATE wods SET title = 'Fran' WHERE id = $1 RETURNING challenge_id`, first, deleted).Scan(&firstChallenge); err != nil {
 		t.Fatal(err)
 	}
 	wodIDs := func(results []activity.WODResult) []string {
@@ -219,14 +206,14 @@ func TestReadResults(t *testing.T) {
 		return out
 	}
 	mine, err := r.activities.Mine(t.Context(), r.user, activity.Filter{}, 20, nil)
-	if want := []string{first.wodID, second.wodID}; err != nil || len(mine.Items) != 1 || !slices.Equal(wodIDs(mine.Items[0].Results), slices.Sorted(slices.Values(want))) {
+	if want := []string{first, second}; err != nil || len(mine.Items) != 1 || !slices.Equal(wodIDs(mine.Items[0].Results), slices.Sorted(slices.Values(want))) {
 		t.Fatalf("Mine() = %+v, %v, want the results of both challenges, not that of the deleted one", mine, err)
 	}
 	ofFirst, err := r.activities.OfParticipant(t.Context(), auth.Actor{ID: r.user}, firstChallenge, r.user, 20, nil)
 	if err != nil || len(ofFirst.Items) != 1 || len(ofFirst.Items[0].Results) != 1 {
 		t.Fatalf("OfParticipant(first) = %+v, %v, want its result only", ofFirst, err)
 	}
-	if got := ofFirst.Items[0].Results[0]; got.WODID != first.wodID || got.WODTitle == nil || *got.WODTitle != "Fran" || got.Day.Format(time.DateOnly) != "2026-06-10" ||
+	if got := ofFirst.Items[0].Results[0]; got.WODID != first || got.WODTitle == nil || *got.WODTitle != "Fran" || got.Day.Format(time.DateOnly) != "2026-06-10" ||
 		got.Format != "for_time" || got.Scoring != "time" || got.Rx == nil || !*got.Rx || got.TimeSeconds == nil || *got.TimeSeconds != seconds {
 		t.Errorf("result %+v, want Fran of 2026-06-10, for time, Rx in %d s", got, seconds)
 	}
@@ -237,12 +224,12 @@ func TestReadResults(t *testing.T) {
 // neither (Q-Y) (rx sent for a Max: internal/wod TestRecordResultsRace).
 func TestMaxResult(t *testing.T) {
 	r := newRecording(t)
-	lift := r.forTime(r.crossFit([3]int{2026, 6, 1}, 3, "active", "2026-06-09")[0], "2026-06-10")
-	if _, err := r.pool.Exec(t.Context(), `UPDATE wods SET format = 'max', max_unit = 'kg', time_cap_seconds = NULL, duration_seconds = 600 WHERE id = $1`, lift.wodID); err != nil {
+	_, lift := r.crossFit([3]int{2026, 6, 1}, 3, "active", "2026-06-10")
+	if _, err := r.pool.Exec(t.Context(), `UPDATE wods SET format = 'max', max_unit = 'kg', time_cap_seconds = NULL, duration_seconds = 600 WHERE id = $1`, lift); err != nil {
 		t.Fatal(err)
 	}
 	value := 102.5
-	draft := activity.Draft{SportCode: "crossfit", StartedAt: toronto(t, 2026, 6, 10, 6), DurationSeconds: 3600, Results: []activity.Result{{WODID: lift.wodID, MaxValue: &value}}}
+	draft := activity.Draft{SportCode: "crossfit", StartedAt: toronto(t, 2026, 6, 10, 6), DurationSeconds: 3600, Results: []activity.Result{{WODID: lift, MaxValue: &value}}}
 	if _, err := r.activities.Record(t.Context(), r.user, nil, draft); err != nil {
 		t.Fatal(err)
 	}
@@ -260,13 +247,13 @@ func TestMaxResult(t *testing.T) {
 // Q-AG).
 func TestSetTimesResult(t *testing.T) {
 	r := newRecording(t)
-	sets := r.forTime(r.crossFit([3]int{2026, 6, 1}, 3, "active", "2026-06-09")[0], "2026-06-10")
+	_, sets := r.crossFit([3]int{2026, 6, 1}, 3, "active", "2026-06-10")
 	if _, err := r.pool.Exec(t.Context(), `UPDATE wods SET start_interval_seconds = 210,
-		parts = '[{"rounds": 2, "exercises": [{"code": "burpee", "unit": "reps", "quantity": {"men": 10}}]}]' WHERE id = $1`, sets.wodID); err != nil {
+		parts = '[{"rounds": 2, "exercises": [{"code": "burpee", "unit": "reps", "quantity": {"men": 10}}]}]' WHERE id = $1`, sets); err != nil {
 		t.Fatal(err)
 	}
 	finished, rx := 180, true
-	draft := activity.Draft{SportCode: "crossfit", StartedAt: toronto(t, 2026, 6, 10, 6), DurationSeconds: 3600, Results: []activity.Result{{WODID: sets.wodID, Rx: &rx, SetTimes: []*int{&finished, nil}}}}
+	draft := activity.Draft{SportCode: "crossfit", StartedAt: toronto(t, 2026, 6, 10, 6), DurationSeconds: 3600, Results: []activity.Result{{WODID: sets, Rx: &rx, SetTimes: []*int{&finished, nil}}}}
 	if _, err := r.activities.Record(t.Context(), r.user, nil, draft); err != nil {
 		t.Fatal(err)
 	}

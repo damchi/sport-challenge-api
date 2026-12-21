@@ -212,8 +212,7 @@ func (r *Repository) Challenge(ctx context.Context, id string) (ChallengeData, e
 		}
 		out.Challenge = found[0]
 
-		// shortcut: attendance rows stay until SC-API-672, drop this filter with them
-		if err := tx.Raw(`SELECT type, position, params FROM categories WHERE challenge_id = @id AND type <> 'attendance' ORDER BY position`, args).
+		if err := tx.Raw(`SELECT type, position, params FROM categories WHERE challenge_id = @id ORDER BY position`, args).
 			Scan(&out.Categories).Error; err != nil {
 			return fmt.Errorf("read categories: %w", err)
 		}
