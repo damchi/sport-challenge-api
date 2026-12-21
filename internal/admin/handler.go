@@ -18,6 +18,7 @@ import (
 	"github.com/damchi/sport-challenge-api/internal/platform/auth"
 	"github.com/damchi/sport-challenge-api/internal/platform/httpx"
 	"github.com/damchi/sport-challenge-api/internal/user"
+	"github.com/damchi/sport-challenge-api/internal/wod"
 )
 
 // routePrefix starts the path of every /admin route of the contract.
@@ -47,6 +48,7 @@ type Handler struct {
 	members    memberUpdater
 	activities activityUpdater
 	accounts   accountUpdater
+	wods       wodUpdater
 }
 
 // challengeUpdater changes a challenge itself as an admin: its settings,
@@ -65,6 +67,7 @@ type memberUpdater interface {
 	ExcludeParticipant(ctx context.Context, actor auth.Actor, id, userID, reason string, dryRun bool) ([]ChallengePreview, error)
 	AddCreator(ctx context.Context, actor auth.Actor, id, userID, reason string, dryRun bool) ([]ChallengePreview, error)
 	RemoveCreator(ctx context.Context, actor auth.Actor, id, userID, reason string, dryRun bool) ([]ChallengePreview, error)
+	SetDivision(ctx context.Context, actor auth.Actor, id, userID, division, reason string, dryRun bool) ([]ChallengePreview, error)
 }
 
 // activityUpdater changes the activity of anyone as an admin
@@ -77,18 +80,25 @@ type activityUpdater interface {
 
 // accountUpdater changes any account as an admin (AccountCorrections).
 type accountUpdater interface {
-	UpdateProfile(ctx context.Context, actor auth.Actor, id string, changes user.ProfileChanges, reason string) error
-	Block(ctx context.Context, actor auth.Actor, id, reason string) error
-	Unblock(ctx context.Context, actor auth.Actor, id, reason string) error
+	UpdateProfile(ctx context.Context, actor auth.Actor, id string, changes user.ProfileChanges, reason string) (UserRow, error)
+	Block(ctx context.Context, actor auth.Actor, id, reason string) (UserRow, error)
+	Unblock(ctx context.Context, actor auth.Actor, id, reason string) (UserRow, error)
 	Delete(ctx context.Context, actor auth.Actor, id, reason string) error
+}
+
+// wodUpdater changes the WODs of a challenge as an admin (WODCorrections).
+type wodUpdater interface {
+	Create(ctx context.Context, actor auth.Actor, id string, draft wod.Draft, reason string, dryRun bool) ([]ChallengePreview, error)
+	Update(ctx context.Context, actor auth.Actor, id, wodID string, draft wod.Draft, reason string, dryRun bool) ([]ChallengePreview, error)
+	Delete(ctx context.Context, actor auth.Actor, id, wodID, reason string, dryRun bool) ([]ChallengePreview, error)
 }
 
 // NewHandler returns a Handler on service for the reads, settings for the
 // changes of a challenge itself (settings, deletion, restore), members for those of its
 // members, activities for those of an activity, accounts for those of an
-// account.
-func NewHandler(service *Service, settings challengeUpdater, members memberUpdater, activities activityUpdater, accounts accountUpdater) *Handler {
-	return &Handler{service: service, settings: settings, members: members, activities: activities, accounts: accounts}
+// account, wods for those of a WOD.
+func NewHandler(service *Service, settings challengeUpdater, members memberUpdater, activities activityUpdater, accounts accountUpdater, wods wodUpdater) *Handler {
+	return &Handler{service: service, settings: settings, members: members, activities: activities, accounts: accounts, wods: wods}
 }
 
 // CreateAdminActivity records an activity for any account, in any week, or
@@ -100,7 +110,7 @@ func (h *Handler) CreateAdminActivity(ctx context.Context, req api.CreateAdminAc
 	}
 	// The contract requires the body: an empty one is refused there, and
 	// here as one without its reason, once the permission is checked.
-	b := activityBody(req.Body)
+	b := bodyOrEmpty(req.Body)
 	previews, err := h.activities.Record(ctx, actor, req.UserId.String(), req.Params.IdempotencyKey, activityDraft(b), b.Reason, isDryRun(b.DryRun))
 	if err != nil {
 		return nil, err
@@ -119,7 +129,7 @@ func (h *Handler) UpdateAdminActivity(ctx context.Context, req api.UpdateAdminAc
 	if !ok {
 		return nil, apperr.New(apperr.CodeUnauthenticated, nil)
 	}
-	b := activityBody(req.Body)
+	b := bodyOrEmpty(req.Body)
 	previews, err := h.activities.Update(ctx, actor, req.ActivityId.String(), activityDraft(b), b.Reason, isDryRun(b.DryRun))
 	if err != nil {
 		return nil, err
@@ -138,7 +148,7 @@ func (h *Handler) DeleteAdminActivity(ctx context.Context, req api.DeleteAdminAc
 	if !ok {
 		return nil, apperr.New(apperr.CodeUnauthenticated, nil)
 	}
-	b := reasonBody(req.Body)
+	b := bodyOrEmpty(req.Body)
 	previews, err := h.activities.Delete(ctx, actor, req.ActivityId.String(), b.Reason, isDryRun(b.DryRun))
 	if err != nil {
 		return nil, err
@@ -150,22 +160,14 @@ func (h *Handler) DeleteAdminActivity(ctx context.Context, req api.DeleteAdminAc
 	return api.DeleteAdminActivity200JSONResponse(out), nil
 }
 
-// reasonBody is b, or an empty body for none: the request is then refused
-// as one without its reason, once the permission is checked
-// (Corrections.Run).
-func reasonBody(b *api.AdminCorrectionReason) *api.AdminCorrectionReason {
-	if b == nil {
-		return &api.AdminCorrectionReason{}
+// bodyOrEmpty is body, or an empty body for none, so that its fields are
+// read without a nil check: the service then refuses the missing fields
+// (the reason first), once the permission is checked.
+func bodyOrEmpty[Body any](body *Body) *Body {
+	if body == nil {
+		return new(Body)
 	}
-	return b
-}
-
-// activityBody is b, or an empty body for none.
-func activityBody(b *api.AdminActivityWrite) *api.AdminActivityWrite {
-	if b == nil {
-		return &api.AdminActivityWrite{}
-	}
-	return b
+	return body
 }
 
 // activityDraft is the activity b carries, as an entry.
@@ -177,6 +179,7 @@ func activityDraft(b *api.AdminActivityWrite) activity.Draft {
 		DurationSeconds:     b.DurationSeconds,
 		DistanceMeters:      b.DistanceMeters,
 		ElevationGainMeters: b.ElevationGainMeters,
+		Results:             activity.ToResults(b.WodResults),
 	}
 }
 
@@ -189,11 +192,8 @@ func isDryRun(dryRun *bool) bool {
 // previews it with dry_run.
 func (h *Handler) AddAdminParticipant(ctx context.Context, req api.AddAdminParticipantRequestObject) (api.AddAdminParticipantResponseObject, error) {
 	// The contract requires the body: an empty one is refused there.
-	b := req.Body
-	if b == nil {
-		b = &api.AdminParticipantAdd{}
-	}
-	out, err := memberCorrection(ctx, h.members.AddParticipant, req.ChallengeId, b.UserId, &api.AdminCorrectionReason{Reason: b.Reason, DryRun: b.DryRun})
+	b := bodyOrEmpty(req.Body)
+	out, err := targetCorrection(ctx, h.members.AddParticipant, req.ChallengeId, b.UserId, &api.AdminCorrectionReason{Reason: b.Reason, DryRun: b.DryRun})
 	if err != nil {
 		return nil, err
 	}
@@ -203,7 +203,7 @@ func (h *Handler) AddAdminParticipant(ctx context.Context, req api.AddAdminParti
 // ReinstateAdminParticipant cancels an abandon or an exclusion, or previews
 // it with dry_run.
 func (h *Handler) ReinstateAdminParticipant(ctx context.Context, req api.ReinstateAdminParticipantRequestObject) (api.ReinstateAdminParticipantResponseObject, error) {
-	out, err := memberCorrection(ctx, h.members.ReinstateParticipant, req.ChallengeId, req.UserId, req.Body)
+	out, err := targetCorrection(ctx, h.members.ReinstateParticipant, req.ChallengeId, req.UserId, req.Body)
 	if err != nil {
 		return nil, err
 	}
@@ -213,7 +213,7 @@ func (h *Handler) ReinstateAdminParticipant(ctx context.Context, req api.Reinsta
 // ExcludeAdminParticipant excludes any participant, a creator included, or
 // previews it with dry_run.
 func (h *Handler) ExcludeAdminParticipant(ctx context.Context, req api.ExcludeAdminParticipantRequestObject) (api.ExcludeAdminParticipantResponseObject, error) {
-	out, err := memberCorrection(ctx, h.members.ExcludeParticipant, req.ChallengeId, req.UserId, req.Body)
+	out, err := targetCorrection(ctx, h.members.ExcludeParticipant, req.ChallengeId, req.UserId, req.Body)
 	if err != nil {
 		return nil, err
 	}
@@ -223,7 +223,7 @@ func (h *Handler) ExcludeAdminParticipant(ctx context.Context, req api.ExcludeAd
 // AddAdminCreator makes a participant a creator, or previews it with
 // dry_run.
 func (h *Handler) AddAdminCreator(ctx context.Context, req api.AddAdminCreatorRequestObject) (api.AddAdminCreatorResponseObject, error) {
-	out, err := memberCorrection(ctx, h.members.AddCreator, req.ChallengeId, req.UserId, req.Body)
+	out, err := targetCorrection(ctx, h.members.AddCreator, req.ChallengeId, req.UserId, req.Body)
 	if err != nil {
 		return nil, err
 	}
@@ -232,28 +232,106 @@ func (h *Handler) AddAdminCreator(ctx context.Context, req api.AddAdminCreatorRe
 
 // RemoveAdminCreator removes a creator role, or previews it with dry_run.
 func (h *Handler) RemoveAdminCreator(ctx context.Context, req api.RemoveAdminCreatorRequestObject) (api.RemoveAdminCreatorResponseObject, error) {
-	out, err := memberCorrection(ctx, h.members.RemoveCreator, req.ChallengeId, req.UserId, req.Body)
+	out, err := targetCorrection(ctx, h.members.RemoveCreator, req.ChallengeId, req.UserId, req.Body)
 	if err != nil {
 		return nil, err
 	}
 	return api.RemoveAdminCreator200JSONResponse(out), nil
 }
 
-// memberCorrection runs change, one of the methods of memberUpdater, on
-// userID in challengeID as the actor of ctx, with the reason and dry_run of
-// body, and gives its previews in their contract form. Without a body, the
-// request is refused as one without its reason, once the permission is
-// checked (Corrections.Run).
-func memberCorrection(ctx context.Context, change func(ctx context.Context, actor auth.Actor, id, userID, reason string, dryRun bool) ([]ChallengePreview, error),
-	challengeID, userID uuid.UUID, body *api.AdminCorrectionReason,
+// SetAdminParticipantDivision sets the division of a participant of a
+// CrossFit challenge, or previews it with dry_run.
+func (h *Handler) SetAdminParticipantDivision(ctx context.Context, req api.SetAdminParticipantDivisionRequestObject) (api.SetAdminParticipantDivisionResponseObject, error) {
+	// The contract requires the body: an empty one is refused there.
+	body := bodyOrEmpty(req.Body)
+	change := func(ctx context.Context, actor auth.Actor, id, userID, reason string, dryRun bool) ([]ChallengePreview, error) {
+		return h.members.SetDivision(ctx, actor, id, userID, string(body.Division), reason, dryRun)
+	}
+	out, err := targetCorrection(ctx, change, req.ChallengeId, req.UserId, &api.AdminCorrectionReason{Reason: body.Reason, DryRun: body.DryRun})
+	if err != nil {
+		return nil, err
+	}
+	return api.SetAdminParticipantDivision200JSONResponse(out), nil
+}
+
+// CreateAdminWod adds a WOD to a challenge, at any time, or previews it with
+// dry_run.
+func (h *Handler) CreateAdminWod(ctx context.Context, req api.CreateAdminWodRequestObject) (api.CreateAdminWodResponseObject, error) {
+	actor, ok := auth.ActorFrom(ctx)
+	if !ok {
+		return nil, apperr.New(apperr.CodeUnauthenticated, nil)
+	}
+	// The contract requires the body: an empty one is refused there, and
+	// here as one without its reason, once the permission is checked.
+	body := bodyOrEmpty(req.Body)
+	draft := wod.DraftOf(api.WODCreate{
+		Day: body.Day, Title: body.Title, CoachNote: body.CoachNote,
+		Format: body.Format, Variant: body.Variant, DurationSeconds: body.DurationSeconds, TimeCapSeconds: body.TimeCapSeconds,
+		MaxUnit: body.MaxUnit, Parts: body.Parts, StartIntervalSeconds: body.StartIntervalSeconds,
+	})
+	dryRun := isDryRun(body.DryRun)
+	previews, err := h.wods.Create(ctx, actor, req.ChallengeId.String(), draft, body.Reason, dryRun)
+	if err != nil {
+		return nil, err
+	}
+	out, err := toCorrection(previews, dryRun)
+	if err != nil {
+		return nil, err
+	}
+	return api.CreateAdminWod200JSONResponse(out), nil
+}
+
+// UpdateAdminWod replaces a WOD of a challenge at any time, or previews it
+// with dry_run.
+func (h *Handler) UpdateAdminWod(ctx context.Context, req api.UpdateAdminWodRequestObject) (api.UpdateAdminWodResponseObject, error) {
+	actor, ok := auth.ActorFrom(ctx)
+	if !ok {
+		return nil, apperr.New(apperr.CodeUnauthenticated, nil)
+	}
+	// Without a body: as CreateAdminWod.
+	body := bodyOrEmpty(req.Body)
+	draft := wod.DraftOf(api.WODCreate{
+		Day: body.Day, Title: body.Title, CoachNote: body.CoachNote,
+		Format: body.Format, Variant: body.Variant, DurationSeconds: body.DurationSeconds, TimeCapSeconds: body.TimeCapSeconds,
+		MaxUnit: body.MaxUnit, Parts: body.Parts, StartIntervalSeconds: body.StartIntervalSeconds,
+	})
+	dryRun := isDryRun(body.DryRun)
+	previews, err := h.wods.Update(ctx, actor, req.ChallengeId.String(), req.WodId.String(), draft, body.Reason, dryRun)
+	if err != nil {
+		return nil, err
+	}
+	out, err := toCorrection(previews, dryRun)
+	if err != nil {
+		return nil, err
+	}
+	return api.UpdateAdminWod200JSONResponse(out), nil
+}
+
+// DeleteAdminWod deletes a WOD of a challenge and its scores, at any time,
+// or previews it with dry_run.
+func (h *Handler) DeleteAdminWod(ctx context.Context, req api.DeleteAdminWodRequestObject) (api.DeleteAdminWodResponseObject, error) {
+	out, err := targetCorrection(ctx, h.wods.Delete, req.ChallengeId, req.WodId, req.Body)
+	if err != nil {
+		return nil, err
+	}
+	return api.DeleteAdminWod200JSONResponse(out), nil
+}
+
+// targetCorrection runs change, a method of memberUpdater or wodUpdater, on
+// targetID (a member or a WOD) in challengeID as the actor of ctx, with the
+// reason and dry_run of body, and gives its previews in their contract form.
+// Without a body, the request is refused as one without its reason, once the
+// permission is checked (Corrections.Run).
+func targetCorrection(ctx context.Context, change func(ctx context.Context, actor auth.Actor, id, targetID, reason string, dryRun bool) ([]ChallengePreview, error),
+	challengeID, targetID uuid.UUID, body *api.AdminCorrectionReason,
 ) (api.AdminCorrection, error) {
 	actor, ok := auth.ActorFrom(ctx)
 	if !ok {
 		return api.AdminCorrection{}, apperr.New(apperr.CodeUnauthenticated, nil)
 	}
-	body = reasonBody(body)
+	body = bodyOrEmpty(body)
 	dryRun := isDryRun(body.DryRun)
-	previews, err := change(ctx, actor, challengeID.String(), userID.String(), body.Reason, dryRun)
+	previews, err := change(ctx, actor, challengeID.String(), targetID.String(), body.Reason, dryRun)
 	if err != nil {
 		return api.AdminCorrection{}, err
 	}
@@ -269,10 +347,7 @@ func (h *Handler) UpdateAdminChallenge(ctx context.Context, req api.UpdateAdminC
 	}
 	// Without a body, the request is refused as one without its reason,
 	// once the permission is checked (ChallengeCorrections).
-	b := req.Body
-	if b == nil {
-		b = &api.AdminChallengeUpdate{}
-	}
+	b := bodyOrEmpty(req.Body)
 	changes := challenge.SettingsChanges{
 		Title: b.Title, Description: b.Description, MembersCanInvite: b.MembersCanInvite,
 		Timezone: b.Timezone, Weeks: b.Weeks, ReferenceSport: b.ReferenceSport,
@@ -289,7 +364,7 @@ func (h *Handler) UpdateAdminChallenge(ctx context.Context, req api.UpdateAdminC
 		choice := challenge.CategoryChoiceOf(*b.Categories)
 		changes.Categories = &choice
 	}
-	dryRun := b.DryRun != nil && *b.DryRun
+	dryRun := isDryRun(b.DryRun)
 	previews, err := h.settings.UpdateSettings(ctx, actor, req.ChallengeId.String(), changes, b.Reason, dryRun)
 	if err != nil {
 		return nil, err
@@ -308,7 +383,7 @@ func (h *Handler) DeleteAdminChallenge(ctx context.Context, req api.DeleteAdminC
 	if !ok {
 		return nil, apperr.New(apperr.CodeUnauthenticated, nil)
 	}
-	b := reasonBody(req.Body)
+	b := bodyOrEmpty(req.Body)
 	previews, err := h.settings.Delete(ctx, actor, req.ChallengeId.String(), b.Reason, isDryRun(b.DryRun))
 	if err != nil {
 		return nil, err
@@ -327,10 +402,7 @@ func (h *Handler) RestoreAdminChallenge(ctx context.Context, req api.RestoreAdmi
 	if !ok {
 		return nil, apperr.New(apperr.CodeUnauthenticated, nil)
 	}
-	b := req.Body
-	if b == nil {
-		b = &api.RestoreAdminChallengeJSONRequestBody{}
-	}
+	b := bodyOrEmpty(req.Body)
 	var creatorID *string
 	if b.CreatorUserId != nil {
 		id := b.CreatorUserId.String()
@@ -387,6 +459,9 @@ func toCorrection(previews []ChallengePreview, dryRun bool) (api.AdminCorrection
 				return api.AdminCorrection{}, err
 			}
 			points[j] = api.AdminPointsChange{User: user, WeekNumber: pc.Week, Before: pc.Before, After: pc.After, Provisional: pc.Provisional}
+			if pc.Division != "" {
+				points[j].Division = new(api.AdminPointsChangeDivision(pc.Division))
+			}
 		}
 		var results *api.AdminChallengePreviewResults
 		if p.Results != "" {
@@ -719,7 +794,11 @@ func (h *Handler) GetAdminUser(ctx context.Context, req api.GetAdminUserRequestO
 	if !ok {
 		return nil, apperr.New(apperr.CodeUnauthenticated, nil)
 	}
-	out, err := h.adminUser(ctx, actor, req.UserId.String())
+	account, err := h.service.User(ctx, actor, req.UserId.String())
+	if err != nil {
+		return nil, err
+	}
+	out, err := toAdminUser(account)
 	if err != nil {
 		return nil, err
 	}
@@ -736,10 +815,7 @@ func (h *Handler) UpdateAdminUser(ctx context.Context, req api.UpdateAdminUserRe
 	// The contract requires the body: without one, the request is refused
 	// as one without its reason, once the permission is checked
 	// (Corrections.Run).
-	b := req.Body
-	if b == nil {
-		b = &api.AdminUserUpdate{}
-	}
+	b := bodyOrEmpty(req.Body)
 	changes := user.ProfileChanges{FirstName: b.FirstName, LastName: b.LastName}
 	if b.Division != nil {
 		d := string(*b.Division)
@@ -753,11 +829,11 @@ func (h *Handler) UpdateAdminUser(ctx context.Context, req api.UpdateAdminUserRe
 			changes.Pseudo = &pseudo
 		}
 	}
-	id := req.UserId.String()
-	if err := h.accounts.UpdateProfile(ctx, actor, id, changes, b.Reason); err != nil {
+	account, err := h.accounts.UpdateProfile(ctx, actor, req.UserId.String(), changes, b.Reason)
+	if err != nil {
 		return nil, err
 	}
-	out, err := h.adminUser(ctx, actor, id)
+	out, err := toAdminUser(account)
 	if err != nil {
 		return nil, err
 	}
@@ -786,21 +862,19 @@ func (h *Handler) UnblockAdminUser(ctx context.Context, req api.UnblockAdminUser
 // userID as the actor of ctx, with the reason of body, and answers the
 // account after it. Without a body, the request is refused as one without
 // its reason, once the permission is checked (Corrections.Run).
-func (h *Handler) accountChange(ctx context.Context, change func(ctx context.Context, actor auth.Actor, id, reason string) error,
+func (h *Handler) accountChange(ctx context.Context, change func(ctx context.Context, actor auth.Actor, id, reason string) (UserRow, error),
 	userID uuid.UUID, body *api.AdminAccountReason,
 ) (api.AdminUser, error) {
 	actor, ok := auth.ActorFrom(ctx)
 	if !ok {
 		return api.AdminUser{}, apperr.New(apperr.CodeUnauthenticated, nil)
 	}
-	if body == nil {
-		body = &api.AdminAccountReason{}
-	}
-	id := userID.String()
-	if err := change(ctx, actor, id, body.Reason); err != nil {
+	body = bodyOrEmpty(body)
+	account, err := change(ctx, actor, userID.String(), body.Reason)
+	if err != nil {
 		return api.AdminUser{}, err
 	}
-	return h.adminUser(ctx, actor, id)
+	return toAdminUser(account)
 }
 
 // DeleteAdminUser deletes any account, as DELETE /me would.
@@ -809,23 +883,11 @@ func (h *Handler) DeleteAdminUser(ctx context.Context, req api.DeleteAdminUserRe
 	if !ok {
 		return nil, apperr.New(apperr.CodeUnauthenticated, nil)
 	}
-	b := req.Body
-	if b == nil {
-		b = &api.AdminAccountReason{}
-	}
+	b := bodyOrEmpty(req.Body)
 	if err := h.accounts.Delete(ctx, actor, req.UserId.String(), b.Reason); err != nil {
 		return nil, err
 	}
 	return api.DeleteAdminUser204Response{}, nil
-}
-
-// adminUser reads account id once changed, in its contract form.
-func (h *Handler) adminUser(ctx context.Context, actor auth.Actor, id string) (api.AdminUser, error) {
-	u, err := h.service.User(ctx, actor, id)
-	if err != nil {
-		return api.AdminUser{}, err
-	}
-	return toAdminUser(u)
 }
 
 // ListAdminUserChallenges answers a page of the challenges of an account.
@@ -889,6 +951,10 @@ func (h *Handler) ListAdminUserActivities(ctx context.Context, req api.ListAdmin
 		if err != nil {
 			return nil, fmt.Errorf("activity id: %w", err)
 		}
+		results, err := activity.ToWODResults(a.Results)
+		if err != nil {
+			return nil, fmt.Errorf("wod results: %w", err)
+		}
 		out.Items[i] = api.AdminActivity{
 			Id:                  id,
 			SportCode:           a.SportCode,
@@ -901,6 +967,7 @@ func (h *Handler) ListAdminUserActivities(ctx context.Context, req api.ListAdmin
 			CreatedAt:           a.CreatedAt.UTC(),
 			Contributions:       make([]api.ActivityContribution, len(a.Contributions)),
 			Locked:              a.Locked,
+			WodResults:          results,
 		}
 		if a.DistanceMeters != nil {
 			v := activity.Speed(*a.DistanceMeters, a.DurationSeconds)

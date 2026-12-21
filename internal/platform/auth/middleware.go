@@ -12,10 +12,6 @@ import (
 	"github.com/damchi/sport-challenge-api/internal/platform/httpx"
 )
 
-// statusClientClosedRequest is nginx's convention for a client that left
-// before the response.
-const statusClientClosedRequest = 499
-
 // maxTokenLength bounds the token parsed: Auth0 access tokens are far smaller.
 const maxTokenLength = 8 << 10
 
@@ -59,7 +55,7 @@ func Authenticate(verifier TokenVerifier, logger *slog.Logger) gin.HandlerFunc {
 			// closed request) keeps the request log from showing a success.
 			// Deliberate exception to httpx.RespondError: no client receives
 			// this response, so there is no error body to format.
-			c.AbortWithStatus(statusClientClosedRequest)
+			c.AbortWithStatus(httpx.StatusClientClosedRequest)
 			return
 		case !errors.Is(err, ErrInvalidToken) && !errors.Is(err, ErrTokenExpired):
 			logger.ErrorContext(c.Request.Context(), "access token verification unavailable",

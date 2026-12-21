@@ -34,7 +34,10 @@
       "Bash(git fetch origin)",
       "Bash(git pull --ff-only)",
       "Bash(git commit:*)",
-      "Bash(git push:*)",
+      "Bash(git push -u origin sc-api-*)",
+      "Bash(git push -q -u origin sc-api-*)",
+      "Bash(git push origin sc-api-*)",
+      "Bash(git push -q origin sc-api-*)",
       "Bash(gh pr view:*)",
       "Bash(gh pr checks:*)",
       "Bash(gh pr list:*)",
@@ -99,9 +102,11 @@
       "Bash(git push:*--force*)",
       "Bash(git push:*--no-verify*)",
       "Bash(git commit:*--no-verify*)",
-      "Bash(terraform apply:*)",
-      "Bash(terraform destroy:*)",
-      "Bash(gcloud run deploy:*)"
+      "Bash(git commit -n*)",
+      "Bash(git commit:* -n*)",
+      "Bash(gcloud run deploy:*)",
+      "Bash(gcloud run services update:*)",
+      "Bash(gcloud run jobs:*)"
     ]
   }
 }

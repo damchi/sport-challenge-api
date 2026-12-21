@@ -7,6 +7,7 @@ import (
 
 	"github.com/damchi/sport-challenge-api/internal/activity"
 	"github.com/damchi/sport-challenge-api/internal/challenge"
+	"github.com/damchi/sport-challenge-api/internal/exercise"
 	"github.com/damchi/sport-challenge-api/internal/invitation"
 	"github.com/damchi/sport-challenge-api/internal/leaderboard"
 	"github.com/damchi/sport-challenge-api/internal/platform/auth"
@@ -24,17 +25,19 @@ func (f lockForDeletionFunc) LockForDeletion(ctx context.Context, userID string)
 
 // accountErasers lists what the deletion of an account erases from the
 // other modules, in this order: first (the admin journal in run), then the
-// invitations, the activities and the challenges of the account. The
-// journal must come before the activities: it finds the lines of the
-// activities of the account by them (admin.Journal.EraseUser). The services
-// are given by pointer, as they are built after the user service these
-// erasers serve.
-func accountErasers(first user.Eraser, invitations **invitation.Service, activities **activity.Service, challenges **challenge.Service) []user.Eraser {
+// invitations, the activities, the challenges and the exercises of the
+// account. The journal must come before the activities: it finds the lines
+// of the activities of the account by them (admin.Journal.EraseUser). The
+// services are given by pointer, as they are built after the user service
+// these erasers serve; exercises, which needs no other module, is built
+// before.
+func accountErasers(first user.Eraser, invitations **invitation.Service, activities **activity.Service, challenges **challenge.Service, exercises *exercise.Service) []user.Eraser {
 	return []user.Eraser{
 		first,
 		eraseUserFunc(func(ctx context.Context, userID string) error { return (*invitations).EraseUser(ctx, userID) }),
 		eraseUserFunc(func(ctx context.Context, userID string) error { return (*activities).EraseUser(ctx, userID) }),
 		eraseUserFunc(func(ctx context.Context, userID string) error { return (*challenges).EraseUser(ctx, userID) }),
+		exercises,
 	}
 }
 
@@ -131,6 +134,7 @@ func toParticipation(m challenge.UserChallenge) (activity.Participation, error) 
 		StartsAt:           m.StartsAt,
 		EndsAt:             m.EndsAt,
 		Location:           loc,
+		ReferenceSport:     m.ReferenceSport,
 		CumulativeDistance: m.CumulativeDistance,
 	}, m.Membership), nil
 }
@@ -176,23 +180,31 @@ func (c activityCatalogue) SportRules(ctx context.Context, code string) (activit
 	return activity.SportRules{DistanceMode: sp.DistanceMode, ElevationAllowed: sp.ElevationAllowed}, found, err
 }
 
-// activityWODs gives module activity the WOD scores, as activity.WODs.
+// activityWODs gives module activity the WOD results, as activity.WODs.
 type activityWODs struct{ wods *wod.Service }
 
-func (a activityWODs) RecordScores(ctx context.Context, activityID, userID string, scores []activity.Score, judge func([]*activity.ScoreTarget) error) error {
-	entries := make([]wod.ScoreEntry, len(scores))
-	for i, s := range scores {
-		entries[i] = wod.ScoreEntry{PartID: s.PartID, ScoreDraft: wod.ScoreDraft{Rx: s.Rx, TimeSeconds: s.TimeSeconds, Rounds: s.Rounds, Reps: s.Reps, Calories: s.Calories, Load: s.Load, HeightDistance: s.HeightDistance}}
+func (a activityWODs) RecordResults(ctx context.Context, activityID, userID string, results []activity.Result, judge func([]*activity.ScoreTarget) error) error {
+	entries := make([]wod.ResultEntry, len(results))
+	for index, result := range results {
+		entries[index] = wod.ResultEntry{WODID: result.WODID, Rx: result.Rx, ResultDraft: wod.ResultDraft{TimeSeconds: result.TimeSeconds, Rounds: result.Rounds, Reps: result.Reps, MaxValue: result.MaxValue, SetTimes: result.SetTimes}}
 	}
-	return a.wods.RecordScores(ctx, activityID, userID, entries, func(targets []*wod.Target) error {
-		out := make([]*activity.ScoreTarget, len(targets))
-		for i, t := range targets {
-			if t != nil {
-				out[i] = &activity.ScoreTarget{ChallengeID: t.ChallengeID, Day: t.Day}
+	return a.wods.RecordResults(ctx, activityID, userID, entries, func(targets []*wod.WOD) error {
+		judged := make([]*activity.ScoreTarget, len(targets))
+		for index, target := range targets {
+			if target != nil {
+				judged[index] = &activity.ScoreTarget{ChallengeID: target.ChallengeID, Day: target.Day}
 			}
 		}
-		return judge(out)
+		return judge(judged)
 	})
+}
+
+func (a activityWODs) DeleteResults(ctx context.Context, activityID string) error {
+	return a.wods.DeleteResults(ctx, activityID)
+}
+
+func (activityWODs) Scoring(format, variant string, startInterval *int) string {
+	return wod.Scoring(format, variant, startInterval)
 }
 
 // activityProfiles gives module activity the profiles, as
@@ -313,7 +325,7 @@ func toRankings(places []leaderboard.Place) []challenge.Ranking {
 	out := make([]challenge.Ranking, len(places))
 	for i, p := range places {
 		out[i] = challenge.Ranking{
-			Type: p.Type, Rank: p.Entry.Rank, RankedCount: p.RankedCount, Progress: p.Entry.Progress, Provisional: p.Entry.Provisional,
+			Type: p.Type, Division: p.Division, Rank: p.Entry.Rank, RankedCount: p.RankedCount, Progress: p.Entry.Progress, Provisional: p.Entry.Provisional,
 		}
 	}
 	return out

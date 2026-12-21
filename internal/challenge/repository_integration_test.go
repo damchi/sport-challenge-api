@@ -9,6 +9,7 @@ import (
 	"io"
 	"log/slog"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -316,8 +317,10 @@ func TestCreateRefusalsStoreNothing(t *testing.T) {
 	}
 }
 
-// TestCreateIsAtomic makes the last write of the transaction fail (a
-// category position the schema refuses): nothing may remain.
+// TestCreateIsAtomic makes the last write of the transaction fail (two
+// categories of the same type, which the schema refuses), once the
+// challenge, its creator and its participation are written: nothing may
+// remain.
 func TestCreateIsAtomic(t *testing.T) {
 	pool := testdb.New(t)
 	gdb, err := db.NewGorm(pool, slog.New(slog.NewJSONHandler(io.Discard, nil)))
@@ -330,12 +333,12 @@ func TestCreateIsAtomic(t *testing.T) {
 	}
 
 	_, err = NewRepository(gdb).Create(t.Context(), Challenge{
-		Title: "Atomic", Visibility: VisibilityPublic, Timezone: "UTC",
+		Title: "Atomic", Visibility: VisibilityPublic, Timezone: "UTC", ReferenceSport: "run",
 		StartsAt: now, EndsAt: now.AddDate(0, 0, 14), CreatedBy: userID,
-		Categories: []Category{{Type: CategoryCumulativeTime, Position: 4}},
-	}, now)
-	if err == nil {
-		t.Fatal("Create() succeeded with an invalid category")
+		Categories: []Category{{Type: CategoryCumulativeTime, Position: 1}, {Type: CategoryCumulativeTime, Position: 2}},
+	}, now, func(context.Context, Challenge) error { return nil })
+	if err == nil || !strings.Contains(err.Error(), "insert categories") {
+		t.Fatalf("Create() = %v, want the insert of the categories to fail", err)
 	}
 	for _, table := range []string{"challenges", "challenge_creators", "participants", "categories"} {
 		if n := count(t, pool, "SELECT count(*) FROM "+table); n != 0 {
@@ -391,15 +394,15 @@ func TestMembershipsListsTheChallengesJoined(t *testing.T) {
 			m.Timezone != created.Timezone || !m.StartsAt.Equal(created.StartsAt) || !m.EndsAt.Equal(created.EndsAt) {
 			t.Fatalf("membership %+v, want %+v with the window of the challenge", m, w)
 		}
-		// The title, and the distance category.
-		if m.Title != created.Title || !m.CumulativeDistance {
-			t.Fatalf("membership %+v, want the title %q and the cumulative distance", m, created.Title)
+		// The title, the reference sport and the distance category.
+		if m.Title != created.Title || m.ReferenceSport != created.ReferenceSport || !m.CumulativeDistance {
+			t.Fatalf("membership %+v, want the title %q, the sport %q and the cumulative distance", m, created.Title, created.ReferenceSport)
 		}
 	}
 
-	// Without a distance category (never the case of a challenge created by
-	// the API), a challenge is still listed, without the cumulative
-	// distance: the week lock reads every challenge joined.
+	// Without a distance category (optional at creation, README §2.1), a
+	// challenge is still listed, without the cumulative distance: the week
+	// lock reads every challenge joined.
 	if _, err := pool.Exec(t.Context(), "DELETE FROM categories WHERE challenge_id = $1 AND type = $2", joined.ID, CategoryCumulativeDistance); err != nil {
 		t.Fatal(err)
 	}
@@ -416,6 +419,35 @@ func TestMembershipsListsTheChallengesJoined(t *testing.T) {
 	}
 	if !slices.Contains(ids, joined.ID) || len(got) != len(want) {
 		t.Fatalf("Memberships() = %v, want every challenge joined, %s included", ids, joined.ID)
+	}
+}
+
+// TestCategoriesSkipTheAttendanceLeft: a CrossFit challenge created before
+// SC-API-704 keeps its attendance row until SC-API-672; it is read with its
+// WOD alone (README §5.4, Q-U).
+func TestCategoriesSkipTheAttendanceLeft(t *testing.T) {
+	pseudo := "marie_92"
+	_, pool, userID := setup(t, &pseudo)
+	gdb, err := db.NewGorm(pool, slog.New(slog.NewJSONHandler(io.Discard, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var id string
+	if err := pool.QueryRow(t.Context(), `INSERT INTO challenges (title, visibility, timezone, reference_sport, starts_at, ends_at, created_by)
+		VALUES ('WOD', 'public', 'America/Toronto', 'crossfit', $1, $2, $3) RETURNING id`, now, now.AddDate(0, 0, 14), userID).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(t.Context(), `INSERT INTO categories (challenge_id, type, position) VALUES ($1, 'attendance', 6), ($1, 'wod', 7)`, id); err != nil {
+		t.Fatal(err)
+	}
+	repo := NewRepository(gdb)
+	cats, err := repo.Categories(t.Context(), id)
+	if err != nil || len(cats) != 1 || cats[0].Type != CategoryWOD {
+		t.Fatalf("Categories() = %+v, %v; want the WOD alone", cats, err)
+	}
+	byID, err := repo.CategoriesOf(t.Context(), []string{id})
+	if err != nil || len(byID[id]) != 1 || byID[id][0].Type != CategoryWOD {
+		t.Fatalf("CategoriesOf() = %+v, %v; want the WOD alone", byID, err)
 	}
 }
 

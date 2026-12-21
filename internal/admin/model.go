@@ -19,7 +19,7 @@ const recentWindow = 7 * 24 * time.Hour
 
 // workerTasks are the tasks of the worker, in the order of the dashboard
 // (and of the enum of the contract), each listed even when it never ran.
-var workerTasks = [...]string{"close-weeks", "finalize-challenges", "retry-auth0-deletions"}
+var workerTasks = [...]string{"close-weeks", "finalize-challenges", "retry-auth0-deletions", "purge-deleted-subjects"}
 
 // Stats are the figures of the dashboard at ComputedAt.
 type Stats struct {
@@ -390,12 +390,13 @@ type ActivityChange struct {
 }
 
 // UserActivity is an activity of an account with what it brings now to
-// each challenge where it counts and whether its week is locked, as its
-// author sees them (activity.Contributions, activity.IsLocked).
+// each challenge where it counts, whether its week is locked and its WOD
+// results, as its author sees them (activity.Service.AdminPlaces).
 type UserActivity struct {
 	ActivityRow
 	Contributions []activity.Contribution
 	Locked        bool
+	Results       []activity.WODResult
 }
 
 // ActivityPage is a page of the activities of an account; Next is nil on

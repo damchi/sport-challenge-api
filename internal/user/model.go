@@ -3,6 +3,7 @@
 package user
 
 import (
+	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
 	"time"
@@ -90,9 +91,11 @@ func (u User) MissingProfileFields() []string {
 }
 
 // subjectFingerprint is what is kept of the auth subject of a deleted
-// account (table deleted_subjects): its SHA-256, never the subject itself,
-// in hexadecimal (the queries decode it).
-func subjectFingerprint(subject string) string {
-	sum := sha256.Sum256([]byte(subject))
-	return hex.EncodeToString(sum[:])
+// account (table deleted_subjects): its HMAC-SHA256 under key, never the
+// subject itself, in hexadecimal (the queries decode it). Without the key,
+// reading the table cannot confirm that a known subject was deleted.
+func subjectFingerprint(key []byte, subject string) string {
+	mac := hmac.New(sha256.New, key)
+	mac.Write([]byte(subject))
+	return hex.EncodeToString(mac.Sum(nil))
 }

@@ -16,7 +16,7 @@ concurrency:
 jobs:
   # Documentation-only changes (docs/, Markdown, .claude/) skip the four jobs
   # below: a skipped job counts as passed for the required checks of main, and
-  # the Actions minutes of this private repository go to the code. They are
+  # the runners of this public repository go to the code. They are
   # skipped only when this job succeeded and said code=false: if it fails or
   # says nothing, they run (a failed dependency would otherwise skip them, and
   # a skipped job passes).
@@ -99,7 +99,7 @@ jobs:
         run: make lint
 
       # Fails on a known vulnerability that the code reaches; one published
-      # after a merge breaks the next run, which then upgrades the module.
+      # after a merge is found by the daily run of vuln.yml.
       - name: Vulnerabilities
         run: make vuln
 
@@ -130,7 +130,7 @@ jobs:
     timeout-minutes: 10
     services:
       postgres:
-        image: postgres:16-alpine
+        image: postgres:16-alpine@sha256:38fc304aa5b136f221507ef048367b45c83eb46f171b72bb944de128966a79d6
         # Pulled with the Docker Hub account by the runner, before any step;
         # with empty secrets (a fork) it skips the login and pulls anonymously.
         credentials:
@@ -193,7 +193,7 @@ jobs:
     timeout-minutes: 15
     services:
       postgres:
-        image: postgres:16-alpine
+        image: postgres:16-alpine@sha256:38fc304aa5b136f221507ef048367b45c83eb46f171b72bb944de128966a79d6
         # Pulled with the Docker Hub account by the runner, before any step;
         # with empty secrets (a fork) it skips the login and pulls anonymously.
         credentials:
@@ -235,7 +235,7 @@ jobs:
     # The API starts against a database (its /health is read below).
     services:
       postgres:
-        image: postgres:16-alpine
+        image: postgres:16-alpine@sha256:38fc304aa5b136f221507ef048367b45c83eb46f171b72bb944de128966a79d6
         # Pulled with the Docker Hub account by the runner, before any step;
         # with empty secrets (a fork) it skips the login and pulls anonymously.
         credentials:
@@ -300,6 +300,7 @@ jobs:
             -e DATABASE_URL='postgres://sport:sport@127.0.0.1:5432/sport_challenge?sslmode=disable' \
             -e AUTH0_DOMAIN=ci.invalid -e AUTH0_AUDIENCE=https://api.test \
             -e AUTH0_MGMT_CLIENT_ID=ci -e AUTH0_MGMT_CLIENT_SECRET=ci \
+            -e SUBJECT_HMAC_KEY=0000000000000000000000000000000000000000000000000000000000000000 \
             sport-challenge-api:local)
           # Whatever happens next, show what the API said and remove it.
           trap 'docker logs "$container" 2>&1 | tail -n 20; docker rm -f "$container" >/dev/null' EXIT

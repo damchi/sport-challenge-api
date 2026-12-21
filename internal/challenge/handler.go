@@ -49,6 +49,11 @@ func (h *Handler) CreateChallenge(ctx context.Context, req api.CreateChallengeRe
 	if b.MembersCanInvite != nil {
 		draft.MembersCanInvite = *b.MembersCanInvite
 	}
+	if b.Wods != nil {
+		for _, wod := range *b.Wods {
+			draft.WODs = append(draft.WODs, WODDraftOf(wod))
+		}
+	}
 
 	c, err := h.service.Create(ctx, actorID, draft)
 	if err != nil {
@@ -237,6 +242,10 @@ func toMyWeek(st Standing) *api.MyWeek {
 		out.Rankings[i] = api.MyRanking{Type: api.MyRankingType(r.Type), Rank: r.Rank, RankedCount: r.RankedCount, ProvisionalPoints: r.Provisional}
 		if r.Progress != nil {
 			out.Rankings[i].Elimination = toProgress(*r.Progress)
+		}
+		if r.Division != "" {
+			division := api.MyRankingDivision(r.Division)
+			out.Rankings[i].Division = &division
 		}
 	}
 	return out
@@ -513,4 +522,56 @@ func (h *Handler) DeleteChallenge(ctx context.Context, req api.DeleteChallengeRe
 		return nil, err
 	}
 	return api.DeleteChallenge204Response{}, nil
+}
+
+// WODDraftOf converts a WOD of the contract to a WODDraft, not validated
+// yet: one of a challenge being created, or of a creation or a change of the
+// module wod (wod.DraftOf).
+func WODDraftOf(body api.WODCreate) WODDraft {
+	return WODDraft{
+		Day: body.Day.String(), Title: body.Title, CoachNote: body.CoachNote,
+		Format: string(body.Format), Variant: (*string)(body.Variant), DurationSeconds: body.DurationSeconds, TimeCapSeconds: body.TimeCapSeconds,
+		MaxUnit: (*string)(body.MaxUnit), Parts: wodPartsOf(body.Parts), StartIntervalSeconds: body.StartIntervalSeconds,
+	}
+}
+
+// wodPartsOf converts the parts of a WOD of the contract.
+func wodPartsOf(parts api.WODParts) []WODPart {
+	out := make([]WODPart, len(parts))
+	for partIndex, part := range parts {
+		out[partIndex].Rounds = part.Rounds
+		if part.RepsScheme != nil {
+			out[partIndex].RepsScheme = *part.RepsScheme
+		}
+		out[partIndex].Exercises = make([]WODExercise, len(part.Exercises))
+		for index, exercise := range part.Exercises {
+			out[partIndex].Exercises[index] = WODExercise{
+				Code: exercise.Code, Name: exercise.Name, Unit: string(exercise.Unit),
+				Quantity: (*WODQuantity)(exercise.Quantity), Load: wodLoadOf(exercise.Load), Height: wodHeightOf(exercise.Height),
+			}
+			if scaled := exercise.Scaled; scaled != nil {
+				out[partIndex].Exercises[index].Scaled = &WODScaledExercise{
+					Code: scaled.Code, Name: scaled.Name, Quantity: (*WODQuantity)(scaled.Quantity),
+					Load: wodLoadOf(scaled.Load), Height: wodHeightOf(scaled.Height),
+				}
+			}
+		}
+	}
+	return out
+}
+
+// wodLoadOf converts a load of the contract, nil without one.
+func wodLoadOf(load *api.WODLoad) *WODMeasure {
+	if load == nil {
+		return nil
+	}
+	return &WODMeasure{Men: load.Men, Women: load.Women, Unit: string(load.Unit)}
+}
+
+// wodHeightOf converts a height of the contract, nil without one.
+func wodHeightOf(height *api.WODHeight) *WODMeasure {
+	if height == nil {
+		return nil
+	}
+	return &WODMeasure{Men: height.Men, Women: height.Women, Unit: string(height.Unit)}
 }

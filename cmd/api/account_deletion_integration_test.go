@@ -28,6 +28,9 @@ import (
 	"github.com/damchi/sport-challenge-api/internal/user"
 )
 
+// testSubjectKey keys the fingerprints of deleted subjects in the tests.
+var testSubjectKey = []byte("test subject key")
+
 // deletedAtAuth0 stands for the Auth0 Management API: every deletion works.
 type deletedAtAuth0 struct{}
 
@@ -68,31 +71,25 @@ func newErasureFixture(t *testing.T) erasureFixture {
 		t.Fatal(err)
 	}
 	clk := clock.NewFake(recordNow)
-	f := erasureFixture{t: t, pool: pool, svc: wire(gdb, clk, logger, deletedAtAuth0{}, 24*time.Hour, buildinfo.Get())}
+	f := erasureFixture{t: t, pool: pool, svc: wire(gdb, clk, logger, deletedAtAuth0{}, 24*time.Hour, buildinfo.Get(), testSubjectKey)}
 	f.users = f.svc.users
 	f.leaderboards = func() *leaderboard.Service {
 		return leaderboard.NewService(leaderboardChallenges{f.svc.challenges}, leaderboardProfiles{f.users}, leaderboard.NewRepository(gdb), clk, 24*time.Hour)
 	}
 
-	insertUser := func(subject string) string {
-		var id string
-		if err := pool.QueryRow(t.Context(), "INSERT INTO users (auth_subject, pseudo, first_name, last_name, email) VALUES ($1, $1, 'Test', 'User', $1 || '@example.com') RETURNING id", subject).Scan(&id); err != nil {
-			t.Fatal(err)
-		}
-		return id
-	}
-	f.gone, f.alice, f.bob = insertUser("gone"), insertUser("alice"), insertUser("bob")
-	f.carol, f.dave, f.erin = insertUser("carol"), insertUser("dave"), insertUser("erin")
+	fullProfile := userProfile{pseudo: true, email: true}
+	f.gone, f.alice, f.bob = insertUser(t, pool, "gone", fullProfile), insertUser(t, pool, "alice", fullProfile), insertUser(t, pool, "bob", fullProfile)
+	f.carol, f.dave, f.erin = insertUser(t, pool, "carol", fullProfile), insertUser(t, pool, "dave", fullProfile), insertUser(t, pool, "erin", fullProfile)
 
 	insertChallenge := func(visibility string, start time.Time, createdBy string, creators ...string) string {
 		var id string
 		if err := pool.QueryRow(t.Context(), `INSERT INTO challenges (title, visibility, timezone, starts_at, ends_at, created_by)
-			VALUES ('Spring', $1, 'America/Toronto', $2, $3, $4) RETURNING id`, visibility, start, start.AddDate(0, 0, 21), createdBy).Scan(&id); err != nil {
+			VALUES ('Spring', $1, 'America/Toronto', $2, $3, $4) RETURNING id`, visibility, start, weeksAfter(t, start, 3), createdBy).Scan(&id); err != nil {
 			t.Fatal(err)
 		}
 		for _, c := range []struct{ typ, params string }{
 			{challenge.CategoryCumulativeTime, `{}`},
-			{challenge.CategoryCumulativeDistance, `{"factors": {"run": 1}}`},
+			{challenge.CategoryCumulativeDistance, `{}`},
 			{challenge.CategoryElimination, `{"sport": "run", "step_meters": 2000}`},
 		} {
 			f.exec(`INSERT INTO categories (challenge_id, type, position, params)
@@ -157,6 +154,9 @@ func newErasureFixture(t *testing.T) erasureFixture {
 		}
 		return id
 	}
+	// gone and alice added exercises to their lists, erased with the account
+	// (README §6).
+	f.exec(`INSERT INTO creator_exercises (user_id, name, unit) VALUES ($1, 'Sled push', 'meters'), ($1, 'Farmer carry', 'meters'), ($2, 'Sled push', 'meters')`, f.gone, f.alice)
 	f.goneInvitation = invite(f.ongoing, f.gone, "gone-token", f.carol, f.dave)
 	f.aliceInvitation = invite(f.other, f.alice, "alice-token", f.gone, f.erin)
 
@@ -200,6 +200,7 @@ func (f erasureFixture) rowsOf(userID string) map[string]int {
 		"challenge_creators":    f.count("SELECT count(*) FROM challenge_creators WHERE user_id = $1", userID),
 		"invitations":           f.count("SELECT count(*) FROM invitations WHERE invited_by = $1", userID),
 		"invitation_recipients": f.count("SELECT count(*) FROM invitation_recipients WHERE user_id = $1", userID),
+		"creator_exercises":     f.count("SELECT count(*) FROM creator_exercises WHERE user_id = $1", userID),
 		"result_snapshot": f.count(`SELECT count(*) FROM result_snapshot rs, jsonb_array_elements(rs.payload->'entries') e
 			WHERE e->>'user_id' = $1`, userID),
 		"result_snapshot week_podiums": f.count(`SELECT count(*) FROM result_snapshot rs, jsonb_array_elements(rs.payload->'week_podiums') e
@@ -374,6 +375,79 @@ func TestAccountDeletionErasesEveryRow(t *testing.T) {
 	}
 }
 
+// The WOD results of a deleted account go with its activities, through the
+// cascade of wod_results_activity_fkey, those of a deleted challenge
+// included; the results of the others stay (README §2.2).
+func TestAccountDeletionErasesWODResults(t *testing.T) {
+	f := newErasureFixture(t)
+	start := toronto(t, 2026, 6, 1, 0)
+	// crossFit inserts a CrossFit challenge created by alice, deleted at
+	// deletedAt unless nil, with a For Time WOD on its second day: its id.
+	crossFit := func(deletedAt *time.Time) string {
+		var wodID string
+		if err := f.pool.QueryRow(t.Context(), `WITH c AS (INSERT INTO challenges (title, visibility, timezone, starts_at, ends_at, created_by, reference_sport, deleted_at)
+				VALUES ('Box', 'private', 'America/Toronto', $1, $2, $3, 'crossfit', $4) RETURNING id, created_by),
+			w AS (INSERT INTO wods (challenge_id, day, description, created_by, format) SELECT id, '2026-06-02', 'Fran', created_by, 'for_time' FROM c RETURNING id)
+			INSERT INTO wod_parts (wod_id, position, description) SELECT id, 1, '21-15-9' FROM w RETURNING wod_id`,
+			start, weeksAfter(t, start, 3), f.alice, deletedAt).Scan(&wodID); err != nil {
+			t.Fatal(err)
+		}
+		return wodID
+	}
+	deletedAt := start.AddDate(0, 0, 3)
+	for _, wodID := range []string{crossFit(nil), crossFit(&deletedAt)} {
+		for _, userID := range []string{f.gone, f.alice} {
+			f.exec(`WITH a AS (INSERT INTO activities (user_id, sport_code, started_at, duration_seconds)
+				VALUES ($1, 'crossfit', $2, 3600) RETURNING id, user_id)
+				INSERT INTO wod_results (activity_id, user_id, wod_id, time_seconds, rx)
+				SELECT id, user_id, $3, 300, true FROM a`, userID, start.Add(40*time.Hour), wodID)
+		}
+	}
+	resultsOf := func(userID string) int {
+		return f.count("SELECT count(*) FROM wod_results WHERE user_id = $1", userID)
+	}
+	if results := resultsOf(f.gone); results != 2 {
+		t.Fatalf("fixture: %d results of gone, want one per challenge", results)
+	}
+
+	if err := f.users.Delete(t.Context(), f.gone); err != nil {
+		t.Fatal(err)
+	}
+
+	if results := resultsOf(f.gone); results != 0 {
+		t.Errorf("%d results of the deleted account left, want none", results)
+	}
+	if results := resultsOf(f.alice); results != 2 {
+		t.Errorf("%d results of alice, want her 2 kept", results)
+	}
+}
+
+// An admin deletes an account as its owner does: every row of it erased,
+// those of the others kept (README §2.12).
+func TestAdminAccountDeletionErasesEveryRow(t *testing.T) {
+	f := newErasureFixture(t)
+	aliceBefore := f.rowsOf(f.alice)
+	for table, n := range f.rowsOf(f.gone) {
+		if n == 0 {
+			t.Fatalf("fixture: gone has no row in %s", table)
+		}
+	}
+
+	if _, err := f.users.AdminDelete(t.Context(), auth.Actor{ID: f.alice, Admin: true}, f.gone); err != nil {
+		t.Fatal(err)
+	}
+
+	for table, n := range f.rowsOf(f.gone) {
+		if n != 0 {
+			t.Errorf("%d rows of the deleted account left in %s, want none", n, table)
+		}
+	}
+	// alice, the admin here, keeps every row of the account untouched.
+	if got := f.rowsOf(f.alice); !reflect.DeepEqual(got, aliceBefore) {
+		t.Errorf("rows of alice = %v, want %v", got, aliceBefore)
+	}
+}
+
 func TestAccountDeletionErasesNothingOnFailure(t *testing.T) {
 	f := newErasureFixture(t)
 	failure := errors.New("erasure failed")
@@ -385,9 +459,9 @@ func TestAccountDeletionErasesNothingOnFailure(t *testing.T) {
 	// Wired by hand, not by wire: the erasers of wire, then one that fails
 	// after every other ran in the transaction.
 	clk := clock.NewFake(recordNow)
-	erasers := append(accountErasers(admin.NewJournal(admin.NewRepository(gdb), clk), &f.svc.invitations, &f.svc.activities, &f.svc.challenges),
+	erasers := append(accountErasers(admin.NewJournal(admin.NewRepository(gdb), clk), &f.svc.invitations, &f.svc.activities, &f.svc.challenges, f.svc.exercises),
 		eraseUserFunc(func(context.Context, string) error { return failure }))
-	users := user.NewService(user.NewRepository(gdb), lockForDeletionFunc(func(ctx context.Context, userID string) error {
+	users := user.NewService(user.NewRepository(gdb, testSubjectKey), lockForDeletionFunc(func(ctx context.Context, userID string) error {
 		return f.svc.challenges.LockForDeletion(ctx, userID)
 	}), erasers, deletedAtAuth0{}, clk, logger)
 	before, snapshotBefore := f.rowsOf(f.gone), f.snapshotEntries()

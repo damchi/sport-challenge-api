@@ -10,6 +10,7 @@ import (
 
 	"github.com/damchi/sport-challenge-api/internal/platform/db"
 	"github.com/damchi/sport-challenge-api/internal/scoring"
+	"github.com/damchi/sport-challenge-api/internal/wod"
 )
 
 // Repository reads what the rankings are computed from. Raw SQL, always
@@ -79,18 +80,16 @@ func (r *Repository) ParticipantsOf(ctx context.Context, challengeIDs []string) 
 // sport of its elimination category, summed per week, its points category,
 // nil without one, whether its elevation gains are summed: for the
 // cumulative elevation category, or the weekly elevation criterion of the
-// points category, whether its sessions are counted, every one without
-// minimum: for the attendance category, and whether every sport is summed per
-// week, the activities of the abandoned participants read too: for the weekly
-// podiums of the overall ranking (scoring.HasOverall, scoring.WeekRankings);
-// UserID reads those of that participant alone, empty those of every one.
+// points category, and whether every sport is summed per week, the
+// activities of the abandoned participants read too: for the weekly podiums
+// of the overall ranking (scoring.HasOverall, scoring.WeekRankings); UserID
+// reads those of that participant alone, empty those of every one.
 type Scope struct {
 	ChallengeID string
 	Window      scoring.Window
 	WeeklySport string
 	Points      *PointsRead
 	Elevation   bool
-	Attendance  bool
 	EveryWeek   bool
 	UserID      string
 }
@@ -131,11 +130,9 @@ type scopeRow struct {
 	MinSeconds  int         `json:"min_seconds"`
 	EveryWeek   bool        `json:"every_week"`
 	UserID      string      `json:"user_id,omitempty"`
-	// Elevation and Attendance are not sent to the database: they only
-	// say, once read, whether the totals of the challenge carry their
-	// elevation gains and their count of sessions.
-	Elevation  bool `json:"-"`
-	Attendance bool `json:"-"`
+	// Elevation is not sent to the database: it only says, once read,
+	// whether the totals of the challenge carry their elevation gains.
+	Elevation bool `json:"-"`
 }
 
 // pointsColumns are the columns ActivitiesOf adds for the points category:
@@ -150,10 +147,8 @@ const pointsColumns = `,
 			(ARRAY_AGG(a.distance_meters ORDER BY a.duration_seconds::numeric / a.distance_meters, a.id)
 				FILTER (WHERE a.sport_code = @run AND a.distance_meters > 0))[1] AS fastest_meters`
 
-// sessionsColumn is the column ActivitiesOf adds for the points and the
-// attendance categories: how many sessions of a group last at least the
-// minimum of the points category; every one in a challenge without (the
-// minimum is then 0).
+// sessionsColumn is the column ActivitiesOf adds for the points category:
+// how many sessions of a group last at least its minimum.
 const sessionsColumn = `,
 			COUNT(*) FILTER (WHERE a.duration_seconds >= w.min_seconds) AS sessions`
 
@@ -188,14 +183,9 @@ const elevationColumn = `,
 // (Scope.Elevation: the cumulative elevation category, or the
 // weekly elevation criterion of the points category), each total or group
 // also carries the sum of its elevation gains (Activity.ElevationMeters; nil
-// for the other challenges). For a challenge with an attendance category
-// (Scope.Attendance), each total or group also carries its count of
-// sessions (Activity.Sessions), which the attendance category sums for the
-// CrossFit sport: every one, the minimum being 0 in a challenge without a
-// points category, which a CrossFit challenge never has (README §2.1).
-// With a points category or an overall ranking, the activities of the
-// abandoned participants are read too, the points category and the weekly
-// podiums keeping them in
+// for the other challenges). With a points category or an overall ranking,
+// the activities of the abandoned participants are read too, the points
+// category and the weekly podiums keeping them in
 // the weeks locked before they left; so are, in every challenge, their totals
 // of the weekly sport, the elimination category judging them in the weeks
 // locked before they left (scoring.Elimination.Eliminations); the other
@@ -203,8 +193,7 @@ const elevationColumn = `,
 //
 // Contract: the scorers only sum durations, distances and elevation gains,
 // per participant and sport, and per week for the elimination sport and the
-// weekly rankings (scoring.WeekRankings), the
-// attendance category only counts sessions per participant and sport, and the
+// weekly rankings (scoring.WeekRankings), and the
 // points category only reads the longest session, the count of a
 // participant's sessions, the sum of their elevation gains and the fastest
 // run per week and sport, so these groups rank exactly as raw activities do
@@ -221,7 +210,7 @@ func (r *Repository) ActivitiesOf(ctx context.Context, scopes []Scope) (map[stri
 	}
 	rowsIn := make([]scopeRow, len(scopes))
 	byID := make(map[string]scopeRow, len(scopes))
-	// The columns of the points, attendance and elevation categories are
+	// The columns of the points and elevation categories are
 	// only read when one of the challenges has it: without, the read is the
 	// one of the totals alone.
 	groupColumns, sessionsColumns, elevationColumns := "", "", ""
@@ -234,10 +223,6 @@ func (r *Repository) ActivitiesOf(ctx context.Context, scopes []Scope) (map[stri
 		if sc.Points != nil {
 			rowsIn[i].Points, rowsIn[i].MinSeconds = true, sc.Points.MinSessionSeconds
 			groupColumns, sessionsColumns = pointsColumns, sessionsColumn
-		}
-		if sc.Attendance {
-			rowsIn[i].Attendance = true
-			sessionsColumns = sessionsColumn
 		}
 		if sc.Elevation {
 			rowsIn[i].Elevation = true
@@ -302,10 +287,8 @@ func (r *Repository) ActivitiesOf(ctx context.Context, scopes []Scope) (map[stri
 			UserID: row.UserID, SportCode: row.SportCode, StartedAt: startedAt,
 			DurationSeconds: row.DurationSeconds, DistanceMeters: row.DistanceMeters,
 		}
-		if sc.Points || sc.Attendance {
-			a.Sessions = row.Sessions
-		}
 		if sc.Points {
+			a.Sessions = row.Sessions
 			a.LongestSeconds, a.LongestMeters = row.LongestSeconds, row.LongestMeters
 			if row.FastestSeconds != nil {
 				a.FastestSeconds, a.FastestMeters = *row.FastestSeconds, row.FastestMeters
@@ -319,13 +302,23 @@ func (r *Repository) ActivitiesOf(ctx context.Context, scopes []Scope) (map[stri
 	return out, nil
 }
 
-// WODsOf returns, in one query, the WODs of each challenge of scopes, by day,
-// each with its parts in order and the scores of each part that count: those
-// carried by an activity not deleted, started in the window of the
-// challenge, of one of its participants, abandoned ones included (the WOD
-// category keeps them in the weeks locked before they left), never of a
-// deleted account. The day of a WOD is its first instant in the time zone of
-// the window (scoring.StartOfDay).
+// Workouts is WODsOf for challenge challengeID alone, in window w.
+func (r *Repository) Workouts(ctx context.Context, challengeID string, w scoring.Window) ([]scoring.Workout, error) {
+	byChallenge, err := r.WODsOf(ctx, []Scope{{ChallengeID: challengeID, Window: w}})
+	if err != nil {
+		return nil, err
+	}
+	return byChallenge[challengeID], nil
+}
+
+// WODsOf returns, in one query, the WODs of each challenge of scopes, by
+// day, each with the way it counts (wod.Scoring) and its results that count,
+// at most one per user: those carried by an activity not deleted, started in
+// the window of the challenge, of one of its participants, abandoned ones
+// included (the WOD category keeps them in the weeks locked before they
+// left), never of a deleted account. The day of a WOD is its first instant
+// in the time zone of the window (scoring.StartOfDay). A WOD without a way
+// to count is an error, as in WODPage.
 func (r *Repository) WODsOf(ctx context.Context, scopes []Scope) (map[string][]scoring.Workout, error) {
 	out := make(map[string][]scoring.Workout, len(scopes))
 	if len(scopes) == 0 {
@@ -342,60 +335,95 @@ func (r *Repository) WODsOf(ctx context.Context, scopes []Scope) (map[string][]s
 		return nil, fmt.Errorf("encode windows: %w", err)
 	}
 	var rows []struct {
-		ChallengeID, WodID, PartID, ScoreType string
-		Day                                   time.Time
-		UserID                                *string
-		Rx                                    bool
-		TimeSeconds, Rounds, Reps, Value      int
+		ChallengeID, WodID, Format, Variant string
+		StartIntervalSeconds                *int
+		Day                                 time.Time
+		UserID                              *string
+		Rx                                  bool
+		TimeSeconds, Rounds, Reps           int
+		MaxValue                            float64
+		// The type keeps GORM from taking the set times for a relation.
+		SetTimes wod.SetTimes `gorm:"type:integer[]"`
 	}
-	// One line per part and score that counts, one per part without any. A
-	// score has only the values of its score type (wod_scores CHECK), the
-	// others read as 0.
+	// One line per WOD and result that counts, one per WOD without any. A
+	// result has only the values of the way its WOD counts, the others read
+	// as 0, as the time of a For Time not finished.
 	err = db.Conn(ctx, r.db).Raw(
-		`SELECT w.challenge_id, d.id AS wod_id, d.day, pt.id AS part_id, pt.score_type,
-			s.user_id, COALESCE(s.rx, false) AS rx, COALESCE(s.time_seconds, 0) AS time_seconds,
-			COALESCE(s.rounds, 0) AS rounds, COALESCE(s.reps, 0) AS reps,
-			COALESCE(s.calories, s.load_grams, s.height_distance_cm, 0) AS value
+		`SELECT w.challenge_id, d.id AS wod_id, d.day, d.format, COALESCE(d.variant, '') AS variant, d.start_interval_seconds,
+			res.user_id, COALESCE(res.rx, false) AS rx, COALESCE(res.time_seconds, 0) AS time_seconds,
+			COALESCE(res.rounds, 0) AS rounds, COALESCE(res.reps, 0) AS reps, COALESCE(res.max_value, 0) AS max_value, res.set_times
 		FROM jsonb_to_recordset(CAST(@windows AS jsonb)) AS w(challenge_id uuid, from_at timestamptz, to_at timestamptz)
 		JOIN wods d ON d.challenge_id = w.challenge_id
-		JOIN wod_parts pt ON pt.wod_id = d.id
 		LEFT JOIN LATERAL (
-			SELECT s.* FROM wod_scores s
-			JOIN activities a ON a.id = s.activity_id
-			JOIN participants p ON p.challenge_id = w.challenge_id AND p.user_id = s.user_id
-			JOIN users u ON u.id = s.user_id
-			WHERE s.wod_part_id = pt.id AND a.deleted_at IS NULL AND u.anonymized_at IS NULL
+			SELECT res.* FROM wod_results res
+			JOIN activities a ON a.id = res.activity_id
+			JOIN participants p ON p.challenge_id = w.challenge_id AND p.user_id = res.user_id
+			JOIN users u ON u.id = res.user_id
+			WHERE res.wod_id = d.id AND a.deleted_at IS NULL AND u.anonymized_at IS NULL
 				AND a.started_at >= w.from_at AND a.started_at < w.to_at
-		) s ON true
-		ORDER BY w.challenge_id, d.day, d.id, pt.position, s.user_id`,
+		) res ON true
+		ORDER BY w.challenge_id, d.day, d.created_at, d.id, res.user_id`,
 		map[string]any{"windows": string(windows)},
 	).Scan(&rows).Error
 	if err != nil {
 		return nil, fmt.Errorf("read wods: %w", err)
 	}
-	var lastWOD, lastPart string
+	var lastWOD string
 	for _, row := range rows {
 		workouts := out[row.ChallengeID]
 		if row.WodID != lastWOD {
+			counting := wod.Scoring(row.Format, row.Variant, row.StartIntervalSeconds)
+			// A format and variant without a way to count are no case of the
+			// product: such a WOD cannot be ranked (as in WODPage).
+			if counting == "" {
+				return nil, fmt.Errorf("wod %s: no way to count format %q, variant %q", row.WodID, row.Format, row.Variant)
+			}
 			// A date reads as its midnight in UTC: only its date counts.
 			day := row.Day.UTC()
-			workouts = append(workouts, scoring.Workout{ID: row.WodID, Day: scoring.StartOfDay(day.Year(), day.Month(), day.Day(), locations[row.ChallengeID])})
+			workouts = append(workouts, scoring.Workout{
+				ID: row.WodID, Day: scoring.StartOfDay(day.Year(), day.Month(), day.Day(), locations[row.ChallengeID]), Counting: counting,
+			})
 			lastWOD = row.WodID
 		}
-		wo := &workouts[len(workouts)-1]
-		if row.PartID != lastPart {
-			wo.Parts = append(wo.Parts, scoring.WODPart{ID: row.PartID, ScoreType: row.ScoreType})
-			lastPart = row.PartID
-		}
 		if row.UserID != nil {
-			part := &wo.Parts[len(wo.Parts)-1]
-			part.Scores = append(part.Scores, scoring.PartScore{
-				UserID: *row.UserID, Rx: row.Rx, TimeSeconds: row.TimeSeconds, Rounds: row.Rounds, Reps: row.Reps, Value: row.Value,
+			workout := &workouts[len(workouts)-1]
+			workout.Results = append(workout.Results, scoring.WODResult{
+				UserID: *row.UserID, Rx: row.Rx, TimeSeconds: row.TimeSeconds, Rounds: row.Rounds, Reps: row.Reps, MaxValue: row.MaxValue, SetTimes: row.SetTimes,
 			})
 		}
 		out[row.ChallengeID] = workouts
 	}
 	return out, nil
+}
+
+// TypedWOD returns WOD wodID of challenge challengeID with its day in the
+// time zone of window w, or false when the challenge has no such WOD.
+func (r *Repository) TypedWOD(ctx context.Context, challengeID, wodID string, w scoring.Window) (TypedWOD, bool, error) {
+	var rows []struct {
+		Day                      time.Time
+		Format, Variant, MaxUnit string
+		StartIntervalSeconds     *int
+	}
+	err := db.Conn(ctx, r.db).Raw(
+		`SELECT day, format, COALESCE(variant, '') AS variant, COALESCE(max_unit, '') AS max_unit, start_interval_seconds
+		FROM wods WHERE id = @wod AND challenge_id = @challenge`,
+		map[string]any{"wod": wodID, "challenge": challengeID},
+	).Scan(&rows).Error
+	if err != nil {
+		return TypedWOD{}, false, fmt.Errorf("read wod: %w", err)
+	}
+	if len(rows) == 0 {
+		return TypedWOD{}, false, nil
+	}
+	// A date reads as its midnight in UTC: only its date counts.
+	day := rows[0].Day.UTC()
+	return TypedWOD{
+		Day:                  scoring.StartOfDay(day.Year(), day.Month(), day.Day(), w.Location),
+		Format:               rows[0].Format,
+		Variant:              rows[0].Variant,
+		MaxUnit:              rows[0].MaxUnit,
+		StartIntervalSeconds: rows[0].StartIntervalSeconds,
+	}, true, nil
 }
 
 // DeletedAccounts returns which of ids are deleted (anonymized) accounts.

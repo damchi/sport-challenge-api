@@ -2,8 +2,12 @@ package main
 
 import (
 	"errors"
+	"io"
+	"log/slog"
 	"strings"
 	"testing"
+
+	"github.com/golang-migrate/migrate/v4"
 )
 
 func TestParseCommand(t *testing.T) {
@@ -38,6 +42,40 @@ func TestParseCommand(t *testing.T) {
 			got, err := parseCommand(tt.args)
 			if !errors.Is(err, tt.wantErr) || got != tt.want {
 				t.Fatalf("parseCommand(%v) = %+v, %v; want %+v, %v", tt.args, got, err, tt.want, tt.wantErr)
+			}
+		})
+	}
+}
+
+// TestConclude: a run a signal stopped before its end fails with the version
+// it reached, whatever the migrations gave; a complete run succeeds.
+func TestConclude(t *testing.T) {
+	failed := errors.New("syntax error")
+	tests := []struct {
+		name        string
+		cmd         command
+		err         error
+		interrupted bool
+		wantErr     error
+		wantVersion string
+	}{
+		{name: "up complete", cmd: command{name: "up"}},
+		{name: "nothing to apply", cmd: command{name: "up"}, err: migrate.ErrNoChange},
+		{name: "up interrupted", cmd: command{name: "up"}, interrupted: true, wantErr: errInterrupted, wantVersion: "version 41"},
+		{name: "down interrupted", cmd: command{name: "down", n: 2}, interrupted: true, wantErr: errInterrupted, wantVersion: "version 41"},
+		{name: "force, never stopped halfway", cmd: command{name: "force", n: 41}, interrupted: true},
+		{name: "failed", cmd: command{name: "up"}, err: failed, wantErr: failed, wantVersion: "version 41"},
+		{name: "failed and interrupted", cmd: command{name: "up"}, err: failed, interrupted: true, wantErr: failed, wantVersion: "version 41"},
+	}
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := conclude(logger, tt.cmd, tt.err, tt.interrupted, 41, false)
+			if !errors.Is(err, tt.wantErr) || (tt.wantErr == nil) != (err == nil) {
+				t.Fatalf("conclude = %v, want %v", err, tt.wantErr)
+			}
+			if err != nil && !strings.Contains(err.Error(), tt.wantVersion) {
+				t.Fatalf("conclude = %v, want the %s it reached", err, tt.wantVersion)
 			}
 		})
 	}

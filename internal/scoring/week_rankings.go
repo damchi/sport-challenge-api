@@ -80,11 +80,12 @@ func (p Points) WeekRankings(w Window, participants []Participant, activities []
 func (e Elimination) WeekRankings(w Window, participants []Participant, activities []Activity) [][]Entry {
 	weekly := e.weeklyDistances(w, participants, activities)
 	judged := w.LockedWeeks()
+	locks := judgedLocks(w, judged)
 	paths := make(map[string]judgement, len(participants))
 	for _, participant := range participants {
 		upTo := judged
 		if participant.Abandoned {
-			upTo = lockedWhenLeft(w, participant.AbandonedAt, judged)
+			upTo = lockedWhenLeft(locks, participant.AbandonedAt, judged)
 		}
 		paths[participant.UserID] = e.judge(weekly[participant.UserID], upTo, e.firstWeekMinimum(w, participant), e.arrivalWeek(w, participant))
 	}
@@ -205,7 +206,8 @@ type WeekJudgement struct {
 func ParticipantWeeks(scorer Scorer, window Window, participant Participant, activities []Activity) ([]WeekValue, *int) {
 	shown := startedWeeks(window)
 	if participant.Abandoned {
-		shown = lockedWhenLeft(window, participant.AbandonedAt, window.LockedWeeks())
+		judged := window.LockedWeeks()
+		shown = lockedWhenLeft(judgedLocks(window, judged), participant.AbandonedAt, judged)
 	}
 	if category, ok := scorer.(Elimination); ok {
 		return category.participantWeeks(window, participant, activities, shown)

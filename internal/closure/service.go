@@ -25,15 +25,17 @@ type repository interface {
 	// AwaitActivityWrites waits for the end of every activity write that
 	// checked the lock of its weeks before it was called (db.AwaitWeekWrites).
 	AwaitActivityWrites(ctx context.Context) error
-	// ClosableChallenges lists the ids of the challenges not deleted and
-	// started at now that still have a week to close before the last one.
-	ClosableChallenges(ctx context.Context, now time.Time) ([]string, error)
+	// ClosableChallenges lists the challenges not deleted and started at now
+	// that still have a week to close before the last one, with the weeks
+	// they closed.
+	ClosableChallenges(ctx context.Context, now time.Time) ([]Listed, error)
 	// ClosedWeeks gives the numbers of the weeks of the challenge already closed.
 	ClosedWeeks(ctx context.Context, challengeID string) ([]int, error)
 	// CloseWeek records, in one transaction, the closure of a week and the
-	// eliminations of that week. It reports false, and records nothing, when
-	// the week was already closed (by a run at the same time).
-	CloseWeek(ctx context.Context, c Challenge, week int, closedAt time.Time, eliminated []scoring.Eliminated) (bool, error)
+	// eliminations of that week, and returns how many it wrote (none for a
+	// participation erased since). It reports false, and records nothing,
+	// when the week was already closed (by a run at the same time).
+	CloseWeek(ctx context.Context, c Challenge, week int, closedAt time.Time, eliminated []scoring.Eliminated) (recorded bool, written int, err error)
 	// EndedChallenges lists the ids of the challenges not deleted that are
 	// over at now and have no result snapshot.
 	EndedChallenges(ctx context.Context, now time.Time) ([]string, error)
@@ -45,7 +47,7 @@ type repository interface {
 	SaveSnapshots(ctx context.Context, challengeID string, createdAt time.Time, snapshots []Snapshot, last LastWeek) (bool, error)
 	// Challenge reads a challenge not deleted with its categories, whatever
 	// its status; false when there is none.
-	Challenge(ctx context.Context, id string) (EndedChallenge, bool, error)
+	Challenge(ctx context.Context, id string) (ChallengeWithCategories, bool, error)
 	// WithWeeksShared runs fn in a transaction holding the week lock shared.
 	WithWeeksShared(ctx context.Context, fn func(ctx context.Context) error) error
 	// LockWeeks takes the week lock alone in the transaction ctx carries.
@@ -71,13 +73,14 @@ const (
 	categoryElimination        = "elimination"
 	categoryPoints             = "points"
 	categoryElevation          = "cumulative_elevation"
+	categoryWOD                = "wod"
 )
 
 // Activities gives the participants of a challenge and, in one query, the
 // totals of the activities of its active participants started in the window,
 // per participant and week for weeklySport (abandoned participants included,
-// judged in the weeks locked before they left), per participant and sport for the
-// others; with minSessionSeconds > 0, the groups of a points category whose
+// judged in the weeks locked before they left), per participant and sport
+// for the others; with minSessionSeconds > 0, the groups of a points category whose
 // minimum session it is: every sport per participant, week and sport,
 // abandoned participants included; with elevation, the sum of the elevation
 // gains of each total; with everyWeek, every sport per participant, week and
@@ -86,6 +89,9 @@ const (
 type Activities interface {
 	Participants(ctx context.Context, challengeID string) ([]scoring.Participant, error)
 	Activities(ctx context.Context, challengeID string, w scoring.Window, weeklySport string, minSessionSeconds int, elevation, everyWeek bool) ([]scoring.Activity, error)
+	// Workouts gives the WODs of a challenge, by day, with the scores that
+	// count.
+	Workouts(ctx context.Context, challengeID string, w scoring.Window) ([]scoring.Workout, error)
 }
 
 // Service holds the use cases of the closure.
@@ -111,7 +117,8 @@ func NewService(repo repository, data Activities, c clock.Clock, logger *slog.Lo
 // The last week of a challenge is left to its finalization. One thing is read
 // as of the run: who is abandoned and when (see closeChallenge). Each challenge is
 // read again and judged in a transaction holding the week lock shared, so
-// that a recompute (Recompute) runs before or after, never in between. A
+// that a recompute (Recompute) runs before or after, never in between; one
+// with no locked week to close, as listed, opens none (nothingToClose). A
 // challenge in error records nothing and does not stop the others; the
 // errors are joined.
 func (s *Service) CloseWeeks(ctx context.Context) (Result, error) {
@@ -119,7 +126,7 @@ func (s *Service) CloseWeeks(ctx context.Context) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	ids, err := s.repo.ClosableChallenges(ctx, now)
+	listed, err := s.repo.ClosableChallenges(ctx, now)
 	if err != nil {
 		return Result{}, err
 	}
@@ -128,7 +135,11 @@ func (s *Service) CloseWeeks(ctx context.Context) (Result, error) {
 	// now was read before the lock of each challenge, unlike Recompute: an
 	// earlier instant locks no more weeks, and the writes that checked
 	// against it were awaited (s.now).
-	for _, id := range ids {
+	for _, candidate := range listed {
+		if nothingToClose(candidate, now) {
+			continue
+		}
+		id := candidate.ID
 		var weeks, eliminations int
 		err := s.repo.WithWeeksShared(ctx, func(ctx context.Context) error {
 			c, ok, err := s.reread(ctx, id)
@@ -182,18 +193,14 @@ func (s *Service) now(ctx context.Context) (time.Time, error) {
 // closeChallenge closes the weeks of one challenge that are locked at now and
 // not closed, oldest first, and counts the weeks and eliminations recorded.
 func (s *Service) closeChallenge(ctx context.Context, c Challenge, now time.Time) (weeks, eliminations int, err error) {
-	loc, err := time.LoadLocation(c.Timezone)
-	if err != nil {
-		return 0, 0, fmt.Errorf("challenge time zone %q: %w", c.Timezone, err)
-	}
-	w := scoring.Window{Start: c.StartsAt, End: c.EndsAt, Location: loc, Now: now}
-	// The last week locks after the challenge: its finalization judges it.
-	locked := min(w.LockedWeeks(), w.Weeks()-1)
 	closed, err := s.repo.ClosedWeeks(ctx, c.ID)
 	if err != nil {
 		return 0, 0, err
 	}
-	todo := openWeeks(locked, closed)
+	w, todo, err := weeksToClose(c.Timezone, c.StartsAt, c.EndsAt, now, closed)
+	if err != nil {
+		return 0, 0, err
+	}
 	if len(todo) == 0 {
 		return 0, 0, nil
 	}
@@ -222,13 +229,13 @@ func (s *Service) closeChallenge(ctx context.Context, c Challenge, now time.Time
 				inWeek = append(inWeek, e)
 			}
 		}
-		done, err := s.repo.CloseWeek(ctx, c, week, now, inWeek)
+		recorded, written, err := s.repo.CloseWeek(ctx, c, week, now, inWeek)
 		if err != nil {
 			return weeks, eliminations, fmt.Errorf("close week %d: %w", week, err)
 		}
-		if done {
+		if recorded {
 			weeks++
-			eliminations += len(inWeek)
+			eliminations += written
 		}
 	}
 	return weeks, eliminations, nil
@@ -237,17 +244,17 @@ func (s *Service) closeChallenge(ctx context.Context, c Challenge, now time.Time
 // reread reads challenge id again under the week lock: a recompute may have
 // changed it since it was listed (its settings, its dates) or deleted it
 // (false).
-func (s *Service) reread(ctx context.Context, id string) (EndedChallenge, bool, error) {
+func (s *Service) reread(ctx context.Context, id string) (ChallengeWithCategories, bool, error) {
 	c, ok, err := s.repo.Challenge(ctx, id)
 	if err != nil {
-		return EndedChallenge{}, false, fmt.Errorf("read challenge again: %w", err)
+		return ChallengeWithCategories{}, false, fmt.Errorf("read challenge again: %w", err)
 	}
 	return c, ok, nil
 }
 
 // closableOf is c as close-weeks judges it, with its elimination category;
 // false without one: only the elimination category is judged week by week.
-func closableOf(c EndedChallenge) (Challenge, bool) {
+func closableOf(c ChallengeWithCategories) (Challenge, bool) {
 	for _, cat := range c.Categories {
 		if cat.Type == categoryElimination {
 			return Challenge{
@@ -303,6 +310,28 @@ func (s *Service) Recompute(ctx context.Context, id string) error {
 		return err
 	}
 	return nil
+}
+
+// nothingToClose tells whether listed has no week locked at now left to
+// close, as listed: it is then skipped without a transaction. A change
+// committed since the listing is read under the lock, or by the next run. A
+// challenge whose window cannot be read is not skipped: its transaction
+// reports the error.
+func nothingToClose(listed Listed, now time.Time) bool {
+	_, todo, err := weeksToClose(listed.Timezone, listed.StartsAt, listed.EndsAt, now, listed.Closed)
+	return err == nil && len(todo) == 0
+}
+
+// weeksToClose gives the window of a challenge at now and its weeks locked
+// at now and not closed, oldest first. The last week locks after the
+// challenge: its finalization judges it.
+func weeksToClose(timezone string, startsAt, endsAt, now time.Time, closed []int) (scoring.Window, []int, error) {
+	loc, err := time.LoadLocation(timezone)
+	if err != nil {
+		return scoring.Window{}, nil, fmt.Errorf("challenge time zone %q: %w", timezone, err)
+	}
+	w := scoring.Window{Start: startsAt, End: endsAt, Location: loc, Now: now}
+	return w, openWeeks(min(w.LockedWeeks(), w.Weeks()-1), closed), nil
 }
 
 // openWeeks lists, in order, the weeks 1 to locked that are not in closed.
@@ -375,7 +404,7 @@ func (s *Service) FinalizeChallenges(ctx context.Context) (FinalizeResult, error
 // until then leaves them, and in the points category the next ones take its
 // places and its points (README §2.2). So a deletion between the ranking and
 // the writing has the challenge ranked again.
-func (s *Service) finalizeChallenge(ctx context.Context, c EndedChallenge, now time.Time) (bool, error) {
+func (s *Service) finalizeChallenge(ctx context.Context, c ChallengeWithCategories, now time.Time) (bool, error) {
 	loc, err := time.LoadLocation(c.Timezone)
 	if err != nil {
 		return false, fmt.Errorf("challenge time zone %q: %w", c.Timezone, err)
@@ -395,7 +424,7 @@ func (s *Service) finalizeChallenge(ctx context.Context, c EndedChallenge, now t
 
 // freeze ranks every category of challenge c in window w and records the
 // snapshots, with the closure of its last week.
-func (s *Service) freeze(ctx context.Context, c EndedChallenge, w scoring.Window) (bool, error) {
+func (s *Service) freeze(ctx context.Context, c ChallengeWithCategories, w scoring.Window) (bool, error) {
 	last := LastWeek{Number: w.Weeks()}
 	participants, err := s.data.Participants(ctx, c.ID)
 	if err != nil {
@@ -408,6 +437,18 @@ func (s *Service) freeze(ctx context.Context, c EndedChallenge, w scoring.Window
 	}
 	snapshots := make([]Snapshot, len(c.Categories))
 	for i, cat := range c.Categories {
+		if cat.Type == categoryWOD {
+			workouts, err := s.data.Workouts(ctx, c.ID, w)
+			if err != nil {
+				return false, err
+			}
+			payload, err := json.Marshal(wodPayloadOf(scoring.WOD{Workouts: workouts}, w, participants))
+			if err != nil {
+				return false, fmt.Errorf("encode rankings of category %s: %w", cat.ID, err)
+			}
+			snapshots[i] = Snapshot{CategoryID: cat.ID, Type: cat.Type, Payload: payload}
+			continue
+		}
 		scorer, err := scorerOf(cat)
 		if err != nil {
 			return false, err
@@ -555,6 +596,9 @@ type payloadEntry struct {
 	// rest: an empty list when there is none, absent in the other
 	// categories.
 	Weeks *[]payloadWeek `json:"weeks,omitempty"`
+	// WODWeeks is, in the WOD category only, the points of each week the
+	// participant is ranked in, WOD by WOD (scoring.WOD.Breakdown).
+	WODWeeks *[]wodWeek `json:"wod_weeks,omitempty"`
 }
 
 // payloadWeek is what a participant scored in a week of the points category.
@@ -598,6 +642,67 @@ func newPayload(entries []scoring.Entry) payload {
 		if e.Progress != nil && !e.Abandoned {
 			p.Entries[i].ProgressMeters = e.Progress.ProgressMeters
 		}
+	}
+	return p
+}
+
+// wodPayload is the stored rankings of the WOD category: men, women and
+// scratch, in that order.
+type wodPayload struct {
+	Rankings []wodRanking `json:"rankings"`
+}
+
+type wodRanking struct {
+	Division string         `json:"division"`
+	Entries  []payloadEntry `json:"entries"`
+}
+
+type wodWeek struct {
+	Week   int          `json:"week"`
+	Points int          `json:"points"`
+	WODs   []wodOfAWeek `json:"wods"`
+}
+
+// wodOfAWeek is the line of a participant in WOD WODID; Result is nil
+// without a result, which has no rank.
+type wodOfAWeek struct {
+	WODID  string     `json:"wod_id"`
+	Rank   int        `json:"rank"`
+	Points int        `json:"points"`
+	Result *wodResult `json:"result"`
+}
+
+type wodResult struct {
+	Rx          bool    `json:"rx"`
+	TimeSeconds int     `json:"time_seconds"`
+	Rounds      int     `json:"rounds"`
+	Reps        int     `json:"reps"`
+	MaxValue    float64 `json:"max_value"`
+	SetTimes    []*int  `json:"set_times,omitempty"`
+}
+
+// wodPayloadOf ranks the WOD category c of window w, every week locked, with
+// the detail of each line by week and WOD.
+func wodPayloadOf(c scoring.WOD, w scoring.Window, participants []scoring.Participant) wodPayload {
+	rankings, breakdown := c.Score(w, participants), c.Breakdown(w, participants)
+	var p wodPayload
+	for _, r := range []string{scoring.DivisionMen, scoring.DivisionWomen, scoring.RankingScratch} {
+		entries := newPayload(rankings[r]).Entries
+		for i := range entries {
+			weeks := make([]wodWeek, 0, len(breakdown[r][entries[i].UserID]))
+			for _, wk := range breakdown[r][entries[i].UserID] {
+				week := wodWeek{Week: wk.Week, Points: wk.Points, WODs: make([]wodOfAWeek, len(wk.WODs))}
+				for index, line := range wk.WODs {
+					week.WODs[index] = wodOfAWeek{WODID: line.WODID, Rank: line.Rank, Points: line.Points}
+					if result := line.Result; result != nil {
+						week.WODs[index].Result = &wodResult{Rx: result.Rx, TimeSeconds: result.TimeSeconds, Rounds: result.Rounds, Reps: result.Reps, MaxValue: result.MaxValue, SetTimes: result.SetTimes}
+					}
+				}
+				weeks = append(weeks, week)
+			}
+			entries[i].WODWeeks = &weeks
+		}
+		p.Rankings = append(p.Rankings, wodRanking{Division: r, Entries: entries})
 	}
 	return p
 }

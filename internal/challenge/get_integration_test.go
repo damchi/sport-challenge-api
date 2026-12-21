@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -1373,5 +1374,13 @@ func TestGetWeekCount(t *testing.T) {
 	}
 	if d := read(end.Add(-time.Second)); d.WeekCount != 3 || d.CurrentWeek != 3 {
 		t.Fatalf("17 days: week %d of %d, want week 3 of 3", d.CurrentWeek, d.WeekCount)
+	}
+}
+
+// Outside of a transaction its locks would be released at once: refused.
+func TestLockWithMembershipNeedsTransaction(t *testing.T) {
+	svc, _, creator := setup(t, nil)
+	if _, _, err := svc.LockWithMembership(t.Context(), creator, "00000000-0000-0000-0000-000000000000"); err == nil || !strings.Contains(err.Error(), "no transaction") {
+		t.Errorf("LockWithMembership() outside of a transaction = %v, want it refused", err)
 	}
 }

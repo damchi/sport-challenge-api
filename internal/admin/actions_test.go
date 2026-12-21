@@ -137,7 +137,9 @@ func TestListAdminActions(t *testing.T) {
 		{
 			ID: actionID, Admin: ann, CreatedAt: listAt, Action: "activity.update", TargetType: TargetActivity,
 			TargetID: otherUUID, ChallengeIDs: []string{challengeID, inviteID},
-			OldValue: []byte(`{"duration_seconds": 1800}`), NewValue: []byte(`{"duration_seconds": 3600}`), Reason: "Oubli",
+			OldValue: []byte(`{"duration_seconds": 1800, "wod_results": []}`),
+			NewValue: []byte(`{"duration_seconds": 3600, "wod_results": [{"wod_id": "` + someUUID + `", "scoring": "rounds_reps", "variant": "death_by", "rx": true, "time_seconds": null, "rounds": 9, "reps": 4}]}`),
+			Reason:   "Oubli",
 		},
 		{
 			ID: inviteID, Admin: UserRef{ID: bobID}, CreatedAt: listAt.Add(-time.Minute), Action: "user.block",
@@ -168,11 +170,13 @@ func TestListAdminActions(t *testing.T) {
 		"challenge_ids": []any{challengeID, inviteID},
 		"created_at":    listAt.UTC().Format(time.RFC3339),
 		"id":            actionID,
-		"new_value":     map[string]any{"duration_seconds": 3600},
-		"old_value":     map[string]any{"duration_seconds": 1800},
-		"reason":        "Oubli",
-		"target_id":     otherUUID,
-		"target_type":   "activity",
+		"new_value": map[string]any{"duration_seconds": 3600, "wod_results": []any{map[string]any{
+			"wod_id": someUUID, "scoring": "rounds_reps", "variant": "death_by", "rx": true, "time_seconds": nil, "rounds": 9, "reps": 4,
+		}}},
+		"old_value":   map[string]any{"duration_seconds": 1800, "wod_results": []any{}},
+		"reason":      "Oubli",
+		"target_id":   otherUUID,
+		"target_type": "activity",
 	}}})
 }
 

@@ -66,7 +66,7 @@ func TestMemberCorrectionsFromTheDatabase(t *testing.T) {
 	gone := insertUser(t, pool, "email|gone", created, true)
 	id := insertChallengeRow(t, pool, ann, challengeRow{title: "Spring", visibility: "private", startsAt: start.UTC(), weeks: 3, createdAt: created})
 	exec(t, pool, `INSERT INTO categories (challenge_id, type, position, params) VALUES ($1, 'cumulative_time', 1, '{}'),
-		($1, 'cumulative_distance', 2, '{"factors": {"run": 1}}'),
+		($1, 'cumulative_distance', 2, '{}'),
 		($1, 'elimination', 3, '{"sport": "run", "step_meters": 2000}')`, id)
 	// bob, excluded in week 2, missed week 1, then its double in week 2 (2 km).
 	exec(t, pool, `INSERT INTO participants (challenge_id, user_id, joined_at, status, abandoned_at) VALUES ($1, $2, $3, 'abandoned', $4)`,
@@ -250,7 +250,7 @@ func TestAddParticipantNamesTheMissingProfileFields(t *testing.T) {
 	eve := insertUser(t, pool, "email|eve", start, false)
 	id := insertChallengeRow(t, pool, ann, challengeRow{title: "Spring", visibility: "private", startsAt: start, weeks: 2, createdAt: start})
 	exec(t, pool, `INSERT INTO categories (challenge_id, type, position, params) VALUES ($1, 'cumulative_time', 1, '{}')`, id)
-	users := user.NewService(user.NewRepository(r.db), nil, nil, nil, clk, logger)
+	users := user.NewService(user.NewRepository(r.db, []byte("test subject key")), nil, nil, nil, clk, logger)
 	worker := closure.NewService(closure.NewRepository(r.db), leaderboard.NewRepository(r.db), clk, logger)
 	challenges := challenge.NewService(challenge.NewRepository(r.db), userProfiles{users}, sport.NewService(sport.NewRepository(r.db)), nil, clk)
 	corrections := NewMemberCorrections(NewCorrections(r, NewJournal(r, clk), worker, noBoards{}), challenges)

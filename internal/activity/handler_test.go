@@ -11,6 +11,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
@@ -20,6 +21,7 @@ import (
 	"github.com/damchi/sport-challenge-api/internal/platform/auth"
 	"github.com/damchi/sport-challenge-api/internal/platform/clock"
 	"github.com/damchi/sport-challenge-api/internal/platform/httpx"
+	"github.com/damchi/sport-challenge-api/internal/scoring"
 )
 
 // adminToken is the access token acceptingVerifier grants the admin
@@ -153,6 +155,193 @@ func TestActivityRepetitionsRefused(t *testing.T) {
 	}
 	if repo.recorded != nil || repo.updated != nil {
 		t.Fatal("written despite the refusal")
+	}
+}
+
+// recordedResults records the results RecordResults gets, or refuses them
+// with err.
+type recordedResults struct {
+	results []Result
+	err     error
+}
+
+func (r *recordedResults) RecordResults(_ context.Context, _, _ string, results []Result, _ func([]*ScoreTarget) error) error {
+	r.results = results
+	return r.err
+}
+
+func (r *recordedResults) DeleteResults(context.Context, string) error {
+	r.results = nil
+	return r.err
+}
+
+// Scoring counts the WODs the tests list as wod.Scoring does: an amrap and
+// an emom death_by in rounds and reps, a for_time in time, or in set times
+// with a start interval.
+func (r *recordedResults) Scoring(format, variant string, startInterval *int) string {
+	switch {
+	case format == "amrap" && variant == "", format == "emom" && variant == "death_by":
+		return "rounds_reps"
+	case format == "for_time" && variant == "" && startInterval != nil:
+		return "set_times"
+	case format == "for_time" && variant == "":
+		return "time"
+	case format == "max" && variant == "":
+		return "max"
+	}
+	return ""
+}
+
+const partID = "3c9e5a7b-2d4f-4a6c-8e1b-5f7a9c0d2e4b"
+
+// Scores by part are no longer entered (SC-API-494): a body that still
+// sends them is refused by the contract and writes nothing.
+func TestActivityScoresRefused(t *testing.T) {
+	body := `{"sport_code":"crossfit","started_at":"2026-06-10T11:00:00Z","duration_seconds":3600,"scores":[{"part_id":"` + partID + `","rx":true}]}`
+	for _, method := range []string{http.MethodPost, http.MethodPatch} {
+		t.Run(method, func(t *testing.T) {
+			repo := &fakeRepository{stored: map[string]Activity{activityID: storedRun(t)}}
+			svc := NewService(repo, fakeProfiles{complete: true}, catalogue, fakeParticipations{t: t}, nil, &recordedResults{}, clock.NewFake(recordNow))
+			target := "/api/v1/activities"
+			if method == http.MethodPatch {
+				target = activityTarget
+			}
+			rec, got := serve(t, svc, method, target, body, nil)
+			if rec.Code != http.StatusBadRequest || errorCode(got) != "validation_failed" {
+				t.Fatalf("got %d %v, want 400 validation_failed", rec.Code, got)
+			}
+			if repo.recorded != nil || repo.updated != nil {
+				t.Error("written despite the refusal")
+			}
+		})
+	}
+}
+
+// resultsBody is a CrossFit activity carrying results, a JSON array.
+func resultsBody(results string) string {
+	return `{"sport_code":"crossfit","started_at":"2026-06-10T11:00:00Z","duration_seconds":3600,"wod_results":` + results + `}`
+}
+
+// The results reach module wod as entered, whatever way their WOD counts;
+// the response does not show them.
+func TestCreateActivityResults(t *testing.T) {
+	wods := &recordedResults{}
+	svc := NewService(&fakeRepository{}, fakeProfiles{complete: true}, catalogue, fakeParticipations{t: t}, nil, wods, clock.NewFake(recordNow))
+	rec, body := postActivity(t, svc, resultsBody(`[
+		{"wod_id":"`+partID+`","rx":true,"time_seconds":300},
+		{"wod_id":"4c9e5a7b-2d4f-4a6c-8e1b-5f7a9c0d2e4b","rx":false,"rounds":4,"reps":12},
+		{"wod_id":"5c9e5a7b-2d4f-4a6c-8e1b-5f7a9c0d2e4b","rx":true,"reps":80},
+		{"wod_id":"6c9e5a7b-2d4f-4a6c-8e1b-5f7a9c0d2e4b","rx":true,"set_times":[200,null,190]}]`), nil)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("status %d (%s), want 201", rec.Code, rec.Body)
+	}
+	if _, present := body["wod_results"]; present {
+		t.Errorf("body %v, want no results", body)
+	}
+	seconds, rounds, reps, total, first, third := 300, 4, 12, 80, 200, 190
+	want := []Result{
+		{WODID: partID, Rx: ptr(true), TimeSeconds: &seconds},
+		{WODID: "4c9e5a7b-2d4f-4a6c-8e1b-5f7a9c0d2e4b", Rx: ptr(false), Rounds: &rounds, Reps: &reps},
+		{WODID: "5c9e5a7b-2d4f-4a6c-8e1b-5f7a9c0d2e4b", Rx: ptr(true), Reps: &total},
+		{WODID: "6c9e5a7b-2d4f-4a6c-8e1b-5f7a9c0d2e4b", Rx: ptr(true), SetTimes: []*int{&first, nil, &third}},
+	}
+	if !reflect.DeepEqual(wods.results, want) {
+		t.Errorf("results %+v, want %+v", wods.results, want)
+	}
+}
+
+// A change replaces the results, those left out of the body being removed;
+// the response does not show them.
+func TestUpdateActivityResults(t *testing.T) {
+	for _, tt := range []struct {
+		name, body string
+		want       []Result
+	}{
+		{name: "sent", body: resultsBody(`[{"wod_id":"` + partID + `","rx":true}]`), want: []Result{{WODID: partID, Rx: ptr(true)}}},
+		{name: "left out", body: runBody},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			wods := &recordedResults{results: []Result{{WODID: "before"}}}
+			repo := &fakeRepository{stored: map[string]Activity{activityID: storedRun(t)}}
+			svc := NewService(repo, fakeProfiles{}, catalogue, fakeParticipations{t: t}, nil, wods, clock.NewFake(recordNow))
+			rec, body := serve(t, svc, http.MethodPatch, activityTarget, tt.body, nil)
+			if _, present := body["wod_results"]; rec.Code != http.StatusOK || present || !reflect.DeepEqual(wods.results, tt.want) {
+				t.Errorf("got %d %v, results %+v, want 200 without results and %+v", rec.Code, body, wods.results, tt.want)
+			}
+		})
+	}
+}
+
+// Each refusal of a result names its value, by the contract or by module
+// wod, and writes nothing.
+func TestActivityResultsRefusals(t *testing.T) {
+	result := `{"wod_id":"` + partID + `","rx":true,"reps":12}`
+	tests := []struct {
+		name, method, results string
+		refusal               error // of module wod
+		status                int
+		code, fields          string
+	}{
+		{name: "wod_id not a UUID", results: `[{"wod_id":"wod","rx":true}]`, status: 400, code: "validation_failed", fields: "wod_results.0.wod_id"},
+		{name: "rx missing", results: `[{"wod_id":"` + partID + `"}]`, refusal: apperr.InvalidFields(nil, "wod_results.0.rx"), status: 400, code: "validation_failed", fields: "wod_results.0.rx"},
+		{name: "max value out of bounds", results: `[{"wod_id":"` + partID + `","max_value":1000.5}]`, status: 400, code: "validation_failed", fields: "wod_results.0.max_value"},
+		{name: "a set time out of bounds", results: `[{"wod_id":"` + partID + `","rx":true,"set_times":[200,3601]}]`, status: 400, code: "validation_failed", fields: "wod_results.0.set_times.1"},
+		{name: "a single set time", results: `[{"wod_id":"` + partID + `","rx":true,"set_times":[200]}]`, status: 400, code: "validation_failed", fields: "wod_results.0.set_times"},
+		{name: "set times of another count", results: "[" + `{"wod_id":"` + partID + `","rx":true,"set_times":[200,190]}` + "]", refusal: apperr.InvalidFields(nil, "wod_results.0.set_times"), status: 400, code: "validation_failed", fields: "wod_results.0.set_times"},
+		{name: "time out of bounds", results: `[{"wod_id":"` + partID + `","rx":true,"time_seconds":0}]`, status: 400, code: "validation_failed", fields: "wod_results.0.time_seconds"},
+		{name: "101 results", results: "[" + strings.Repeat(result+",", 100) + result + "]", status: 400, code: "validation_failed", fields: "wod_results"},
+		{name: "value of another scoring", results: "[" + result + "]", refusal: apperr.InvalidFields(nil, "wod_results.0.reps"), status: 400, code: "validation_failed", fields: "wod_results.0.reps"},
+		{name: "change, value of another scoring", method: http.MethodPatch, results: "[" + result + "]", refusal: apperr.InvalidFields(nil, "wod_results.0.reps"), status: 400, code: "validation_failed", fields: "wod_results.0.reps"},
+		{name: "not CrossFit", results: "[" + result + "]", refusal: apperr.New(apperr.CodeScoresNotAllowed, nil), status: 422, code: "scores_not_allowed"},
+		{name: "wod unavailable", results: "[" + result + "]", refusal: apperr.New(apperr.CodeWODPartUnavailable, nil), status: 422, code: "wod_part_unavailable"},
+		{name: "other week", results: "[" + result + "]", refusal: apperr.New(apperr.CodeWODOtherWeek, nil), status: 422, code: "wod_other_week"},
+		{name: "WOD twice", results: "[" + result + "," + result + "]", refusal: apperr.InvalidFields(nil, "wod_results.1.wod_id"), status: 400, code: "validation_failed", fields: "wod_results.1.wod_id"},
+		{name: "change, already entered", method: http.MethodPatch, results: "[" + result + "]", refusal: apperr.New(apperr.CodeWODAlreadyEntered, nil), status: 422, code: "wod_already_entered"},
+		{name: "change, not CrossFit", method: http.MethodPatch, results: "[" + result + "]", refusal: apperr.New(apperr.CodeScoresNotAllowed, nil), status: 422, code: "scores_not_allowed"},
+		{name: "change, wod unavailable", method: http.MethodPatch, results: "[" + result + "]", refusal: apperr.New(apperr.CodeWODPartUnavailable, nil), status: 422, code: "wod_part_unavailable"},
+		{name: "change, other week", method: http.MethodPatch, results: "[" + result + "]", refusal: apperr.New(apperr.CodeWODOtherWeek, nil), status: 422, code: "wod_other_week"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			wods := &recordedResults{err: tt.refusal}
+			repo := &fakeRepository{stored: map[string]Activity{activityID: storedRun(t)}}
+			svc := NewService(repo, fakeProfiles{complete: true}, catalogue, fakeParticipations{t: t}, nil, wods, clock.NewFake(recordNow))
+			method, target := http.MethodPost, "/api/v1/activities"
+			if tt.method == http.MethodPatch {
+				method, target = tt.method, activityTarget
+			}
+			rec, body := serve(t, svc, method, target, resultsBody(tt.results), nil)
+			if rec.Code != tt.status || errorCode(body) != tt.code {
+				t.Fatalf("got %d %v, want %d %s", rec.Code, body, tt.status, tt.code)
+			}
+			if !strings.Contains(rec.Body.String(), `"fields":"`+tt.fields+`"`) && tt.fields != "" {
+				t.Errorf("body %s, want fields %s", rec.Body, tt.fields)
+			}
+			if repo.recorded != nil || repo.updated != nil {
+				t.Error("written despite the refusal")
+			}
+		})
+	}
+}
+
+// A refusal of WODs names them in params.wods, as the contract describes it
+// (SC-API-577), on the creation and on the change.
+func TestActivityResultsRefusalNamesWODs(t *testing.T) {
+	refusal := apperr.New(apperr.CodeWODOtherWeek, nil)
+	refusal.Params = map[string]string{apperr.WODsParam: partID}
+	for _, method := range []string{http.MethodPost, http.MethodPatch} {
+		t.Run(method, func(t *testing.T) {
+			repo := &fakeRepository{stored: map[string]Activity{activityID: storedRun(t)}}
+			svc := NewService(repo, fakeProfiles{complete: true}, catalogue, fakeParticipations{t: t}, nil, &recordedResults{err: refusal}, clock.NewFake(recordNow))
+			target := "/api/v1/activities"
+			if method == http.MethodPatch {
+				target = activityTarget
+			}
+			rec, body := serve(t, svc, method, target, resultsBody(`[{"wod_id":"`+partID+`","rx":true}]`), nil)
+			if rec.Code != http.StatusUnprocessableEntity || errorCode(body) != "wod_other_week" || !strings.Contains(rec.Body.String(), `"params":{"wods":"`+partID+`"}`) {
+				t.Fatalf("got %d %s, want 422 wod_other_week naming %s", rec.Code, rec.Body, partID)
+			}
+		})
 	}
 }
 
@@ -598,6 +787,71 @@ func TestListChallengeActivities(t *testing.T) {
 	}
 }
 
+// The activities of their author, of a participant and of a challenge show
+// their results of typed WODs, an empty list without any, with the way each
+// WOD counts, the unit of a Max and the times of the sets, a set not finished
+// null (Q-AG).
+func TestListsShowResults(t *testing.T) {
+	c1 := challengeOf(t, "8a0c2f4e-1b3d-4e5f-9a7b-6c8d0e2f4a6b")
+	const wodID = "2b8d4f6a-1c3e-4d5f-8a7b-9c0d1e2f3a4b"
+	const maxWODID = "3c9e5a7b-2d4f-4e6a-9b8c-0d1e2f3a4b5c"
+	const setsWODID = "4d0f6b8c-3e5a-4f7b-8c9d-1e2f3a4b5c6d"
+	rounds, reps, variant, duration, interval := 7, 3, "death_by", 720, 210
+	run := storedRun(t)
+	run.UserID = participant
+	bare := run
+	bare.ID = "5f1e7c1a-0000-4000-8000-000000000003"
+	repo := &fakeRepository{listing: []Activity{run, bare}, results: []WODResult{{
+		ActivityID: activityID, ChallengeID: c1.ChallengeID, WODID: wodID, Day: time.Date(2026, 6, 9, 0, 0, 0, 0, time.UTC),
+		Format: "emom", Variant: &variant, DurationSeconds: &duration, Rx: ptr(true), Rounds: &rounds, Reps: &reps,
+	}, {
+		ActivityID: activityID, ChallengeID: c1.ChallengeID, WODID: maxWODID, Day: time.Date(2026, 6, 9, 0, 0, 0, 0, time.UTC),
+		Format: "max", MaxUnit: ptr("in"), Rx: ptr(false), MaxValue: ptr(36.5),
+	}, {
+		ActivityID: activityID, ChallengeID: c1.ChallengeID, WODID: setsWODID, Day: time.Date(2026, 6, 9, 0, 0, 0, 0, time.UTC),
+		Format: "for_time", StartIntervalSeconds: &interval, Rx: ptr(true), SetTimes: []*int{ptr(180), nil},
+	}}}
+	scope := fakeChallenges{scope: c1, members: map[string]Participation{participant: c1}}
+	profiles := fakeProfiles{names: map[string]Name{participant: {}}}
+	svc := NewService(repo, profiles, catalogue, fakeParticipations{}, scope, &recordedResults{}, clock.NewFake(recordNow))
+	want := []any{map[string]any{
+		"challenge_id": c1.ChallengeID, "wod_id": wodID, "wod_title": nil, "day": "2026-06-09", "format": "emom", "variant": "death_by", "duration_seconds": 720.0,
+		"scoring": "rounds_reps", "rx": true, "time_seconds": nil, "rounds": 7.0, "reps": 3.0, "max_value": nil, "max_unit": nil, "set_times": nil,
+	}, map[string]any{
+		"challenge_id": c1.ChallengeID, "wod_id": maxWODID, "wod_title": nil, "day": "2026-06-09", "format": "max", "variant": nil, "duration_seconds": nil,
+		"scoring": "max", "rx": nil, "time_seconds": nil, "rounds": nil, "reps": nil, "max_value": 36.5, "max_unit": "in", "set_times": nil,
+	}, map[string]any{
+		"challenge_id": c1.ChallengeID, "wod_id": setsWODID, "wod_title": nil, "day": "2026-06-09", "format": "for_time", "variant": nil, "duration_seconds": nil,
+		"scoring": "set_times", "rx": true, "time_seconds": nil, "rounds": nil, "reps": nil, "max_value": nil, "max_unit": nil, "set_times": []any{180.0, nil},
+	}}
+	for _, target := range []string{"/api/v1/me/activities", participantActivities, challengeActivities} {
+		rec, body := serve(t, svc, http.MethodGet, target, "", nil)
+		items, _ := body["items"].([]any)
+		if rec.Code != http.StatusOK || len(items) != 2 {
+			t.Fatalf("%s: status %d (%s), want 200 and two activities", target, rec.Code, rec.Body)
+		}
+		entered, _ := items[0].(map[string]any)
+		empty, _ := items[1].(map[string]any)
+		if !reflect.DeepEqual(entered["wod_results"], want) || !reflect.DeepEqual(empty["wod_results"], []any{}) {
+			t.Errorf("%s: results %v and %v, want %v and []", target, entered["wod_results"], empty["wod_results"], want)
+		}
+	}
+	if repo.resultsOf == nil || *repo.resultsOf != c1.ChallengeID {
+		t.Errorf("results of challenge %v, want those of %s only in a challenge", repo.resultsOf, c1.ChallengeID)
+	}
+}
+
+// TestToChallengeActivityWithoutResults: an activity of the feed whose
+// results were not read still carries the list of the contract, empty.
+func TestToChallengeActivityWithoutResults(t *testing.T) {
+	run := storedRun(t)
+	run.UserID = participant
+	got, err := toChallengeActivity(Authored{Recorded: Recorded{Activity: run}})
+	if err != nil || got.WodResults == nil || len(got.WodResults) != 0 {
+		t.Fatalf("toChallengeActivity() = %+v, %v; want an empty list of results", got.WodResults, err)
+	}
+}
+
 func TestListChallengeActivitiesRefusals(t *testing.T) {
 	tests := []struct {
 		name     string
@@ -629,6 +883,91 @@ func TestListChallengeActivitiesRefusals(t *testing.T) {
 			}
 			if repo.listed != nil {
 				t.Fatal("activities read despite the refusal")
+			}
+		})
+	}
+}
+
+func TestGetMyActivityLock(t *testing.T) {
+	// A CrossFit session on Friday 2026-06-05, 10 am in Toronto.
+	startQuery := "?start=" + toronto(t, 2026, 6, 5, 10).Format(time.RFC3339)
+	crossFitOn := func(day int) Participation {
+		challenge := participation(t, [3]int{2026, 6, day}, 3)
+		challenge.ReferenceSport = scoring.CrossFitSport
+		return challenge
+	}
+	// Week 1 locks at 7 am in Toronto: on Thursday 2026-06-11, Monday 2026-06-08.
+	crossFitThursday, crossFitMonday := crossFitOn(4), crossFitOn(1)
+	// A run challenge in Vancouver: week 1 locks on 2026-06-08, 7 am there.
+	pacific, err := time.LoadLocation("America/Vancouver")
+	if err != nil {
+		t.Fatal(err)
+	}
+	vancouverStart := time.Date(2026, 6, 1, 0, 0, 0, 0, pacific)
+	runVancouver := Participation{StartsAt: vancouverStart.UTC(), EndsAt: vancouverStart.AddDate(0, 0, 21).UTC(), Location: pacific, Active: true}
+
+	tests := []struct {
+		name       string
+		query      string
+		headers    map[string]string
+		challenges []Participation
+		status     int
+		want       map[string]any
+		code       string
+	}{
+		{name: "one CrossFit challenge", query: startQuery, challenges: []Participation{crossFitThursday}, status: http.StatusOK, want: map[string]any{"locks_at": "2026-06-11T11:00:00Z", "timezone": "America/Toronto"}},
+		{name: "a run challenge in another zone locks first", query: startQuery, challenges: []Participation{crossFitThursday, runVancouver}, status: http.StatusOK, want: map[string]any{"locks_at": "2026-06-08T14:00:00Z", "timezone": "America/Vancouver"}},
+		{name: "two CrossFit challenges", query: startQuery, challenges: []Participation{crossFitThursday, crossFitMonday}, status: http.StatusOK, want: map[string]any{"locks_at": "2026-06-08T11:00:00Z", "timezone": "America/Toronto"}},
+		{name: "a challenge left before the lock is ignored", query: startQuery, challenges: []Participation{crossFitThursday, leftAt(runVancouver, toronto(t, 2026, 6, 3, 10))}, status: http.StatusOK, want: map[string]any{"locks_at": "2026-06-11T11:00:00Z", "timezone": "America/Toronto"}},
+		{name: "a challenge left after the lock still locks", query: startQuery, challenges: []Participation{crossFitThursday, leftAt(runVancouver, toronto(t, 2026, 6, 9, 10))}, status: http.StatusOK, want: map[string]any{"locks_at": "2026-06-08T14:00:00Z", "timezone": "America/Vancouver"}},
+		{name: "outside every window", query: "?start=2026-01-05T15:00:00Z", challenges: []Participation{crossFitThursday, runVancouver}, status: http.StatusNoContent},
+		{name: "no challenge", query: startQuery, status: http.StatusNoContent},
+		{name: "a challenge without a time zone", query: startQuery, challenges: []Participation{func() Participation { noZone := crossFitThursday; noZone.Location = nil; return noZone }()}, status: http.StatusInternalServerError, code: "internal_error"},
+		{name: "no start", status: http.StatusBadRequest, code: "validation_failed"},
+		{name: "malformed start", query: "?start=yesterday", status: http.StatusBadRequest, code: "validation_failed"},
+		{name: "no token", query: startQuery, headers: map[string]string{"Authorization": ""}, status: http.StatusUnauthorized, code: "unauthenticated"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			svc := newService(t, &fakeRepository{}, fakeParticipations{challenges: tt.challenges})
+			rec, body := serve(t, svc, http.MethodGet, "/api/v1/me/activities/lock"+tt.query, "", tt.headers)
+			if rec.Code != tt.status {
+				t.Fatalf("status %d (%s), want %d", rec.Code, rec.Body, tt.status)
+			}
+			if tt.code != "" && errorCode(body) != tt.code {
+				t.Fatalf("body %v, want %s", body, tt.code)
+			}
+			if tt.want != nil && !reflect.DeepEqual(body, tt.want) {
+				t.Fatalf("body %v, want %v", body, tt.want)
+			}
+		})
+	}
+}
+
+// No list shows scores by part any more (SC-API-494): neither my activities,
+// those of a participant nor those of the challenge carry a `scores` key.
+func TestListsCarryNoScores(t *testing.T) {
+	c1 := challengeOf(t, "8a0c2f4e-1b3d-4e5f-9a7b-6c8d0e2f4a6b")
+	run := storedRun(t)
+	run.UserID = participant
+	repo := &fakeRepository{listing: []Activity{run}}
+	scope := fakeChallenges{scope: c1, members: map[string]Participation{participant: c1}}
+	for _, target := range []string{"/api/v1/me/activities", participantActivities, challengeActivities} {
+		t.Run(target, func(t *testing.T) {
+			// The list of a challenge reads no participation of the actor.
+			participations := fakeParticipations{}
+			if target == challengeActivities {
+				participations = fakeParticipations{t: t, user: "nobody"}
+			}
+			svc := NewService(repo, fakeProfiles{names: map[string]Name{participant: {}}}, catalogue, participations, scope, &recordedResults{}, clock.NewFake(recordNow))
+			rec, body := serve(t, svc, http.MethodGet, target, "", nil)
+			items, _ := body["items"].([]any)
+			if rec.Code != http.StatusOK || len(items) != 1 {
+				t.Fatalf("status %d (%s), want 200 and one activity", rec.Code, rec.Body)
+			}
+			item, _ := items[0].(map[string]any)
+			if _, present := item["scores"]; present {
+				t.Errorf("item %v, want no scores key", item)
 			}
 		})
 	}

@@ -26,6 +26,18 @@ type Challenge struct {
 	CreatedAt          time.Time
 }
 
+// Listed is a challenge as close-weeks lists it, before any lock: its window
+// and the weeks it has closed, enough to skip one with no week to close
+// without opening its transaction.
+type Listed struct {
+	ID       string
+	Timezone string
+	StartsAt time.Time
+	EndsAt   time.Time
+	// Closed holds the numbers of its weeks closed, in order.
+	Closed []int
+}
+
 // Result counts what a run of the task did, for the log.
 type Result struct {
 	// Challenges is the number of challenges that had weeks to close.
@@ -36,9 +48,11 @@ type Result struct {
 	Eliminations int
 }
 
-// EndedChallenge is a challenge that is over, not deleted and without a
-// result snapshot yet, with the settings of its categories frozen at creation.
-type EndedChallenge struct {
+// ChallengeWithCategories is a challenge not deleted, whatever its status,
+// with the settings of its categories frozen at creation. The closure reads
+// it under the lock of the weeks (Repository.Challenge): to close weeks, to
+// freeze results and to recompute.
+type ChallengeWithCategories struct {
 	ID         string
 	Timezone   string
 	StartsAt   time.Time

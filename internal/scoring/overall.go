@@ -6,23 +6,18 @@ import (
 	"slices"
 )
 
-// Category types of a CrossFit challenge, as the challenge module stores
-// them (categories.type).
-const (
-	CategoryAttendance = "attendance"
-	CategoryWOD        = "wod"
-)
+// CrossFitSport is the reference sport of a CrossFit challenge.
+const CrossFitSport = "crossfit"
+
+// CategoryWOD is the category type of a CrossFit challenge, its only one
+// (README §2.1, Q-U), as the challenge module stores it (categories.type).
+const CategoryWOD = "wod"
 
 // HasOverall tells whether a challenge whose categories have these types has
-// an overall ranking: not a CrossFit challenge, which has the attendance and
-// WOD categories (README §2.3).
+// an overall ranking: not a CrossFit challenge, which has the WOD category
+// (README §2.3).
 func HasOverall(categoryTypes []string) bool {
-	for _, categoryType := range categoryTypes {
-		if categoryType == CategoryAttendance || categoryType == CategoryWOD {
-			return false
-		}
-	}
-	return true
+	return !slices.Contains(categoryTypes, CategoryWOD)
 }
 
 // OverallEntry is the line of a participant in the overall ranking of a
@@ -53,9 +48,10 @@ type Medal struct {
 // Overall ranks the participants by medals: most golds first, then silvers,
 // then bronzes, with the ties and the order of Rank. Every medal weighs the
 // same. A medal is a line of a podium: rank 1 (gold), 2 (silver) or 3
-// (bronze), a value above 0, not abandoned, in the final ranking of a
-// category (finals, nil before the end of the challenge: no final medal) or
-// in the ranking of one of its weeks (weeks[category][week-1], WeekRankings).
+// (bronze), a value above 0, not abandoned nor eliminated, in the final
+// ranking of a category (finals, nil before the end of the challenge: no
+// final medal) or in the ranking of one of its weeks
+// (weeks[category][week-1], WeekRankings).
 // Participants without a medal tie after the medallists; abandoned
 // participants come last, unranked, with the medals of the weeks they are
 // ranked in (README §2.3, overall podium).
@@ -115,12 +111,12 @@ func Overall(participants []Participant, finals [][]Entry, weeks [][][]Entry) []
 
 // OnPodium reports whether a line of a ranking, final or of a week, is on
 // its podium, so a medal: rank 1 (gold), 2 (silver) or 3 (bronze), a value
-// above 0, not abandoned, nor in a double-or-nothing week of the elimination
-// (README §2.3, §2.6). Only a final line carries that week (Progress): the
+// above 0, not abandoned nor eliminated, nor in a double-or-nothing week of
+// the elimination (README §2.3, §2.6). Only a final line carries that week (Progress): the
 // weekly rankings leave its weeks out themselves.
 func OnPodium(line Entry) bool {
 	inSursis := line.Progress != nil && line.Progress.DoubleOrNothing
-	return line.Rank >= 1 && line.Rank <= 3 && line.Value > 0 && !line.Abandoned && !inSursis
+	return line.Rank >= 1 && line.Rank <= 3 && line.Value > 0 && !line.Abandoned && !line.Eliminated() && !inSursis
 }
 
 // compareMedals orders the medals of a line: by place, then by week, the

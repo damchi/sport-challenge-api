@@ -3,6 +3,7 @@
 package main
 
 import (
+	"crypto/sha256"
 	"errors"
 	"io"
 	"log/slog"
@@ -50,7 +51,7 @@ func newRecording(t *testing.T) recording {
 		t.Fatal(err)
 	}
 	clk := clock.NewFake(recordNow)
-	activities := wire(gdb, clk, logger, deletedAtAuth0{}, 24*time.Hour, buildinfo.Get()).activities
+	activities := wire(gdb, clk, logger, deletedAtAuth0{}, 24*time.Hour, buildinfo.Get(), testSubjectKey).activities
 
 	var id string
 	if err := pool.QueryRow(t.Context(), "INSERT INTO users (auth_subject, pseudo, first_name, last_name, division) VALUES ('email|runner', 'runner', 'Rose', 'Runner', 'women') RETURNING id").Scan(&id); err != nil {
@@ -69,17 +70,25 @@ func toronto(t *testing.T, y, mo, d, h int) time.Time {
 	return time.Date(y, time.Month(mo), d, h, 0, 0, 0, loc).UTC()
 }
 
+// weeksAfter is the end, in UTC, of a window of weeks weeks from start, a
+// local midnight in Toronto: weeks counted in local days, so a time change
+// in between moves no end by an hour (never 7 × 24 h).
+func weeksAfter(t *testing.T, start time.Time, weeks int) time.Time {
+	t.Helper()
+	loc, err := time.LoadLocation("America/Toronto")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return start.In(loc).AddDate(0, 0, 7*weeks).UTC()
+}
+
 // challenge inserts a public challenge of weeks weeks from local midnight
 // of day in Toronto, created by the user. status is the user's
 // participation ("" when they never joined).
 func (r recording) challenge(day [3]int, weeks int, status string, deleted bool) string {
 	r.t.Helper()
 	start := toronto(r.t, day[0], day[1], day[2], 0)
-	loc, err := time.LoadLocation("America/Toronto")
-	if err != nil {
-		r.t.Fatal(err)
-	}
-	end := start.In(loc).AddDate(0, 0, 7*weeks).UTC()
+	end := weeksAfter(r.t, start, weeks)
 	var deletedAt *time.Time
 	if deleted {
 		deletedAt = &recordNow
@@ -265,6 +274,9 @@ func TestRunAcrossTheEndOfAWeek(t *testing.T) {
 			}
 			users = append(users, u)
 		}
+		if err := rows.Err(); err != nil {
+			t.Fatal(err)
+		}
 		return users
 	}
 
@@ -382,6 +394,45 @@ func wantLocked(t *testing.T, err error) {
 	}
 }
 
+// userProfile is what insertUser sets beyond the subject and the names
+// (Test User): the subject as pseudo, subject@example.com as e-mail, and a
+// division. Unset fields are stored as NULL.
+type userProfile struct {
+	pseudo, email bool
+	division      string
+}
+
+// insertUser inserts a user of subject, named Test User, with profile, and
+// returns its id.
+func insertUser(t *testing.T, pool *pgxpool.Pool, subject string, profile userProfile) string {
+	t.Helper()
+	var pseudo, email, division *string
+	if profile.pseudo {
+		pseudo = &subject
+	}
+	if profile.email {
+		address := subject + "@example.com"
+		email = &address
+	}
+	if profile.division != "" {
+		division = &profile.division
+	}
+	var id string
+	if err := pool.QueryRow(t.Context(), `INSERT INTO users (auth_subject, pseudo, first_name, last_name, email, division)
+		VALUES ($1, $2, 'Test', 'User', $3, $4) RETURNING id`, subject, pseudo, email, division).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+// exec runs sql with args on pool, t failing on an error.
+func exec(t *testing.T, pool *pgxpool.Pool, sql string, args ...any) {
+	t.Helper()
+	if _, err := pool.Exec(t.Context(), sql, args...); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // newUser inserts a user with a complete profile.
 func (r recording) newUser(pseudo string) string {
 	r.t.Helper()
@@ -404,6 +455,22 @@ func (r recording) join(challengeID, userID, status string) {
 	}
 }
 
+// invite makes userID an invitee of challengeID: a link of its creator,
+// opened by userID and valid at recordNow. Its expiry is set past week 1 on
+// purpose, so that the role is still "invited" at recordNow.
+func (r recording) invite(challengeID, userID string) {
+	r.t.Helper()
+	hash := sha256.Sum256([]byte(challengeID + userID))
+	var id string
+	if err := r.pool.QueryRow(r.t.Context(), `INSERT INTO invitations (challenge_id, invited_by, token_hash, expires_at, created_at)
+		VALUES ($1, $2, $3, $4, $5) RETURNING id`, challengeID, r.user, hash[:], recordNow.Add(24*time.Hour), recordNow).Scan(&id); err != nil {
+		r.t.Fatal(err)
+	}
+	if _, err := r.pool.Exec(r.t.Context(), "INSERT INTO invitation_recipients (invitation_id, user_id, created_at) VALUES ($1, $2, $3)", id, userID, recordNow); err != nil {
+		r.t.Fatal(err)
+	}
+}
+
 // TestListParticipantActivitiesVisibility follows the rights matrix of
 // README §5.7 end to end: the activities of a participant are shown to the
 // participants of the challenge, abandoned ones included, and its creators;
@@ -417,11 +484,12 @@ func TestListParticipantActivitiesVisibility(t *testing.T) {
 	if _, err := r.pool.Exec(t.Context(), "UPDATE challenges SET visibility = 'private' WHERE id = $1", private); err != nil {
 		t.Fatal(err)
 	}
-	runner, quitter, outsider := r.newUser("runner2"), r.newUser("quitter"), r.newUser("outsider")
+	runner, quitter, outsider, invitee := r.newUser("runner2"), r.newUser("quitter"), r.newUser("outsider"), r.newUser("invitee")
 	for _, c := range []string{public, private} {
 		r.join(c, runner, "active")
 		r.join(c, quitter, "abandoned")
 	}
+	r.invite(private, invitee)
 	// The creator's activities: one in the window, one before it.
 	in, err := r.record(toronto(t, 2026, 6, 10, 7))
 	if err != nil {
@@ -452,6 +520,8 @@ func TestListParticipantActivitiesVisibility(t *testing.T) {
 		{name: "own activities", actor: r.user, challenge: public, target: r.user},
 		{name: "non-participant of a public challenge", actor: outsider, challenge: public, target: r.user, want: apperr.CodeNotFound},
 		{name: "non-participant of a private challenge", actor: outsider, challenge: private, target: r.user, want: apperr.CodeChallengeNotFound},
+		// Invited: the challenge shows, its activities do not.
+		{name: "invitee of a private challenge", actor: invitee, challenge: private, target: r.user, want: apperr.CodeNotFound},
 		{name: "target who never joined", actor: runner, challenge: public, target: outsider, want: apperr.CodeNotFound},
 		{name: "deleted challenge", actor: r.user, challenge: deleted, target: r.user, want: apperr.CodeChallengeNotFound},
 		{name: "missing challenge", actor: runner, challenge: "4b3a2c1d-0e9f-4a8b-9c7d-6e5f4a3b2c1d", target: r.user, want: apperr.CodeChallengeNotFound},

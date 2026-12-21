@@ -70,12 +70,9 @@ func CurrentUser(resolve UserIDResolver, logger *slog.Logger) gin.HandlerFunc {
 		}
 		id, err := resolve(c.Request.Context(), claims, c.Request.Method+" "+c.FullPath())
 		switch {
-		case errors.Is(err, context.Canceled) && c.Request.Context().Err() != nil:
-			// Same exception as Authenticate: the client is gone. Any other
-			// cancellation is a failure of ours, answered and logged as a 500.
-			c.AbortWithStatus(statusClientClosedRequest)
-			return
 		case err != nil:
+			// A client gone answers 499, any other cancellation is a failure
+			// of ours, answered and logged as a 500 (httpx.RespondError).
 			httpx.RespondError(c, logger, err)
 			return
 		case id == "":

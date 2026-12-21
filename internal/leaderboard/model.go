@@ -13,7 +13,6 @@ const (
 	CategoryElimination        = "elimination"
 	CategoryPoints             = "points"
 	CategoryElevation          = "cumulative_elevation"
-	CategoryAttendance         = scoring.CategoryAttendance
 	CategoryWOD                = scoring.CategoryWOD
 )
 
@@ -60,13 +59,41 @@ type Category struct {
 type Ranked struct {
 	scoring.Entry
 	Name Name
-	// Score is, in the ranking of a part of a WOD only (PartPage, where
-	// Value is the points), the score ranked; nil for a reader who may not
-	// see the values.
-	Score *scoring.PartScore
+	// Score is, in the ranking of a WOD only (WODPage, where Value is the
+	// points), the result ranked; nil for a reader who may not see the
+	// values.
+	Score *Score
 	// Medals is, in the overall ranking of a Page only (where Value is their
 	// count), the medals of the line.
 	Medals *Medals
+}
+
+// Score is the result of a participant on a WOD as it was entered: the
+// values the way it counts takes, the others nil; Rx is nil for a max.
+type Score struct {
+	Rx                        *bool
+	TimeSeconds, Rounds, Reps *int
+	MaxValue                  *float64
+	SetTimes                  []*int
+}
+
+// TypedWOD is a WOD of a challenge as its ranking needs it: its day, as its
+// first instant in the time zone of the challenge, and its format and variant
+// (each empty when it has none).
+type TypedWOD struct {
+	Day     time.Time
+	Format  string
+	Variant string
+	// MaxUnit is the unit of a max, empty for the other formats.
+	MaxUnit string
+	// StartIntervalSeconds is nil without one (wod.Scoring).
+	StartIntervalSeconds *int
+}
+
+// WODSettings is what the results of a WOD are given back with: the way it
+// counts.
+type WODSettings struct {
+	ScoreType string
 }
 
 // Medals is the medals of a participant over the categories of a challenge:
@@ -161,10 +188,12 @@ type PageRequest struct {
 
 // Position is where the next page of a category starts in its lines after
 // the podium, and the state of the ranking it was given in (Version): a
-// ranking that has changed since refuses it.
+// ranking that has changed since refuses it. WOD is the WOD (WODPage)
+// whose ranking gave it, empty in the other rankings.
 type Position struct {
 	Category string `json:"c"`
 	Division string `json:"d,omitempty"`
+	WOD      string `json:"x,omitempty"`
 	Week     int    `json:"w,omitempty"`
 	Offset   int    `json:"o"`
 	Version  string `json:"v"`
@@ -180,6 +209,19 @@ type Page struct {
 	Week       *PageWeek
 	Categories []CategoryPage
 	Overall    *CategoryPage
+	// WOD is, in the rankings of a WOD alone (WODPage), the WOD ranked;
+	// nil in the others.
+	WOD *PageWOD
+}
+
+// PageWOD is the WOD of the rankings of a Page: its format, its variant
+// and the unit of a max (each empty without one) and the way its results
+// count (scoring.RankWOD).
+type PageWOD struct {
+	Format   string
+	Variant  string
+	MaxUnit  string
+	Counting string
 }
 
 // PageWeek is the week of the rankings of a Page: its number, and whether
@@ -201,6 +243,16 @@ type CategoryPage struct {
 	Entries     []Ranked
 	Me          *Ranked
 	Next        *Position
+	// Unscored is, in a ranking of a WOD only (WODPage), the participants
+	// without a result in it, whole, by display name; nil in the other
+	// rankings.
+	Unscored []Named
+}
+
+// Named is a participant with their public name.
+type Named struct {
+	UserID string
+	Name   Name
 }
 
 // Breakdown is where the points of a participant come from in the points

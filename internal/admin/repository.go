@@ -212,7 +212,8 @@ func (r *Repository) Challenge(ctx context.Context, id string) (ChallengeData, e
 		}
 		out.Challenge = found[0]
 
-		if err := tx.Raw(`SELECT type, position, params FROM categories WHERE challenge_id = @id ORDER BY position`, args).
+		// shortcut: attendance rows stay until SC-API-672, drop this filter with them
+		if err := tx.Raw(`SELECT type, position, params FROM categories WHERE challenge_id = @id AND type <> 'attendance' ORDER BY position`, args).
 			Scan(&out.Categories).Error; err != nil {
 			return fmt.Errorf("read categories: %w", err)
 		}
@@ -248,7 +249,8 @@ func (r *Repository) Challenge(ctx context.Context, id string) (ChallengeData, e
 			return err
 		}
 		out.RecentActions = recent
-		// The rule of the invitation links (module invitation, linkQuery).
+		// Every link, without a limit (README §2.12, SC-API-615). The
+		// rule of the invitation links (module invitation, linkQuery).
 		if err := tx.Raw(`SELECT i.id, u.id AS invited_by_id, u.pseudo AS invited_by_pseudo,
 			u.first_name AS invited_by_first_name, u.last_name AS invited_by_last_name,
 			i.created_at, i.expires_at, i.revoked_at,
@@ -317,11 +319,11 @@ func (r *Repository) ListUsers(ctx context.Context, q UserQuery) ([]UserRow, err
 // errUserNotFound means no account with this id, deleted or not.
 var errUserNotFound = errors.New("user not found")
 
-// User reads account id, deleted or not; errUserNotFound when there is
-// none.
+// User reads account id, deleted or not, in the transaction ctx carries if
+// any (db.InTx); errUserNotFound when there is none.
 func (r *Repository) User(ctx context.Context, id string) (UserRow, error) {
 	var found []UserRow
-	if err := r.db.WithContext(ctx).Raw(`SELECT `+userColumns+` FROM users u WHERE u.id = @id`, map[string]any{"id": id}).
+	if err := db.Conn(ctx, r.db).Raw(`SELECT `+userColumns+` FROM users u WHERE u.id = @id`, map[string]any{"id": id}).
 		Scan(&found).Error; err != nil {
 		return UserRow{}, fmt.Errorf("read user: %w", err)
 	}

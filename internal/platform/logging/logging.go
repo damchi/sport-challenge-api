@@ -24,15 +24,19 @@ func New(w io.Writer, level slog.Level, service string) *slog.Logger {
 			if len(groups) > 0 {
 				return a
 			}
-			switch a.Key {
-			case slog.TimeKey:
+			// The built-in time and level are told from an attribute of the
+			// caller by their type; the message, a string either way, by its
+			// key only.
+			recordLevel, isLevel := a.Value.Any().(slog.Level)
+			switch {
+			case a.Key == slog.TimeKey && a.Value.Kind() == slog.KindTime:
 				a.Value = slog.TimeValue(a.Value.Time().UTC())
-			case slog.LevelKey:
+			case a.Key == slog.LevelKey && isLevel:
 				a.Key = "severity"
-				if lvl, ok := a.Value.Any().(slog.Level); ok && lvl == slog.LevelWarn {
+				if recordLevel == slog.LevelWarn {
 					a.Value = slog.StringValue("WARNING")
 				}
-			case slog.MessageKey:
+			case a.Key == slog.MessageKey:
 				a.Key = "message"
 			}
 			return a

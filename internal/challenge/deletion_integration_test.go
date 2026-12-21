@@ -37,7 +37,7 @@ func accounts(t *testing.T, pool *pgxpool.Pool, svc *Service) *user.Service {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return user.NewService(user.NewRepository(gdb), svc, []user.Eraser{svc}, deletedAtAuth0{}, svc.clock, logger)
+	return user.NewService(user.NewRepository(gdb, []byte("test subject key")), svc, []user.Eraser{svc}, deletedAtAuth0{}, svc.clock, logger)
 }
 
 func statusOf(t *testing.T, pool *pgxpool.Pool, challengeID, userID string) string {

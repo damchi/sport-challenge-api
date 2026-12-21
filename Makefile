@@ -1,5 +1,11 @@
-# Local environment: .env is optional and overrides the defaults below.
--include .env
+# Local environment: .env is optional. Only the recipes that start with
+# $(LOAD_ENV) (run, worker, test-integration, migrations) read it, through the
+# shell, and its values override the defaults below in their environment;
+# make variables such as IMAGE or DOC_PORT are not read from it. Included as a
+# Makefile, a `$` would be expanded, a `#` would cut the value and quotes
+# would stay in it. Being run by the shell, .env must stay a local file; an
+# error in it (set -e) stops the recipe instead of falling back to the defaults.
+LOAD_ENV := [ ! -f .env ] || { set -ae; . ./.env; set +ae; };
 export
 
 DATABASE_URL ?= postgres://sport:sport@localhost:5432/sport_challenge?sslmode=disable
@@ -16,6 +22,9 @@ COMMIT  ?= $(shell git rev-parse HEAD 2>/dev/null || echo unknown)
 DATE    ?= $(shell git show -s --format=%cI HEAD 2>/dev/null || echo unknown)
 MIGRATIONS_DIR := migrations
 TOOLS_BIN      := $(CURDIR)/bin
+# The binaries of the project, apart from the tools: cmd/migrate would
+# otherwise replace the golang-migrate tool of the migrate-* targets.
+APP_BIN        := $(CURDIR)/bin/app
 
 MIGRATE_VERSION       := v4.20.1
 GOLANGCI_LINT_VERSION := v2.15.0
@@ -59,14 +68,15 @@ help: ## Show available targets
 	@awk 'BEGIN {FS = ":.*## "} /^[a-zA-Z_-]+:.*## / {printf "  %-16s %s\n", $$1, $$2}' $(firstword $(MAKEFILE_LIST))
 
 run: ## Run the API locally
-	go run ./cmd/api
+	$(LOAD_ENV) go run ./cmd/api
 
 worker: ## Run a worker task locally: make worker TASK=close-weeks
 	@test -n "$(TASK)" || { echo "usage: make worker TASK=close-weeks"; exit 2; }
-	go run ./cmd/worker $(TASK)
+	$(LOAD_ENV) go run ./cmd/worker $(TASK)
 
-build: ## Build the binaries into bin/
-	go build -o $(TOOLS_BIN)/ ./cmd/...
+build: ## Build the binaries into bin/app/
+	@mkdir -p $(APP_BIN)
+	go build -o $(APP_BIN)/ ./cmd/...
 
 tools: $(MIGRATE_STAMP) $(GOLANGCI_LINT_STAMP) $(GOFUMPT_STAMP) $(OAPI_CODEGEN_STAMP) $(GOVULNCHECK_STAMP) ## Install pinned dev tools into bin/
 
@@ -107,15 +117,15 @@ endif
 vuln: $(GOVULNCHECK_STAMP) ## Scan the dependencies for known vulnerabilities (govulncheck)
 	$(GOVULNCHECK) ./...
 
-test: ## Run unit tests
+test: ## Run unit tests, with the race detector
 ifeq ($(GO_FILES),)
 	@echo "No Go package yet: nothing to test."
 else
-	go test ./...
+	go test -race ./...
 endif
 
 test-integration: ## Run integration tests against PostgreSQL (make docker-up first)
-	go test -tags integration -count=1 ./...
+	$(LOAD_ENV) go test -tags integration -count=1 ./...
 
 check: fmt lint test ## Run fmt, lint and test
 
@@ -134,20 +144,20 @@ migrate-new: $(MIGRATE_STAMP) ## Create a migration pair: make migrate-new NAME=
 	$(MIGRATE) create -ext sql -dir $(MIGRATIONS_DIR) -seq -digits 6 $(NAME)
 
 migrate-up: guard-local-db $(MIGRATE_STAMP) ## Apply all migrations (local database only)
-	@$(MIGRATE) -path $(MIGRATIONS_DIR) -database "$$DATABASE_URL" up
+	@$(LOAD_ENV) $(MIGRATE) -path $(MIGRATIONS_DIR) -database "$$DATABASE_URL" up
 
 migrate-down: guard-local-db $(MIGRATE_STAMP) ## Roll back the last migration (local database only)
-	@$(MIGRATE) -path $(MIGRATIONS_DIR) -database "$$DATABASE_URL" down 1
+	@$(LOAD_ENV) $(MIGRATE) -path $(MIGRATIONS_DIR) -database "$$DATABASE_URL" down 1
 
 migrate-version: $(MIGRATE_STAMP) ## Show the current migration version
-	@$(MIGRATE) -path $(MIGRATIONS_DIR) -database "$$DATABASE_URL" version
+	@$(LOAD_ENV) $(MIGRATE) -path $(MIGRATIONS_DIR) -database "$$DATABASE_URL" version
 
 # Extracts the host from DATABASE_URL and refuses anything that is not local.
 # Only sslmode is allowed in the query: libpq parameters such as host= would
 # override the host checked here. DATABASE_URL is read from the environment so
 # that make never expands it, and it is never printed: it contains the password.
 guard-local-db:
-	@host=$$(printf '%s' "$$DATABASE_URL" | sed -E 's#^[^:]+://##; s#[/?].*$$##; s#^.*@##; s#:[0-9]*$$##'); \
+	@$(LOAD_ENV) host=$$(printf '%s' "$$DATABASE_URL" | sed -E 's#^[^:]+://##; s#[/?].*$$##; s#^.*@##; s#:[0-9]*$$##'); \
 	case " $(LOCAL_DB_HOSTS) " in \
 		*" $$host "*) ;; \
 		*) echo "Refusing to migrate: DATABASE_URL host '$$host' is not local (allowed: $(LOCAL_DB_HOSTS))."; exit 1 ;; \

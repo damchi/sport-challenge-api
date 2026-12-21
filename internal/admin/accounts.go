@@ -30,6 +30,12 @@ type AccountChanges interface {
 	CompleteDeletion(ctx context.Context, d user.Deletion)
 }
 
+// accountReader reads an account in its admin form, in the transaction ctx
+// carries (Repository.User).
+type accountReader interface {
+	User(ctx context.Context, id string) (UserRow, error)
+}
+
 // AccountCorrections are the admin changes of an account (README §2.12):
 // each one and its journal line (the account as target, no challenge), in
 // one transaction (Corrections.Run). None judges a challenge again, so none
@@ -38,11 +44,12 @@ type AccountChanges interface {
 type AccountCorrections struct {
 	corrections *Corrections
 	users       AccountChanges
+	accounts    accountReader
 }
 
 // NewAccountCorrections returns AccountCorrections.
-func NewAccountCorrections(corrections *Corrections, users AccountChanges) *AccountCorrections {
-	return &AccountCorrections{corrections: corrections, users: users}
+func NewAccountCorrections(corrections *Corrections, users AccountChanges, accounts accountReader) *AccountCorrections {
+	return &AccountCorrections{corrections: corrections, users: users, accounts: accounts}
 }
 
 // accountChange is one of the changes of AccountChanges that give an
@@ -50,26 +57,29 @@ func NewAccountCorrections(corrections *Corrections, users AccountChanges) *Acco
 type accountChange func(ctx context.Context, actor auth.Actor, id string) (user.AccountChange, error)
 
 // UpdateProfile changes the pseudo, the names and the division of account
-// id, with the rules of PATCH /me; its participations keep theirs.
-func (s *AccountCorrections) UpdateProfile(ctx context.Context, actor auth.Actor, id string, changes user.ProfileChanges, reason string) error {
+// id, with the rules of PATCH /me; its participations keep theirs. It
+// returns the account after the change.
+func (s *AccountCorrections) UpdateProfile(ctx context.Context, actor auth.Actor, id string, changes user.ProfileChanges, reason string) (UserRow, error) {
 	return s.run(ctx, actor, id, ActionUserUpdate, func(ctx context.Context, actor auth.Actor, id string) (user.AccountChange, error) {
 		return s.users.AdminUpdateProfile(ctx, actor, id, changes)
 	}, reason)
 }
 
-// Block blocks account id, never that of actor.
-func (s *AccountCorrections) Block(ctx context.Context, actor auth.Actor, id, reason string) error {
+// Block blocks account id, never that of actor, and returns it.
+func (s *AccountCorrections) Block(ctx context.Context, actor auth.Actor, id, reason string) (UserRow, error) {
 	return s.run(ctx, actor, id, ActionUserBlock, s.users.AdminBlock, reason)
 }
 
-// Unblock unblocks account id.
-func (s *AccountCorrections) Unblock(ctx context.Context, actor auth.Actor, id, reason string) error {
+// Unblock unblocks account id and returns it.
+func (s *AccountCorrections) Unblock(ctx context.Context, actor auth.Actor, id, reason string) (UserRow, error) {
 	return s.run(ctx, actor, id, ActionUserUnblock, s.users.AdminUnblock, reason)
 }
 
 // run makes change on account id as actor, in Corrections.Run, recorded
-// under action.
-func (s *AccountCorrections) run(ctx context.Context, actor auth.Actor, id, action string, change accountChange, reason string) error {
+// under action, and returns the account read in its transaction once changed:
+// a read after the commit could fail once the change is written.
+func (s *AccountCorrections) run(ctx context.Context, actor auth.Actor, id, action string, change accountChange, reason string) (UserRow, error) {
+	var account UserRow
 	_, err := s.corrections.Run(ctx, actor, Correction{
 		NoChallenge: true,
 		Apply: func(ctx context.Context) (Entry, error) {
@@ -77,11 +87,18 @@ func (s *AccountCorrections) run(ctx context.Context, actor auth.Actor, id, acti
 			if err != nil {
 				return Entry{}, err
 			}
+			account, err = s.accounts.User(ctx, id)
+			if err != nil {
+				return Entry{}, userError("read user", err)
+			}
 			return Entry{Action: action, TargetType: TargetUser, TargetID: id, OldValue: c.Old, NewValue: c.New}, nil
 		},
 		Reason: reason,
 	})
-	return err
+	if err != nil {
+		return UserRow{}, err
+	}
+	return account, nil
 }
 
 // Delete deletes account id with the effect of DELETE /me: its deletion,

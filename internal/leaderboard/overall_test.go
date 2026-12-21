@@ -44,8 +44,9 @@ func TestGetOverallWithoutDeletedAccounts(t *testing.T) {
 		{OverallEntry: scoring.OverallEntry{UserID: "a", Rank: 1, Gold: 4, Silver: 1, Medals: []scoring.Medal{
 			{Category: 0, Week: 2, Place: 1}, {Category: 0, Place: 1}, {Category: 1, Place: 1}, {Category: 2, Place: 1}, {Category: 0, Week: 1, Place: 2},
 		}}, Name: annName},
-		{OverallEntry: scoring.OverallEntry{UserID: "b", Rank: 2, Gold: 1, Silver: 2, Bronze: 1, Medals: []scoring.Medal{
-			{Category: 0, Place: 1}, {Category: 1, Place: 2}, {Category: 2, Place: 2}, {Category: 0, Week: 1, Place: 3},
+		// b, eliminated, has no medal of the elimination (README §2.6).
+		{OverallEntry: scoring.OverallEntry{UserID: "b", Rank: 2, Gold: 1, Silver: 1, Bronze: 1, Medals: []scoring.Medal{
+			{Category: 0, Place: 1}, {Category: 1, Place: 2}, {Category: 0, Week: 1, Place: 3},
 		}}, Name: bobName},
 		// c, who left, keeps the silver of week 2, without rank.
 		{OverallEntry: scoring.OverallEntry{UserID: "c", Gold: 0, Silver: 1, Medals: []scoring.Medal{{Category: 0, Week: 2, Place: 2}}, Abandoned: true}},
@@ -80,7 +81,7 @@ func TestOverallOfPresence(t *testing.T) {
 	}{
 		{name: "no category: empty, not nil", categories: nil, wantNil: false},
 		{name: "a category without entries: empty, not nil", categories: []CategoryRanking{{Type: CategoryElimination}}, wantNil: false},
-		{name: "CrossFit attendance: nil", categories: []CategoryRanking{{Type: CategoryAttendance}}, wantNil: true},
+		{name: "CrossFit WOD: nil", categories: []CategoryRanking{{Type: CategoryWOD}}, wantNil: true},
 		{name: "CrossFit WOD among others: nil", categories: []CategoryRanking{{Type: CategoryElimination}, {Type: CategoryWOD}}, wantNil: true},
 	}
 	for _, test := range tests {
@@ -222,7 +223,7 @@ func TestFrozenWeeksBranches(t *testing.T) {
 			},
 			wantReads: 2, wantFirstWeek: [][]string{{"a"}, {"a"}},
 		},
-		{name: "no overall ranking", categories: []Category{{Type: CategoryAttendance}}, payloads: map[string]string{CategoryAttendance: `{"entries":[]}`}},
+		{name: "no overall ranking", categories: []Category{{Type: CategoryWOD}}, payloads: map[string]string{CategoryWOD: `{"rankings":[{"division":"men","entries":[]}]}`}},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {

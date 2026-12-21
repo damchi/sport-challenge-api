@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -28,7 +29,12 @@ const (
 	TargetParticipant = "participant"
 	TargetActivity    = "activity"
 	TargetUser        = "user"
+	TargetWOD         = "wod"
 )
+
+// targets are the targets of the journal, in the order of the enum of the
+// contract: Journal.Record refuses any other.
+var targets = [...]string{TargetChallenge, TargetParticipant, TargetActivity, TargetUser, TargetWOD}
 
 // Entry is an admin change to record.
 type Entry struct {
@@ -41,9 +47,10 @@ type Entry struct {
 	TargetID string
 	// ChallengeIDs are every challenge the change touches.
 	ChallengeIDs []string
-	// OldValue and NewValue hold the changed fields only; nil when the
-	// change created (OldValue) or removed (NewValue) the target. Never a
-	// token nor a secret: the journal is read back as is.
+	// OldValue and NewValue hold the changed fields only (and the format of a
+	// WOD with its changed parts); nil when the change created (OldValue) or
+	// removed (NewValue) the target. Never a token nor a secret: the journal
+	// is read back as is.
 	OldValue map[string]any
 	NewValue map[string]any
 	Reason   string
@@ -97,6 +104,9 @@ func (j *Journal) Record(ctx context.Context, e Entry) error {
 	reason, err := validReason(e.Reason)
 	if err != nil {
 		return err
+	}
+	if !slices.Contains(targets[:], e.TargetType) {
+		return fmt.Errorf("journal target type %q: not a target of the journal", e.TargetType)
 	}
 	adminID, err := uuid.Parse(e.AdminID)
 	if err != nil {

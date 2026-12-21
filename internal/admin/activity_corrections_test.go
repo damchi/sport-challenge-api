@@ -243,7 +243,7 @@ func TestAdminActivityRoutes(t *testing.T) {
 		}
 		return []ChallengePreview{{ChallengeID: challengeID, Status: StatusOngoing}}, nil
 	})
-	h := NewHandler(NewService(&fakeRepo{}, nil, clock.NewFake(statsAt), buildinfo.Info{}), nil, nil, activities, nil)
+	h := NewHandler(NewService(&fakeRepo{}, nil, clock.NewFake(statsAt), buildinfo.Info{}), nil, nil, activities, nil, nil)
 	started := time.Date(2026, 6, 3, 11, 0, 0, 0, time.UTC)
 	distance := 5000
 	run := activity.Draft{SportCode: "run", StartedAt: started, DurationSeconds: 1500, DistanceMeters: &distance}
@@ -298,6 +298,90 @@ func TestAdminActivityRoutes(t *testing.T) {
 	}
 }
 
+// TestAdminActivityScoresRefused: scores by part are no longer entered
+// (SC-API-494): a body that still sends them is refused by the contract and
+// changes nothing.
+func TestAdminActivityScoresRefused(t *testing.T) {
+	called := false
+	activities := activityUpdaterFunc(func(string, auth.Actor, string, activity.Draft, string, bool) ([]ChallengePreview, error) {
+		called = true
+		return []ChallengePreview{}, nil
+	})
+	handler := NewHandler(NewService(&fakeRepo{}, nil, clock.NewFake(statsAt), buildinfo.Info{}), nil, nil, activities, nil, nil)
+	body := `{"sport_code": "crossfit", "started_at": "2026-06-03T11:00:00Z", "duration_seconds": 1500, "reason": "Score mal saisi", "scores": [{"part_id": "3c9e5a7b-2d4f-4a6c-8e1b-5f7a9c0d2e4b", "rx": true, "time_seconds": 300}]}`
+	for _, route := range []struct{ method, target string }{
+		{http.MethodPost, "/api/v1/admin/users/" + bobID + "/activities"},
+		{http.MethodPatch, "/api/v1/admin/activities/" + actionID},
+	} {
+		for _, tt := range []struct {
+			token, code string
+			status      int
+		}{
+			{adminToken, "validation_failed", http.StatusBadRequest},
+			{"some.access.token", "not_found", http.StatusNotFound}, // without the permission
+		} {
+			rec, got := serveWith(t, handler, tt.token, route.method, route.target, body, io.Discard)
+			answered, _ := got["error"].(map[string]any)
+			if code, _ := answered["code"].(string); rec.Code != tt.status || code != tt.code || called {
+				t.Errorf("%s: got %d %v, changed %v; want %d %s, nothing changed", route.method, rec.Code, got, called, tt.status, tt.code)
+			}
+		}
+	}
+}
+
+// TestAdminActivityWODResults: on both routes, the wod_results of the body
+// reach the change, each with its WOD, rx and values, and a change without
+// them passes none; a result refused answers 422 with its code and the WODs
+// refused, in the shape of the contract (serveWith validates every answer
+// against it).
+func TestAdminActivityWODResults(t *testing.T) {
+	const timedWOD, roundsWOD = "3c9e5a7b-2d4f-4a6c-8e1b-5f7a9c0d2e4b", "7d1f3b5c-4e6a-4c8d-9f2b-6a8c0e2d4f6a"
+	var draft activity.Draft
+	var refusal error
+	activities := activityUpdaterFunc(func(_ string, _ auth.Actor, _ string, entered activity.Draft, _ string, _ bool) ([]ChallengePreview, error) {
+		draft = entered
+		return []ChallengePreview{}, refusal
+	})
+	handler := NewHandler(NewService(&fakeRepo{}, nil, clock.NewFake(statsAt), buildinfo.Info{}), nil, nil, activities, nil, nil)
+	body := `{"sport_code": "crossfit", "started_at": "2026-06-03T11:00:00Z", "duration_seconds": 1500, "reason": "Score mal saisi", "wod_results": [` +
+		`{"wod_id": "` + timedWOD + `", "rx": true, "time_seconds": 300}, {"wod_id": "` + roundsWOD + `", "rx": false, "rounds": 5, "reps": 12}]}`
+	timeSeconds, rounds, reps := 300, 5, 12
+	want := []activity.Result{
+		{WODID: timedWOD, Rx: ptr(true), TimeSeconds: &timeSeconds},
+		{WODID: roundsWOD, Rx: ptr(false), Rounds: &rounds, Reps: &reps},
+	}
+	for _, route := range []struct{ method, target string }{
+		{http.MethodPost, "/api/v1/admin/users/" + bobID + "/activities"},
+		{http.MethodPatch, "/api/v1/admin/activities/" + actionID},
+	} {
+		t.Run(route.method, func(t *testing.T) {
+			draft, refusal = activity.Draft{}, nil
+			rec, got := serveWith(t, handler, adminToken, route.method, route.target, body, io.Discard)
+			if rec.Code != http.StatusOK || !reflect.DeepEqual(draft.Results, want) {
+				t.Fatalf("got %d %v, results %+v; want 200, %+v", rec.Code, got, draft.Results, want)
+			}
+
+			unavailable := apperr.New(apperr.CodeWODPartUnavailable, nil)
+			unavailable.Params = map[string]string{apperr.WODsParam: timedWOD + "," + roundsWOD}
+			refusal = unavailable
+			rec, got = serveWith(t, handler, adminToken, route.method, route.target, body, io.Discard)
+			answered, _ := got["error"].(map[string]any)
+			if params, _ := answered["params"].(map[string]any); rec.Code != http.StatusUnprocessableEntity || answered["code"] != "wod_part_unavailable" ||
+				params["wods"] != timedWOD+","+roundsWOD {
+				t.Fatalf("refused: got %d %v, want 422 wod_part_unavailable naming both WODs", rec.Code, got)
+			}
+		})
+	}
+
+	// On a change, leaving wod_results out removes them: none reach it.
+	draft, refusal = activity.Draft{Results: want}, nil
+	withoutResults := `{"sport_code": "crossfit", "started_at": "2026-06-03T11:00:00Z", "duration_seconds": 1500, "reason": "Score en trop"}`
+	rec, got := serveWith(t, handler, adminToken, http.MethodPatch, "/api/v1/admin/activities/"+actionID, withoutResults, io.Discard)
+	if rec.Code != http.StatusOK || draft.Results != nil {
+		t.Fatalf("without wod_results: got %d %v, results %+v; want 200, none", rec.Code, got, draft.Results)
+	}
+}
+
 // TestCreateAdminActivityIdempotencyKey: the Idempotency-Key header reaches
 // the change; one that gave an activity recorded before answers 200 with no
 // challenge; a malformed one is refused, as not_found without the
@@ -308,7 +392,7 @@ func TestCreateAdminActivityIdempotencyKey(t *testing.T) {
 		method = m
 		return []ChallengePreview{}, nil
 	})
-	h := NewHandler(NewService(&fakeRepo{}, nil, clock.NewFake(statsAt), buildinfo.Info{}), nil, nil, activities, nil)
+	h := NewHandler(NewService(&fakeRepo{}, nil, clock.NewFake(statsAt), buildinfo.Info{}), nil, nil, activities, nil, nil)
 	target := "/api/v1/admin/users/" + bobID + "/activities"
 	body := `{"sport_code": "run", "started_at": "2026-06-03T11:00:00Z", "duration_seconds": 1500, "distance_meters": 5000, "reason": "Saisie oubliée"}`
 

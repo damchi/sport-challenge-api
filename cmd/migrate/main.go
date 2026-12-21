@@ -19,6 +19,7 @@ import (
 	"os/signal"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"syscall"
 
 	"github.com/golang-migrate/migrate/v4"
@@ -42,6 +43,10 @@ const maxDown = 3
 
 // errDirty is returned when a previous migration failed halfway.
 var errDirty = errors.New("database is dirty")
+
+// errInterrupted is returned when a signal stopped the migrations before
+// their end: the schema is between two versions, never left as done.
+var errInterrupted = errors.New("migrations interrupted by a signal")
 
 // command is a parsed command line: n is the number of migrations for down
 // and the version for force.
@@ -92,24 +97,38 @@ func run(args []string, getenv func(string) string) error {
 
 	// Cloud Run stops a job with SIGTERM: finish the migration in progress
 	// instead of leaving it halfway (it only grants a few seconds, enough for
-	// a short migration).
+	// a short migration). The library then returns no error: the signal is
+	// remembered, so that the run fails.
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, syscall.SIGTERM, os.Interrupt)
 	defer signal.Stop(stop)
+	var interrupted atomic.Bool
 	go func() {
 		if _, ok := <-stop; ok {
+			interrupted.Store(true)
 			m.GracefulStop <- true
 		}
 	}()
 
 	err = execute(m, cmd)
 	version, dirty, _ := m.Version()
+	return conclude(logger, cmd, err, interrupted.Load(), version, dirty)
+}
+
+// conclude tells how the run of cmd ended, err being what the migrations
+// gave, at version: a failure, a stop by a signal before the end (a non-zero
+// exit, so that the deployment stops; a signal during the last migration of
+// up fails too, a new run then having nothing to apply), or done. Force is
+// never stopped halfway.
+func conclude(logger *slog.Logger, cmd command, err error, interrupted bool, version uint, dirty bool) error {
 	switch {
 	case errors.Is(err, migrate.ErrNoChange):
 		logger.Info("no migration to apply", slog.Uint64("version", uint64(version)))
 		return nil
 	case err != nil:
 		return failure(err, version)
+	case interrupted && cmd.name != "force":
+		return fmt.Errorf("%w at version %d: %s may have stopped before its end (not dirty): run migrate up again, or down with the count left from version %d", errInterrupted, version, cmd.name, version)
 	}
 	logger.Info("migrations done", slog.String("command", cmd.name),
 		slog.Uint64("version", uint64(version)), slog.Bool("dirty", dirty))

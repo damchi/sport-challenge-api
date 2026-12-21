@@ -24,8 +24,9 @@ type AdminWrite struct {
 }
 
 // AdminChange is what an admin change of an activity wrote, for the
-// journal: its fields before (Old, nil when created) and after (New, nil
-// when deleted); the changed ones only for a replacement.
+// journal: its fields and WOD results before (Old, nil when created) and
+// after (New, nil when deleted) (journalValues); the changed ones only for a
+// replacement.
 type AdminChange struct {
 	ActivityID string
 	Old        map[string]any
@@ -35,10 +36,12 @@ type AdminChange struct {
 // The admin use cases below change the activity of anyone as actor, an
 // admin (AdminRefusal, 404 not_found otherwise), in any week, locked ones
 // and those of a finished challenge included (README §2.12), with the
-// validations of an entry (Validate, overlap). Each one runs in the
-// transaction ctx carries (admin.Corrections, which took the week lock
-// first): it checks the change and locks the row of the account of the
-// activity, before reading where it counts, then gives the write to make.
+// validations of an entry (Validate, overlap), WOD results included
+// (recordWODs), even in a challenge the author left once the week was locked,
+// where they still count. Each one runs in the transaction ctx carries
+// (admin.Corrections, which took the week lock first): it checks the change
+// and locks the row of the account of the activity, before reading where it
+// counts, then gives the write to make.
 // The caller records the change and recomputes the challenges touched in
 // the same transaction.
 
@@ -53,7 +56,7 @@ var ErrRecordedBefore = errors.New("activity recorded before with this idempoten
 // account: the journal tells them apart. idempotencyKey, if any, is that of
 // the account, as for Record: an activity of userID recorded before with it
 // makes Write give ErrRecordedBefore, or 404 activity_not_found once
-// deleted, whatever draft is.
+// deleted, whatever draft is. The WOD results of draft are recorded with it.
 func (s *Service) AdminRecord(ctx context.Context, actor auth.Actor, userID string, idempotencyKey *string, draft Draft) (AdminWrite, error) {
 	draft, err := s.adminDraft(ctx, actor, draft)
 	if err != nil {
@@ -76,25 +79,32 @@ func (s *Service) AdminRecord(ctx context.Context, actor auth.Actor, userID stri
 	a := draftActivity(draft)
 	a.UserID, a.Source, a.IdempotencyKey = userID, SourceManual, idempotencyKey
 	return AdminWrite{
-		Touched: Touched(ps, a.StartedAt),
+		Touched: Touched(ps, a),
 		Write: func(ctx context.Context) (AdminChange, error) {
 			// Nothing to decide: no week lock applies (anyActivity).
-			stored, created, err := s.repo.Record(ctx, a, func(context.Context) error { return nil }, func(context.Context, Activity) error { return nil })
+			stored, created, err := s.repo.Record(ctx, a, func(context.Context) error { return nil }, func(ctx context.Context, stored Activity) error {
+				return s.recordWODs(ctx, stored, draft, ps, false)
+			})
 			if err != nil {
 				return AdminChange{}, storageError(err)
 			}
 			if !created {
 				return AdminChange{}, ErrRecordedBefore
 			}
-			return AdminChange{ActivityID: stored.ID, New: journalFields(stored)}, nil
+			values, err := s.journalValues(ctx, stored)
+			if err != nil {
+				return AdminChange{}, err
+			}
+			return AdminChange{ActivityID: stored.ID, New: values}, nil
 		},
 	}, nil
 }
 
 // AdminUpdate prepares the replacement of activity id with draft, as Update
 // replaces it: a missing or deleted activity, or that of a deleted account,
-// answers 404 activity_not_found. The challenges touched are those of its
-// current start and of the new one.
+// answers 404 activity_not_found. Its WOD results are replaced with those of
+// draft, as Update replaces them (recordWODs). The challenges touched are
+// those of its current start and of the new one.
 func (s *Service) AdminUpdate(ctx context.Context, actor auth.Actor, id string, draft Draft) (AdminWrite, error) {
 	draft, err := s.adminDraft(ctx, actor, draft)
 	if err != nil {
@@ -106,21 +116,31 @@ func (s *Service) AdminUpdate(ctx context.Context, actor auth.Actor, id string, 
 	}
 	a := draftActivity(draft)
 	return AdminWrite{
-		Touched: Touched(ps, current.StartedAt, a.StartedAt),
+		Touched: Touched(ps, current, a),
 		Write: func(ctx context.Context) (AdminChange, error) {
-			stored, err := s.repo.Update(ctx, current.UserID, id, a, anyActivity)
+			before, err := s.journalValues(ctx, current)
+			if err != nil {
+				return AdminChange{}, err
+			}
+			stored, err := s.repo.Update(ctx, current.UserID, id, a, anyActivity, func(ctx context.Context, stored Activity) error {
+				return s.recordWODs(ctx, stored, draft, ps, true)
+			})
 			if err != nil {
 				return AdminChange{}, storageError(err)
 			}
-			old, changed := changedFields(journalFields(current), journalFields(stored))
+			after, err := s.journalValues(ctx, stored)
+			if err != nil {
+				return AdminChange{}, err
+			}
+			old, changed := changedFields(before, after)
 			return AdminChange{ActivityID: id, Old: old, New: changed}, nil
 		},
 	}, nil
 }
 
 // AdminDelete prepares the deletion of activity id, as Delete marks it
-// deleted: a missing or deleted activity, or that of a deleted account,
-// answers 404 activity_not_found.
+// deleted, its WOD results deleted with it: a missing or deleted activity,
+// or that of a deleted account, answers 404 activity_not_found.
 func (s *Service) AdminDelete(ctx context.Context, actor auth.Actor, id string) (AdminWrite, error) {
 	if err := AdminRefusal(actor.Admin); err != nil {
 		return AdminWrite{}, err
@@ -130,21 +150,29 @@ func (s *Service) AdminDelete(ctx context.Context, actor auth.Actor, id string) 
 		return AdminWrite{}, err
 	}
 	return AdminWrite{
-		Touched: Touched(ps, current.StartedAt),
+		Touched: Touched(ps, current),
 		Write: func(ctx context.Context) (AdminChange, error) {
-			if err := s.repo.Delete(ctx, current.UserID, id, s.clock.Now(), anyActivity); err != nil {
+			before, err := s.journalValues(ctx, current)
+			if err != nil {
+				return AdminChange{}, err
+			}
+			err = s.repo.Delete(ctx, current.UserID, id, s.clock.Now(), func(ctx context.Context, _ Activity) error {
+				return s.wods.DeleteResults(ctx, id)
+			})
+			if err != nil {
 				return AdminChange{}, storageError(err)
 			}
-			return AdminChange{ActivityID: id, Old: journalFields(current)}, nil
+			return AdminChange{ActivityID: id, Old: before}, nil
 		},
 	}, nil
 }
 
 // AdminPlaces returns as, activities of account userID, each with what it
-// brings now to every challenge where it counts and whether its week is
-// locked (Contributions, IsLocked), as their author sees them, for actor,
-// an admin (AdminRefusal, 404 not_found otherwise). The participations of
-// userID are read once, and only when as holds an activity.
+// brings now to every challenge where it counts, whether its week is
+// locked (Contributions, IsLocked), and its WOD results, those of a deleted
+// challenge left out (pageResults), as their author sees them, for actor, an
+// admin (AdminRefusal, 404 not_found otherwise). The participations of userID
+// and the results are read once, and only when as holds an activity.
 func (s *Service) AdminPlaces(ctx context.Context, actor auth.Actor, userID string, as []Activity) ([]Recorded, error) {
 	if err := AdminRefusal(actor.Admin); err != nil {
 		return nil, err
@@ -156,10 +184,14 @@ func (s *Service) AdminPlaces(ctx context.Context, actor auth.Actor, userID stri
 	if err != nil {
 		return nil, fmt.Errorf("read participations: %w", err)
 	}
+	results, err := s.pageResults(ctx, as, nil)
+	if err != nil {
+		return nil, err
+	}
 	now := s.clock.Now()
 	out := make([]Recorded, len(as))
 	for i, a := range as {
-		out[i] = Recorded{Activity: a, Contributions: Contributions(a, ps), Locked: IsLocked(now, a.StartedAt, ps)}
+		out[i] = Recorded{Activity: a, Contributions: Contributions(a, ps), Locked: IsLocked(now, a, ps), Results: results[a.ID]}
 	}
 	return out, nil
 }
@@ -222,6 +254,34 @@ func journalFields(a Activity) map[string]any {
 		"distance_meters":       deref(a.DistanceMeters),
 		"elevation_gain_meters": deref(a.ElevationGainMeters),
 	}
+}
+
+// journalValues are the journal fields of a (journalFields) with its WOD
+// results, as the transaction of ctx reads them (Repository.Results): those
+// of a deleted challenge left out, as the lists leave them out. Each result
+// keeps the way its WOD counts at that instant (scoring, variant and unit of
+// a max), for a WOD whose type changes or that is deleted afterwards.
+func (s *Service) journalValues(ctx context.Context, a Activity) (map[string]any, error) {
+	results, err := s.repo.Results(ctx, []string{a.ID}, nil)
+	if err != nil {
+		return nil, fmt.Errorf("read results: %w", err)
+	}
+	entered := make([]map[string]any, len(results))
+	for index, result := range results {
+		result = s.scored(result)
+		entered[index] = map[string]any{
+			"wod_id": result.WODID, "scoring": result.Scoring, "variant": deref(result.Variant), "rx": deref(result.Rx),
+			"time_seconds": deref(result.TimeSeconds), "rounds": deref(result.Rounds), "reps": deref(result.Reps), "max_value": deref(result.MaxValue),
+			"max_unit": deref(result.MaxUnit),
+		}
+		// Only for set times: the entries of the other ways keep their fields.
+		if result.SetTimes != nil {
+			entered[index]["set_times"] = result.SetTimes
+		}
+	}
+	values := journalFields(a)
+	values["wod_results"] = entered
+	return values, nil
 }
 
 // changedFields keeps the fields of before and after whose values differ.

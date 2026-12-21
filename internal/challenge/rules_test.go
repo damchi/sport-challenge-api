@@ -100,6 +100,7 @@ func TestValidate(t *testing.T) {
 		{name: "right-to-left override in the title", draft: with(func(d *Draft) { d.Title = "Spring \u202enur" }), wantFields: "title"},
 		{name: "zero width space in the title", draft: with(func(d *Draft) { d.Title = "Spring\u200brun" }), wantFields: "title"},
 		{name: "title of joiners only", draft: with(func(d *Draft) { d.Title = "\u200d\u200d\u200d\u200d" }), wantFields: "title"},
+		{name: "title of two letters and a hangul filler", draft: with(func(d *Draft) { d.Title = "Ru\u3164" }), wantFields: "title"},
 		{name: "title of 2 letters and marks", draft: with(func(d *Draft) { d.Title = "ab\u200e\u200f" }), wantFields: "title"},
 		{name: "line separator in the title", draft: with(func(d *Draft) { d.Title = "Spring\u2028run" }), wantFields: "title"},
 		{name: "separators in the description", draft: with(func(d *Draft) { s := "Line 1\u2028Line 2\u2029"; d.Description = &s })},
@@ -205,11 +206,25 @@ func TestValidate(t *testing.T) {
 		// Reference sport: a sport of the catalogue whose distance is
 		// required or none (SC-API-212), run when none is given.
 		{name: "ride as the reference", draft: with(func(d *Draft) { d.ReferenceSport = sportCode("ride") })},
-		// CrossFit is refused until its own challenge ships (README §2.1,
-		// SC-API-245), at creation as in the admin settings; the other
-		// sports without distance stay.
-		{name: "crossfit as the reference", draft: noDistance("crossfit", nil), referenceMode: "none", wantFields: "reference_sport"},
-		{name: "crossfit with an elimination", draft: noDistance("crossfit", func(d *Draft) { d.Elimination = &EliminationDraft{StepMeters: 2000} }), referenceMode: "none", wantFields: "categories.elimination,reference_sport"},
+		// CrossFit is accepted, its categories fixed: every chosen one is
+		// refused (README §2.1, SC-API-274).
+		{name: "crossfit as the reference", draft: noDistance("crossfit", nil), referenceMode: "none"},
+		// The WODs come with a CrossFit challenge only (README §2.1, Q-AA).
+		{name: "crossfit with its wods", draft: noDistance("crossfit", func(d *Draft) { d.WODs = []WODDraft{{Day: "2026-03-04"}} }), referenceMode: "none"},
+		{name: "wods with another sport", draft: with(func(d *Draft) { d.WODs = []WODDraft{{Day: "2026-03-04"}} }), wantFields: "wods"},
+		{name: "an empty list of wods with another sport", draft: with(func(d *Draft) { d.WODs = []WODDraft{} })},
+		{name: "crossfit with an elimination", draft: noDistance("crossfit", func(d *Draft) { d.Elimination = &EliminationDraft{StepMeters: 2000} }), referenceMode: "none", wantFields: "categories.elimination"},
+		// The points are refused whole, even with criteria a sport without
+		// distance allows.
+		{name: "crossfit with points", draft: noDistance("crossfit", func(d *Draft) {
+			d.Points = points(scoring.CriterionLongestDuration, scoring.CriterionSessionCount)
+		}), referenceMode: "none", wantFields: "categories.points"},
+		{name: "crossfit with points needing a distance: the category only", draft: noDistance("crossfit", func(d *Draft) { d.Points = points(scoring.CriterionFastestRun) }), referenceMode: "none", wantFields: "categories.points"},
+		{name: "crossfit with every category, sorted", draft: noDistance("crossfit", func(d *Draft) {
+			d.Distance, d.Elevation = true, true
+			d.Elimination = &EliminationDraft{StepMeters: 2000}
+			d.Points = points(scoring.CriterionSessionCount)
+		}), referenceMode: "none", wantFields: "categories.cumulative_distance,categories.cumulative_elevation,categories.elimination,categories.points"},
 		{name: "strength as the reference", draft: noDistance("strength", nil), referenceMode: "none"},
 		{name: "yoga as the reference, with points", draft: noDistance("yoga", func(d *Draft) {
 			d.Points = points(scoring.CriterionLongestDuration, scoring.CriterionSessionCount)

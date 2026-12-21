@@ -11,13 +11,14 @@ import (
 )
 
 // Category types, at most one of each per challenge, in this position order;
-// only the cumulative time is always there.
+// the cumulative time is always there but in a CrossFit challenge (§2.1).
 const (
 	CategoryCumulativeTime     = "cumulative_time"
 	CategoryCumulativeDistance = "cumulative_distance"
 	CategoryElimination        = "elimination"
 	CategoryPoints             = "points"
 	CategoryElevation          = "cumulative_elevation"
+	CategoryWOD                = "wod"
 )
 
 // Positions of the categories, fixed by type: a missing category leaves a
@@ -28,6 +29,7 @@ const (
 	positionElimination = 3
 	positionPoints      = 4
 	positionElevation   = 5
+	positionWOD         = 7
 )
 
 // Challenge is a row of the challenges table with its categories.
@@ -206,7 +208,9 @@ type Summary struct {
 }
 
 // Standing is where a participant stands in a challenge during its weeks:
-// the current week, and their line in each category, in category order.
+// the current week, and their line in each category, in category order. The
+// WOD category has one line per ranking (their division, then the scratch),
+// so Rankings is not indexed as the categories are.
 type Standing struct {
 	Week       int
 	WeekEndsAt time.Time
@@ -215,9 +219,11 @@ type Standing struct {
 
 // Ranking is the line of a participant in a category: their rank, how many
 // are ranked, the live situation in the elimination category and the
-// provisional points in the points category (nil in the others).
+// provisional points in the points and WOD categories (nil in the others).
+// Division names a ranking of the WOD category, empty in the others.
 type Ranking struct {
 	Type        string
+	Division    string
 	Rank        int
 	RankedCount int
 	Progress    *scoring.Progress
@@ -280,6 +286,9 @@ type UserChallenge struct {
 	Timezone string
 	StartsAt time.Time
 	EndsAt   time.Time
+	// ReferenceSport is the sport of the challenge: a CrossFit challenge
+	// counts CrossFit sessions only.
+	ReferenceSport string
 	// CumulativeDistance is true when the challenge has the cumulative
 	// distance category: an activity brings its real distance to it.
 	CumulativeDistance bool

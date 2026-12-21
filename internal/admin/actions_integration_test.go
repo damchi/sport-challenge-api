@@ -144,21 +144,23 @@ func TestRepositoryListActions(t *testing.T) {
 	onActivity := recordAt(t, r, at(2), ann, TargetActivity, activity, spring, autumn)
 	onBob := recordAt(t, r, at(3), bob, TargetUser, ann)
 	onParticipant := recordAt(t, r, at(4), bob, TargetParticipant, ann, autumn)
+	onWOD := recordAt(t, r, at(0), ann, TargetWOD, "5e6f7a8b-9c0d-4ebf-9012-3c4d5e6f7a8b")
 
 	tests := []struct {
 		name string
 		q    ActionQuery
 		want []string
 	}{
-		{name: "every action, most recent first", q: ActionQuery{}, want: []string{onParticipant, onBob, onActivity, onSpring}},
+		{name: "every action, most recent first", q: ActionQuery{}, want: []string{onParticipant, onBob, onActivity, onSpring, onWOD}},
 		{name: "a target type", q: ActionQuery{TargetType: TargetChallenge}, want: []string{onSpring}},
+		{name: "the wods", q: ActionQuery{TargetType: TargetWOD}, want: []string{onWOD}},
 		{name: "a target id", q: ActionQuery{TargetID: ann}, want: []string{onParticipant, onBob}},
 		{name: "a target", q: ActionQuery{TargetType: TargetUser, TargetID: ann}, want: []string{onBob}},
-		{name: "an admin", q: ActionQuery{AdminID: ann}, want: []string{onActivity, onSpring}},
+		{name: "an admin", q: ActionQuery{AdminID: ann}, want: []string{onActivity, onSpring, onWOD}},
 		{name: "a challenge touched, whatever the target", q: ActionQuery{ChallengeID: autumn}, want: []string{onParticipant, onActivity}},
 		{name: "filters add up", q: ActionQuery{ChallengeID: spring, AdminID: ann, TargetType: TargetActivity}, want: []string{onActivity}},
 		{name: "no match", q: ActionQuery{AdminID: activity}, want: []string{}},
-		{name: "after a position", q: ActionQuery{After: &Position{CreatedAt: at(3), ID: onBob}}, want: []string{onActivity, onSpring}},
+		{name: "after a position", q: ActionQuery{After: &Position{CreatedAt: at(3), ID: onBob}}, want: []string{onActivity, onSpring, onWOD}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -188,7 +190,7 @@ func TestRepositoryListActions(t *testing.T) {
 			seen = append(seen, got[0].ID)
 			q.After = &Position{CreatedAt: got[0].CreatedAt, ID: got[0].ID}
 		}
-		if want := []string{onParticipant, onBob, onActivity, onSpring}; !slices.Equal(seen, want) {
+		if want := []string{onParticipant, onBob, onActivity, onSpring, onWOD}; !slices.Equal(seen, want) {
 			t.Fatalf("pages %v, want %v", seen, want)
 		}
 	})

@@ -9,6 +9,7 @@ import (
 
 	"github.com/damchi/sport-challenge-api/internal/platform/apperr"
 	"github.com/damchi/sport-challenge-api/internal/platform/auth"
+	"github.com/damchi/sport-challenge-api/internal/scoring"
 )
 
 // MemberChange is what an admin change of a member wrote, for the journal:
@@ -21,8 +22,9 @@ type MemberChange struct {
 
 // The journal fields of a member.
 const (
-	memberStatus  = "status"
-	memberCreator = "creator"
+	memberStatus   = "status"
+	memberCreator  = "creator"
+	memberDivision = "division" // erased with the account (admin.Journal)
 )
 
 // noChange is the MemberChange of an admin change that wrote nothing.
@@ -39,6 +41,17 @@ func noChange() MemberChange {
 // account it touches (LockAccount), before the challenge, in the order of
 // an account deletion. A missing or deleted challenge answers 404
 // challenge_not_found.
+
+// withMissingFields names the missing profile fields in params.fields when
+// err is a profile_incomplete refusal, modified in place; any other err is
+// returned as it is.
+func withMissingFields(err error, missing []string) error {
+	var refusal *apperr.Error
+	if errors.As(err, &refusal) && refusal.Code == apperr.CodeProfileIncomplete {
+		refusal.Params = map[string]string{apperr.FieldsParam: strings.Join(missing, ",")}
+	}
+	return err
+}
 
 // AdminAddParticipant makes userID an active participant of challenge id,
 // registration closed or challenge finished (AdminAddParticipantRefusal):
@@ -58,13 +71,8 @@ func (s *Service) AdminAddParticipant(ctx context.Context, actor auth.Actor, id,
 	// transaction holds, it does not wait. The instant of the join is read
 	// once the challenge is locked, as for a join by its user.
 	err = s.repo.Join(ctx, id, userID, s.clock.Now(), func(_ Challenge, m Membership) (time.Time, error) {
-		err := AdminAddParticipantRefusal(m, len(missing) == 0)
-		var refusal *apperr.Error
-		if errors.As(err, &refusal) && refusal.Code == apperr.CodeProfileIncomplete {
-			refusal.Params = map[string]string{apperr.FieldsParam: strings.Join(missing, ",")}
-		}
-		if err != nil {
-			return time.Time{}, err
+		if err := AdminAddParticipantRefusal(m, len(missing) == 0); err != nil {
+			return time.Time{}, withMissingFields(err, missing)
 		}
 		return s.clock.Now(), nil
 	})
@@ -160,6 +168,30 @@ func (s *Service) AdminRemoveCreator(ctx context.Context, actor auth.Actor, id, 
 			out = MemberChange{Old: map[string]any{memberCreator: true}, New: map[string]any{memberCreator: false}}
 		}
 		return noop, err
+	})
+	if err := challengeErr(err); err != nil {
+		return MemberChange{}, err
+	}
+	return out, nil
+}
+
+// AdminSetDivision sets the division of the participation of userID in
+// CrossFit challenge id (AdminDivisionRefusal), men or women (400
+// validation_failed otherwise), one without a division included; the
+// profile stays as it is. The division it has already changes nothing.
+func (s *Service) AdminSetDivision(ctx context.Context, actor auth.Actor, id, userID, division string) (MemberChange, error) {
+	if err := s.lockAccount(ctx, actor, userID, apperr.CodeNotFound); err != nil {
+		return MemberChange{}, err
+	}
+	if division != scoring.DivisionMen && division != scoring.DivisionWomen {
+		return MemberChange{}, apperr.InvalidFields(nil, memberDivision)
+	}
+	out := noChange()
+	err := s.repo.SetDivision(ctx, id, userID, division, s.clock.Now(), func(found Challenge, target Membership, current *string) error {
+		if current == nil || *current != division {
+			out = MemberChange{Old: map[string]any{memberDivision: current}, New: map[string]any{memberDivision: division}}
+		}
+		return AdminDivisionRefusal(found, target)
 	})
 	if err := challengeErr(err); err != nil {
 		return MemberChange{}, err

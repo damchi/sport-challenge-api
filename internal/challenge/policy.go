@@ -1,11 +1,13 @@
 package challenge
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/damchi/sport-challenge-api/internal/platform/apperr"
+	"github.com/damchi/sport-challenge-api/internal/scoring"
 )
 
 // Visibilities of a challenge.
@@ -515,6 +517,20 @@ func AdminRemoveCreatorRefusal(target Membership, otherCreators int, challengeID
 	}
 }
 
+// AdminDivisionRefusal is the rule for an admin to set the division of the
+// participation of target in found, active or not, at any time: only a
+// CrossFit challenge has divisions (422 not_crossfit_challenge); someone who
+// never joined, or a deleted account, has no participation (404 not_found).
+func AdminDivisionRefusal(found Challenge, target Membership) error {
+	if !copiesDivision(found) {
+		return apperr.New(apperr.CodeNotCrossFitChallenge, nil)
+	}
+	if target.AccountDeleted || (target.Participant != ParticipantActive && target.Participant != ParticipantAbandoned) {
+		return apperr.New(apperr.CodeNotFound, nil)
+	}
+	return nil
+}
+
 // AdminNoCreatorRefusal is the rule that a challenge always keeps a
 // creator (README §2.12): an admin change after which the challenge is
 // upcoming or ongoing (status, read after the change) with no creator who
@@ -525,6 +541,75 @@ func AdminNoCreatorRefusal(status string, creators int) error {
 		return apperr.New(apperr.CodeNoCreator, nil)
 	}
 	return nil
+}
+
+// AdminWODsRefusal is the rule that a WOD stays in its challenge (README
+// §2.12, Q12): an admin change after which one of wodDays, local days
+// (YYYY-MM-DD), is not a day of window answers 422 wod_outside_challenge,
+// the admin deleting or moving the WOD first.
+func AdminWODsRefusal(window scoring.Window, wodDays []string) error {
+	// The end is the midnight that starts the day after the last one.
+	first, end := window.Start.In(window.Location).Format(startDateLayout), window.End.In(window.Location).Format(startDateLayout)
+	if slices.ContainsFunc(wodDays, func(day string) bool { return day < first || day >= end }) {
+		return apperr.New(apperr.CodeWODOutsideChallenge, nil)
+	}
+	return nil
+}
+
+// WODSession is the start of an activity that carries a result of a WOD, the
+// local day (YYYY-MM-DD) of that WOD, and the participation of its author in
+// the challenge: Active, or LeftAt when they left (nil without one).
+type WODSession struct {
+	Day       string
+	StartedAt time.Time
+	Active    bool
+	LeftAt    *time.Time
+}
+
+// AdminSessionsRefusal is the rule that a scored WOD and its sessions stay
+// together (README §2.12): an admin change of window current into next after
+// which a session that counts is not in the week of next of the day of its
+// WOD, or is outside the challenge, answers 422 wod_session_separated. A
+// session counts when it is in the week of current of its WOD and its author
+// is ranked in the week of that WOD before or after the change: active, or
+// gone at the lock of that week of current or of next, or later (SC-API-463).
+func AdminSessionsRefusal(current, next scoring.Window, sessions []WODSession) error {
+	for _, session := range sessions {
+		day, err := time.Parse(time.DateOnly, session.Day)
+		if err != nil {
+			return fmt.Errorf("wod day %q: %w", session.Day, err)
+		}
+		week := sessionWeek(current, day, session.StartedAt)
+		if week == 0 || !session.rankedIn(current, week) && !session.rankedIn(next, wodWeek(next, day)) {
+			continue
+		}
+		if sessionWeek(next, day, session.StartedAt) == 0 {
+			return apperr.New(apperr.CodeWODSessionSeparated, nil)
+		}
+	}
+	return nil
+}
+
+// rankedIn reports whether the author of session is ranked in week of window:
+// active, or gone at its lock or later (scoring.RankedAfterLeaving).
+func (session WODSession) rankedIn(window scoring.Window, week int) bool {
+	return session.Active || scoring.RankedAfterLeaving(window, week, session.LeftAt)
+}
+
+// wodWeek is the week of window that the local day of a WOD falls in; 0
+// outside the window.
+func wodWeek(window scoring.Window, day time.Time) int {
+	return window.WeekOf(scoring.StartOfDay(day.Year(), day.Month(), day.Day(), window.Location))
+}
+
+// sessionWeek is the week of window that both startedAt and the local day of
+// its WOD fall in; 0 when they are in different weeks or outside the window.
+func sessionWeek(window scoring.Window, day, startedAt time.Time) int {
+	week := wodWeek(window, day)
+	if window.WeekOf(startedAt) != week {
+		return 0
+	}
+	return week
 }
 
 // CanDelete reports whether role may delete a challenge (README §5.7): any

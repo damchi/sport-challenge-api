@@ -12,6 +12,7 @@ import (
 	"github.com/damchi/sport-challenge-api/internal/platform/apperr"
 	"github.com/damchi/sport-challenge-api/internal/platform/auth"
 	"github.com/damchi/sport-challenge-api/internal/platform/clock"
+	"github.com/damchi/sport-challenge-api/internal/scoring"
 )
 
 func (f *fakeRepository) UpdateSettings(_ context.Context, _, _ string, _ time.Time, decide func(Challenge, []Category, int) (Challenge, error)) error {
@@ -46,6 +47,15 @@ func finished(t *testing.T) *Challenge {
 	}
 }
 
+// finishedCrossFit is finished(t) as a CrossFit challenge, with its fixed
+// category, the WOD.
+func finishedCrossFit(t *testing.T) *Challenge {
+	c := finished(t)
+	c.ReferenceSport = crossFitSport
+	c.Categories = []Category{{ID: "k7", Type: CategoryWOD, Position: positionWOD}}
+	return c
+}
+
 func adminActor() auth.Actor { return auth.Actor{ID: actor, Admin: true} }
 
 func TestServiceAdminUpdate(t *testing.T) {
@@ -57,7 +67,7 @@ func TestServiceAdminUpdate(t *testing.T) {
 	text := func(s string) *string { return &s }
 	tests := []struct {
 		name     string
-		crossfit bool // stored with crossfit as reference, before SC-API-245
+		crossfit bool // finishedCrossFit
 		// firstWeekMinimum is the minimum of week 1 frozen on the stored
 		// challenge, 0 when its week 1 is not judged.
 		firstWeekMinimum int
@@ -108,6 +118,9 @@ func TestServiceAdminUpdate(t *testing.T) {
 				}
 				if change.Deadline == nil {
 					t.Fatal("no deadline, want the end of week 1 in Paris")
+				}
+				if written.Timezone != "Europe/Paris" {
+					t.Fatalf("time zone %q, want Europe/Paris", written.Timezone)
 				}
 			},
 		},
@@ -178,12 +191,15 @@ func TestServiceAdminUpdate(t *testing.T) {
 			},
 		},
 		{
-			// The way out of crossfit, refused as reference (SC-API-245).
-			name: "a crossfit challenge moved to strength", crossfit: true,
-			changes: SettingsChanges{ReferenceSport: text("strength"), Categories: &CategoryChoice{}},
-			check: func(t *testing.T, written Challenge, _ SettingsChange) {
-				if written.ReferenceSport != "strength" || len(written.Categories) != 1 {
-					t.Fatalf("reference %q, categories %+v, want strength with the cumulative time only", written.ReferenceSport, written.Categories)
+			// Its sport, categories and time zone stay (README §2.12, SC-API-275).
+			name: "a crossfit challenge renamed", crossfit: true,
+			changes: SettingsChanges{Title: text("WOD"), ReferenceSport: text("crossfit"), Timezone: text("America/Toronto"), Categories: &CategoryChoice{}},
+			check: func(t *testing.T, written Challenge, change SettingsChange) {
+				if !reflect.DeepEqual(change.New, map[string]any{"title": "WOD"}) {
+					t.Fatalf("journal %v, want the title only", change.New)
+				}
+				if written.Title != "WOD" || written.ReferenceSport != crossFitSport || len(written.Categories) != 1 || written.Categories[0].Type != CategoryWOD {
+					t.Fatalf("written %+v, want WOD, still crossfit with the WOD alone", written)
 				}
 			},
 		},
@@ -244,9 +260,9 @@ func TestServiceAdminUpdate(t *testing.T) {
 			repo := &fakeRepository{challenge: finished(t)}
 			repo.challenge.EliminationFirstWeekMinMeters = tt.firstWeekMinimum
 			if tt.crossfit {
-				repo.challenge.ReferenceSport = "crossfit"
+				repo.challenge = finishedCrossFit(t)
 			}
-			svc := NewService(repo, fakeProfiles{}, fakeCatalogue{}, fakeStandings{}, clock.NewFake(now))
+			svc := NewService(repo, fakeProfiles{}, fakeCatalogue{}, fakeStandings{}, clock.NewFake(now)).WithWODs(fakeWODs{})
 			change, err := svc.AdminUpdate(t.Context(), adminActor(), "c1", tt.changes)
 			if err != nil {
 				t.Fatal(err)
@@ -283,7 +299,7 @@ func TestServiceAdminUpdateRefusals(t *testing.T) {
 		name       string
 		actor      auth.Actor
 		missing    bool
-		crossfit   bool // stored with crossfit as reference, before SC-API-245
+		crossfit   bool // finishedCrossFit
 		changes    SettingsChanges
 		wantCode   apperr.Code
 		wantStatus int
@@ -333,11 +349,18 @@ func TestServiceAdminUpdateRefusals(t *testing.T) {
 			}},
 			wantCode: apperr.CodeValidationFailed, wantStatus: http.StatusBadRequest, wantFields: "categories.elimination",
 		},
+		// A challenge does not enter CrossFit nor leave it; a CrossFit one
+		// keeps its categories and time zone (README §2.12, SC-API-275).
+		{name: "run to crossfit", actor: adminActor(), changes: SettingsChanges{ReferenceSport: text("crossfit"), Categories: &CategoryChoice{}}, wantCode: apperr.CodeValidationFailed, wantStatus: http.StatusBadRequest, wantFields: "reference_sport"},
+		{name: "crossfit to yoga", actor: adminActor(), crossfit: true, changes: SettingsChanges{ReferenceSport: text("yoga")}, wantCode: apperr.CodeValidationFailed, wantStatus: http.StatusBadRequest, wantFields: "reference_sport"},
+		{name: "crossfit to run with categories", actor: adminActor(), crossfit: true, changes: SettingsChanges{ReferenceSport: text("run"), Categories: &CategoryChoice{Distance: true}}, wantCode: apperr.CodeValidationFailed, wantStatus: http.StatusBadRequest, wantFields: "categories,reference_sport"},
+		{name: "crossfit with an elevation gain", actor: adminActor(), crossfit: true, changes: SettingsChanges{Categories: &CategoryChoice{Elevation: true}}, wantCode: apperr.CodeValidationFailed, wantStatus: http.StatusBadRequest, wantFields: "categories"},
+		{name: "crossfit with points", actor: adminActor(), crossfit: true, changes: SettingsChanges{Categories: &CategoryChoice{Points: &PointsDraft{Criteria: []string{scoring.CriterionSessionCount}, Podium: 5}}}, wantCode: apperr.CodeValidationFailed, wantStatus: http.StatusBadRequest, wantFields: "categories"},
+		{name: "crossfit sport, categories and time zone together", actor: adminActor(), crossfit: true, changes: SettingsChanges{ReferenceSport: text("run"), Categories: &CategoryChoice{Distance: true}, Timezone: text("Europe/Paris")}, wantCode: apperr.CodeValidationFailed, wantStatus: http.StatusBadRequest, wantFields: "categories,reference_sport,timezone"},
 		{
-			// Refused until its own challenge ships (README §2.1, SC-API-245).
-			name: "run to crossfit without the categories that need a distance", actor: adminActor(),
-			changes:  SettingsChanges{ReferenceSport: text("crossfit"), Categories: &CategoryChoice{}},
-			wantCode: apperr.CodeValidationFailed, wantStatus: http.StatusBadRequest, wantFields: "reference_sport",
+			name: "crossfit to another time zone", actor: adminActor(), crossfit: true,
+			changes:  SettingsChanges{Timezone: text("Europe/Paris")},
+			wantCode: apperr.CodeValidationFailed, wantStatus: http.StatusBadRequest, wantFields: "timezone",
 		},
 		{
 			name: "one week with an elimination added in the same change", actor: adminActor(),
@@ -354,9 +377,6 @@ func TestServiceAdminUpdateRefusals(t *testing.T) {
 			changes:  SettingsChanges{Categories: &CategoryChoice{Points: &PointsDraft{Podium: 5}}},
 			wantCode: apperr.CodeValidationFailed, wantStatus: http.StatusBadRequest, wantFields: "categories.points.criteria",
 		},
-		// Checked again in full: a challenge already crossfit no longer
-		// changes while it keeps that sport (README §2.1, SC-API-245).
-		{name: "a crossfit challenge, the sport kept", actor: adminActor(), crossfit: true, changes: SettingsChanges{Title: text("WOD"), Categories: &CategoryChoice{}}, wantCode: apperr.CodeValidationFailed, wantStatus: http.StatusBadRequest, wantFields: "reference_sport"},
 		{name: "title too short", actor: adminActor(), changes: SettingsChanges{Title: text("ab")}, wantCode: apperr.CodeValidationFailed, wantStatus: http.StatusBadRequest, wantFields: "title"},
 		{name: "unknown visibility", actor: adminActor(), changes: SettingsChanges{Visibility: text("unlisted")}, wantCode: apperr.CodeValidationFailed, wantStatus: http.StatusBadRequest, wantFields: "visibility"},
 	}
@@ -367,7 +387,7 @@ func TestServiceAdminUpdateRefusals(t *testing.T) {
 				repo.challenge = nil
 			}
 			if tt.crossfit {
-				repo.challenge.ReferenceSport = "crossfit"
+				repo.challenge = finishedCrossFit(t)
 			}
 			svc := NewService(repo, fakeProfiles{}, fakeCatalogue{}, fakeStandings{}, clock.NewFake(now))
 			_, err := svc.AdminUpdate(t.Context(), tt.actor, "c1", tt.changes)
@@ -419,6 +439,114 @@ func TestServiceAdminUpdateWithoutCreator(t *testing.T) {
 			}
 			if err != nil || repo.settings == nil {
 				t.Fatalf("AdminUpdate() = %v, written %v, want the change written", err, repo.settings != nil)
+			}
+		})
+	}
+}
+
+// fakeWODs are the local days of the WODs of a challenge.
+type fakeWODs []string
+
+func (f fakeWODs) Days(context.Context, string) ([]string, error) { return f, nil }
+
+func (f fakeWODs) Sessions(context.Context, string) ([]WODSession, error) { return nil, nil }
+
+func (f fakeWODs) CreateWithChallenge(context.Context, Challenge, []WODDraft) error { return nil }
+
+// TestServiceAdminUpdateKeepsWODs: a duration or a first day that leaves a
+// WOD outside a CrossFit challenge (README §2.12, Q12), of 4 weeks from
+// 2026-02-02, is refused, nothing written; the other challenges, which have
+// no WOD, do not read them.
+func TestServiceAdminUpdateKeepsWODs(t *testing.T) {
+	weeks := func(count int) *int { return &count }
+	text := func(value string) *string { return &value }
+	tests := []struct {
+		name    string
+		run     bool // finished, its WODs left aside
+		days    fakeWODs
+		changes SettingsChanges
+		refused bool
+	}{
+		{name: "shorter, a wod on the first day cut", days: fakeWODs{"2026-02-03", "2026-02-16"}, changes: SettingsChanges{Weeks: weeks(2)}, refused: true},
+		{name: "shorter, a wod on the last day kept", days: fakeWODs{"2026-02-03", "2026-02-15"}, changes: SettingsChanges{Weeks: weeks(2)}},
+		{name: "shorter, no wod", changes: SettingsChanges{Weeks: weeks(2)}},
+		{name: "later, a wod on the last day before", days: fakeWODs{"2026-02-08"}, changes: SettingsChanges{StartDate: text("2026-02-09")}, refused: true},
+		{name: "later, a wod on the new first day", days: fakeWODs{"2026-02-09"}, changes: SettingsChanges{StartDate: text("2026-02-09")}},
+		{name: "earlier, a wod in the last week", days: fakeWODs{"2026-02-23"}, changes: SettingsChanges{StartDate: text("2026-01-26")}, refused: true},
+		{name: "earlier and longer, the same wod", days: fakeWODs{"2026-02-23"}, changes: SettingsChanges{StartDate: text("2026-01-26"), Weeks: weeks(5)}},
+		{name: "longer, past the time change of March 8, a wod on the last day", days: fakeWODs{"2026-03-15"}, changes: SettingsChanges{Weeks: weeks(6)}},
+		{name: "the same, a wod the day after", days: fakeWODs{"2026-03-16"}, changes: SettingsChanges{Weeks: weeks(6)}, refused: true},
+		{name: "a run challenge", run: true, days: fakeWODs{"2026-02-16"}, changes: SettingsChanges{Weeks: weeks(2)}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo := &fakeRepository{challenge: finishedCrossFit(t)}
+			if tt.run {
+				repo.challenge = finished(t)
+			}
+			svc := NewService(repo, fakeProfiles{}, fakeCatalogue{}, fakeStandings{}, clock.NewFake(now)).WithWODs(tt.days)
+			_, err := svc.AdminUpdate(t.Context(), adminActor(), "c1", tt.changes)
+			appErr, _ := errors.AsType[*apperr.Error](err)
+			if refused := appErr != nil && appErr.Code == apperr.CodeWODOutsideChallenge; refused != tt.refused || (repo.settings == nil) != tt.refused {
+				t.Fatalf("AdminUpdate() = %v, written %v, want refused %v", err, repo.settings != nil, tt.refused)
+			}
+		})
+	}
+}
+
+// fakeSessions are fakeWODs with the sessions that carry their scores, or the
+// failure of their reading, and tell whether they were read.
+type fakeSessions struct {
+	fakeWODs
+	sessions []WODSession
+	err      error
+	read     bool
+}
+
+func (f *fakeSessions) Sessions(context.Context, string) ([]WODSession, error) {
+	f.read = true
+	return f.sessions, f.err
+}
+
+// TestServiceAdminUpdateKeepsSessions: a first day that separates the WOD of
+// Tuesday 2026-02-10 from its session of Friday 13 (README §2.12) is refused,
+// nothing written. The sessions are only read for a CrossFit challenge whose
+// first day moves.
+func TestServiceAdminUpdateKeepsSessions(t *testing.T) {
+	storage := errors.New("connection refused")
+	separated := apperr.New(apperr.CodeWODSessionSeparated, nil)
+	tests := []struct {
+		name      string
+		run       bool // finished, not a CrossFit challenge
+		startDate string
+		readErr   error
+		wantRead  bool
+		want      error
+	}{
+		{name: "3 days later, another week", startDate: "2026-02-05", wantRead: true, want: separated},
+		{name: "7 days later, the same week", startDate: "2026-02-09", wantRead: true},
+		{name: "the sessions cannot be read", startDate: "2026-02-09", readErr: storage, wantRead: true, want: storage},
+		{name: "the same first day", startDate: "2026-02-02"},
+		{name: "a run challenge, 3 days later", run: true, startDate: "2026-02-05"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo := &fakeRepository{challenge: finishedCrossFit(t)}
+			if tt.run {
+				repo.challenge = finished(t)
+			}
+			wods := &fakeSessions{
+				fakeWODs: fakeWODs{"2026-02-10"},
+				sessions: []WODSession{{Day: "2026-02-10", StartedAt: time.Date(2026, 2, 13, 17, 0, 0, 0, time.UTC), Active: true}},
+				err:      tt.readErr,
+			}
+			svc := NewService(repo, fakeProfiles{}, fakeCatalogue{}, fakeStandings{}, clock.NewFake(now)).WithWODs(wods)
+			_, err := svc.AdminUpdate(t.Context(), adminActor(), "c1", SettingsChanges{StartDate: &tt.startDate})
+			if !errors.Is(err, tt.want) || (repo.settings == nil) != (tt.want != nil) {
+				t.Errorf("AdminUpdate() = %v, written %v, want %v", err, repo.settings != nil, tt.want)
+			}
+			if wods.read != tt.wantRead {
+				t.Errorf("sessions read %v, want %v", wods.read, tt.wantRead)
 			}
 		})
 	}

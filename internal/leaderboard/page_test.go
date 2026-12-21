@@ -137,6 +137,68 @@ func TestPaginateEdges(t *testing.T) {
 			t.Fatalf("paginate() = %+v, %v, want a alone on the podium", got, err)
 		}
 	})
+	t.Run("an eliminated participant is never on the podium", func(t *testing.T) {
+		// A survives; B, eliminated in week 2 with 0 m, is ranked 2; C,
+		// eliminated in week 1 with 500 m, 3 (README §2.6, SC-API-586).
+		eliminated := func(userID string, rank, meters, week int) Ranked {
+			ranked := line(userID, rank, meters)
+			ranked.Progress = &scoring.Progress{Status: scoring.StatusEliminated, EliminatedWeek: week}
+			return ranked
+		}
+		cat := CategoryRanking{Type: CategoryElimination, Entries: []Ranked{line("a", 1, 9000), eliminated("b", 2, 0, 2), eliminated("c", 3, 500, 1)}}
+		got, err := paginate(cat, "a", 10, nil)
+		if err != nil || !reflect.DeepEqual(usersOf(got.Podium), []string{"a"}) || !reflect.DeepEqual(usersOf(got.Entries), []string{"b", "c"}) {
+			t.Fatalf("paginate() = %+v, %v, want a alone on the podium, b and c in the list", got, err)
+		}
+		// Eliminated with a distance above 0: not on the podium either.
+		cat.Entries[1] = eliminated("b", 2, 3000, 2)
+		got, err = paginate(cat, "a", 10, nil)
+		if err != nil || !reflect.DeepEqual(usersOf(got.Podium), []string{"a"}) {
+			t.Fatalf("podium %v, %v, want a alone", usersOf(got.Podium), err)
+		}
+	})
+	t.Run("everyone eliminated: an empty podium, every line in the list", func(t *testing.T) {
+		eliminated := func(userID string, rank, meters, week int) Ranked {
+			ranked := line(userID, rank, meters)
+			ranked.Progress = &scoring.Progress{Status: scoring.StatusEliminated, EliminatedWeek: week}
+			return ranked
+		}
+		cat := CategoryRanking{Type: CategoryElimination, Entries: []Ranked{eliminated("a", 1, 9000, 2), eliminated("b", 2, 5000, 1)}}
+		got, err := paginate(cat, "a", 10, nil)
+		if err != nil || got.Podium == nil || len(got.Podium) != 0 || !reflect.DeepEqual(usersOf(got.Entries), []string{"a", "b"}) {
+			t.Fatalf("paginate() = %+v, %v, want an empty podium and a, b in the list", got, err)
+		}
+	})
+	t.Run("a survivor at 0 then an eliminated participant above 0: an empty podium", func(t *testing.T) {
+		survivor := line("a", 1, 0)
+		survivor.Progress = &scoring.Progress{}
+		out := line("b", 2, 5000)
+		out.Progress = &scoring.Progress{Status: scoring.StatusEliminated, EliminatedWeek: 1}
+		got, err := paginate(CategoryRanking{Type: CategoryElimination, Entries: []Ranked{survivor, out}}, "a", 10, nil)
+		if err != nil || len(got.Podium) != 0 || !reflect.DeepEqual(usersOf(got.Entries), []string{"a", "b"}) {
+			t.Fatalf("paginate() = %+v, %v, want an empty podium", got, err)
+		}
+	})
+	t.Run("a line at 0 before a podium place: the podium takes the place after it", func(t *testing.T) {
+		// Survivors ranked by progress: b ranked 2 with 0 m, c 3 with 5 km.
+		cat := CategoryRanking{Type: CategoryElimination, Entries: []Ranked{line("a", 1, 9000), line("b", 2, 0), line("c", 3, 5000)}}
+		got, err := paginate(cat, "a", 10, nil)
+		if err != nil || !reflect.DeepEqual(usersOf(got.Podium), []string{"a", "c"}) || !reflect.DeepEqual(usersOf(got.Entries), []string{"b"}) {
+			t.Fatalf("paginate() = %+v, %v, want a and c on the podium, b in the list", got, err)
+		}
+	})
+	t.Run("a survivor with a negative progress and a distance: on the podium", func(t *testing.T) {
+		// Ranked by progress, the zero value is the cumulative distance
+		// (README §2.6, SC-API-682): at the start of a week, b's progress is
+		// below 0, but b has run 9 km.
+		survivor := line("b", 2, 9000)
+		survivor.Progress = &scoring.Progress{ProgressMeters: new(-4000)}
+		cat := CategoryRanking{Type: CategoryElimination, Entries: []Ranked{line("a", 1, 12000), survivor}}
+		got, err := paginate(cat, "a", 10, nil)
+		if err != nil || !reflect.DeepEqual(usersOf(got.Podium), []string{"a", "b"}) {
+			t.Fatalf("podium %v, %v, want a and b", usersOf(got.Podium), err)
+		}
+	})
 	t.Run("everyone at 0, at the start: an empty podium, every line paginated", func(t *testing.T) {
 		cat := CategoryRanking{Type: CategoryCumulativeTime, Entries: []Ranked{line("a", 1, 0), line("b", 1, 0), line("c", 1, 0), line("d", 1, 0)}}
 		got, err := paginate(cat, "a", 2, nil)
@@ -160,6 +222,15 @@ func TestPaginateEdges(t *testing.T) {
 			line("a", 1, 9), line("b", 2, 8), line("c", 3, 7), line("d", 4, 6), line("e", 5, 6),
 		}}
 		_, err := paginate(moved, "a", 1, &Position{Category: cat.Type, Offset: 1, Version: version})
+		if !isCode(err, apperr.CodeCursorInvalid, "") {
+			t.Fatalf("err = %v, want cursor_invalid", err)
+		}
+	})
+	t.Run("an elimination refuses the cursor, rank and value unchanged", func(t *testing.T) {
+		// c leaves the podium: the lines after it move, so the cursor too.
+		eliminated := CategoryRanking{Type: cat.Type, Entries: append([]Ranked(nil), cat.Entries...)}
+		eliminated.Entries[2].Progress = &scoring.Progress{Status: scoring.StatusEliminated, EliminatedWeek: 2}
+		_, err := paginate(eliminated, "a", 1, &Position{Category: cat.Type, Offset: 1, Version: version})
 		if !isCode(err, apperr.CodeCursorInvalid, "") {
 			t.Fatalf("err = %v, want cursor_invalid", err)
 		}
@@ -272,9 +343,10 @@ func TestPageWOD(t *testing.T) {
 	// e, of the men, has no score; a and b score the WOD of week 2, not
 	// locked yet: provisional points.
 	repo.participants = append(repo.participants, scoring.Participant{UserID: "e", Division: scoring.DivisionMen})
-	repo.workouts = append(repo.workouts, scoring.Workout{Day: scoring.StartOfDay(2026, 6, 9, loc), Parts: []scoring.WODPart{
-		{ID: "p2", ScoreType: scoring.ScoreReps, Scores: []scoring.PartScore{{UserID: "a", Reps: 50}, {UserID: "b", Reps: 40}}},
-	}})
+	repo.workouts = append(repo.workouts, scoring.Workout{
+		Day: scoring.StartOfDay(2026, 6, 9, loc), Counting: scoring.ScoreReps,
+		Results: []scoring.WODResult{{UserID: "a", Reps: 50}, {UserID: "b", Reps: 40}},
+	})
 	svc := NewService(&fakeChallenges{c: c}, fakeProfiles{}, repo, clock.NewFake(now), 24*time.Hour)
 	actor := auth.Actor{ID: "b"}
 
@@ -283,7 +355,7 @@ func TestPageWOD(t *testing.T) {
 		t.Fatal(err)
 	}
 	var divisions []string
-	for _, cat := range all.Categories[1:] {
+	for _, cat := range all.Categories {
 		divisions = append(divisions, cat.Division)
 		if cat.Type != CategoryWOD || (cat.Me == nil) != (cat.Division == scoring.DivisionMen) {
 			t.Errorf("%s = %+v, want b's line but in the men's ranking", cat.Division, cat)
@@ -292,7 +364,7 @@ func TestPageWOD(t *testing.T) {
 	if !reflect.DeepEqual(divisions, []string{scoring.DivisionMen, scoring.DivisionWomen, scoring.RankingScratch}) {
 		t.Fatalf("rankings of the WOD %v, want men, women, scratch", divisions)
 	}
-	if me := all.Categories[2].Me; me.Provisional == nil || *me.Provisional == 0 {
+	if me := all.Categories[1].Me; me.Provisional == nil || *me.Provisional == 0 {
 		t.Errorf("b in the women's ranking %+v, want provisional points", me)
 	}
 	// c, without a division, is only in the scratch.
@@ -330,7 +402,7 @@ func TestPageWOD(t *testing.T) {
 		fields string
 	}{
 		{"a division without a category", PageRequest{Division: scoring.DivisionMen}, "division"},
-		{"a division of another category", PageRequest{Category: CategoryAttendance, Division: scoring.DivisionMen}, "division"},
+		{"a division of another category", PageRequest{Category: CategoryCumulativeTime, Division: scoring.DivisionMen}, "division"},
 		{"an unknown division", PageRequest{Category: CategoryWOD, Division: "kids"}, "division"},
 		{"a cursor of another division", PageRequest{Category: CategoryWOD, Division: scoring.DivisionWomen, Limit: 5, After: menCursor}, "cursor"},
 		{"a cursor of a division, without it", PageRequest{Category: CategoryWOD, Limit: 5, After: menCursor}, "cursor"},

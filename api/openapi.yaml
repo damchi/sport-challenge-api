@@ -13,14 +13,22 @@ info:
     probes opt out with `security: []`.
 
     A blocked account (README §2.12) answers 403 `account_blocked` on every
-    protected route but `DELETE /api/v1/me`, which stays open to it: this
-    answer is not repeated on each operation. The apps show a "blocked
-    account" page, from which the account can still be deleted.
+    protected route but `DELETE /api/v1/me`, which stays open to it: each
+    operation declares it (`AccountBlocked`, or its own 403 where the route
+    also refuses an action). The apps show a "blocked account" page, from
+    which the account can still be deleted.
 
     Every response, errors included, carries `X-Content-Type-Options: nosniff`
     and `Cache-Control: no-store` (the responses hold personal data). A route
     whose response can be kept declares its own `Cache-Control`, which
     replaces it (`GET /api/v1/sports`).
+
+    A JSON body is read up to 64 KiB, or up to the `x-max-body-bytes` of its
+    operation (256 KiB to create a challenge): beyond, 400
+    `validation_failed`. The
+    upper bounds of the input fields are technical, above the rules the
+    service checks (given in their descriptions), so that a value too long
+    is refused before the service reads it.
   license:
     name: Proprietary
     url: https://github.com/damchi/sport-challenge-api
@@ -35,6 +43,8 @@ tags:
     description: Profile of the authenticated user.
   - name: sports
     description: Catalogue of sports.
+  - name: exercises
+    description: Exercises a WOD is built from (README §2.5, Q-AC).
   - name: challenges
     description: Challenges, their categories and participants.
   - name: activities
@@ -117,6 +127,8 @@ paths:
                 $ref: "#/components/schemas/Me"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AccountBlocked"
         "429":
           $ref: "#/components/responses/RateLimited"
         "500":
@@ -150,6 +162,8 @@ paths:
           $ref: "#/components/responses/ValidationFailed"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AccountBlocked"
         "409":
           description: |
             The pseudo is already taken, regardless of case
@@ -170,8 +184,9 @@ paths:
         e-mail, avatar and language erased) and every row tied to it is erased, in
         every challenge, finished ones included: its activities,
         participations, eliminations, creator roles, its entries in the
-        frozen results (the others move up) and its invitation links
-        (people who already joined through them stay participants). The
+        frozen results (the others move up), its invitation links
+        (people who already joined through them stay participants) and the
+        exercises it added to its list (the WODs keep their copy). The
         challenges it created stay. A failure erases nothing. The user is
         also deleted at the auth provider. Every later request with a token of this account, even
         one still valid, answers 401 `account_deleted`; logging in again
@@ -228,19 +243,8 @@ paths:
           schema:
             type: string
             format: date-time
-        - name: limit
-          in: query
-          schema:
-            type: integer
-            minimum: 1
-            maximum: 100
-            default: 20
-        - name: cursor
-          in: query
-          description: The `next_cursor` of the previous page, as is.
-          schema:
-            type: string
-            maxLength: 200
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
       responses:
         "200":
           description: A page of activities.
@@ -252,6 +256,8 @@ paths:
           $ref: "#/components/responses/ValidationFailed"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AccountBlocked"
         "429":
           $ref: "#/components/responses/RateLimited"
         "500":
@@ -282,6 +288,47 @@ paths:
           $ref: "#/components/responses/ValidationFailed"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AccountBlocked"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /api/v1/me/activities/lock:
+    get:
+      operationId: getMyActivityLock
+      summary: Tell until when a CrossFit session may change
+      description: |
+        For a CrossFit session of the authenticated user starting at
+        `start`, recorded or not, the instant from which it (its WOD results
+        included) may no longer be recorded or changed
+        (`week_locked`): the earliest lock of its week among the challenges
+        where it would count, CrossFit or not (or left once that week was
+        locked), with that challenge's time zone. It may be past.
+      tags: [activities]
+      parameters:
+        - name: start
+          in: query
+          required: true
+          description: When the session starts.
+          schema:
+            type: string
+            format: date-time
+      responses:
+        "200":
+          description: Until when the session may change.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ActivityLock"
+        "204":
+          description: The session would be locked in no challenge.
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AccountBlocked"
         "429":
           $ref: "#/components/responses/RateLimited"
         "500":
@@ -299,19 +346,8 @@ paths:
       parameters:
         - $ref: "#/components/parameters/TimeZone"
         - $ref: "#/components/parameters/SportFilter"
-        - name: limit
-          in: query
-          schema:
-            type: integer
-            minimum: 1
-            maximum: 100
-            default: 20
-        - name: cursor
-          in: query
-          description: The `next_cursor` of the previous page, as is.
-          schema:
-            type: string
-            maxLength: 200
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
       responses:
         "200":
           description: A page of weeks.
@@ -323,6 +359,8 @@ paths:
           $ref: "#/components/responses/ValidationFailed"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AccountBlocked"
         "429":
           $ref: "#/components/responses/RateLimited"
         "500":
@@ -350,6 +388,106 @@ paths:
                 $ref: "#/components/schemas/SportList"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AccountBlocked"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /api/v1/exercises:
+    get:
+      operationId: getExercises
+      summary: List the base exercises
+      description: |
+        The 16 base exercises a WOD is built from, the same for everyone,
+        sorted by code (README §2.5, Q-AC). The apps translate the codes.
+      tags: [exercises]
+      responses:
+        "200":
+          description: The catalogue.
+          headers:
+            Cache-Control:
+              description: The catalogue only changes with a release; private because the request is authenticated.
+              required: true
+              schema:
+                type: string
+                example: private, max-age=300
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExerciseList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AccountBlocked"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /api/v1/me/exercises:
+    get:
+      operationId: listMyExercises
+      summary: List my exercises
+      description: |
+        The exercises the user added to their list, the most recent first
+        (README §2.5, Q-AC). Never those of another account: theirs only
+        show in the WODs that hold them. At most 200, hence no pagination.
+      tags: [exercises]
+      responses:
+        "200":
+          description: The user's exercises.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MyExerciseList"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AccountBlocked"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    post:
+      operationId: createMyExercise
+      summary: Add an exercise to my list
+      description: |
+        Adds an exercise missing from the base catalogue to the user's list,
+        found in all their challenges (README §2.5, Q-AC). The name is kept
+        with its surrounding spaces removed and inner runs of spaces made
+        one; 2 to 60 characters, 2 of them visible, no hidden character.
+      tags: [exercises]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MyExerciseCreate"
+      responses:
+        "201":
+          description: The exercise added.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MyExercise"
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AccountBlocked"
+        "409":
+          description: The user already has an exercise of this name, regardless of case (`exercise_already_exists`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "422":
+          description: The user already has 200 exercises (`too_many_exercises`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
         "429":
           $ref: "#/components/responses/RateLimited"
         "500":
@@ -387,19 +525,8 @@ paths:
           schema:
             type: string
             enum: [upcoming, ongoing, finished]
-        - name: limit
-          in: query
-          schema:
-            type: integer
-            minimum: 1
-            maximum: 100
-            default: 20
-        - name: cursor
-          in: query
-          description: The `next_cursor` of the previous page, as is.
-          schema:
-            type: string
-            maxLength: 200
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
       responses:
         "200":
           description: A page of challenges.
@@ -411,6 +538,8 @@ paths:
           $ref: "#/components/responses/ValidationFailed"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AccountBlocked"
         "429":
           $ref: "#/components/responses/RateLimited"
         "500":
@@ -427,7 +556,12 @@ paths:
         lasts `weeks` local weeks. The reference sport is frozen at creation,
         and so is the minimum of week 1 of the elimination
         (`elimination_first_week_minimum_meters`).
-        A one-week challenge may have an elimination.
+        A one-week challenge may have an elimination. A CrossFit challenge
+        may come with its WODs (`wods`, Q-AA), created in the same
+        transaction. Its body may weigh up to 256 KiB (262144 bytes), for 50
+        detailed WODs; the body of any other route, 64 KiB. A heavier body
+        answers 400 `validation_failed`.
+      x-max-body-bytes: 262144
       tags: [challenges]
       requestBody:
         required: true
@@ -446,6 +580,8 @@ paths:
           $ref: "#/components/responses/ValidationFailed"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AccountBlocked"
         "422":
           description: The profile is incomplete (`profile_incomplete`); set the first name, the last name and, if required, the division first.
           content:
@@ -487,6 +623,8 @@ paths:
           $ref: "#/components/responses/ValidationFailed"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AccountBlocked"
         "404":
           $ref: "#/components/responses/ChallengeNotFound"
         "429":
@@ -605,6 +743,8 @@ paths:
           $ref: "#/components/responses/ValidationFailed"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AccountBlocked"
         "404":
           $ref: "#/components/responses/ChallengeNotFound"
         "409":
@@ -657,6 +797,8 @@ paths:
           $ref: "#/components/responses/ValidationFailed"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AccountBlocked"
         "404":
           description: |
             No participation to abandon (`not_found`), or a missing, deleted or
@@ -695,19 +837,8 @@ paths:
           schema:
             type: string
             format: uuid
-        - name: limit
-          in: query
-          schema:
-            type: integer
-            minimum: 1
-            maximum: 100
-            default: 20
-        - name: cursor
-          in: query
-          description: The `next_cursor` of the previous page, as is.
-          schema:
-            type: string
-            maxLength: 200
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
       responses:
         "200":
           description: A page of participants.
@@ -719,6 +850,8 @@ paths:
           $ref: "#/components/responses/ValidationFailed"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AccountBlocked"
         "404":
           $ref: "#/components/responses/ChallengeNotFound"
         "429":
@@ -773,16 +906,35 @@ paths:
         activities of the moment; null once every started week is locked,
         and in the frozen results.
 
+        In a CrossFit challenge, the `wod` category has three rankings, three
+        items of `categories` in a row, each with its `division`: `men`,
+        `women`, then `scratch` (everyone). `value` is the points of the
+        locked weeks and `provisional_points` those of the others, as in
+        `points`. `me` is the line of the user in their division and in
+        `scratch`, null in the other division, and in both for a participant
+        without a division.
+
+        With `category=wod` and `week`, the same three rankings are on the
+        points of that week alone, with the `week` and whether it is locked:
+        the points of a week not locked yet are provisional. `value` is
+        those points and `provisional_points` is null. Only the participants
+        ranked in the week are listed, those with 0 point included: not one
+        who left before the week locked, whose `me` is null; one who left
+        after keeps their rank and points there, with `abandoned` false, and
+        counts in `ranked_count`.
+
         Pagination after the podium (the apps show 10, 50 or every line, the
         podium always). Without `limit`, every category comes whole in
         `entries`, `podium` and `next_cursor` null. With `limit`, each
         category gives its `podium` (ranks 1 to 3, equal ones included, so
         possibly more than 3 lines; never a value of 0, so empty while
-        nobody has scored), then in `entries` up to `limit` lines
+        nobody has scored, nor a participant eliminated), then in `entries`
+        up to `limit` lines
         after it (ranked ones, then those who abandoned), and `next_cursor`
         for the rest, null at the end. The next page of a category is asked
-        with `category`, the same `limit` or another, and `cursor`: it gives
-        that category alone, its podium again. `category` alone gives that
+        with `category` (and `division` for `wod`, and the same `week` if
+        any), the same `limit` or another, and `cursor`: it gives that
+        ranking alone, its podium again. `category` alone gives that
         category alone. Only a null `next_cursor` ends a list. In every
         case, `me` is the line of the user in the category, wherever it is,
         null when they are not a participant.
@@ -794,14 +946,14 @@ paths:
 
         `overall` is the overall ranking of the challenge, by medals: a
         medal is a line of the podium of a category (rank 1 gold, 2 silver,
-        3 bronze, value above 0), that of a week started (provisional until
-        the week locks) or, once the challenge has ended, the final one.
-        Week and final medals are worth the same. Most golds first, then
-        silvers, then bronzes; the same three counts share a rank. It lists
-        every participant, cut like a category (`podium` of ranked
-        medallists only, `entries`, `me`, `next_cursor`), and comes with the
-        categories, or alone with `category=overall`. A participant who
-        abandoned has no rank and keeps the medals of the weeks locked
+        3 bronze, value above 0, never for one eliminated), that of a week
+        started (provisional until the week locks) or, once the challenge has
+        ended, the final one. Week and final medals are worth the same. Most
+        golds first, then silvers, then bronzes; the same three counts share
+        a rank. It lists every participant, cut like a category (`podium` of
+        ranked medallists only, `entries`, `me`, `next_cursor`), and comes
+        with the categories, or alone with `category=overall`. A participant
+        who abandoned has no rank and keeps the medals of the weeks locked
         before they left. A CrossFit challenge has none.
       tags: [challenges]
       parameters:
@@ -820,50 +972,50 @@ paths:
             (`categories` empty); CrossFit: 400 `validation_failed` on `category`.
           schema:
             type: string
-            enum: [cumulative_time, cumulative_distance, elimination, points, cumulative_elevation, attendance, overall]
+            enum: [cumulative_time, cumulative_distance, elimination, points, cumulative_elevation, wod, overall]
+        - name: division
+          in: query
+          description: |
+            The ranking of the `wod` category to answer alone; without, the
+            three. Only with `category=wod` (otherwise 400
+            `validation_failed` on `division`). Required there with `cursor`,
+            and the division of the cursor.
+          schema:
+            type: string
+            enum: [men, women, scratch]
         - name: week
           in: query
           description: |
             The number of the week whose result ranks `category`; without,
             the rankings of the whole challenge. Only with `category`, other
             than `overall`, and a week of the challenge that has started
-            (otherwise 400 `validation_failed` on `week`; in a CrossFit
-            challenge, only with `wod`). A category not in the challenge
-            answers 400 `validation_failed` on `category`. With `cursor`, the
-            week of the cursor (otherwise 400 `validation_failed` on
-            `cursor`).
+            (otherwise 400 `validation_failed` on `week`). A category not in
+            the challenge answers 400 `validation_failed` on `category`. With
+            `cursor`, the week of the cursor (otherwise 400
+            `validation_failed` on `cursor`).
 
-            The ranking of the week is that of its weekly podium (README
-            §2.3): `value` is the time, distance or elevation gain of the
-            week, the points of the week in the `points` category
-            (provisional until the week locks), the progress of the week in
-            the `elimination` category (it may be 0 or less: never on the
-            podium). Only the participants ranked in the week are listed:
-            in the `elimination` category, neither one in their base week,
-            nor one eliminated from their elimination week on, nor the weeks
-            around a double or nothing (`me` is then null); one
-            who abandoned once the week was locked is ranked there, with
-            `abandoned` false. `elimination` and `provisional_points` are
-            null, `overall` too. Always computed from the activities, even
-            once the results are frozen: a deleted account is left out and
-            the participants after it move up.
+            In the `wod` category, the points of the week rank its three
+            rankings. In another category, the ranking of the week is that of
+            its weekly podium (README §2.3): `value` is the time, distance or
+            elevation gain of the week, the points of the week in the
+            `points` category (provisional until the week locks), the
+            progress of the week in the `elimination` category (it may be 0
+            or less: never on the podium). Only the participants ranked in
+            the week are listed: in the `elimination` category, neither one
+            in their base week, nor one eliminated from their elimination
+            week on, nor the weeks around a double or nothing (`me` is then
+            null); one who abandoned once the week was locked is ranked
+            there, with `abandoned` false. `elimination` and
+            `provisional_points` are null, `overall` too. Once the results
+            are frozen, the `wod` category is read in them; the others are
+            still computed from the activities. In both, a deleted account is
+            left out and the participants after it move up.
           schema:
             type: integer
             minimum: 1
             maximum: 52
-        - name: limit
-          in: query
-          description: How many lines after the podium; without, every line. Required with `cursor`.
-          schema:
-            type: integer
-            minimum: 1
-            maximum: 100
-        - name: cursor
-          in: query
-          description: The `next_cursor` of the previous page of the category, as is.
-          schema:
-            type: string
-            maxLength: 200
+        - $ref: "#/components/parameters/RankingLimit"
+        - $ref: "#/components/parameters/RankingCursor"
       responses:
         "200":
           description: The leaderboard.
@@ -874,8 +1026,8 @@ paths:
         "400":
           description: |
             The request does not match the contract (`validation_failed`,
-            `params.fields` listing `category`, `week`, `limit` or `cursor`), or the
-            ranking of the category changed since the cursor was given
+            `params.fields` listing `category`, `division`, `week`, `limit`
+            or `cursor`), or the ranking changed since the cursor was given
             (`cursor_invalid`: start again from the first page).
           content:
             application/json:
@@ -883,6 +1035,8 @@ paths:
                 $ref: "#/components/schemas/Error"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AccountBlocked"
         "404":
           $ref: "#/components/responses/ChallengeNotFound"
         "429":
@@ -981,19 +1135,8 @@ paths:
           schema:
             type: string
             format: uuid
-        - name: limit
-          in: query
-          schema:
-            type: integer
-            minimum: 1
-            maximum: 100
-            default: 20
-        - name: cursor
-          in: query
-          description: The `next_cursor` of the previous page, as is.
-          schema:
-            type: string
-            maxLength: 200
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
       responses:
         "200":
           description: A page of activities.
@@ -1005,6 +1148,8 @@ paths:
           $ref: "#/components/responses/ValidationFailed"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AccountBlocked"
         "404":
           description: |
             A missing, deleted or hidden challenge (`challenge_not_found`), or
@@ -1074,6 +1219,8 @@ paths:
           $ref: "#/components/responses/ValidationFailed"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AccountBlocked"
         "404":
           description: |
             No such challenge, or one the user may not see
@@ -1135,6 +1282,8 @@ paths:
           $ref: "#/components/responses/ValidationFailed"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AccountBlocked"
         "404":
           description: |
             No such challenge, or one the user may not see
@@ -1179,19 +1328,8 @@ paths:
           schema:
             type: string
             format: uuid
-        - name: limit
-          in: query
-          schema:
-            type: integer
-            minimum: 1
-            maximum: 100
-            default: 20
-        - name: cursor
-          in: query
-          description: The `next_cursor` of the previous page, as is.
-          schema:
-            type: string
-            maxLength: 200
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
       responses:
         "200":
           description: A page of activities with their authors.
@@ -1203,6 +1341,8 @@ paths:
           $ref: "#/components/responses/ValidationFailed"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AccountBlocked"
         "404":
           description: |
             A missing, deleted or hidden challenge (`challenge_not_found`), or
@@ -1313,13 +1453,12 @@ paths:
       operationId: listWods
       summary: List the WODs of a challenge
       description: |
-        The program of a CrossFit challenge, by day, each WOD with its parts
-        in order (README §2.5, Q8). Its members (participants, abandoned
+        The program of a CrossFit challenge, by day (README §2.5, Q8). Its members (participants, abandoned
         ones included, and creators) and the admins see the WODs of the
         current and past weeks, none before it starts; those of the next
         weeks only its creators and the admins. A challenge that is not a
-        CrossFit one has none. Not paginated: one WOD per day at most, 364 at
-        most.
+        CrossFit one has none. Several WODs a day, in creation order. Not
+        paginated.
       tags: [wods]
       parameters:
         - name: challengeId
@@ -1339,6 +1478,8 @@ paths:
           $ref: "#/components/responses/ValidationFailed"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AccountBlocked"
         "404":
           description: |
             No such challenge, a deleted one, or a private one the user may
@@ -1357,8 +1498,14 @@ paths:
       operationId: createWod
       summary: Publish a WOD
       description: |
-        Adds a WOD to a CrossFit challenge (README §2.5). Creators only, even
-        after abandoning; one WOD per local day of the challenge.
+        Adds a WOD to a CrossFit challenge (README §2.5), with its exercises
+        in order (`parts`, at least one, Q-AB) and an optional title.
+        Creators only, even after abandoning;
+        several WODs a day (Q-M), today or a later day. A past day of a week not locked answers
+        `validation_failed` (`params.fields` = `day`); one of a locked week,
+        422 `week_locked`. A refused exercise answers `validation_failed` on
+        `parts` (several parts), `parts.<i>.exercises` (not 1 to 20) or
+        `parts.<i>.exercises.<j>.code`, `.name`, `.unit` or `.quantity`.
       tags: [wods]
       parameters:
         - name: challengeId
@@ -1375,7 +1522,7 @@ paths:
               $ref: "#/components/schemas/WODCreate"
       responses:
         "201":
-          description: The WOD, with its parts in order.
+          description: The WOD, its exercises in `parts`.
           content:
             application/json:
               schema:
@@ -1388,12 +1535,6 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/ChallengeNotFound"
-        "409":
-          description: The challenge already has a WOD that day (`wod_day_taken`).
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/Error"
         "422":
           description: Not a CrossFit challenge (`not_crossfit_challenge`), or the week of the day is locked (`week_locked`).
           content:
@@ -1405,13 +1546,96 @@ paths:
         "500":
           $ref: "#/components/responses/InternalError"
   /api/v1/challenges/{challengeId}/wods/{wodId}:
+    patch:
+      operationId: updateWod
+      summary: Change a WOD
+      description: |
+        Replaces every field of a WOD of a CrossFit challenge, as its creation
+        sets them: an omitted title or coach note is removed (README §2.5).
+        Its exercises are required as at its creation. It
+        has no nature (Q-X). Creators only,
+        even after abandoning. Once a result of it counts (its author ranked
+        in the week of the WOD: an active participant, or one who left at or
+        after that week locked), it moves within its week only, keeping its
+        results, and keeps its format, variant, duration, time cap, unit,
+        exercises, sets, parts and start interval (422 `wod_scored`, Q-H,
+        Q-AI). Its title and coach note change
+        until its week is locked. Results that no longer
+        count go with a day in another week, or with a format, variant,
+        duration or time cap they are no longer valid for, and stay
+        otherwise; a reinstatement does not bring them back. Once its week is
+        locked, nothing changes, with or without a score. It moves to today
+        or a later day only, but may keep a past day: a new past day of a
+        week not locked answers `validation_failed`
+        (`params.fields` = `day`); one of a locked week, 422 `week_locked`.
+
+        Refusals, in this order: a body that does not match the schema (400),
+        the rights (404 `challenge_not_found`, 403 `forbidden`, 422
+        `not_crossfit_challenge`), the WOD (404 `wod_not_found`, as for its
+        deletion), the body (400 `validation_failed`, 422 `week_locked` for a
+        day of a locked week), then the locks (422
+        `week_locked`, then, once a result counts, `wod_scored`, then 400
+        `validation_failed` for a new past day). A day takes several WODs.
+      tags: [wods]
+      parameters:
+        - name: challengeId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: wodId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WODCreate"
+      responses:
+        "200":
+          description: The WOD as changed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WOD"
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          description: No such challenge for the user (`challenge_not_found`), or no such WOD in it (`wod_not_found`), as for its deletion.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "422":
+          description: Not a CrossFit challenge (`not_crossfit_challenge`), the week of the WOD or of its new day is locked (`week_locked`), or a result of the WOD counts and the day leaves its week, the format, variant, duration, time cap, unit, exercises, sets, parts or start interval changes (`wod_scored`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
     delete:
       operationId: deleteWod
       summary: Delete a WOD
       description: |
-        Deletes a WOD of a CrossFit challenge and its parts (README §2.5).
-        Creators only, even after abandoning; never once a part is scored
-        (Q9), nor once its week is locked, with or without a score.
+        Deletes a WOD of a CrossFit challenge (README §2.5).
+        Creators only, even after abandoning; never once one of its results
+        counts (422 wod_scored, Q-H), its author ranked
+        in the week of the WOD (an active participant, or one who left at or
+        after that week locked), nor once its week is locked, with or without
+        a result (422 week_locked, checked first). The results and scores that
+        no longer count go with it.
       tags: [wods]
       parameters:
         - name: challengeId
@@ -1445,7 +1669,77 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
         "422":
-          description: Not a CrossFit challenge (`not_crossfit_challenge`), a part is scored (`wod_scored`), or the week of the WOD is locked (`week_locked`).
+          description: Not a CrossFit challenge (`not_crossfit_challenge`), a result counts (`wod_scored`), or the week of the WOD is locked (`week_locked`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+  /api/v1/challenges/{challengeId}/wods/{wodId}/leaderboard:
+    get:
+      operationId: getWodLeaderboard
+      summary: Get the leaderboard of a typed WOD
+      description: |
+        The three `wod` rankings (`men`, `women`, `scratch`) of a typed WOD, in
+        the form, at the instant and for the readers of the leaderboard of the
+        challenge (`getLeaderboard`: `division`, pages, `me`), ranked by the
+        way the WOD counts (README §2.3, Q-C), which `wod` gives with its
+        format and variant. `value` is the points of the WOD, provisional
+        until its week locks, and `provisional_points` is null. A participant
+        without a result is not listed and has a null `me`, but is in
+        `unscored` until the week of the WOD locks; one who left after the
+        week locked keeps their line, `abandoned` false. `score` is the result of the line
+        (`time_seconds`, or `reps` when stopped at the time cap; `rounds` and
+        `reps`; `reps`; and `rx`), for the members of the challenge and the
+        admins; null for the others. `unscored` is given to every reader of
+        the leaderboard until the week of the WOD locks.
+      tags: [challenges]
+      parameters:
+        - name: challengeId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: wodId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: division
+          in: query
+          description: The ranking to answer alone; without, the three. Required with `cursor`, and that of the cursor.
+          schema:
+            type: string
+            enum: [men, women, scratch]
+        - $ref: "#/components/parameters/RankingLimit"
+        - $ref: "#/components/parameters/RankingCursor"
+      responses:
+        "200":
+          description: The rankings of the WOD, with `wod`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Leaderboard"
+        "400":
+          description: As for the leaderboard of the challenge (`validation_failed`, `cursor_invalid`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AccountBlocked"
+        "404":
+          description: |
+            A missing, deleted or hidden challenge (`challenge_not_found`); no
+            `wod` category, no such WOD in the challenge, or a week not
+            started, for everyone (`not_found`).
           content:
             application/json:
               schema:
@@ -1464,7 +1758,7 @@ paths:
         URLs). Opening the link makes the user invited: while the invitation
         is valid, they read the challenge (`GET /challenges/{challengeId}`)
         and may join it. Opening it again changes nothing. An unknown or
-        malformed token, an expired or revoked invitation, one whose author
+        malformed token (up to 256 characters), an expired or revoked invitation, one whose author
         may no longer invite (or whose account is deleted), and one to a
         deleted challenge answer the same 404 `invitation_invalid`.
       tags: [invitations]
@@ -1485,6 +1779,8 @@ paths:
           $ref: "#/components/responses/ValidationFailed"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AccountBlocked"
         "404":
           $ref: "#/components/responses/InvitationInvalid"
         "429":
@@ -1521,6 +1817,8 @@ paths:
           $ref: "#/components/responses/ValidationFailed"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AccountBlocked"
         "404":
           $ref: "#/components/responses/InvitationInvalid"
         "409":
@@ -1569,7 +1867,9 @@ paths:
         request sent again with the same key answers 200 with the activity
         recorded first, as it is now (replaced since, maybe), even if the
         body differs; once that activity is deleted, it answers 404
-        `activity_not_found` and records nothing.
+        `activity_not_found` and records nothing. A CrossFit activity may
+        carry the results of typed WODs (`wod_results`), recorded with it: a
+        refused result records nothing. The response does not show them.
       tags: [activities]
       parameters:
         - name: Idempotency-Key
@@ -1602,6 +1902,8 @@ paths:
           $ref: "#/components/responses/ValidationFailed"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AccountBlocked"
         "404":
           $ref: "#/components/responses/ActivityNotFound"
         "422":
@@ -1613,10 +1915,17 @@ paths:
             activity overlaps another of the user (`activity_overlap`), or
             the week of `started_at` is locked in a challenge where the
             activity counts, or was already locked when the user left a
-            challenge (`week_locked`), or a score is entered for a part of a
-            WOD the user already entered on another activity: a WOD is
-            entered once, all its parts on one activity
-            (`wod_already_entered`).
+            challenge (`week_locked`), or results are sent for a sport other
+            than `crossfit` (`scores_not_allowed`), or a result is entered for
+            a WOD that is unknown or of a challenge where the activity does
+            not count (`wod_part_unavailable`), whose day is not in the week
+            of its challenge `started_at` is in (`wod_other_week`), or that
+            the user already entered on another activity: a WOD is entered
+            once (`wod_already_entered`).
+            A refusal `wod_part_unavailable` or `wod_other_week` has the
+            code of the first result refused and lists in `params.wods`
+            every `wod_id` refused, for either of these codes, in the order
+            sent, comma-separated; `scores_not_allowed` has no `params`.
           content:
             application/json:
               schema:
@@ -1648,7 +1957,11 @@ paths:
         already locked when the user left a challenge (as at the creation),
         and
         (`activity_overlap`) when it would overlap another activity of the
-        user.
+        user. `wod_results` replaces the results of typed WODs it carries,
+        judged with the new sport and `started_at` as at the creation: left
+        out or empty, they are removed. Those of a deleted challenge, which
+        the lists leave out, stay as they are and come back with it if it is
+        restored.
       tags: [activities]
       requestBody:
         required: true
@@ -1667,6 +1980,8 @@ paths:
           $ref: "#/components/responses/ValidationFailed"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AccountBlocked"
         "404":
           $ref: "#/components/responses/ActivityNotFound"
         "422":
@@ -1677,7 +1992,11 @@ paths:
             would overlap another activity of the user (`activity_overlap`),
             or the week of the current or the new `started_at` is locked in
             a challenge where the activity counts, or was already locked
-            when the user left a challenge (`week_locked`).
+            when the user left a challenge (`week_locked`), or a result may
+            not be carried by the activity as replaced, as at the creation
+            (`scores_not_allowed`, `wod_part_unavailable`, `wod_other_week`,
+            `wod_already_entered`).
+            `params.wods` as at the creation.
           content:
             application/json:
               schema:
@@ -1691,11 +2010,11 @@ paths:
       summary: Delete an activity
       description: |
         Author only, as for the update (404 `activity_not_found`). The
-        activity stops counting at once; it is refused (`week_locked`) when
-        its week is locked in a challenge where it counts, or was already
-        locked when the user left a challenge (as at the creation). Deleting
-        it again
-        answers 404.
+        activity stops counting at once and its WOD results are deleted with
+        it, those of a deleted challenge included; it is refused
+        (`week_locked`) when its week is locked in a challenge where it
+        counts, or was already locked when the user left a challenge (as at
+        the creation). Deleting it again answers 404.
       tags: [activities]
       responses:
         "204":
@@ -1704,6 +2023,8 @@ paths:
           $ref: "#/components/responses/ValidationFailed"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AccountBlocked"
         "404":
           $ref: "#/components/responses/ActivityNotFound"
         "422":
@@ -1735,6 +2056,8 @@ paths:
                 $ref: "#/components/schemas/AdminStats"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AccountBlocked"
         "404":
           $ref: "#/components/responses/AdminNotFound"
         "429":
@@ -1775,19 +2098,8 @@ paths:
           description: true for the deleted challenges only, false for the others only; absent for both.
           schema:
             type: boolean
-        - name: limit
-          in: query
-          schema:
-            type: integer
-            minimum: 1
-            maximum: 100
-            default: 20
-        - name: cursor
-          in: query
-          description: The `next_cursor` of the previous page, as is, with the same filters.
-          schema:
-            type: string
-            maxLength: 200
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
       responses:
         "200":
           description: A page of challenges.
@@ -1799,6 +2111,8 @@ paths:
           $ref: "#/components/responses/ValidationFailed"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AccountBlocked"
         "404":
           $ref: "#/components/responses/AdminNotFound"
         "429":
@@ -1834,6 +2148,8 @@ paths:
           $ref: "#/components/responses/ValidationFailed"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AccountBlocked"
         "404":
           description: |
             The account has no `admin` permission (`not_found`), or no such
@@ -1875,7 +2191,13 @@ paths:
         makes a challenge without any creator who still has an account
         upcoming or ongoing (its status read after the change) answers 422
         `no_creator`, `dry_run` included: the admin names a creator first
-        (README §2.12); one that leaves it finished goes through. The body is
+        (README §2.12); one that leaves it finished goes through. A new
+        duration or first day that would leave a WOD outside a CrossFit
+        challenge answers 422 `wod_outside_challenge`, `dry_run` included: the
+        admin deletes or moves the WOD first. A new first day after which a
+        session that counts (README §2.12) is no longer in the week of its WOD,
+        or is outside the challenge, answers 422
+        `wod_session_separated`, `dry_run` included. The body is
         optional in the contract: without one, the missing `reason` answers
         400 `validation_failed` to an admin, 404 `not_found` to anyone else.
       tags: [admin]
@@ -1903,6 +2225,8 @@ paths:
           $ref: "#/components/responses/ValidationFailed"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AccountBlocked"
         "404":
           description: |
             The account has no `admin` permission (`not_found`), or no such
@@ -1916,7 +2240,9 @@ paths:
         "422":
           description: |
             The change would make a challenge without any creator upcoming or
-            ongoing (`no_creator`).
+            ongoing (`no_creator`), leave a WOD outside a CrossFit challenge
+            (`wod_outside_challenge`), or take a session that counts out of
+            the week of a WOD it scores (`wod_session_separated`).
           content:
             application/json:
               schema:
@@ -1967,6 +2293,8 @@ paths:
           $ref: "#/components/responses/ValidationFailed"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AccountBlocked"
         "404":
           $ref: "#/components/responses/AdminChallengeNotFound"
         "429":
@@ -2030,6 +2358,8 @@ paths:
           $ref: "#/components/responses/ValidationFailed"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AccountBlocked"
         "404":
           description: |
             The account has no `admin` permission (`not_found`), or no such
@@ -2046,7 +2376,10 @@ paths:
           description: |
             The challenge would come back upcoming or ongoing without any
             creator and none is named (`no_creator`), or the account named
-            never joined and its profile is incomplete (`profile_incomplete`).
+            never joined and its profile is incomplete (`profile_incomplete`):
+            `params.fields` lists what it lacks, comma-separated, in this
+            order, among `first_name`, `last_name` and `division`, as for an
+            admin add. Field names only, never their values.
           content:
             application/json:
               schema:
@@ -2100,6 +2433,8 @@ paths:
           $ref: "#/components/responses/ValidationFailed"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AccountBlocked"
         "404":
           description: |
             The account has no `admin` permission (`not_found`), no such
@@ -2181,6 +2516,8 @@ paths:
           $ref: "#/components/responses/ValidationFailed"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AccountBlocked"
         "404":
           $ref: "#/components/responses/AdminParticipantNotFound"
         "429":
@@ -2232,8 +2569,70 @@ paths:
           $ref: "#/components/responses/ValidationFailed"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AccountBlocked"
         "404":
           $ref: "#/components/responses/AdminParticipantNotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/Busy"
+  /api/v1/admin/challenges/{challengeId}/participants/{userId}/division:
+    put:
+      operationId: setAdminParticipantDivision
+      summary: Set the division of a participant of a CrossFit challenge, for an admin
+      description: |
+        Admin only (404 `not_found` otherwise). Sets the division of a
+        participation in a CrossFit challenge, at any time (README §2.12),
+        one without a division or who abandoned included; a division is never
+        removed, and the profile stays as it is. The division it has already
+        answers 200 and changes nothing but the journal and the judgement.
+        Someone who never joined, or a deleted account, answers 404
+        `not_found`. Judged again, journal and `dry_run` as for
+        `POST …/participants`.
+      tags: [admin]
+      parameters:
+        - name: challengeId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: userId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdminParticipantDivision"
+      responses:
+        "200":
+          description: What the change did, or would do with `dry_run`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminCorrection"
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AccountBlocked"
+        "404":
+          $ref: "#/components/responses/AdminParticipantNotFound"
+        "422":
+          description: Not a CrossFit challenge (`not_crossfit_challenge`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
         "429":
           $ref: "#/components/responses/RateLimited"
         "500":
@@ -2283,6 +2682,8 @@ paths:
           $ref: "#/components/responses/ValidationFailed"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AccountBlocked"
         "404":
           $ref: "#/components/responses/AdminChallengeNotFound"
         "422":
@@ -2340,10 +2741,188 @@ paths:
           $ref: "#/components/responses/ValidationFailed"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AccountBlocked"
         "404":
           $ref: "#/components/responses/AdminParticipantNotFound"
         "422":
           description: The account is the last creator of the challenge (`last_creator`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/Busy"
+  /api/v1/admin/challenges/{challengeId}/wods:
+    post:
+      operationId: createAdminWod
+      summary: Add a WOD to a CrossFit challenge, for an admin
+      description: |
+        Admin only (404 `not_found` otherwise). Adds a WOD on any local day
+        of the challenge, at any time, in a locked week or a finished
+        challenge included (README §2.12), with the validations of
+        `POST /challenges/{challengeId}/wods` but the week lock and the past
+        days. Judged again, journal and `dry_run` as for `POST …/participants`.
+      tags: [admin]
+      parameters:
+        - name: challengeId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdminWODCreate"
+      responses:
+        "200":
+          description: What the change did, or would do with `dry_run`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminCorrection"
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AccountBlocked"
+        "404":
+          $ref: "#/components/responses/AdminChallengeNotFound"
+        "422":
+          description: Not a CrossFit challenge (`not_crossfit_challenge`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/Busy"
+  /api/v1/admin/challenges/{challengeId}/wods/{wodId}:
+    patch:
+      operationId: updateAdminWod
+      summary: Change a WOD of a CrossFit challenge, for an admin
+      description: |
+        Admin only (404 `not_found` otherwise). Replaces every field of a WOD
+        at any time, scored or in a locked week included (README §2.12): an
+        omitted title or coach note is removed. Preview
+        it with `dry_run`, whose answer shows who would lose points. A day in another week
+        deletes the results that do not count in its former week,
+        and a format, variant, duration or time cap the results that do not
+        count are no longer valid for deletes them. Once a result counts
+        (its author ranked in the week of the WOD, README §2.5), another
+        format, variant or unit, even with the same way of counting, or a duration
+        or time cap that makes it invalid answers 422 `wod_scored`, and a day
+        that takes it out of the week of the session of such a result 422
+        `wod_session_separated`. Its exercises, sets, parts and start
+        interval change even then (Q-AI), the journal keeping the former and
+        the new ones when they change. The
+        activities stay. Judged again, journal and
+        `dry_run` as for `POST …/participants`.
+      tags: [admin]
+      parameters:
+        - name: challengeId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: wodId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdminWODCreate"
+      responses:
+        "200":
+          description: What the change did, or would do with `dry_run`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminCorrection"
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AccountBlocked"
+        "404":
+          $ref: "#/components/responses/AdminWodNotFound"
+        "422":
+          description: Not a CrossFit challenge (`not_crossfit_challenge`), the change breaks a result that counts (`wod_scored`), or moves the WOD out of the week of its session (`wod_session_separated`).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/Busy"
+    delete:
+      operationId: deleteAdminWod
+      summary: Delete a WOD of a CrossFit challenge, for an admin
+      description: |
+        Admin only (404 `not_found` otherwise). Deletes a WOD at
+        any time, scored or in a locked week included (README §2.12): its
+        scores go with it, their activities stay. With `dry_run`, the answer shows who would lose points.
+        Judged again, journal and `dry_run` as for `POST …/participants`. The
+        body carries the reason: a client that cannot send one with `DELETE`
+        cannot call this route.
+      tags: [admin]
+      parameters:
+        - name: challengeId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: wodId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdminCorrectionReason"
+      responses:
+        "200":
+          description: What the change did, or would do with `dry_run`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminCorrection"
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AccountBlocked"
+        "404":
+          $ref: "#/components/responses/AdminWodNotFound"
+        "422":
+          description: Not a CrossFit challenge (`not_crossfit_challenge`).
           content:
             application/json:
               schema:
@@ -2364,8 +2943,8 @@ paths:
         for an account, `POST /admin/users/search`.
       tags: [admin]
       parameters:
-        - $ref: "#/components/parameters/AdminLimit"
-        - $ref: "#/components/parameters/AdminCursor"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
       responses:
         "200":
           description: A page of accounts.
@@ -2377,6 +2956,8 @@ paths:
           $ref: "#/components/responses/ValidationFailed"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AccountBlocked"
         "404":
           $ref: "#/components/responses/AdminNotFound"
         "429":
@@ -2416,6 +2997,8 @@ paths:
           $ref: "#/components/responses/ValidationFailed"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AccountBlocked"
         "404":
           $ref: "#/components/responses/AdminNotFound"
         "429":
@@ -2444,6 +3027,8 @@ paths:
           $ref: "#/components/responses/ValidationFailed"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AccountBlocked"
         "404":
           $ref: "#/components/responses/AdminUserNotFound"
         "429":
@@ -2484,6 +3069,8 @@ paths:
           $ref: "#/components/responses/ValidationFailed"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AccountBlocked"
         "404":
           $ref: "#/components/responses/AdminUserNotFound"
         "409":
@@ -2535,6 +3122,8 @@ paths:
           $ref: "#/components/responses/ValidationFailed"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AccountBlocked"
         "404":
           $ref: "#/components/responses/AdminUserNotFound"
         "422":
@@ -2588,7 +3177,9 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          description: The admin tried to block their own account (`forbidden`).
+          description: |
+            The admin tried to block their own account (`forbidden`), or the
+            admin's account is blocked (`account_blocked`, README §2.12).
           content:
             application/json:
               schema:
@@ -2633,6 +3224,8 @@ paths:
           $ref: "#/components/responses/ValidationFailed"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AccountBlocked"
         "404":
           $ref: "#/components/responses/AdminUserNotFound"
         "429":
@@ -2653,8 +3246,8 @@ paths:
       tags: [admin]
       parameters:
         - $ref: "#/components/parameters/AdminUserId"
-        - $ref: "#/components/parameters/AdminLimit"
-        - $ref: "#/components/parameters/AdminCursor"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
       responses:
         "200":
           description: A page of challenges.
@@ -2666,6 +3259,8 @@ paths:
           $ref: "#/components/responses/ValidationFailed"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AccountBlocked"
         "404":
           $ref: "#/components/responses/AdminUserNotFound"
         "429":
@@ -2683,8 +3278,8 @@ paths:
       tags: [admin]
       parameters:
         - $ref: "#/components/parameters/AdminUserId"
-        - $ref: "#/components/parameters/AdminLimit"
-        - $ref: "#/components/parameters/AdminCursor"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
       responses:
         "200":
           description: A page of activities.
@@ -2696,6 +3291,8 @@ paths:
           $ref: "#/components/responses/ValidationFailed"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AccountBlocked"
         "404":
           $ref: "#/components/responses/AdminUserNotFound"
         "429":
@@ -2711,8 +3308,11 @@ paths:
         included (README §2.12), with the validations of `POST /activities`:
         the account needs a complete profile (`profile_incomplete`), the
         activity never overlaps another of the account (`activity_overlap`),
-        and its end is never in the future. Its source is `manual`, as an
-        entry by the account; the journal tells them apart. An unknown or
+        and its end is never in the future. Its `wod_results` follow the rules
+        of `POST /activities`, without the week lock, even in a challenge the
+        account left once that week was locked, where they still count. Its
+        source is `manual`, as an entry by the account; the journal tells
+        them apart. An unknown or
         deleted account answers 404 `user_not_found`. Every challenge where
         the activity counts (the account an active participant, its window
         holding `started_at`, or a challenge the account left once that week
@@ -2755,6 +3355,8 @@ paths:
           $ref: "#/components/responses/ValidationFailed"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AccountBlocked"
         "404":
           description: |
             The account has no `admin` permission (`not_found`), no such
@@ -2772,7 +3374,10 @@ paths:
             the sport needs a distance (`distance_required`) or takes none
             (`distance_not_allowed`), an elevation gain is sent for a sport
             or an activity that takes none (`elevation_not_allowed`), or the
-            activity would overlap another of the account (`activity_overlap`).
+            activity would overlap another of the account
+            (`activity_overlap`), or a result is refused as in `POST
+            /activities`, the week lock aside (`scores_not_allowed`,
+            `wod_part_unavailable`, `wod_other_week`, `wod_already_entered`).
           content:
             application/json:
               schema:
@@ -2798,9 +3403,11 @@ paths:
         Admin only (404 `not_found` otherwise). Replaces the activity, in any
         week, locked ones and those of a finished challenge included (README
         §2.12), with the validations of `PATCH /activities/{activityId}`: the
-        body replaces every field entered, a field left out is cleared. The
-        source stays. A missing or deleted activity, or that of a deleted
-        account, answers 404 `activity_not_found`. Every challenge where it
+        body replaces every field entered, a field left out (`wod_results`
+        included: its results are removed, those of a deleted challenge kept)
+        is cleared, as for the author. The source stays. A missing or deleted
+        activity, or that of a deleted account, answers 404
+        `activity_not_found`. Every challenge where it
         counts before the change, and after it (a new `started_at` may move
         it from a challenge to another), is judged again; journal and
         `dry_run` as for `POST /admin/users/{userId}/activities`.
@@ -2822,6 +3429,8 @@ paths:
           $ref: "#/components/responses/ValidationFailed"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AccountBlocked"
         "404":
           $ref: "#/components/responses/AdminActivityNotFound"
         "422":
@@ -2829,7 +3438,10 @@ paths:
             The sport needs a distance (`distance_required`) or takes none
             (`distance_not_allowed`), an elevation gain is sent for a sport
             or an activity that takes none (`elevation_not_allowed`), or the
-            activity would overlap another of the account (`activity_overlap`).
+            activity would overlap another of the account
+            (`activity_overlap`), or a result is refused as in `POST
+            /activities`, the week lock aside (`scores_not_allowed`,
+            `wod_part_unavailable`, `wod_other_week`, `wod_already_entered`).
           content:
             application/json:
               schema:
@@ -2870,6 +3482,8 @@ paths:
           $ref: "#/components/responses/ValidationFailed"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AccountBlocked"
         "404":
           $ref: "#/components/responses/AdminActivityNotFound"
         "429":
@@ -2910,8 +3524,8 @@ paths:
           schema:
             type: string
             format: uuid
-        - $ref: "#/components/parameters/AdminLimit"
-        - $ref: "#/components/parameters/AdminCursor"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Cursor"
       responses:
         "200":
           description: A page of the journal.
@@ -2923,6 +3537,8 @@ paths:
           $ref: "#/components/responses/ValidationFailed"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AccountBlocked"
         "404":
           $ref: "#/components/responses/AdminNotFound"
         "429":
@@ -2944,18 +3560,34 @@ components:
       schema:
         type: string
         format: uuid
-    AdminLimit:
+    Limit:
       name: limit
       in: query
+      description: How many items per page.
       schema:
         type: integer
         minimum: 1
         maximum: 100
         default: 20
-    AdminCursor:
+    Cursor:
       name: cursor
       in: query
-      description: The `next_cursor` of the previous page, as is, with the same filters.
+      description: The `next_cursor` of the previous page, as is (with the same filters, on a route that has some).
+      schema:
+        type: string
+        maxLength: 200
+    RankingLimit:
+      name: limit
+      in: query
+      description: How many lines after the podium; without, every line. Required with `cursor`.
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+    RankingCursor:
+      name: cursor
+      in: query
+      description: The `next_cursor` of the previous page of the ranking, as is.
       schema:
         type: string
         maxLength: 200
@@ -3000,7 +3632,16 @@ components:
           schema:
             $ref: "#/components/schemas/Error"
     Forbidden:
-      description: The resource is visible but the action is not allowed to the user (`forbidden`).
+      description: |
+        The resource is visible but the action is not allowed to the user
+        (`forbidden`), or the account is blocked (`account_blocked`, README
+        §2.12).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    AccountBlocked:
+      description: The account is blocked (`account_blocked`, README §2.12).
       content:
         application/json:
           schema:
@@ -3072,6 +3713,17 @@ components:
         (`activity_not_found`). `not_found` also answers a malformed request
         (an id that is not a UUID, a body or a parameter that does not
         match) without the permission, without `params`.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    AdminWodNotFound:
+      description: |
+        The account has no `admin` permission (`not_found`), or no such
+        challenge, or a deleted one (`challenge_not_found`), or no such WOD
+        in it (`wod_not_found`). `not_found` also answers a malformed request
+        (an id that is not a UUID, a body or a parameter that does not match)
+        without the permission, without `params`.
       content:
         application/json:
           schema:
@@ -3184,10 +3836,16 @@ components:
         - week_locked
         - activity_overlap
         - not_crossfit_challenge
-        - wod_day_taken
         - wod_scored
         - wod_not_found
         - wod_already_entered
+        - scores_not_allowed
+        - wod_part_unavailable
+        - wod_other_week
+        - wod_outside_challenge
+        - wod_session_separated
+        - exercise_already_exists
+        - too_many_exercises
         - cursor_invalid
         - rate_limited
         - not_found
@@ -3282,7 +3940,7 @@ components:
       properties:
         task:
           type: string
-          enum: [close-weeks, finalize-challenges, retry-auth0-deletions]
+          enum: [close-weeks, finalize-challenges, retry-auth0-deletions, purge-deleted-subjects]
         last_run:
           $ref: "#/components/schemas/AdminWorkerRun"
         last_failure:
@@ -3470,7 +4128,11 @@ components:
           description: When the results were frozen (worker `finalize-challenges`); null while they are not.
         invitations:
           type: array
-          description: Every invitation link of the challenge, most recent first. The token is never kept, so never given.
+          description: |
+            Every invitation link of the challenge, most recent first,
+            without a limit: README §2.9 sets no cap on the links, only the
+            rate limit slows their creation (README §2.12, SC-API-615). The
+            token is never kept, so never given.
           items:
             $ref: "#/components/schemas/AdminInvitation"
         recent_actions:
@@ -3550,6 +4212,7 @@ components:
           description: Preview the change, writing nothing. `false` when absent.
         title:
           type: string
+          maxLength: 200
           description: As at creation.
         description:
           type: string
@@ -3562,9 +4225,11 @@ components:
           type: boolean
         timezone:
           type: string
+          maxLength: 64
           description: |
             IANA time zone; the first local day stays the same day in it
-            unless `start_date` is given.
+            unless `start_date` is given. A CrossFit challenge keeps its own:
+            another is refused (400 `validation_failed` on `timezone`).
           example: America/Toronto
         start_date:
           type: string
@@ -3584,16 +4249,17 @@ components:
           description: |
             Replaces the optional categories as a whole, with their settings:
             a setting left out takes its default, as at creation (the
-            `min_session_minutes` of the points goes back to 20).
+            `min_session_minutes` of the points goes back to 20). A CrossFit
+            challenge has fixed categories: any chosen is refused (400
+            `validation_failed` on `categories`).
           allOf:
             - $ref: "#/components/schemas/CategoriesCreate"
         reference_sport:
           type: string
           description: |
-            As at creation.
-            `crossfit` is refused (400 `validation_failed` on `reference_sport`)
-            until its own challenge ships, and so is any change to a challenge
-            that has it, the challenge being checked again in full.
+            As at creation. A challenge does not enter `crossfit` nor leave it
+            (400 `validation_failed` on `reference_sport`); `crossfit` may be
+            sent again to a CrossFit challenge.
             Moving to a sport without distance is refused while the challenge
             keeps a category or a criterion that needs one (send `categories`
             without them).
@@ -3690,6 +4356,21 @@ components:
           type: string
           format: uuid
           description: The account to add.
+    AdminParticipantDivision:
+      type: object
+      required: [division]
+      additionalProperties: false
+      properties:
+        reason:
+          allOf:
+            - $ref: "#/components/schemas/AdminReason"
+          description: Required, except with `dry_run` (a preview writes nothing); checked whenever present.
+          x-go-type-skip-optional-pointer: true
+        dry_run:
+          type: boolean
+          description: Preview the change, writing nothing. `false` when absent.
+        division:
+          $ref: "#/components/schemas/Division"
     AdminActivityWrite:
       type: object
       required: [sport_code, started_at, duration_seconds]
@@ -3707,34 +4388,68 @@ components:
           type: boolean
           description: Preview the change, writing nothing. `false` when absent.
         sport_code:
-          type: string
-          description: As in `ActivityCreate`.
-          pattern: "^[a-z][a-z0-9_]{0,31}$"
+          $ref: "#/components/schemas/ActivitySportCode"
         sport_label:
-          type: string
-          maxLength: 200
-          description: As in `ActivityCreate`.
+          $ref: "#/components/schemas/ActivitySportLabel"
         started_at:
           type: string
           format: date-time
           description: As in `ActivityCreate`.
         duration_seconds:
-          type: integer
-          minimum: 1
-          maximum: 86400
+          $ref: "#/components/schemas/ActivityDuration"
         distance_meters:
-          type: integer
-          minimum: 1
-          maximum: 1000000
-          description: As in `ActivityCreate`.
+          $ref: "#/components/schemas/ActivityDistance"
         elevation_gain_meters:
-          type: integer
-          minimum: 0
-          maximum: 20000
-          description: As in `ActivityCreate`.
+          $ref: "#/components/schemas/ActivityElevationGain"
+        wod_results:
+          allOf:
+            - $ref: "#/components/schemas/ActivityWODResults"
+          description: As in `ActivityCreate`, without the week lock; on a change, leaving it out removes them (see `updateAdminActivity`).
+    AdminWODCreate:
+      type: object
+      required: [day, format, parts]
+      additionalProperties: false
+      description: |
+        A WOD added or changed by an admin: the fields of `WODCreate`, with their bounds
+        and rules, and the reason of the change.
+      properties:
+        reason:
+          allOf:
+            - $ref: "#/components/schemas/AdminReason"
+          description: Required, except with `dry_run` (a preview writes nothing); checked whenever present.
+          x-go-type-skip-optional-pointer: true
+        dry_run:
+          type: boolean
+          description: Preview the change, writing nothing. `false` when absent.
+        day:
+          type: string
+          format: date
+          description: Any local day of the challenge, past ones included.
+        title:
+          $ref: "#/components/schemas/WODTitle"
+        coach_note:
+          type: string
+          maxLength: 1000
+          nullable: true
+          description: The note of the coach, displayed only; optional, absent or `null` for none; something visible, 500 characters at most, no hidden character but line breaks and tabs (checked by the service).
+        format:
+          $ref: "#/components/schemas/WODFormat"
+        variant:
+          $ref: "#/components/schemas/WODVariant"
+        duration_seconds:
+          $ref: "#/components/schemas/WODDuration"
+        time_cap_seconds:
+          $ref: "#/components/schemas/WODTimeCap"
+        max_unit:
+          $ref: "#/components/schemas/WODMaxUnit"
+        parts:
+          $ref: "#/components/schemas/WODParts"
+        start_interval_seconds:
+          $ref: "#/components/schemas/WODStartInterval"
     AdminReason:
       type: string
       minLength: 1
+      maxLength: 1000
       description: |
         Why the admin makes the change, kept in the journal: 3 to 500
         characters once surrounding spaces are removed, 3 of them visible; no
@@ -3804,9 +4519,10 @@ components:
         points:
           type: array
           description: |
-            In the points category, each participant whose points of a week
-            change, by week then participant; empty without a points
-            category, and for the deletion or the restore of a challenge.
+            In the points category, or in each WOD ranking (`division`), each
+            participant whose points of a week change, by week then
+            participant; empty without either, and for the deletion or the
+            restore of a challenge.
           items:
             $ref: "#/components/schemas/AdminPointsChange"
         before:
@@ -3862,6 +4578,10 @@ components:
       properties:
         user:
           $ref: "#/components/schemas/AdminUserRef"
+        division:
+          type: string
+          enum: [men, women, scratch]
+          description: The WOD ranking, in a CrossFit challenge; absent in the points category.
         week_number:
           type: integer
           minimum: 1
@@ -3936,7 +4656,8 @@ components:
           type: string
           enum: [active, expired, revoked, cancelled]
           description: |
-            `revoked` once a creator revoked it, else `expired` once
+            `revoked` once revoked (`revoked_at`; no route revokes a link
+            yet), else `expired` once
             `expires_at` is past, else `cancelled` when its author may no
             longer invite (no longer a creator, nor an active participant of
             a challenge whose members may invite: README §5.7), else `active`.
@@ -4135,7 +4856,7 @@ components:
           description: Pass it as `cursor` for the next page; null on the last page.
     AdminActivity:
       type: object
-      required: [id, sport_code, sport_label, started_at, duration_seconds, distance_meters, elevation_gain_meters, source, speed_mps, pace_seconds_per_km, created_at, contributions, locked, admin_change]
+      required: [id, sport_code, sport_label, started_at, duration_seconds, distance_meters, elevation_gain_meters, source, speed_mps, pace_seconds_per_km, created_at, contributions, locked, wod_results, admin_change]
       additionalProperties: false
       description: An activity as stored, with where it counts now.
       properties:
@@ -4192,6 +4913,14 @@ components:
             in a challenge where it counts, or was already locked when the
             author left a challenge (abandoned or excluded). An admin can
             still change it.
+        wod_results:
+          type: array
+          description: |
+            As `Activity.wod_results` in the lists: the results of typed WODs
+            the activity carries, possibly none, those of a deleted challenge
+            left out.
+          items:
+            $ref: "#/components/schemas/WODResult"
         admin_change:
           type: object
           nullable: true
@@ -4237,7 +4966,29 @@ components:
       type: object
       required: [id, admin, created_at, action, target_type, target_id, challenge_ids, old_value, new_value, reason]
       additionalProperties: false
-      description: An admin change, as the journal keeps it.
+      description: |
+        An admin change, as the journal keeps it.
+
+        For a line whose `target_type` is `activity`, `old_value` and
+        `new_value` hold the fields of the activity, those changed only for a
+        change: `sport_code`, `started_at`, `duration_seconds`, and
+        `sport_label`, `distance_meters`, `elevation_gain_meters` (each null
+        when not entered), and `wod_results`, the results of typed WODs it
+        carries, those of a deleted challenge left out. Each result is
+        `{wod_id, scoring, variant, rx, time_seconds, rounds, reps,
+        max_value, max_unit}`, as in `WODResult` (`variant` null for a
+        format without one, `max_unit` null but for a `max`, a value null
+        when not entered), with `set_times` too for a `set_times` result
+        alone (Q-AG): `scoring`, `variant` and `max_unit` are those of
+        its WOD when the line was written, kept even if the WOD changes type
+        or is deleted afterwards. Older lines may lack `scoring`, `variant`,
+        `max_value` or `max_unit` in their results. When the account of the
+        activity is deleted, `old_value` and `new_value` are emptied
+        (`{}`); a null one stays null.
+
+        For a `wod.update` line that changes `parts`, `old_value` and
+        `new_value` also hold `format`, even unchanged: how the exercises
+        read depends on it. Older lines may lack it.
       properties:
         id:
           type: string
@@ -4266,12 +5017,12 @@ components:
           type: object
           nullable: true
           additionalProperties: true
-          description: What the change replaced, the fields it changed only; null when it created the target.
+          description: What the change replaced, the fields it changed only (and `format` with `parts`, above); null when it created the target.
         new_value:
           type: object
           nullable: true
           additionalProperties: true
-          description: What the change wrote, the fields it changed only; null when it removed the target.
+          description: What the change wrote, the fields it changed only (and `format` with `parts`, above); null when it removed the target.
         reason:
           type: string
           minLength: 3
@@ -4279,7 +5030,7 @@ components:
           description: The reason the admin gave.
     AdminActionTargetType:
       type: string
-      enum: [challenge, participant, activity, user]
+      enum: [challenge, participant, activity, user, wod]
     Health:
       type: object
       required: [status, version, commit]
@@ -4447,54 +5198,361 @@ components:
             Whether an activity of this sport may have an elevation gain
             (`elevation_gain_meters`), with a distance; always false for a
             sport without distance.
+    ExerciseList:
+      type: object
+      required: [exercises]
+      additionalProperties: false
+      properties:
+        exercises:
+          type: array
+          items:
+            $ref: "#/components/schemas/Exercise"
+    Exercise:
+      type: object
+      required: [code, units, takes_load, takes_height]
+      additionalProperties: false
+      properties:
+        code:
+          type: string
+          description: Stable code, translated by the apps (`back_squat`, `row`...).
+          example: row
+        units:
+          type: array
+          minItems: 1
+          description: The units its quantity may be given in, the default first.
+          items:
+            $ref: "#/components/schemas/ExerciseUnit"
+        takes_load:
+          type: boolean
+          description: Whether the exercise is done with a load (a barbell, dumbbells).
+        takes_height:
+          type: boolean
+          description: Whether the exercise is done to a height (a box).
+    ExerciseUnit:
+      type: string
+      enum: [reps, meters, calories]
+      description: Unit of the quantity of an exercise.
+    MyExerciseList:
+      type: object
+      required: [exercises]
+      additionalProperties: false
+      properties:
+        exercises:
+          type: array
+          maxItems: 200
+          description: The user's exercises, the most recent first.
+          items:
+            $ref: "#/components/schemas/MyExercise"
+    MyExercise:
+      type: object
+      required: [id, name, unit, takes_load, takes_height, created_at]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: Identifier of the exercise in the user's list; a WOD keeps a copy of the exercise, never this link.
+        name:
+          type: string
+          description: As the user wrote it, cleaned; shown as plain text, never translated.
+          example: Sled push
+        unit:
+          $ref: "#/components/schemas/ExerciseUnit"
+        takes_load:
+          type: boolean
+          description: Whether the exercise is done with a load.
+        takes_height:
+          type: boolean
+          description: Whether the exercise is done to a height; never with a load.
+        created_at:
+          type: string
+          format: date-time
+          description: The instant the exercise was added (UTC).
+    MyExerciseCreate:
+      type: object
+      required: [name, unit]
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          maxLength: 60
+          description: 2 to 60 characters once cleaned, 2 of them visible, no hidden character; at most 60 as sent too. Unique for the user, regardless of case.
+          example: Sled push
+        unit:
+          $ref: "#/components/schemas/ExerciseUnit"
+        takes_load:
+          type: boolean
+          default: false
+          description: Whether the exercise is done with a load.
+        takes_height:
+          type: boolean
+          default: false
+          description: Whether the exercise is done to a height; refused with `takes_load`.
     WODCreate:
       type: object
-      required: [day, description, parts]
+      required: [day, format, parts]
       additionalProperties: false
+      description: A WOD published or changed by its creators, as a list of exercises (README §2.5, Q-AB).
       properties:
         day:
           type: string
           format: date
-          description: Local day of the challenge, before its start included.
+          description: Local day of the challenge, today or later (before its start included); a change may keep a past day.
         title:
+          $ref: "#/components/schemas/WODTitle"
+        coach_note:
           type: string
+          maxLength: 1000
           nullable: true
-          description: Optional, 80 characters at most once trimmed (checked by the service).
-        description:
-          $ref: "#/components/schemas/WODText"
+          description: The note of the coach, displayed only; optional, absent or `null` for none; something visible, 500 characters at most, no hidden character but line breaks and tabs (checked by the service).
+        format:
+          $ref: "#/components/schemas/WODFormat"
+        variant:
+          $ref: "#/components/schemas/WODVariant"
+        duration_seconds:
+          $ref: "#/components/schemas/WODDuration"
+        time_cap_seconds:
+          $ref: "#/components/schemas/WODTimeCap"
+        max_unit:
+          $ref: "#/components/schemas/WODMaxUnit"
         parts:
+          $ref: "#/components/schemas/WODParts"
+        start_interval_seconds:
+          $ref: "#/components/schemas/WODStartInterval"
+    WODParts:
+      type: array
+      minItems: 1
+      maxItems: 10
+      description: |
+        The parts of the WOD, its exercises in order (README §2.5, Q-AB, Q-AH):
+        1 to 10 for a `for_time` or an `amrap`, one for the other formats,
+        that of a `max` of a single exercise, 30 exercises at most in all
+        (`validation_failed` on `parts` otherwise).
+      items:
+        $ref: "#/components/schemas/WODPart"
+    WODPart:
+      type: object
+      required: [exercises]
+      additionalProperties: false
+      description: A part of a WOD, its exercises in order.
+      properties:
+        rounds:
+          type: integer
+          minimum: 1
+          maximum: 50
+          description: |
+            Its sets (README §2.5, Q-AF), absent for 1: in a `for_time`, in
+            an `amrap` but in its last part, which repeats, and in a `max`
+            (displayed only); refused otherwise (`validation_failed` on
+            `parts.<i>.rounds`).
+          example: 3
+        reps_scheme:
           type: array
           minItems: 1
-          maxItems: 10
+          maxItems: 50
+          description: |
+            The reps of each set of a `for_time` that change at each set
+            (21-15-9), one value per set (`rounds`); its exercises then take
+            no quantity. Refused otherwise (`validation_failed` on
+            `parts.<i>.reps_scheme`).
           items:
-            $ref: "#/components/schemas/WODPartCreate"
-    WODPartCreate:
+            type: integer
+            minimum: 1
+            maximum: 10000
+          example: [21, 15, 9]
+        exercises:
+          type: array
+          minItems: 1
+          maxItems: 20
+          description: Its exercises, in the order done.
+          items:
+            $ref: "#/components/schemas/WODExercise"
+    WODExercise:
       type: object
-      required: [description, score_type]
+      required: [unit]
       additionalProperties: false
+      description: |
+        An exercise of a WOD (README §2.5, Q-AC): `code`, one of the base
+        catalogue (`getExercises`), or `name`, that of an exercise a user
+        created, one of the two, never both (`validation_failed` on `code`
+        otherwise). The WOD keeps a copy: it never changes with the list of
+        its author, and anyone who may change the WOD may change it.
       properties:
-        description:
-          $ref: "#/components/schemas/WODText"
-        score_type:
-          $ref: "#/components/schemas/ScoreType"
-        time_cap_seconds:
+        code:
+          type: string
+          maxLength: 60
+          description: A code of the base catalogue, translated by the client; unknown ones refused.
+          example: strict_pull_up
+        name:
+          type: string
+          maxLength: 60
+          description: Kept as written, cleaned, never translated; 2 to 60 characters once cleaned, 2 of them visible, no hidden character.
+          example: Sled push
+        unit:
+          description: Unit of its quantity, one the catalogue allows for a `code`.
+          allOf:
+            - $ref: "#/components/schemas/ExerciseUnit"
+        quantity:
+          description: Absent where optional, see `WODQuantity`.
+          allOf:
+            - $ref: "#/components/schemas/WODQuantity"
+        load:
+          description: Its load, absent without one; refused in a `max`, whose result is the load.
+          allOf:
+            - $ref: "#/components/schemas/WODLoad"
+        height:
+          description: Its height, absent without one; refused in a `max`, whose result is the height.
+          allOf:
+            - $ref: "#/components/schemas/WODHeight"
+        scaled:
+          description: Its scaled version (README §2.5, Q-AE), absent without one; refused in a `max`.
+          allOf:
+            - $ref: "#/components/schemas/WODScaledExercise"
+    WODLoad:
+      type: object
+      required: [men, unit]
+      additionalProperties: false
+      description: A load (README §2.5, Q-AD), 0.5 to 1000 by 0.5 (`validation_failed` otherwise).
+      properties:
+        men:
+          type: number
+          format: double
+          minimum: 0.5
+          maximum: 1000
+          description: The load for the men, and for the women without `women`.
+          example: 135
+        women:
+          type: number
+          format: double
+          minimum: 0.5
+          maximum: 1000
+          description: Absent when the women do as the men.
+          example: 95
+        unit:
+          type: string
+          enum: [lbs, kg]
+          description: The unit of the load, for the men and the women.
+    WODHeight:
+      type: object
+      required: [men, unit]
+      additionalProperties: false
+      description: |
+        A height (README §2.5, Q-AD): 1 to 500 cm, a whole number, or 0.5 to
+        200 in by 0.5 (`validation_failed` otherwise).
+      properties:
+        men:
+          type: number
+          format: double
+          minimum: 0.5
+          maximum: 500
+          description: The height for the men, and for the women without `women`.
+          example: 30
+        women:
+          type: number
+          format: double
+          minimum: 0.5
+          maximum: 500
+          description: Absent when the women do as the men.
+          example: 24
+        unit:
+          type: string
+          enum: [in, cm]
+          description: The unit of the height, for the men and the women.
+    WODScaledExercise:
+      type: object
+      additionalProperties: false
+      description: |
+        The scaled version of an exercise (README §2.5, Q-AE), done in Scaled:
+        only what changes, an absent field staying that of the exercise;
+        empty, it is refused (`validation_failed` on `scaled`). Another
+        exercise is a `code` or a `name`, as in `WODExercise`, its quantity
+        in the unit of the exercise (`validation_failed` on `scaled.code` for
+        a code whose catalogue refuses that unit).
+      properties:
+        code:
+          type: string
+          maxLength: 60
+          description: A code of the base catalogue, as in `WODExercise`.
+        name:
+          type: string
+          maxLength: 60
+          description: A created exercise, as in `WODExercise`.
+          example: Hanging knee raises
+        quantity:
+          description: Absent where it stays that of the exercise.
+          allOf:
+            - $ref: "#/components/schemas/WODQuantity"
+        load:
+          description: Absent where it stays that of the exercise.
+          allOf:
+            - $ref: "#/components/schemas/WODLoad"
+        height:
+          description: Absent where it stays that of the exercise.
+          allOf:
+            - $ref: "#/components/schemas/WODHeight"
+    WODQuantity:
+      type: object
+      required: [men]
+      additionalProperties: false
+      description: |
+        The quantity of an exercise, in its unit: 1 to 10000 reps or
+        calories, 1 to 100000 m. Required in a `for_time` and in an `amrap`
+        of 2 exercises or more; optional otherwise (an `amrap` of one
+        exercise counts its reps, an `emom`, a `tabata`, the reps of a `max`).
+      properties:
+        men:
           type: integer
-          description: Optional, 1 to 14400, for a part scored for `time` only.
-        load_unit:
-          $ref: "#/components/schemas/LoadUnit"
-    WODText:
+          minimum: 1
+          maximum: 100000
+          description: The quantity for the men, and for the women without `women`.
+        women:
+          type: integer
+          minimum: 1
+          maximum: 100000
+          description: Absent when the women do as the men.
+    WODTitle:
       type: string
-      description: Something visible, 2000 characters at most, no hidden character but line breaks and tabs (checked by the service).
-    ScoreType:
+      maxLength: 200
+      nullable: true
+      description: Optional, 80 characters at most once trimmed (checked by the service).
+    WODDuration:
+      type: integer
+      maximum: 14400
+      description: The time given of a WOD, refused for a `for_time` and a `tabata` (README §2.5, Q-I). Required for an `amrap` (60 to 14400, to the second) and an `emom` (whole minutes, 60 to 14400); optional for a `max` (60 to 14400, to the second), displayed only (Q-Y).
+    WODTimeCap:
+      type: integer
+      maximum: 14400
+      description: Optional time cap of a `for_time`, 1 to 14400, refused otherwise (README §2.5, Q-D, Q-I).
+    WODStartInterval:
+      type: integer
+      minimum: 10
+      maximum: 3600
+      description: |
+        A set starts every so many seconds (README §2.5, Q-AF, Q-AG), its sets
+        times the interval 4 h at most: optional for a `max` of 2 sets or
+        more, displayed only, and for a `for_time` of a single part of 2 sets
+        or more, without a `time_cap_seconds`, whose participants then enter
+        one time per set (`scoring` `set_times`); refused otherwise
+        (`validation_failed` on `start_interval_seconds`).
+    WODFormat:
       type: string
-      enum: [time, rounds_reps, reps, calories, load, height_distance]
-    LoadUnit:
+      enum: [amrap, for_time, emom, tabata, max]
+      description: The format of the WOD, for all of it (README §2.3, Q-A, Q-O). Required to create or change a WOD (400 `validation_failed` on `format` without it), so a typed WOD stays typed (README §5.4).
+    WODVariant:
       type: string
-      enum: [kg, lbs]
-      description: Required for a part scored for `load`, refused otherwise.
+      enum: [max_reps, death_by, cumulative_time, total, lowest_interval]
+      description: Required for an `emom` (`max_reps`, `death_by` or `cumulative_time`); for a `tabata`, `total` (the default when absent) or `lowest_interval`; refused otherwise (README §2.5, Q-B).
+    WODMaxUnit:
+      type: string
+      enum: [kg, lbs, cm, in]
+      description: The unit of a `max`, a load in `kg` or `lbs` or a height in `cm` or in inches, `in`; required for a `max` and refused otherwise (README §2.5, Q-O, Q-AD).
+    WODScoring:
+      type: string
+      enum: [time, rounds_reps, reps, max, set_times]
+      description: The way a WOD counts (README §2.3, Q-C, Q-O); `set_times`, one time per set, for a `for_time` with a `start_interval_seconds` (Q-AG).
     WOD:
       type: object
-      required: [id, day, title, description, parts]
+      required: [id, day, title, coach_note, format, variant, duration_seconds, time_cap_seconds, max_unit, parts, start_interval_seconds, scoring, editable, has_counting_result, my_result_activity_id]
       additionalProperties: false
       properties:
         id:
@@ -4506,12 +5564,82 @@ components:
         title:
           type: string
           nullable: true
-        description:
+          description: "`null` for a WOD without one (README §2.5, Q-AB)."
+        coach_note:
           type: string
+          nullable: true
+          description: The note of the coach, displayed only; `null` without one (README §2.5, Q-N).
+        format:
+          $ref: "#/components/schemas/WODFormat"
+        variant:
+          type: string
+          nullable: true
+          description: That of an `emom` or a `tabata`; null for the other formats.
+          allOf:
+            - $ref: "#/components/schemas/WODVariant"
+        duration_seconds:
+          type: integer
+          nullable: true
+          description: The time given of an `amrap` or an `emom`, or the optional one of a `max` (Q-Y); null otherwise.
+        time_cap_seconds:
+          type: integer
+          nullable: true
+          description: The time cap of a `for_time`; null without one, and for the other formats.
+        max_unit:
+          type: string
+          nullable: true
+          description: The unit of a `max`; null for the other formats.
+          allOf:
+            - $ref: "#/components/schemas/WODMaxUnit"
         parts:
           type: array
+          description: Its parts, its exercises in order; `[]` for a WOD made before exercises were required (SC-API-773).
           items:
             $ref: "#/components/schemas/WODPart"
+        start_interval_seconds:
+          type: integer
+          nullable: true
+          description: A set starts every so many seconds, see `WODStartInterval`; null without one.
+        scoring:
+          description: What a participant enters and how the WOD ranks, from its format and variant (README §2.3, Q-C).
+          allOf:
+            - $ref: "#/components/schemas/WODScoring"
+        editable:
+          type: boolean
+          description: |
+            Whether its creators may still change its title
+            and coach note (`updateWod`), the same for every
+            reader. True until the week of its day is locked (7 am, local time
+            of the challenge, on the first day of the next week), with or
+            without a score; false from then on (README §2.5, SC-API-288, Q-H).
+
+            It does not cover what a result of it that counts freezes before
+            that lock: its deletion, its week, its format, variant, duration,
+            time cap, unit, exercises, sets, parts and start interval (422
+            `wod_scored`): `has_counting_result` does.
+        has_counting_result:
+          type: boolean
+          description: |
+            Whether one of its results counts, the same for every reader: its
+            author is ranked in the week of the WOD, an active participant or
+            one who left at or after the lock of that week (README §2.5, Q-H).
+            Before that lock, its creators may then no longer delete it, move
+            it to another week, nor change its format, variant, duration, time
+            cap, unit, exercises (their order, quantity, load, height and
+            scaled version), sets, parts or start interval (422 `wod_scored`,
+            Q-AI); its title and coach note still change; false again once
+            none of its results counts any more. Always false for a WOD just
+            created.
+        my_result_activity_id:
+          type: string
+          format: uuid
+          nullable: true
+          description: |
+            The activity that carries the reader's own result for this WOD, one
+            at most (README §5.4); `null` when the reader has none, never the
+            result of another participant. Given by `listWods`; always `null`
+            in the responses of `createWod` and `updateWod`: read the program
+            again (SC-API-775).
     WODList:
       type: object
       required: [wods]
@@ -4521,35 +5649,6 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/WOD"
-    WODPart:
-      type: object
-      required: [id, position, description, score_type, time_cap_seconds, load_unit, editable]
-      additionalProperties: false
-      properties:
-        id:
-          type: string
-          format: uuid
-        position:
-          type: integer
-          minimum: 1
-        description:
-          type: string
-        score_type:
-          $ref: "#/components/schemas/ScoreType"
-        time_cap_seconds:
-          type: integer
-          nullable: true
-        load_unit:
-          type: string
-          nullable: true
-          allOf:
-            - $ref: "#/components/schemas/LoadUnit"
-        editable:
-          type: boolean
-          description: |
-            Whether its creators may still change its score type, time cap
-            and unit: false once it has a score or once the week of its WOD
-            is locked (Q9, Q10).
     ChallengeCreate:
       type: object
       required: [title, visibility, timezone, start_date, weeks]
@@ -4557,10 +5656,11 @@ components:
       properties:
         title:
           type: string
+          maxLength: 200
           description: |
             3 to 80 characters once surrounding spaces are removed, 3 of them
             visible (the kept formatting characters below do not count); checked
-            by the service, not by the schema, which would count those spaces. No
+            by the service; the schema only caps it at 200, spaces included. No
             control character, no line or
             paragraph separator (U+2028, U+2029), no invisible or bidirectional
             formatting character (Unicode Cf, such as U+200B or U+202E) but
@@ -4588,6 +5688,7 @@ components:
             would replace it).
         timezone:
           type: string
+          maxLength: 64
           description: IANA time zone of the place the challenge is run from; the weeks are cut in it.
           example: America/Toronto
         start_date:
@@ -4600,10 +5701,8 @@ components:
           minimum: 1
           maximum: 52
           description: |
-            Duration in whole weeks, 1 to 52. In a challenge whose week 1
-            is not judged (started before week 1 was judged), an elimination needs
-            2 weeks at least (`validation_failed` on
-            `categories.elimination`).
+            Duration in whole weeks, 1 to 52. Week 1 of a challenge created
+            now is judged, so an elimination fits a challenge of one week.
         categories:
           $ref: "#/components/schemas/CategoriesCreate"
         reference_sport:
@@ -4612,9 +5711,12 @@ components:
             Code of the sport the elimination is run in: a sport of the
             catalogue whose distance is
             required or none (`distance_mode` `required` or `none`), otherwise
-            400 `validation_failed` on `reference_sport`; `crossfit` is refused
-            the same way until its own challenge ships (README §2.1). Without
-            distance, 400 `validation_failed` names each choice that needs one:
+            400 `validation_failed` on `reference_sport`. `crossfit` gives the
+            `wod` category alone: 400 `validation_failed`
+            names each category chosen (`categories.cumulative_distance`,
+            `categories.cumulative_elevation`, `categories.elimination`,
+            `categories.points`; README §2.1). Else,
+            without distance, 400 `validation_failed` names each choice that needs one:
             `categories.cumulative_distance`, `categories.cumulative_elevation`,
             `categories.elimination`, `categories.points.criteria` (with
             `longest_distance`, `weekly_elevation` or `fastest_run`). `run`
@@ -4622,13 +5724,29 @@ components:
             default in the schema, which would replace it).
           pattern: "^[a-z][a-z0-9_]{0,31}$"
           example: run
+        wods:
+          type: array
+          maxItems: 50
+          items:
+            $ref: "#/components/schemas/WODCreate"
+          description: |
+            The WODs of a CrossFit challenge, created with it, all or none
+            (README §2.1, Q-AA): optional, 50 at most. Each follows the rules
+            of `POST /challenges/{challengeId}/wods` (a day of the challenge,
+            today or later); a refused one answers 400 `validation_failed`
+            naming its place and its field (`wods.1.duration_seconds`,
+            `wods.0.day`), and nothing is created. Those of a day are listed in
+            the order given (Q-M). With another `reference_sport`, a list
+            that is not empty answers 400 `validation_failed` on `wods`.
     CategoriesCreate:
       type: object
       additionalProperties: false
       description: |
         The optional categories the creator chooses, each present to be
         part of the challenge; the cumulative time is always there. Absent,
-        the challenge has the cumulative time only. Frozen at creation.
+        the challenge has the cumulative time only. Frozen at creation. A
+        CrossFit challenge (`reference_sport` `crossfit`) has the WOD
+        instead, and takes none of these (absent or empty).
       properties:
         cumulative_distance:
           $ref: "#/components/schemas/CumulativeDistanceCreate"
@@ -4760,12 +5878,15 @@ components:
       properties:
         type:
           type: string
-          enum: [cumulative_time, cumulative_distance, elimination, points, cumulative_elevation]
+          enum: [cumulative_time, cumulative_distance, elimination, points, cumulative_elevation, wod]
+          description: |
+            A CrossFit challenge has `wod`, and no other category; every
+            other challenge has `cumulative_time`.
         position:
           type: integer
           minimum: 1
-          maximum: 5
-          description: Fixed by type, gaps left by the missing categories (cumulative_time 1, cumulative_distance 2, elimination 3, points 4, cumulative_elevation 5).
+          maximum: 7
+          description: Fixed by type, gaps left by the missing categories (cumulative_time 1, cumulative_distance 2, elimination 3, points 4, cumulative_elevation 5, wod 7; 6 unused).
         params:
           $ref: "#/components/schemas/CategoryParams"
     CategoryParams:
@@ -4890,13 +6011,19 @@ components:
           format: date-time
     Leaderboard:
       type: object
-      required: [computed_at, week, categories, overall]
+      required: [computed_at, week, wod, categories, overall]
       additionalProperties: false
       properties:
         computed_at:
           type: string
           format: date-time
           description: The instant the ranking was computed at; the weeks locked at it are judged.
+        wod:
+          type: object
+          nullable: true
+          allOf:
+            - $ref: "#/components/schemas/LeaderboardWOD"
+          description: The WOD ranked, in the leaderboard of a typed WOD (`getWodLeaderboard`); null for every other ranking.
         week:
           type: object
           nullable: true
@@ -4919,6 +6046,27 @@ components:
             The overall ranking, by medals; null in a CrossFit challenge and
             when another category is asked for. Whole in the rankings of an
             admin correction: `podium`, `me` and `next_cursor` null.
+    LeaderboardWOD:
+      type: object
+      required: [format, variant, max_unit, scoring]
+      additionalProperties: false
+      properties:
+        format:
+          $ref: "#/components/schemas/WODFormat"
+        variant:
+          type: string
+          nullable: true
+          description: That of an `emom` or a `tabata`; null for the other formats.
+          allOf:
+            - $ref: "#/components/schemas/WODVariant"
+        max_unit:
+          type: string
+          nullable: true
+          description: The unit of a `max`; null for the other formats.
+          allOf:
+            - $ref: "#/components/schemas/WODMaxUnit"
+        scoring:
+          $ref: "#/components/schemas/WODScoring"
     LeaderboardWeek:
       type: object
       required: [number, locked]
@@ -5018,8 +6166,11 @@ components:
       properties:
         category:
           type: string
-          enum: [cumulative_time, cumulative_distance, elimination, points, cumulative_elevation, attendance]
-          description: The category of the podium the medal comes from (a `type` of `CategoryRanking`).
+          enum: [cumulative_time, cumulative_distance, elimination, points, cumulative_elevation]
+          description: |
+            The category of the podium the medal comes from (a `type` of
+            `CategoryRanking`); never `wod`: a CrossFit challenge has no
+            overall ranking.
         week:
           type: integer
           minimum: 1
@@ -5036,33 +6187,40 @@ components:
       properties:
         type:
           type: string
-          enum: [cumulative_time, cumulative_distance, elimination, points, cumulative_elevation, attendance]
+          enum: [cumulative_time, cumulative_distance, elimination, points, cumulative_elevation, wod]
+        division:
+          type: string
+          enum: [men, women, scratch]
+          description: The ranking of the `wod` category; absent in the other categories.
         ranked_count:
           type: integer
           minimum: 0
           description: |
             How many participants are ranked in the category, abandoned ones
             and deleted accounts left out: the `ranked_count` of `MyRanking`,
-            frozen with the results once the challenge is over.
+            frozen with the results once the challenge is over. For a week or
+            a WOD of the `wod` category, how many participants are ranked in it.
         podium:
           type: array
           nullable: true
           description: |
             With `limit`, the lines of ranks 1 to 3, equal ones included,
-            with a value above 0 (a value of 0 is in `entries`); null without
-            `limit`.
+            with a value above 0 and not eliminated (the others are in
+            `entries`); null without `limit`.
           items:
             $ref: "#/components/schemas/LeaderboardEntry"
         entries:
           type: array
           description: |
-            Without `limit`, every participant but the deleted accounts; with
+            Without `limit`, every participant but the deleted accounts (those
+            of the `division` for the `men` and `women` rankings; those ranked
+            in it for a week of any category or a WOD); with
             `limit`, a page of the lines after the podium. Ranked ones first,
             best first; abandoned ones last. `value` is in seconds for
             `cumulative_time`, in meters for `cumulative_distance`,
             `elimination` and `cumulative_elevation`, in points acquired for
-            `points`, in CrossFit sessions for `attendance` (a CrossFit
-            challenge: one mixed ranking, every session counted).
+            `points` and `wod` (for a week of either or a WOD, its points,
+            provisional until the week locks).
           items:
             $ref: "#/components/schemas/LeaderboardEntry"
         me:
@@ -5073,11 +6231,25 @@ components:
           description: |
             The line of the user in the category (abandoned included),
             wherever it is in the ranking; null when they are not a
-            participant.
+            participant, not of the `division` of a `wod` ranking, or not
+            ranked in the week or the WOD.
         next_cursor:
           type: string
           nullable: true
           description: The cursor of the next page of the category; null at the end, and without `limit`.
+        unscored:
+          type: array
+          description: |
+            In a ranking of a WOD only (`getWodLeaderboard`), absent
+            elsewhere: the participants who have not left and have no result
+            in the WOD yet, those of the `division` for the `men` and
+            `women` rankings, all of them for `scratch` (one without a division
+            is in `scratch` alone). Whole on every page, sorted by display name
+            (the pseudo, else the first and last names, case and accents
+            ignored); empty once the week of the WOD is locked, when no result
+            can be entered any more, and once the results are frozen.
+          items:
+            $ref: "#/components/schemas/LeaderboardUser"
     PointsBreakdown:
       type: object
       required: [user_id, computed_at, abandoned, frozen, acquired_points, provisional_points, weeks]
@@ -5292,7 +6464,7 @@ components:
           description: The points of the scale for the rank (top 5 or top 10); 0 out of it.
     LeaderboardEntry:
       type: object
-      required: [rank, user, value, abandoned, elimination, provisional_points]
+      required: [rank, user, value, abandoned, elimination, provisional_points, score]
       additionalProperties: false
       properties:
         rank:
@@ -5322,10 +6494,59 @@ components:
           minimum: 0
           nullable: true
           description: |
-            Only in the `points` category: the points of the weeks started but
-            not locked yet, not counted in `value` nor in the rank. Null in the
-            other categories, for a participant who abandoned, once every
-            started week is locked, and in the frozen results.
+            Only in the `points` and `wod` categories: the points of the weeks
+            started but not locked yet, not counted in `value` nor in the
+            rank. Null in the other categories, for a participant who
+            abandoned, once every started week is locked, in the frozen
+            results, and in the rankings of a week or of a WOD.
+        score:
+          type: object
+          nullable: true
+          allOf:
+            - $ref: "#/components/schemas/WODScore"
+          description: |
+            Only in the leaderboard of a WOD, for the
+            members of the challenge (participants, abandoned included, and
+            creators) and the admins; null for the other readers and in the
+            other rankings.
+    WODScore:
+      type: object
+      required: [rx, time_seconds, rounds, reps, max_value, set_times]
+      additionalProperties: false
+      description: |
+        The result of a participant on a WOD, each value null when not
+        entered: `time_seconds`, or `reps` when stopped at the time cap, for
+        time; `rounds` and `reps` for rounds and reps; `reps` for reps;
+        `max_value` for a max; `set_times` for set times.
+      properties:
+        rx:
+          type: boolean
+          nullable: true
+          description: Done as prescribed (Rx); false is Scaled. Null for a `max`, which has none (README §2.3, Q-T).
+        time_seconds:
+          type: integer
+          nullable: true
+        rounds:
+          type: integer
+          nullable: true
+        reps:
+          type: integer
+          nullable: true
+        max_value:
+          type: number
+          format: double
+          nullable: true
+          description: The load or the height of a `max`, in the `max_unit` of the WOD.
+        set_times:
+          type: array
+          nullable: true
+          description: |
+            The time of each set, in order, `null` for a set not finished
+            (README §2.3, Q-AG). Ranked by the most sets finished, then the
+            smallest total of their times.
+          items:
+            type: integer
+            nullable: true
     LeaderboardUser:
       type: object
       required: [id, pseudo, first_name, last_name, avatar]
@@ -5499,7 +6720,7 @@ components:
             (at the lock of its last week) and where the user is an active
             participant ranked in at least one category; null otherwise
             (`public`, upcoming or ongoing, results not frozen yet, abandoned
-            or excluded).
+            or excluded, a CrossFit challenge).
     BestResult:
       type: object
       required: [type, rank, ranked_count]
@@ -5536,17 +6757,29 @@ components:
           description: End of the current week.
         rankings:
           type: array
-          description: The user's line in each category of the challenge, in their order.
+          description: |
+            The user's line in each category of the challenge, in their order.
+            The `wod` category of a CrossFit challenge gives one line per
+            ranking: the user's division then `scratch`, or `scratch` alone
+            for a participant without a division. So the lines do not match
+            `categories` by position: read `type` and `division`.
           items:
             $ref: "#/components/schemas/MyRanking"
     MyRanking:
       type: object
-      required: [type, rank, ranked_count, elimination, provisional_points]
+      required: [type, division, rank, ranked_count, elimination, provisional_points]
       additionalProperties: false
       properties:
         type:
           type: string
-          enum: [cumulative_time, cumulative_distance, elimination, points, cumulative_elevation]
+          enum: [cumulative_time, cumulative_distance, elimination, points, cumulative_elevation, wod]
+        division:
+          type: string
+          nullable: true
+          enum: [men, women, scratch]
+          description: |
+            The ranking of the `wod` category: the user's division (`men` or
+            `women`), or `scratch` (everyone); null in the other categories.
         rank:
           type: integer
           minimum: 1
@@ -5566,9 +6799,9 @@ components:
           minimum: 0
           nullable: true
           description: |
-            Only in the `points` category, as in the leaderboard: the points of
-            the weeks started but not locked yet; null in the other categories
-            and once every started week is locked.
+            Only in the `points` and `wod` categories, as in the leaderboard:
+            the points of the weeks started but not locked yet; null in the
+            other categories and once every started week is locked.
     ChallengeDetail:
       type: object
       required: [id, title, description, visibility, members_can_invite, timezone, reference_sport, starts_at, ends_at, elimination_first_week_minimum_meters, elimination_ranking, categories, has_overall, participant_count, my_role, my_status, status, can_join, registration_deadline, current_week, week_ends_at, week_count, weeks]
@@ -5693,7 +6926,7 @@ components:
           description: |
             7 am, local time, the first day of the next week (for the last
             week, the first day after the challenge; README §2.3, §2.5): from
-            then on, the activities of the week, WOD scores included, can no
+            then on, the activities of the week, WOD results included, can no
             longer be added, changed or deleted, except by an admin
             correction. The same instant as `AdminChallengeWeek.locks_at`.
     ChallengeUpdate:
@@ -5702,6 +6935,7 @@ components:
       properties:
         title:
           type: string
+          maxLength: 200
           description: |
             3 to 80 characters once surrounding spaces are removed, 3 of them
             visible (the kept formatting characters below do not count); checked
@@ -5767,14 +7001,15 @@ components:
     InvitationTokenRequest:
       description: |
         The token of an invitation link, in the body so that no URL carries
-        it. No format is checked: a malformed token is an invalid invitation
-        (404), never a 400; a missing or empty one is a 400.
+        it. No format is checked: a malformed token of 1 to 256 characters is
+        an invalid invitation (404); a missing, empty or longer one is a 400.
       type: object
       required: [token]
       additionalProperties: false
       properties:
         token:
           type: string
+          maxLength: 256
           minLength: 1
     InvitationPreview:
       type: object
@@ -5798,25 +7033,9 @@ components:
       additionalProperties: false
       properties:
         sport_code:
-          type: string
-          description: |
-            Code of a sport of the catalogue (`GET /api/v1/sports`): a
-            lowercase letter, then lowercase letters, digits or `_`, as the
-            catalogue allows (constraint `sports_code_check`).
-          pattern: "^[a-z][a-z0-9_]{0,31}$"
-          example: run
+          $ref: "#/components/schemas/ActivitySportCode"
         sport_label:
-          type: string
-          maxLength: 200
-          description: |
-            Free label of the sport `other`, required for it and refused for
-            the others: 2 to 40 characters once spaces are cleaned, 2 of them
-            visible (the kept formatting characters below do not count), no
-            control character, no line or
-            paragraph separator (U+2028, U+2029), no invisible or bidirectional
-            formatting character (Unicode Cf, such as U+200B or U+202E) but
-            U+200C, U+200D, U+200E, U+200F and the tags of flags (U+E0020 to
-            U+E007F).
+          $ref: "#/components/schemas/ActivitySportLabel"
         started_at:
           type: string
           format: date-time
@@ -5826,25 +7045,132 @@ components:
             `duration_seconds`) is never in the future either (5 minutes of
             tolerance).
         duration_seconds:
-          type: integer
-          minimum: 1
-          maximum: 86400
+          $ref: "#/components/schemas/ActivityDuration"
         distance_meters:
+          $ref: "#/components/schemas/ActivityDistance"
+        elevation_gain_meters:
+          $ref: "#/components/schemas/ActivityElevationGain"
+        wod_results:
+          $ref: "#/components/schemas/ActivityWODResults"
+    ActivitySportCode:
+      type: string
+      description: |
+        Code of a sport of the catalogue (`GET /api/v1/sports`): a
+        lowercase letter, then lowercase letters, digits or `_`, as the
+        catalogue allows (constraint `sports_code_check`).
+      pattern: "^[a-z][a-z0-9_]{0,31}$"
+      example: run
+    ActivitySportLabel:
+      type: string
+      maxLength: 200
+      description: |
+        Free label of the sport `other`, required for it and refused for
+        the others: 2 to 40 characters once spaces are cleaned, 2 of them
+        visible (the kept formatting characters below do not count), no
+        control character, no line or
+        paragraph separator (U+2028, U+2029), no invisible or bidirectional
+        formatting character (Unicode Cf, such as U+200B or U+202E) but
+        U+200C, U+200D, U+200E, U+200F and the tags of flags (U+E0020 to
+        U+E007F).
+    ActivityDuration:
+      type: integer
+      minimum: 1
+      maximum: 86400
+    ActivityDistance:
+      type: integer
+      minimum: 1
+      maximum: 1000000
+      description: Required or refused according to the sport's `distance_mode`.
+    ActivityElevationGain:
+      type: integer
+      minimum: 0
+      maximum: 20000
+      description: |
+        Positive elevation gain in meters, optional; it counts for the
+        `cumulative_elevation` category and the `weekly_elevation`
+        criterion of the `points` category, and for nothing else (no
+        badge). Refused (`elevation_not_allowed`)
+        when the sport's `elevation_allowed` is false or the activity has
+        no distance. On a change, leaving it out removes it.
+    ActivityWODResults:
+      type: array
+      maxItems: 100
+      description: |
+        Results of WODs the activity carries, one per WOD (a WOD sent
+        twice is refused, `validation_failed`); `crossfit` only. A session
+        carries any WODs of its challenges, several of one day included,
+        each of the week of the challenge it starts in. On a
+        change, leaving it out removes them (see `updateActivity`). 100
+        is a technical bound.
+      items:
+        $ref: "#/components/schemas/WODResultCreate"
+    WODResultCreate:
+      type: object
+      required: [wod_id]
+      additionalProperties: false
+      description: |
+        Result of a typed WOD, with the values its `scoring` takes and no
+        other (`validation_failed` on `wod_results.<index>.<field>` for a
+        value missing, extra or out of bounds; README §2.3, Q-C, Q-D, Q-I):
+        `time`, `time_seconds`, at most the `time_cap_seconds` of a
+        `for_time` (equal to it, the WOD is finished) or the
+        `duration_seconds` of an `emom` `cumulative_time`, or `reps` instead,
+        the reps done at the time cap of a `for_time` not finished, only when
+        it has a `time_cap_seconds` (otherwise `validation_failed` on
+        `wod_results.<index>.reps`);
+        `rounds_reps`, `rounds` and `reps`, the `rounds` of an `emom`
+        `death_by` (its minutes done) at most its minutes; `reps`, `reps`;
+        `max`, `max_value`, in the `max_unit` of the WOD: a load in `kg` or
+        `lbs` of 0.5 to 1000 by 0.5, or a height in `cm` of 1 to 500, a whole
+        number, or in `in` of 0.5 to 200 by 0.5 (README §2.5, Q-O, Q-AD);
+        `set_times`, the field of the same name, one item per set of the WOD, in order
+        (README §2.5, Q-AG). `rx` is required for every `scoring` but
+        `max`, and refused for a `max` (`validation_failed` on
+        `wod_results.<index>.rx`; README §2.3, Q-T).
+      properties:
+        wod_id:
+          type: string
+          format: uuid
+          pattern: "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          description: A typed WOD (`WOD.id`), in lowercase.
+        rx:
+          type: boolean
+          description: Done as prescribed (Rx); false is Scaled. Left out for a `max`.
+        time_seconds:
           type: integer
           minimum: 1
-          maximum: 1000000
-          description: Required or refused according to the sport's `distance_mode`.
-        elevation_gain_meters:
+          maximum: 14400
+          description: At most the time cap or the duration of the WOD; equal to the time cap, the WOD is finished.
+        rounds:
           type: integer
           minimum: 0
-          maximum: 20000
+          maximum: 10000
+          description: Full rounds done, or the minutes done of an `emom` `death_by`.
+        reps:
+          type: integer
+          minimum: 0
+          maximum: 10000
+          description: Reps done; for `rounds_reps`, those after the last full round.
+        max_value:
+          type: number
+          format: double
+          minimum: 0.5
+          maximum: 1000
+          description: The load or the height of a `max`, in the `max_unit` of the WOD.
+        set_times:
+          type: array
+          minItems: 2
+          maxItems: 50
           description: |
-            Positive elevation gain in meters, optional; it counts for the
-            `cumulative_elevation` category and the `weekly_elevation`
-            criterion of the `points` category, and for nothing else (no
-            badge). Refused (`elevation_not_allowed`)
-            when the sport's `elevation_allowed` is false or the activity has
-            no distance. On a change, leaving it out removes it.
+            The time of each set of a `for_time` with a
+            `start_interval_seconds`, in order, as many as its sets: 1 s to
+            the interval (equal to it, the set is finished), or `null` for a
+            set not finished (README §2.5, Q-AG).
+          items:
+            type: integer
+            nullable: true
+            minimum: 1
+            maximum: 3600
     Activity:
       type: object
       required: [id, sport_code, sport_label, started_at, duration_seconds, distance_meters, elevation_gain_meters, source, speed_mps, pace_seconds_per_km, contributions, locked]
@@ -5899,6 +7225,86 @@ components:
             of the next week, or was already locked when the user left a
             challenge (abandoned or excluded): it can no longer be changed nor
             deleted.
+        wod_results:
+          type: array
+          description: |
+            In the lists only, absent from the answers of the creation and of
+            the change: the results of typed WODs the activity carries,
+            possibly none, those of a deleted challenge left out.
+          items:
+            $ref: "#/components/schemas/WODResult"
+    WODResult:
+      type: object
+      required: [challenge_id, wod_id, wod_title, day, format, variant, duration_seconds, scoring, rx, time_seconds, rounds, reps, max_value, max_unit, set_times]
+      additionalProperties: false
+      description: |
+        Result of a typed WOD, with the values of `WODResultCreate`, each
+        null when not entered. To send it back as a `WODResultCreate`, leave
+        out the null ones, `challenge_id`, `wod_title`, `day`, `format`,
+        `variant`, `duration_seconds`, `scoring` and `max_unit`.
+      properties:
+        challenge_id:
+          type: string
+          format: uuid
+        wod_id:
+          type: string
+          format: uuid
+        wod_title:
+          type: string
+          nullable: true
+          description: Null when the WOD has no title.
+        day:
+          type: string
+          format: date
+          description: Local day of the WOD in its challenge.
+        format:
+          $ref: "#/components/schemas/WODFormat"
+        variant:
+          type: string
+          nullable: true
+          description: That of an `emom` or a `tabata`; null for the other formats.
+          allOf:
+            - $ref: "#/components/schemas/WODVariant"
+        duration_seconds:
+          type: integer
+          nullable: true
+          description: The time given of its WOD, an `amrap` or an `emom`, or the optional one of a `max` (Q-Y); null otherwise.
+        scoring:
+          $ref: "#/components/schemas/WODScoring"
+        rx:
+          type: boolean
+          nullable: true
+          description: Done as prescribed (Rx); false is Scaled. Null for a `max`, which has none (README §2.3, Q-T).
+        time_seconds:
+          type: integer
+          nullable: true
+        rounds:
+          type: integer
+          nullable: true
+        reps:
+          type: integer
+          nullable: true
+        max_value:
+          type: number
+          format: double
+          nullable: true
+          description: In the `max_unit` of the result.
+        max_unit:
+          type: string
+          nullable: true
+          description: The unit of its WOD when a `max` (README §2.5, Q-O); null for the other formats.
+          allOf:
+            - $ref: "#/components/schemas/WODMaxUnit"
+        set_times:
+          type: array
+          nullable: true
+          description: |
+            The time of each set of a `set_times` result, in order, `null` for
+            a set not finished (README §2.5, Q-AG); null for the other ways of
+            counting.
+          items:
+            type: integer
+            nullable: true
     ActivityContribution:
       type: object
       required: [challenge_id, challenge_title, distance_meters, duration_seconds]
@@ -6034,6 +7440,18 @@ components:
         count:
           type: integer
           minimum: 1
+    ActivityLock:
+      type: object
+      required: [locks_at, timezone]
+      additionalProperties: false
+      properties:
+        locks_at:
+          type: string
+          format: date-time
+          description: From when the session may no longer change.
+        timezone:
+          type: string
+          description: IANA time zone of the challenge giving `locks_at`.
     ActivitySummary:
       type: object
       required: [current_week, sports, total, total_duration_seconds, challenge_count]
@@ -6066,9 +7484,9 @@ components:
       type: object
       description: |
         An activity in the list of a challenge: the fields of `Activity`,
-        `contributions` and `locked` read from this challenge only, plus its
-        week and its author.
-      required: [id, sport_code, sport_label, started_at, duration_seconds, distance_meters, elevation_gain_meters, source, speed_mps, pace_seconds_per_km, contributions, locked, week, user]
+        `contributions`, `locked` and `wod_results` read from this challenge
+        only, plus its week and its author.
+      required: [id, sport_code, sport_label, started_at, duration_seconds, distance_meters, elevation_gain_meters, source, speed_mps, pace_seconds_per_km, contributions, locked, wod_results, week, user]
       additionalProperties: false
       properties:
         id:
@@ -6119,6 +7537,13 @@ components:
             where it counts, at 7 am, local time of the challenge, on the
             first day of the next week; for an author who abandoned, only
             when the week was already locked when they left.
+        wod_results:
+          type: array
+          description: |
+            The results the activity carries for the WODs of this challenge
+            only, possibly none.
+          items:
+            $ref: "#/components/schemas/WODResult"
         week:
           type: integer
           minimum: 1
@@ -6144,9 +7569,9 @@ components:
       type: object
       description: |
         An activity in the list of a participant of a challenge: the fields
-        of `Activity`, `contributions` and `locked` read from this challenge
-        only, plus its week.
-      required: [id, sport_code, sport_label, started_at, duration_seconds, distance_meters, elevation_gain_meters, source, speed_mps, pace_seconds_per_km, contributions, locked, week]
+        of `Activity`, `contributions`, `locked` and `wod_results` read from
+        this challenge only, plus its week.
+      required: [id, sport_code, sport_label, started_at, duration_seconds, distance_meters, elevation_gain_meters, source, speed_mps, pace_seconds_per_km, contributions, locked, wod_results, week]
       additionalProperties: false
       properties:
         id:
@@ -6197,6 +7622,13 @@ components:
             where it counts, at 7 am, local time of the challenge, on the
             first day of the next week; for a participant who abandoned, only
             when the week was already locked when they left.
+        wod_results:
+          type: array
+          description: |
+            The results the activity carries for the WODs of this challenge
+            only, possibly none.
+          items:
+            $ref: "#/components/schemas/WODResult"
         week:
           type: integer
           minimum: 1

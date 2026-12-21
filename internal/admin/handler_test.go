@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"io"
@@ -18,11 +19,13 @@ import (
 	"github.com/damchi/sport-challenge-api/internal/api"
 	"github.com/damchi/sport-challenge-api/internal/api/apitest"
 	"github.com/damchi/sport-challenge-api/internal/leaderboard"
+	"github.com/damchi/sport-challenge-api/internal/platform/apperr"
 	"github.com/damchi/sport-challenge-api/internal/platform/auth"
 	"github.com/damchi/sport-challenge-api/internal/platform/buildinfo"
 	"github.com/damchi/sport-challenge-api/internal/platform/clock"
 	"github.com/damchi/sport-challenge-api/internal/platform/httpx"
 	"github.com/damchi/sport-challenge-api/internal/scoring"
+	"github.com/damchi/sport-challenge-api/internal/wod"
 )
 
 // adminToken is the access token acceptingVerifier grants the admin
@@ -58,7 +61,7 @@ func serve(t *testing.T, svc *Service, token, target string) (*httptest.Response
 // API, as JSON, written to logs.
 func serveLogged(t *testing.T, svc *Service, token, method, target, body string, logs io.Writer) (*httptest.ResponseRecorder, map[string]any) {
 	t.Helper()
-	return serveWith(t, NewHandler(svc, nil, nil, nil, nil), token, method, target, body, logs)
+	return serveWith(t, NewHandler(svc, nil, nil, nil, nil, nil), token, method, target, body, logs)
 }
 
 // serveWith is serveLogged on handler h.
@@ -163,6 +166,7 @@ func TestGetAdminStats(t *testing.T) {
 			},
 			map[string]any{"task": "finalize-challenges"},
 			map[string]any{"task": "retry-auth0-deletions"},
+			map[string]any{"task": "purge-deleted-subjects"},
 		},
 		"build": map[string]any{"version": "v1.2.3", "commit": "abc"},
 	}
@@ -177,7 +181,7 @@ func TestGetAdminStats(t *testing.T) {
 // contract knows, and only those, so a task added to the worker is added to
 // both.
 func TestWorkerTasksMatchTheContract(t *testing.T) {
-	contract := []api.AdminWorkerTaskTask{api.CloseWeeks, api.FinalizeChallenges, api.RetryAuth0Deletions}
+	contract := []api.AdminWorkerTaskTask{api.CloseWeeks, api.FinalizeChallenges, api.RetryAuth0Deletions, api.PurgeDeletedSubjects}
 	if len(workerTasks) != len(contract) {
 		t.Fatalf("workerTasks = %v, contract = %v", workerTasks, contract)
 	}
@@ -213,7 +217,7 @@ func TestInvalidAdminRequestIsHiddenWithoutThePermission(t *testing.T) {
 				{token: adminToken, wantStatus: http.StatusBadRequest, wantCode: "validation_failed"},
 			} {
 				repo := &fakeRepo{}
-				rec, got := serveWith(t, NewHandler(NewService(repo, nil, clock.NewFake(statsAt), buildinfo.Info{}), nil, nil, nil, nil), tt.token, rq.method, rq.target, rq.body, io.Discard)
+				rec, got := serveWith(t, NewHandler(NewService(repo, nil, clock.NewFake(statsAt), buildinfo.Info{}), nil, nil, nil, nil, nil), tt.token, rq.method, rq.target, rq.body, io.Discard)
 				e, _ := got["error"].(map[string]any)
 				if rec.Code != tt.wantStatus || e["code"] != tt.wantCode {
 					t.Fatalf("%s: got %d %v, want %d %s", tt.token, rec.Code, got, tt.wantStatus, tt.wantCode)
@@ -273,7 +277,7 @@ func TestAdminPreviewShowsTheOverallRanking(t *testing.T) {
 	corrections := NewCorrections(log, NewJournal(&journalLog{log: log}, clock.NewFake(statsAt)), log, &medalBoards{})
 	settings := &fakeSettings{log: log}
 	handler := NewHandler(NewService(&fakeRepo{}, nil, clock.NewFake(statsAt), buildinfo.Info{}),
-		NewChallengeCorrections(corrections, settings, settings), NewMemberCorrections(corrections, &fakeMembers{log: log}), nil, nil)
+		NewChallengeCorrections(corrections, settings, settings), NewMemberCorrections(corrections, &fakeMembers{log: log}), nil, nil, nil)
 	rec, got := serveWith(t, handler, adminToken, http.MethodPost, "/api/v1/admin/challenges/"+challengeID+"/participants",
 		`{"user_id": "`+bobID+`", "dry_run": true}`, io.Discard)
 	if rec.Code != http.StatusOK {
@@ -302,7 +306,11 @@ func TestAdminPreviewWithoutAReason(t *testing.T) {
 	}{
 		{name: "settings", method: http.MethodPatch, target: "/api/v1/admin/challenges/" + challengeID, body: `{"title": "Printemps", `},
 		{name: "challenge deletion", method: http.MethodDelete, target: "/api/v1/admin/challenges/" + challengeID, body: `{`},
+		{name: "wod creation", method: http.MethodPost, target: "/api/v1/admin/challenges/" + challengeID + "/wods", body: `{"day": "2026-06-02", "format": "for_time", "parts": [{"exercises": [{"code": "thruster", "unit": "reps", "quantity": {"men": 21}}]}], `},
+		{name: "wod change", method: http.MethodPatch, target: "/api/v1/admin/challenges/" + challengeID + "/wods/" + actionID, body: `{"day": "2026-06-02", "format": "for_time", "parts": [{"exercises": [{"code": "thruster", "unit": "reps", "quantity": {"men": 21}}]}], `},
+		{name: "wod deletion", method: http.MethodDelete, target: "/api/v1/admin/challenges/" + challengeID + "/wods/" + actionID, body: `{`},
 		{name: "participant", method: http.MethodPost, target: "/api/v1/admin/challenges/" + challengeID + "/participants", body: `{"user_id": "` + bobID + `", `},
+		{name: "division", method: http.MethodPut, target: "/api/v1/admin/challenges/" + challengeID + "/participants/" + bobID + "/division", body: `{"division": "men", `},
 		{
 			name: "activity", method: http.MethodPost, target: "/api/v1/admin/users/" + bobID + "/activities",
 			body: `{"sport_code": "run", "started_at": "2026-06-03T11:00:00Z", "duration_seconds": 1500, `,
@@ -330,7 +338,7 @@ func TestAdminPreviewWithoutAReason(t *testing.T) {
 					NewChallengeCorrections(corrections, settings, settings),
 					NewMemberCorrections(corrections, &fakeMembers{log: log}),
 					NewActivityCorrections(corrections, &fakeActivities{log: log, touched: []string{challengeID}, change: activity.AdminChange{ActivityID: actionID}}),
-					nil)
+					nil, NewWODCorrections(corrections, fakeWODs{}))
 				rec, got := serveWith(t, h, adminToken, r.method, r.target, body, io.Discard)
 				if rec.Code != tt.wantStatus {
 					t.Fatalf("%s: got %d %v, want %d", tt.name, rec.Code, got, tt.wantStatus)
@@ -348,6 +356,149 @@ func TestAdminPreviewWithoutAReason(t *testing.T) {
 						t.Fatalf("%s: got %v, steps %v: want validation_failed on reason, nothing locked", tt.name, got, log.steps)
 					}
 				}
+			}
+		})
+	}
+}
+
+// TestAdminSettingsRefusal: the refusal of a WOD left outside its challenge
+// (README §2.12) answers as the contract says.
+func TestAdminSettingsRefusal(t *testing.T) {
+	checkSettingsRefusal(t, apperr.CodeWODOutsideChallenge)
+	checkSettingsRefusal(t, apperr.CodeWODSessionSeparated)
+}
+
+func checkSettingsRefusal(t *testing.T, refusal apperr.Code) {
+	t.Helper()
+	log := &correctionLog{}
+	settings := &fakeSettings{log: log, err: apperr.New(refusal, nil)}
+	corrections := NewCorrections(log, NewJournal(&journalLog{log: log}, clock.NewFake(statsAt)), log, uncategorizedBoards{})
+	h := NewHandler(nil, NewChallengeCorrections(corrections, settings, settings), nil, nil, nil, nil)
+	rec, got := serveWith(t, h, adminToken, http.MethodPatch, "/api/v1/admin/challenges/"+challengeID, `{"weeks": 4, "dry_run": true}`, io.Discard)
+	if e, _ := got["error"].(map[string]any); rec.Code != http.StatusUnprocessableEntity || e["code"] != string(refusal) {
+		t.Fatalf("got %d %v, want 422 %s", rec.Code, got, refusal)
+	}
+}
+
+// fakeWODs fakes the WODWriter of module wod: it adds actionID to
+// challengeID, changes or deletes it, or answers refusal.
+type fakeWODs struct{ refusal apperr.Code }
+
+// AdminCreate gives the journal the draft it got.
+func (f fakeWODs) AdminCreate(_ context.Context, _ auth.Actor, id string, draft wod.Draft) (string, map[string]any, error) {
+	if f.refusal != "" || id != challengeID {
+		return "", nil, apperr.New(f.refusal, nil)
+	}
+	return actionID, map[string]any{"draft": draft}, nil
+}
+
+// AdminUpdate is as AdminCreate.
+func (f fakeWODs) AdminUpdate(_ context.Context, _ auth.Actor, id, wodID string, draft wod.Draft) (former, updated map[string]any, err error) {
+	if f.refusal != "" || id != challengeID || wodID != actionID {
+		return nil, nil, apperr.New(f.refusal, nil)
+	}
+	return map[string]any{}, map[string]any{"draft": draft}, nil
+}
+
+func (f fakeWODs) AdminDelete(_ context.Context, _ auth.Actor, id, wodID string) (map[string]any, error) {
+	if f.refusal != "" || id != challengeID || wodID != actionID {
+		return nil, apperr.New(f.refusal, nil)
+	}
+	return map[string]any{"day": "2026-06-02"}, nil
+}
+
+// TestAdminWodRoutes: the routes answer as the other corrections (README
+// §2.12): a reason for a change, none for a preview, which writes nothing;
+// 404 not_found without the permission, whatever the request.
+func TestAdminWodRoutes(t *testing.T) {
+	wods := "/api/v1/admin/challenges/" + challengeID + "/wods"
+	target := wods + "/" + actionID
+	// A WOD to add, open: the reason or dry_run ends it.
+	added := `{"day": "2026-06-02", "title": "Fran", "format": "for_time", "time_cap_seconds": 600, "parts": [{"exercises": [{"code": "thruster", "unit": "reps", "quantity": {"men": 21}}]}], `
+	// A WOD of one exercise (Q-AB).
+	changed := `{"day": "2026-06-02", "format": "for_time", "parts": [{"exercises": [{"code": "thruster", "unit": "reps", "quantity": {"men": 21}}]}], `
+	for _, tt := range []struct {
+		name, token, target, body string
+		method                    string // DELETE when empty
+		refusal                   apperr.Code
+		wantStatus                int
+		wantCode                  string
+		wantJournal               int
+		wantNewValue              string
+	}{
+		{name: "deletion", token: adminToken, target: target, body: `{"reason": "WOD en double"}`, wantStatus: http.StatusOK, wantJournal: 1},
+		{name: "preview without a reason", token: adminToken, target: target, body: `{"dry_run": true}`, wantStatus: http.StatusOK},
+		{name: "no reason", token: adminToken, target: target, body: `{}`, wantStatus: http.StatusBadRequest, wantCode: "validation_failed"},
+		{name: "no body", token: adminToken, target: target, wantStatus: http.StatusBadRequest, wantCode: "validation_failed"},
+		{name: "id not a UUID", token: adminToken, target: target + "x", body: `{"reason": "WOD en double"}`, wantStatus: http.StatusBadRequest, wantCode: "validation_failed"},
+		{name: "unknown WOD", token: adminToken, target: target, body: `{"reason": "WOD en double"}`, refusal: apperr.CodeWODNotFound, wantStatus: http.StatusNotFound, wantCode: "wod_not_found"},
+		{name: "unknown challenge", token: adminToken, target: target, body: `{"dry_run": true}`, refusal: apperr.CodeChallengeNotFound, wantStatus: http.StatusNotFound, wantCode: "challenge_not_found"},
+		{name: "not a CrossFit challenge", token: adminToken, target: target, body: `{"dry_run": true}`, refusal: apperr.CodeNotCrossFitChallenge, wantStatus: http.StatusUnprocessableEntity, wantCode: "not_crossfit_challenge"},
+		{name: "without the permission", token: "some.access.token", target: target, body: `{"reason": "WOD en double"}`, wantStatus: http.StatusNotFound, wantCode: "not_found"},
+		{name: "creation", token: adminToken, method: http.MethodPost, target: wods, body: added + `"reason": "WOD oublié"}`, wantStatus: http.StatusOK, wantJournal: 1, wantNewValue: `{"draft":{"Day":"2026-06-02","Title":"Fran","CoachNote":null,"Format":"for_time","Variant":null,"DurationSeconds":null,"TimeCapSeconds":600,"MaxUnit":null,"Parts":[{"exercises":[{"code":"thruster","unit":"reps","quantity":{"men":21}}]}],"StartIntervalSeconds":null}}`},
+		{name: "creation without a format, refused by the contract", token: adminToken, method: http.MethodPost, target: wods, body: strings.Replace(added, `"format": "for_time", "time_cap_seconds": 600, `, "", 1) + `"dry_run": true}`, wantStatus: http.StatusBadRequest, wantCode: "validation_failed"},
+		{name: "creation, a typed WOD", token: adminToken, method: http.MethodPost, target: wods, body: `{"day": "2026-06-02", "format": "tabata", "variant": "lowest_interval", "parts": [{"exercises": [{"code": "thruster", "unit": "reps", "quantity": {"men": 21}}]}], "reason": "WOD oublié"}`, wantStatus: http.StatusOK, wantJournal: 1, wantNewValue: `{"draft":{"Day":"2026-06-02","Title":null,"CoachNote":null,"Format":"tabata","Variant":"lowest_interval","DurationSeconds":null,"TimeCapSeconds":null,"MaxUnit":null,"Parts":[{"exercises":[{"code":"thruster","unit":"reps","quantity":{"men":21}}]}],"StartIntervalSeconds":null}}`},
+		{name: "creation, an unknown format, refused by the contract", token: adminToken, method: http.MethodPost, target: wods, body: `{"day": "2026-06-02", "format": "chipper", "dry_run": true}`, wantStatus: http.StatusBadRequest, wantCode: "validation_failed"},
+		{name: "creation, without a title (Q-AB)", token: adminToken, method: http.MethodPost, target: wods, body: strings.Replace(added, `"title": "Fran", `, "", 1) + `"reason": "WOD oublié"}`, wantStatus: http.StatusOK, wantJournal: 1, wantNewValue: `{"draft":{"Day":"2026-06-02","Title":null,"CoachNote":null,"Format":"for_time","Variant":null,"DurationSeconds":null,"TimeCapSeconds":600,"MaxUnit":null,"Parts":[{"exercises":[{"code":"thruster","unit":"reps","quantity":{"men":21}}]}],"StartIntervalSeconds":null}}`},
+		{name: "creation, without exercises, refused by the contract (Q-AB)", token: adminToken, method: http.MethodPost, target: wods, body: strings.Replace(added, `"parts": [{"exercises": [{"code": "thruster", "unit": "reps", "quantity": {"men": 21}}]}], `, "", 1) + `"dry_run": true}`, wantStatus: http.StatusBadRequest, wantCode: "validation_failed"},
+		{name: "creation, a description, refused by the contract (Q-AB)", token: adminToken, method: http.MethodPost, target: wods, body: strings.Replace(added, `"format"`, `"description": "For time", "format"`, 1) + `"dry_run": true}`, wantStatus: http.StatusBadRequest, wantCode: "validation_failed"},
+		{name: "creation, preview without a reason", token: adminToken, method: http.MethodPost, target: wods, body: added + `"dry_run": true}`, wantStatus: http.StatusOK},
+		{name: "creation, no reason", token: adminToken, method: http.MethodPost, target: wods, body: added + `"dry_run": false}`, wantStatus: http.StatusBadRequest, wantCode: "validation_failed"},
+		{name: "creation, no body", token: adminToken, method: http.MethodPost, target: wods, wantStatus: http.StatusBadRequest, wantCode: "validation_failed"},
+		{name: "creation, a part of the former model, refused by the contract (Q-N)", token: adminToken, method: http.MethodPost, target: wods, body: `{"day": "2026-06-02", "format": "for_time", "parts": [{"description": "21-15-9"}], "dry_run": true}`, wantStatus: http.StatusBadRequest, wantCode: "validation_failed"},
+		{name: "creation, a list of exercises (Q-AB)", token: adminToken, method: http.MethodPost, target: wods, body: `{"day": "2026-06-02", "title": "Fran", "format": "for_time", "parts": [{"exercises": [{"code": "thruster", "unit": "reps", "quantity": {"men": 21}}, {"name": "Sled push", "unit": "meters", "quantity": {"men": 20, "women": 15}}]}], "reason": "WOD oublié"}`, wantStatus: http.StatusOK, wantJournal: 1, wantNewValue: `{"draft":{"Day":"2026-06-02","Title":"Fran","CoachNote":null,"Format":"for_time","Variant":null,"DurationSeconds":null,"TimeCapSeconds":null,"MaxUnit":null,"Parts":[{"exercises":[{"code":"thruster","unit":"reps","quantity":{"men":21}},{"name":"Sled push","unit":"meters","quantity":{"men":20,"women":15}}]}],"StartIntervalSeconds":null}}`},
+		{name: "creation, sets and a start interval (Q-AF)", token: adminToken, method: http.MethodPost, target: wods, body: `{"day": "2026-06-02", "title": "Deadlift", "format": "max", "max_unit": "lbs", "start_interval_seconds": 120, "parts": [{"rounds": 5, "exercises": [{"code": "deadlift", "unit": "reps", "quantity": {"men": 3}}]}], "reason": "Séries"}`, wantStatus: http.StatusOK, wantJournal: 1, wantNewValue: `{"draft":{"Day":"2026-06-02","Title":"Deadlift","CoachNote":null,"Format":"max","Variant":null,"DurationSeconds":null,"TimeCapSeconds":null,"MaxUnit":"lbs","Parts":[{"exercises":[{"code":"deadlift","unit":"reps","quantity":{"men":3}}],"rounds":5}],"StartIntervalSeconds":120}}`},
+		{name: "change, sets and a start interval (Q-AF)", token: adminToken, method: http.MethodPatch, target: target, body: `{"day": "2026-06-02", "title": "Deadlift", "format": "max", "max_unit": "lbs", "start_interval_seconds": 120, "parts": [{"rounds": 5, "exercises": [{"code": "deadlift", "unit": "reps", "quantity": {"men": 3}}]}], "reason": "Séries"}`, wantStatus: http.StatusOK, wantJournal: 1, wantNewValue: `{"draft":{"Day":"2026-06-02","Title":"Deadlift","CoachNote":null,"Format":"max","Variant":null,"DurationSeconds":null,"TimeCapSeconds":null,"MaxUnit":"lbs","Parts":[{"exercises":[{"code":"deadlift","unit":"reps","quantity":{"men":3}}],"rounds":5}],"StartIntervalSeconds":120}}`},
+		{name: "change, a list of exercises (Q-AB)", token: adminToken, method: http.MethodPatch, target: target, body: strings.Replace(changed, `[{"exercises": [{"code": "thruster", "unit": "reps", "quantity": {"men": 21}}]}]`, `[{"exercises": [{"code": "double_under", "unit": "reps", "quantity": {"men": 50}}]}]`, 1) + `"reason": "Exercices"}`, wantStatus: http.StatusOK, wantJournal: 1},
+		{name: "creation, WOD refused", token: adminToken, method: http.MethodPost, target: wods, body: added + `"dry_run": true}`, refusal: apperr.CodeValidationFailed, wantStatus: http.StatusBadRequest, wantCode: "validation_failed"},
+		{name: "creation, unknown challenge", token: adminToken, method: http.MethodPost, target: wods, body: added + `"dry_run": true}`, refusal: apperr.CodeChallengeNotFound, wantStatus: http.StatusNotFound, wantCode: "challenge_not_found"},
+		{name: "creation, not a CrossFit challenge", token: adminToken, method: http.MethodPost, target: wods, body: added + `"dry_run": true}`, refusal: apperr.CodeNotCrossFitChallenge, wantStatus: http.StatusUnprocessableEntity, wantCode: "not_crossfit_challenge"},
+		{name: "creation, without the permission", token: "some.access.token", method: http.MethodPost, target: wods, body: added + `"reason": "WOD oublié"}`, wantStatus: http.StatusNotFound, wantCode: "not_found"},
+		{name: "change without a format, refused by the contract", token: adminToken, method: http.MethodPatch, target: target, body: strings.Replace(changed, `"format": "for_time", `, "", 1) + `"dry_run": true}`, wantStatus: http.StatusBadRequest, wantCode: "validation_failed"},
+		{name: "change, an unknown field, refused by the contract", token: adminToken, method: http.MethodPatch, target: target, body: changed + `"author_id": "` + bobID + `", "dry_run": true}`, wantStatus: http.StatusBadRequest, wantCode: "validation_failed"},
+		{name: "change, a time given of a max (Q-Y)", token: adminToken, method: http.MethodPatch, target: target, body: `{"day": "2026-06-02", "format": "max", "max_unit": "cm", "duration_seconds": 600, "parts": [{"exercises": [{"code": "deadlift", "unit": "reps"}]}], "reason": "Temps imparti"}`, wantStatus: http.StatusOK, wantJournal: 1, wantNewValue: `{"draft":{"Day":"2026-06-02","Title":null,"CoachNote":null,"Format":"max","Variant":null,"DurationSeconds":600,"TimeCapSeconds":null,"MaxUnit":"cm","Parts":[{"exercises":[{"code":"deadlift","unit":"reps"}]}],"StartIntervalSeconds":null}}`},
+		{name: "change, made an amrap", token: adminToken, method: http.MethodPatch, target: target, body: `{"day": "2026-06-02", "format": "amrap", "duration_seconds": 1200, "parts": [{"exercises": [{"code": "thruster", "unit": "reps", "quantity": {"men": 21}}]}], "reason": "AMRAP"}`, wantStatus: http.StatusOK, wantJournal: 1, wantNewValue: `{"draft":{"Day":"2026-06-02","Title":null,"CoachNote":null,"Format":"amrap","Variant":null,"DurationSeconds":1200,"TimeCapSeconds":null,"MaxUnit":null,"Parts":[{"exercises":[{"code":"thruster","unit":"reps","quantity":{"men":21}}]}],"StartIntervalSeconds":null}}`},
+		{name: "change", token: adminToken, method: http.MethodPatch, target: target, body: changed + `"reason": "Mauvais type"}`, wantStatus: http.StatusOK, wantJournal: 1, wantNewValue: `{"draft":{"Day":"2026-06-02","Title":null,"CoachNote":null,"Format":"for_time","Variant":null,"DurationSeconds":null,"TimeCapSeconds":null,"MaxUnit":null,"Parts":[{"exercises":[{"code":"thruster","unit":"reps","quantity":{"men":21}}]}],"StartIntervalSeconds":null}}`},
+		{name: "change, a title (Q-AB)", token: adminToken, method: http.MethodPatch, target: target, body: strings.Replace(changed, `"format"`, `"title": "Fran", "format"`, 1) + `"reason": "Texte"}`, wantStatus: http.StatusOK, wantJournal: 1, wantNewValue: `{"draft":{"Day":"2026-06-02","Title":"Fran","CoachNote":null,"Format":"for_time","Variant":null,"DurationSeconds":null,"TimeCapSeconds":null,"MaxUnit":null,"Parts":[{"exercises":[{"code":"thruster","unit":"reps","quantity":{"men":21}}]}],"StartIntervalSeconds":null}}`},
+		{name: "change, parts refused by the contract (Q-N)", token: adminToken, method: http.MethodPatch, target: target, body: strings.Replace(changed, `[{"exercises": [{"code": "thruster", "unit": "reps", "quantity": {"men": 21}}]}]`, `[{"id": "`+bobID+`", "description": "21-15-9"}]`, 1) + `"dry_run": true}`, wantStatus: http.StatusBadRequest, wantCode: "validation_failed"},
+		{name: "change, the coach note of the WOD (Q-N)", token: adminToken, method: http.MethodPatch, target: target, body: strings.Replace(changed, `"format"`, `"coach_note": "Heavy", "format"`, 1) + `"reason": "Affiche"}`, wantStatus: http.StatusOK, wantJournal: 1, wantNewValue: `{"draft":{"Day":"2026-06-02","Title":null,"CoachNote":"Heavy","Format":"for_time","Variant":null,"DurationSeconds":null,"TimeCapSeconds":null,"MaxUnit":null,"Parts":[{"exercises":[{"code":"thruster","unit":"reps","quantity":{"men":21}}]}],"StartIntervalSeconds":null}}`},
+		{name: "change, a kind refused by the contract (Q-X)", token: adminToken, method: http.MethodPatch, target: target, body: strings.Replace(changed, `"format"`, `"kind": "metcon", "format"`, 1) + `"dry_run": true}`, wantStatus: http.StatusBadRequest, wantCode: "validation_failed"},
+		{name: "creation, a kind refused by the contract (Q-X)", token: adminToken, method: http.MethodPost, target: wods, body: strings.Replace(added, `"format"`, `"kind": "metcon", "format"`, 1) + `"dry_run": true}`, wantStatus: http.StatusBadRequest, wantCode: "validation_failed"},
+		{name: "creation, an unknown field, refused by the contract", token: adminToken, method: http.MethodPost, target: wods, body: added + `"author_id": "` + bobID + `", "dry_run": true}`, wantStatus: http.StatusBadRequest, wantCode: "validation_failed"},
+		{name: "change, preview without a reason", token: adminToken, method: http.MethodPatch, target: target, body: changed + `"dry_run": true}`, wantStatus: http.StatusOK},
+		{name: "change, no reason", token: adminToken, method: http.MethodPatch, target: target, body: changed + `"dry_run": false}`, wantStatus: http.StatusBadRequest, wantCode: "validation_failed"},
+		{name: "change, no body", token: adminToken, method: http.MethodPatch, target: target, wantStatus: http.StatusBadRequest, wantCode: "validation_failed"},
+		{name: "change, an unknown format, without the permission", token: "some.access.token", method: http.MethodPatch, target: target, body: strings.Replace(changed, `"for_time"`, `"chipper"`, 1) + `"dry_run": true}`, wantStatus: http.StatusNotFound, wantCode: "not_found"},
+		{name: "change, without the permission", token: "some.access.token", method: http.MethodPatch, target: target, body: changed + `"reason": "Mauvais type"}`, wantStatus: http.StatusNotFound, wantCode: "not_found"},
+		{name: "change, WOD refused", token: adminToken, method: http.MethodPatch, target: target, body: changed + `"dry_run": true}`, refusal: apperr.CodeValidationFailed, wantStatus: http.StatusBadRequest, wantCode: "validation_failed"},
+		{name: "change, unknown WOD", token: adminToken, method: http.MethodPatch, target: target, body: changed + `"dry_run": true}`, refusal: apperr.CodeWODNotFound, wantStatus: http.StatusNotFound, wantCode: "wod_not_found"},
+		{name: "change, unknown challenge", token: adminToken, method: http.MethodPatch, target: target, body: changed + `"dry_run": true}`, refusal: apperr.CodeChallengeNotFound, wantStatus: http.StatusNotFound, wantCode: "challenge_not_found"},
+		{name: "change, a counted result broken", token: adminToken, method: http.MethodPatch, target: target, body: changed + `"dry_run": true}`, refusal: apperr.CodeWODScored, wantStatus: http.StatusUnprocessableEntity, wantCode: "wod_scored"},
+		{name: "change, a session separated", token: adminToken, method: http.MethodPatch, target: target, body: changed + `"dry_run": true}`, refusal: apperr.CodeWODSessionSeparated, wantStatus: http.StatusUnprocessableEntity, wantCode: "wod_session_separated"},
+		{name: "change, not a CrossFit challenge", token: adminToken, method: http.MethodPatch, target: target, body: changed + `"dry_run": true}`, refusal: apperr.CodeNotCrossFitChallenge, wantStatus: http.StatusUnprocessableEntity, wantCode: "not_crossfit_challenge"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			log := &correctionLog{}
+			journal := &journalLog{log: log}
+			corrections := NewCorrections(log, NewJournal(journal, clock.NewFake(statsAt)), log, uncategorizedBoards{})
+			handler := NewHandler(NewService(&fakeRepo{}, nil, clock.NewFake(statsAt), buildinfo.Info{}), nil, nil, nil, nil, NewWODCorrections(corrections, fakeWODs{refusal: tt.refusal}))
+			rec, got := serveWith(t, handler, tt.token, cmp.Or(tt.method, http.MethodDelete), tt.target, tt.body, io.Discard)
+			answered, _ := got["error"].(map[string]any)
+			if rec.Code != tt.wantStatus || (tt.wantCode != "" && answered["code"] != tt.wantCode) {
+				t.Fatalf("got %d %v, want %d %s", rec.Code, got, tt.wantStatus, tt.wantCode)
+			}
+			if len(journal.records) != tt.wantJournal {
+				t.Fatalf("journal %+v, want %d lines", journal.records, tt.wantJournal)
+			}
+			if tt.wantNewValue != "" && string(journal.records[0].NewValue) != tt.wantNewValue {
+				t.Fatalf("journal %s, want %s", journal.records[0].NewValue, tt.wantNewValue)
+			}
+			if tt.wantStatus != http.StatusOK {
+				return
+			}
+			previews, _ := got["challenges"].([]any)
+			if preview := tt.wantJournal == 0; len(previews) != 1 || got["dry_run"] != preview || log.rolledBack != preview {
+				t.Fatalf("body %v, rolled back %v: want the challenge, dry_run %v", got, log.rolledBack, preview)
 			}
 		})
 	}

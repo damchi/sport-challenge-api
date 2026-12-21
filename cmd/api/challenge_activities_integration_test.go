@@ -46,6 +46,8 @@ func TestListChallengeActivities(t *testing.T) {
 	}
 	public := r.challenge([3]int{2026, 6, 1}, 3, "active", false)
 	runner, quitter, gone, outsider, boss := r.newUser("runner2"), r.newUser("quitter"), r.newUser("gone"), r.newUser("outsider"), r.newUser("boss")
+	invitee := r.newUser("invitee")
+	r.invite(c, invitee)
 	r.join(c, runner, "active")
 	// Left at recordNow, once week 1 was locked: their activity of week 1
 	// stays locked.
@@ -140,6 +142,8 @@ func TestListChallengeActivities(t *testing.T) {
 		{name: "creator who is not a participant", actor: boss, challenge: c},
 		{name: "non-participant of a public challenge", actor: outsider, challenge: public, want: apperr.CodeNotFound},
 		{name: "non-participant of a private challenge", actor: outsider, challenge: c, want: apperr.CodeChallengeNotFound},
+		// Invited: the challenge shows, its activities do not.
+		{name: "invitee of a private challenge", actor: invitee, challenge: c, want: apperr.CodeNotFound},
 		{name: "missing challenge", actor: runner, challenge: "4b3a2c1d-0e9f-4a8b-9c7d-6e5f4a3b2c1d", want: apperr.CodeChallengeNotFound},
 	}
 	for _, tt := range tests {

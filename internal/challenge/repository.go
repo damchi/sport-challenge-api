@@ -25,10 +25,12 @@ func NewRepository(gdb *gorm.DB) *Repository {
 }
 
 // Create inserts c, its creator c.CreatedBy, the creator's participation
-// (active, joined at joinedAt) and c.Categories in one transaction, and
-// returns the challenge as stored.
-func (r *Repository) Create(ctx context.Context, c Challenge, joinedAt time.Time) (Challenge, error) {
-	err := db.WithTx(ctx, r.db, func(tx *gorm.DB) error {
+// (active, joined at joinedAt) and c.Categories in one transaction, then
+// runs with, in that transaction (ctx carries it), on the challenge as
+// stored, which it returns.
+func (r *Repository) Create(ctx context.Context, c Challenge, joinedAt time.Time, with func(ctx context.Context, created Challenge) error) (Challenge, error) {
+	err := db.InTx(ctx, r.db, func(ctx context.Context) error {
+		tx := db.Conn(ctx, r.db)
 		// A creator whose account is being deleted would otherwise keep an
 		// active participation the deletion never saw.
 		if err := lockUser(tx, c.CreatedBy); err != nil {
@@ -50,7 +52,7 @@ func (r *Repository) Create(ctx context.Context, c Challenge, joinedAt time.Time
 		if err := tx.Clauses(clause.Returning{}).Create(&c.Categories).Error; err != nil {
 			return fmt.Errorf("insert categories: %w", err)
 		}
-		return nil
+		return with(ctx, c)
 	})
 	if err != nil {
 		return Challenge{}, fmt.Errorf("create challenge: %w", err)
@@ -273,6 +275,7 @@ func (r *Repository) Memberships(ctx context.Context, userID string) ([]UserChal
 		ID                 string
 		Title              string
 		Timezone           string
+		ReferenceSport     string
 		StartsAt           time.Time
 		EndsAt             time.Time
 		Creator            bool
@@ -280,7 +283,7 @@ func (r *Repository) Memberships(ctx context.Context, userID string) ([]UserChal
 		AbandonedAt        *time.Time
 		CumulativeDistance bool
 	}
-	err := db.Conn(ctx, r.db).Raw(`SELECT c.id, c.title, c.timezone, c.starts_at, c.ends_at, p.status AS participant, p.abandoned_at,
+	err := db.Conn(ctx, r.db).Raw(`SELECT c.id, c.title, c.timezone, c.reference_sport, c.starts_at, c.ends_at, p.status AS participant, p.abandoned_at,
 		EXISTS (SELECT 1 FROM challenge_creators WHERE challenge_id = c.id AND user_id = p.user_id) AS creator,
 		EXISTS (SELECT 1 FROM categories WHERE challenge_id = c.id AND type = ?) AS cumulative_distance
 		FROM participants p JOIN challenges c ON c.id = p.challenge_id
@@ -295,6 +298,7 @@ func (r *Repository) Memberships(ctx context.Context, userID string) ([]UserChal
 			ID:                 row.ID,
 			Title:              row.Title,
 			Timezone:           row.Timezone,
+			ReferenceSport:     row.ReferenceSport,
 			StartsAt:           row.StartsAt,
 			EndsAt:             row.EndsAt,
 			CumulativeDistance: row.CumulativeDistance,
@@ -403,6 +407,41 @@ func (r *Repository) withLockedMembership(ctx context.Context, id, actorID strin
 	})
 }
 
+// withWeeksShared runs fn in a transaction that holds the week lock shared
+// before any other lock, and before decide reads the clock: close-weeks
+// awaits it as it awaits an activity write (db.AwaitWeekWrites), so a
+// participant who left before a week locks is never judged in it as still
+// active. It comes before any row lock (week lock, account, challenge): a
+// caller already holding one would break that order, unless it holds the
+// week lock already (an admin correction, LockWeeks).
+func (r *Repository) withWeeksShared(ctx context.Context, fn func(ctx context.Context) error) error {
+	return db.InTx(ctx, r.db, func(ctx context.Context) error {
+		if err := db.ShareWeekLock(db.Conn(ctx, r.db)); err != nil {
+			return err
+		}
+		return fn(ctx)
+	})
+}
+
+// LockWithMembership is Get under locks held until the transaction of ctx
+// ends; outside of one it is refused. The account of actorID comes first
+// (lockUser: errAccountDeleted), then the challenge (withLockedMembership),
+// in the order of an account deletion.
+func (r *Repository) LockWithMembership(ctx context.Context, id, actorID string, now time.Time) (found Challenge, membership Membership, err error) {
+	tx, ok := db.Tx(ctx)
+	if !ok {
+		return Challenge{}, Membership{}, errors.New("lock challenge: no transaction")
+	}
+	if err := lockUser(tx, actorID); err != nil {
+		return Challenge{}, Membership{}, err
+	}
+	err = r.withLockedMembership(ctx, id, actorID, now, func(_ *gorm.DB, c Challenge, m Membership) error {
+		found, membership = c, m
+		return nil
+	})
+	return found, membership, err
+}
+
 // Join adds actorID to challenge id as an active participant, under the
 // lock of withLockedMembership. decide gets the challenge and the membership
 // and refuses with an error, nothing being written then; otherwise it
@@ -459,17 +498,19 @@ ON CONFLICT DO NOTHING`, c.ID, ParticipantActive, joinedAt, copiesDivision(c), u
 }
 
 // Abandon marks the active participation of actorID in challenge id as
-// abandoned, under the lock of withLockedMembership. decide gets the
-// challenge and the membership and refuses with an error, or answers that
-// nothing is to write (already abandoned), or gives the instant of the
-// abandon.
+// abandoned, under the lock of withLockedMembership, the week lock shared
+// first (withWeeksShared). decide gets the challenge and the membership and
+// refuses with an error, or answers that nothing is to write (already
+// abandoned), or gives the instant of the abandon.
 func (r *Repository) Abandon(ctx context.Context, id, actorID string, now time.Time, decide func(Challenge, Membership) (noop bool, at time.Time, err error)) error {
-	err := r.withLockedMembership(ctx, id, actorID, now, func(tx *gorm.DB, c Challenge, m Membership) error {
-		noop, at, err := decide(c, m)
-		if err != nil || noop {
-			return err
-		}
-		return abandonParticipation(tx, id, actorID, at)
+	err := r.withWeeksShared(ctx, func(ctx context.Context) error {
+		return r.withLockedMembership(ctx, id, actorID, now, func(tx *gorm.DB, c Challenge, m Membership) error {
+			noop, at, err := decide(c, m)
+			if err != nil || noop {
+				return err
+			}
+			return abandonParticipation(tx, id, actorID, at)
+		})
 	})
 	if err != nil {
 		return fmt.Errorf("abandon challenge: %w", err)
@@ -478,21 +519,24 @@ func (r *Repository) Abandon(ctx context.Context, id, actorID string, now time.T
 }
 
 // Exclude marks the active participation of targetID in challenge id as
-// abandoned, on behalf of actorID, under the lock of withLockedMembership.
-// decide gets the challenge, the membership of the actor and the one of the
-// target (read after the lock too), and refuses with an error, or answers
-// that nothing is to write, or gives the instant of the exclusion.
+// abandoned, on behalf of actorID, under the lock of withLockedMembership,
+// the week lock shared first (withWeeksShared). decide gets the challenge,
+// the membership of the actor and the one of the target (read after the
+// lock too), and refuses with an error, or answers that nothing is to
+// write, or gives the instant of the exclusion.
 func (r *Repository) Exclude(ctx context.Context, id, actorID, targetID string, now time.Time, decide func(c Challenge, actor, target Membership) (noop bool, at time.Time, err error)) error {
-	err := r.withLockedMembership(ctx, id, actorID, now, func(tx *gorm.DB, c Challenge, actor Membership) error {
-		_, target, err := readWithMembership(tx, id, targetID, now)
-		if err != nil {
-			return err
-		}
-		noop, at, err := decide(c, actor, target)
-		if err != nil || noop {
-			return err
-		}
-		return abandonParticipation(tx, id, targetID, at)
+	err := r.withWeeksShared(ctx, func(ctx context.Context) error {
+		return r.withLockedMembership(ctx, id, actorID, now, func(tx *gorm.DB, c Challenge, actor Membership) error {
+			_, target, err := readWithMembership(tx, id, targetID, now)
+			if err != nil {
+				return err
+			}
+			noop, at, err := decide(c, actor, target)
+			if err != nil || noop {
+				return err
+			}
+			return abandonParticipation(tx, id, targetID, at)
+		})
 	})
 	if err != nil {
 		return fmt.Errorf("exclude participant: %w", err)
@@ -631,6 +675,36 @@ func (r *Repository) RemoveCreator(ctx context.Context, id, userID string, now t
 	return nil
 }
 
+// SetDivision sets the division of the participation of userID in challenge
+// id (an admin change), under the lock of withLockedMembership, in the
+// transaction of ctx. decide gets the challenge, the membership of userID
+// and its current division, nil for none, read after the lock, and refuses
+// with an error; the division it has already is written again, to no effect.
+func (r *Repository) SetDivision(ctx context.Context, id, userID, division string, now time.Time, decide func(found Challenge, target Membership, current *string) error) error {
+	err := r.withLockedMembership(ctx, id, userID, now, func(tx *gorm.DB, found Challenge, target Membership) error {
+		var current *string
+		if err := tx.Raw("SELECT division FROM participants WHERE challenge_id = ? AND user_id = ?", id, userID).Scan(&current).Error; err != nil {
+			return fmt.Errorf("read division: %w", err)
+		}
+		if err := decide(found, target, current); err != nil {
+			return err
+		}
+		res := tx.Exec("UPDATE participants SET division = ? WHERE challenge_id = ? AND user_id = ?", division, id, userID)
+		if res.Error != nil {
+			return fmt.Errorf("update participant: %w", res.Error)
+		}
+		// The lock makes it impossible: a silent success would hide a bug.
+		if res.RowsAffected == 0 {
+			return errors.New("update participant: no participation")
+		}
+		return nil
+	})
+	if err != nil {
+		return fmt.Errorf("set division: %w", err)
+	}
+	return nil
+}
+
 // Delete soft-deletes challenge id on behalf of actorID: deleted_at is set on
 // the challenge row itself, under the lock of withLockedMembership, so a
 // join, an abandon or any other write on the challenge either happens before
@@ -735,7 +809,8 @@ func (r *Repository) CategoriesOf(ctx context.Context, ids []string) (map[string
 		return out, nil
 	}
 	var cats []Category
-	if err := r.db.WithContext(ctx).Where("challenge_id IN ?", ids).Order("challenge_id, position").Find(&cats).Error; err != nil {
+	// shortcut: attendance rows stay until SC-API-672, drop this filter with them
+	if err := r.db.WithContext(ctx).Where("challenge_id IN ? AND type <> 'attendance'", ids).Order("challenge_id, position").Find(&cats).Error; err != nil {
 		return nil, fmt.Errorf("read categories: %w", err)
 	}
 	for _, c := range cats {
@@ -748,16 +823,35 @@ func (r *Repository) CategoriesOf(ctx context.Context, ids []string) (map[string
 // the transaction of ctx, if any (as Get).
 func (r *Repository) Categories(ctx context.Context, id string) ([]Category, error) {
 	var cats []Category
-	if err := db.Conn(ctx, r.db).Where("challenge_id = ?", id).Order("position").Find(&cats).Error; err != nil {
+	// shortcut: attendance rows stay until SC-API-672, drop this filter with them
+	if err := db.Conn(ctx, r.db).Where("challenge_id = ? AND type <> 'attendance'", id).Order("position").Find(&cats).Error; err != nil {
 		return nil, fmt.Errorf("read categories: %w", err)
 	}
 	return cats, nil
 }
 
-// UpdateText writes the changed title and description of challenge id
-// (an empty description is stored as none). A deleted challenge is never
+// UpdateText writes the title and the description decide returns for
+// challenge id (an empty description is stored as none), under the lock of
+// withLockedMembership, as every write on a challenge. decide gets the
+// challenge and the membership of actorID read under the lock, and refuses
+// with an error, nothing being written then. A deleted challenge is never
 // written and gives errChallengeNotFound.
-func (r *Repository) UpdateText(ctx context.Context, id string, changes TextChanges) error {
+func (r *Repository) UpdateText(ctx context.Context, id, actorID string, now time.Time, decide func(Challenge, Membership) (TextChanges, error)) error {
+	err := r.withLockedMembership(ctx, id, actorID, now, func(tx *gorm.DB, c Challenge, m Membership) error {
+		changes, err := decide(c, m)
+		if err != nil {
+			return err
+		}
+		return updateText(tx, id, changes)
+	})
+	if err != nil {
+		return fmt.Errorf("update challenge: %w", err)
+	}
+	return nil
+}
+
+// updateText writes changes on challenge id, locked by tx.
+func updateText(tx *gorm.DB, id string, changes TextChanges) error {
 	columns := map[string]any{}
 	if changes.Title != nil {
 		columns["title"] = *changes.Title
@@ -772,12 +866,13 @@ func (r *Repository) UpdateText(ctx context.Context, id string, changes TextChan
 	if len(columns) == 0 {
 		return nil
 	}
-	res := r.db.WithContext(ctx).Model(&Challenge{}).Where("id = ? AND deleted_at IS NULL", id).Updates(columns)
+	res := tx.Model(&Challenge{}).Where("id = ? AND deleted_at IS NULL", id).Updates(columns)
 	if res.Error != nil {
-		return fmt.Errorf("update challenge: %w", res.Error)
+		return fmt.Errorf("write texts: %w", res.Error)
 	}
+	// The lock makes it impossible: a silent success would hide a bug.
 	if res.RowsAffected == 0 {
-		return fmt.Errorf("update challenge: %w", errChallengeNotFound)
+		return errors.New("write texts: not found under the lock")
 	}
 	return nil
 }
@@ -880,6 +975,20 @@ SET payload = jsonb_set(rs.payload, '{entries}', COALESCE(
 WHERE rs.challenge_id IN (SELECT challenge_id FROM participants WHERE user_id = CAST(@user AS uuid))
 	AND rs.payload->'entries' @> jsonb_build_array(jsonb_build_object('user_id', CAST(@user AS text)))`
 
+// eraseWODSnapshotEntriesQuery is eraseSnapshotEntriesQuery for the frozen
+// WOD category, whose entries are in each of its rankings.
+const eraseWODSnapshotEntriesQuery = `UPDATE result_snapshot rs
+SET payload = jsonb_set(rs.payload, '{rankings}', COALESCE(
+	(SELECT jsonb_agg(jsonb_set(r, '{entries}', COALESCE(
+		(SELECT jsonb_agg(e ORDER BY n) FROM jsonb_array_elements(r->'entries') WITH ORDINALITY AS t(e, n)
+			WHERE e->>'user_id' <> CAST(@user AS text)),
+		'[]'::jsonb)) ORDER BY m)
+	FROM jsonb_array_elements(rs.payload->'rankings') WITH ORDINALITY AS u(r, m)),
+	'[]'::jsonb))
+WHERE rs.challenge_id IN (SELECT challenge_id FROM participants WHERE user_id = CAST(@user AS uuid))
+	AND EXISTS (SELECT 1 FROM jsonb_array_elements(rs.payload->'rankings') r, jsonb_array_elements(r->'entries') e
+		WHERE e->>'user_id' = CAST(@user AS text))`
+
 // eraseSnapshotWeekPodiumsQuery removes the lines of @user from the weekly
 // podiums of the frozen results, as eraseSnapshotEntriesQuery does from their
 // entries; their ranks stay: nobody moves up in them (README §2.6).
@@ -892,14 +1001,15 @@ WHERE rs.challenge_id IN (SELECT challenge_id FROM participants WHERE user_id = 
 	AND rs.payload->'week_podiums' @> jsonb_build_array(jsonb_build_object('user_id', CAST(@user AS text)))`
 
 // EraseUser deletes every row of userID in the challenge tables: their
-// entries and weekly podium lines in the frozen results, eliminations, creator roles and
-// participations, in that order (an elimination references its
+// entries and weekly podium lines in the frozen results, eliminations,
+// creator roles and participations, in that order (an elimination references its
 // participation). The challenges userID created stay. It runs in the
 // transaction of ctx (account deletion).
 func (r *Repository) EraseUser(ctx context.Context, userID string) error {
 	tx := db.Conn(ctx, r.db)
 	steps := []struct{ name, query string }{
 		{"erase result snapshot entries", eraseSnapshotEntriesQuery},
+		{"erase frozen wod entries", eraseWODSnapshotEntriesQuery},
 		{"erase result snapshot weekly podiums", eraseSnapshotWeekPodiumsQuery},
 		{"delete eliminations", "DELETE FROM elimination WHERE user_id = CAST(@user AS uuid)"},
 		{"delete creator roles", "DELETE FROM challenge_creators WHERE user_id = CAST(@user AS uuid)"},

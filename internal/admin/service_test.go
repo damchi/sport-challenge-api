@@ -157,6 +157,7 @@ func TestStats(t *testing.T) {
 			{Task: "close-weeks", LastRun: &run, LastFailure: &failure},
 			{Task: "finalize-challenges"},
 			{Task: "retry-auth0-deletions", LastRun: &going},
+			{Task: "purge-deleted-subjects"},
 		},
 		Build: build,
 	}

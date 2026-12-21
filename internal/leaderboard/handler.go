@@ -25,7 +25,7 @@ func NewHandler(service *Service) *Handler {
 }
 
 // GetLeaderboard answers the leaderboard of a challenge, whole or the part
-// asked for (category, week, limit, cursor).
+// asked for (category, division, week, limit, cursor).
 func (h *Handler) GetLeaderboard(ctx context.Context, req api.GetLeaderboardRequestObject) (api.GetLeaderboardResponseObject, error) {
 	actor, ok := auth.ActorFrom(ctx)
 	if !ok {
@@ -39,6 +39,41 @@ func (h *Handler) GetLeaderboard(ctx context.Context, req api.GetLeaderboardRequ
 	if err != nil {
 		return nil, err
 	}
+	out, err := toLeaderboard(page)
+	if err != nil {
+		return nil, err
+	}
+	return api.GetLeaderboard200JSONResponse(out), nil
+}
+
+// GetWodLeaderboard answers the three rankings of a typed WOD, or the
+// division asked for, with the WOD ranked, as GetLeaderboard answers those of
+// the WOD category.
+func (h *Handler) GetWodLeaderboard(ctx context.Context, req api.GetWodLeaderboardRequestObject) (api.GetWodLeaderboardResponseObject, error) {
+	actor, ok := auth.ActorFrom(ctx)
+	if !ok {
+		return nil, apperr.New(apperr.CodeUnauthenticated, nil)
+	}
+	category := api.GetLeaderboardParamsCategory(CategoryWOD)
+	pageReq, err := pageRequest(api.GetLeaderboardParams{
+		Category: &category, Division: (*api.GetLeaderboardParamsDivision)(req.Params.Division), Limit: req.Params.Limit, Cursor: req.Params.Cursor,
+	})
+	if err != nil {
+		return nil, err
+	}
+	page, err := h.service.WODPage(ctx, actor, req.ChallengeId.String(), req.WodId.String(), pageReq)
+	if err != nil {
+		return nil, err
+	}
+	out, err := toLeaderboard(page)
+	if err != nil {
+		return nil, err
+	}
+	return api.GetWodLeaderboard200JSONResponse(out), nil
+}
+
+// toLeaderboard turns a page into its contract form.
+func toLeaderboard(page Page) (api.Leaderboard, error) {
 	out := api.Leaderboard{
 		ComputedAt: page.ComputedAt.UTC(),
 		Categories: make([]api.CategoryRanking, 0, len(page.Categories)),
@@ -46,19 +81,32 @@ func (h *Handler) GetLeaderboard(ctx context.Context, req api.GetLeaderboardRequ
 	if page.Week != nil {
 		out.Week = &api.LeaderboardWeek{Number: page.Week.Number, Locked: page.Week.Locked}
 	}
+	if page.WOD != nil {
+		out.Wod = &api.LeaderboardWOD{Format: api.WODFormat(page.WOD.Format), Scoring: api.WODScoring(page.WOD.Counting)}
+		if page.WOD.Variant != "" {
+			variant := api.WODVariant(page.WOD.Variant)
+			out.Wod.Variant = &variant
+		}
+		if page.WOD.MaxUnit != "" {
+			unit := api.WODMaxUnit(page.WOD.MaxUnit)
+			out.Wod.MaxUnit = &unit
+		}
+	}
 	for _, category := range page.Categories {
 		ranking, err := toRanking(category)
 		if err != nil {
-			return nil, err
+			return api.Leaderboard{}, err
 		}
 		out.Categories = append(out.Categories, ranking)
 	}
 	if page.Overall != nil {
-		if out.Overall, err = toOverall(*page.Overall); err != nil {
-			return nil, err
+		overall, err := toOverall(*page.Overall)
+		if err != nil {
+			return api.Leaderboard{}, err
 		}
+		out.Overall = overall
 	}
-	return api.GetLeaderboard200JSONResponse(out), nil
+	return out, nil
 }
 
 // GetParticipantPoints answers where the points of a participant come from
@@ -141,7 +189,7 @@ func Contract(b Leaderboard) (api.Leaderboard, error) {
 			return api.Leaderboard{}, err
 		}
 		out.Categories = append(out.Categories, api.CategoryRanking{
-			Type: api.CategoryRankingType(c.Type), RankedCount: c.RankedCount, Entries: entries,
+			Type: api.CategoryRankingType(c.Type), Division: toDivision(c.Division), RankedCount: c.RankedCount, Entries: entries,
 		})
 	}
 	if b.Overall != nil {
@@ -156,18 +204,22 @@ func Contract(b Leaderboard) (api.Leaderboard, error) {
 }
 
 // pageRequest reads the part of the leaderboard asked for. A cursor needs
-// the limit and the category it was given for; one that does not decode, or
-// decodes to no position, answers 400 validation_failed on cursor.
+// the limit and the category it was given for, and the division in the WOD
+// category; one that does not decode, or decodes to no position, answers 400
+// validation_failed on cursor.
 func pageRequest(p api.GetLeaderboardParams) (PageRequest, error) {
 	var req PageRequest
 	if p.Category != nil {
 		req.Category = string(*p.Category)
 	}
-	if p.Limit != nil {
-		req.Limit = *p.Limit
+	if p.Division != nil {
+		req.Division = string(*p.Division)
 	}
 	if p.Week != nil {
 		req.Week = *p.Week
+	}
+	if p.Limit != nil {
+		req.Limit = *p.Limit
 	}
 	if p.Cursor == nil {
 		return req, nil
@@ -175,6 +227,9 @@ func pageRequest(p api.GetLeaderboardParams) (PageRequest, error) {
 	var missing []string
 	if req.Category == "" {
 		missing = append(missing, "category")
+	}
+	if req.Category == CategoryWOD && req.Division == "" {
+		missing = append(missing, "division")
 	}
 	if req.Limit == 0 {
 		missing = append(missing, "limit")
@@ -196,7 +251,7 @@ func pageRequest(p api.GetLeaderboardParams) (PageRequest, error) {
 // toRanking turns a category of a page into its contract form, the
 // position of its next page as an opaque cursor.
 func toRanking(c CategoryPage) (api.CategoryRanking, error) {
-	out := api.CategoryRanking{Type: api.CategoryRankingType(c.Type), RankedCount: c.RankedCount}
+	out := api.CategoryRanking{Type: api.CategoryRankingType(c.Type), Division: toDivision(c.Division), RankedCount: c.RankedCount}
 	var err error
 	if out.Entries, err = toEntries(c.Entries); err != nil {
 		return api.CategoryRanking{}, err
@@ -222,7 +277,26 @@ func toRanking(c CategoryPage) (api.CategoryRanking, error) {
 		}
 		out.NextCursor = &cursor
 	}
+	if c.Unscored != nil {
+		unscored := make([]api.LeaderboardUser, len(c.Unscored))
+		for index, participant := range c.Unscored {
+			if unscored[index], err = toUser(participant.UserID, participant.Name); err != nil {
+				return api.CategoryRanking{}, err
+			}
+		}
+		out.Unscored = &unscored
+	}
 	return out, nil
+}
+
+// toDivision is the division of a ranking of the WOD category, nil for the
+// other categories.
+func toDivision(division string) *api.CategoryRankingDivision {
+	if division == "" {
+		return nil
+	}
+	out := api.CategoryRankingDivision(division)
+	return &out
 }
 
 // toOverall is toRanking for the overall ranking of a page.
@@ -310,15 +384,11 @@ func toEntries(lines []Ranked) ([]api.LeaderboardEntry, error) {
 // participant has no rank, no value, no elimination progress and no
 // provisional points.
 func toEntry(r Ranked) (api.LeaderboardEntry, error) {
-	id, err := uuid.Parse(r.UserID)
+	user, err := toUser(r.UserID, r.Name)
 	if err != nil {
-		return api.LeaderboardEntry{}, fmt.Errorf("participant id: %w", err)
+		return api.LeaderboardEntry{}, err
 	}
-	// Avatar stays null in V1: the avatar upload comes with SC-API-023.
-	entry := api.LeaderboardEntry{
-		User:      api.LeaderboardUser{Id: id, Pseudo: r.Name.Pseudo, FirstName: r.Name.FirstName, LastName: r.Name.LastName},
-		Abandoned: r.Abandoned,
-	}
+	entry := api.LeaderboardEntry{User: user, Abandoned: r.Abandoned}
 	if r.Abandoned {
 		return entry, nil
 	}
@@ -326,7 +396,25 @@ func toEntry(r Ranked) (api.LeaderboardEntry, error) {
 	if r.Progress != nil {
 		entry.Elimination = toProgress(*r.Progress)
 	}
+	if r.Score != nil {
+		entry.Score = &api.WODScore{
+			Rx: r.Score.Rx, TimeSeconds: r.Score.TimeSeconds, Rounds: r.Score.Rounds, Reps: r.Score.Reps, MaxValue: r.Score.MaxValue,
+		}
+		if r.Score.SetTimes != nil {
+			entry.Score.SetTimes = &r.Score.SetTimes
+		}
+	}
 	return entry, nil
+}
+
+// toUser turns a participant and their name into their contract form.
+func toUser(userID string, name Name) (api.LeaderboardUser, error) {
+	id, err := uuid.Parse(userID)
+	if err != nil {
+		return api.LeaderboardUser{}, fmt.Errorf("participant id: %w", err)
+	}
+	// Avatar stays null in V1: the avatar upload comes with SC-API-023.
+	return api.LeaderboardUser{Id: id, Pseudo: name.Pseudo, FirstName: name.FirstName, LastName: name.LastName}, nil
 }
 
 // toProgress turns the live situation into its contract form, zero values

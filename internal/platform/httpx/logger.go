@@ -13,7 +13,7 @@ import (
 // parameters, the query, the headers (and so the token) or the body.
 func LoggerMiddleware(logger *slog.Logger) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		start := time.Now()
+		start := time.Now() //nolint:forbidigo // the duration of the request, not a business instant
 		c.Next()
 
 		status := c.Writer.Status()
@@ -25,7 +25,7 @@ func LoggerMiddleware(logger *slog.Logger) gin.HandlerFunc {
 			slog.String("method", c.Request.Method),
 			slog.String("route", c.FullPath()),
 			slog.Int("status", status),
-			slog.Float64("duration_ms", float64(time.Since(start).Microseconds())/1000),
+			slog.Float64("duration_ms", float64(time.Since(start).Microseconds())/1000), //nolint:forbidigo // as start
 			slog.String("request_id", RequestID(c)),
 		)
 	}

@@ -15,12 +15,12 @@ type Activity struct {
 	ElevationMeters *int
 	// For the points category, an Activity is a group of sessions of a
 	// participant, week and sport, as the repository sums them (a single
-	// session in tests), StartedAt an instant of its week (its first
-	// session). LongestSeconds and LongestMeters are its longest
-	// session by duration and by distance (nil without distance); Sessions
-	// counts those lasting at least the category's minimum. Zero outside
-	// the points category, except Sessions: in the attendance category, it
-	// counts every session of the group, without minimum.
+	// session in tests), StartedAt an instant of its week (the start of
+	// the week, as the repository gives it). LongestSeconds and
+	// LongestMeters are its longest session by duration and by distance (nil
+	// without distance); Sessions counts those lasting at least the
+	// category's minimum. Zero outside
+	// the points category.
 	LongestSeconds int
 	LongestMeters  *int
 	Sessions       int
@@ -69,6 +69,12 @@ type Entry struct {
 	// the weeks started but not locked yet; nil for the other categories, for
 	// an abandoned participant, and when every started week is locked.
 	Provisional *int
+}
+
+// Eliminated tells whether the line is that of a participant eliminated in
+// the elimination category: never on a podium, never a medal (README §2.6).
+func (e Entry) Eliminated() bool {
+	return e.Progress != nil && e.Progress.Status == StatusEliminated
 }
 
 // Live statuses of a participant in the elimination category.

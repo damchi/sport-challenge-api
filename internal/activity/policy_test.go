@@ -4,6 +4,7 @@ import (
 	"errors"
 	"reflect"
 	"slices"
+	"strconv"
 	"testing"
 	"time"
 
@@ -158,7 +159,7 @@ func TestIsLocked(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := IsLocked(tt.now, tt.startedAt, tt.challenges); got != tt.want {
+			if got := IsLocked(tt.now, Activity{SportCode: "run", StartedAt: tt.startedAt}, tt.challenges); got != tt.want {
 				t.Fatalf("IsLocked(now %s, started %s) = %v, want %v", tt.now, tt.startedAt, got, tt.want)
 			}
 		})
@@ -306,10 +307,75 @@ func TestTouched(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := Touched(tt.challenges, tt.starts...); !slices.Equal(got, tt.want) {
+			activities := make([]Activity, len(tt.starts))
+			for index, start := range tt.starts {
+				activities[index] = Activity{SportCode: "run", StartedAt: start}
+			}
+			if got := Touched(tt.challenges, activities...); !slices.Equal(got, tt.want) {
 				t.Fatalf("Touched = %v, want %v", got, tt.want)
 			}
 		})
+	}
+}
+
+// TestCrossFitChallenge checks that a CrossFit challenge counts, locks and
+// recomputes CrossFit sessions only, any other challenge every sport (README
+// §2.3, SC-API-463).
+func TestCrossFitChallenge(t *testing.T) {
+	// Monday 2026-06-01, 3 weeks: week 1 locks on Monday 2026-06-08 at 7 am.
+	crossFit := participation(t, [3]int{2026, 6, 1}, 3)
+	crossFit.ChallengeID, crossFit.ReferenceSport = "crossfit", "crossfit"
+	running := participation(t, [3]int{2026, 6, 1}, 3)
+	running.ChallengeID, running.ReferenceSport = "running", "run"
+	lock := toronto(t, 2026, 6, 8, 7)
+	session := Activity{SportCode: "crossfit", StartedAt: toronto(t, 2026, 6, 3, 12), DurationSeconds: 3600}
+	run := Activity{SportCode: "run", StartedAt: session.StartedAt, DurationSeconds: 1800}
+
+	tests := []struct {
+		name        string
+		activity    Activity
+		challenge   Participation
+		now         time.Time
+		wantCounts  bool
+		wantLocked  bool
+		wantTouched bool
+	}{
+		{name: "run in a CrossFit challenge, open week", activity: run, challenge: crossFit, now: lock.Add(-time.Second)},
+		{name: "run in a CrossFit challenge, locked week", activity: run, challenge: crossFit, now: lock},
+		{name: "run in a CrossFit challenge left after the lock", activity: run, challenge: leftAt(crossFit, lock), now: lock},
+		{name: "session in a CrossFit challenge, open week", activity: session, challenge: crossFit, now: lock.Add(-time.Second), wantCounts: true, wantTouched: true},
+		{name: "session in a CrossFit challenge, locked week", activity: session, challenge: crossFit, now: lock, wantCounts: true, wantLocked: true, wantTouched: true},
+		{name: "session in a CrossFit challenge left after the lock", activity: session, challenge: leftAt(crossFit, lock), now: lock, wantLocked: true, wantTouched: true},
+		{name: "run in a running challenge, locked week", activity: run, challenge: running, now: lock, wantCounts: true, wantLocked: true, wantTouched: true},
+		{name: "session in a running challenge, open week", activity: session, challenge: running, now: lock.Add(-time.Second), wantCounts: true, wantTouched: true},
+		{name: "session in a running challenge, locked week", activity: session, challenge: running, now: lock, wantCounts: true, wantLocked: true, wantTouched: true},
+		{name: "session in a running challenge left after the lock", activity: session, challenge: leftAt(running, lock), now: lock, wantLocked: true, wantTouched: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			challenges := []Participation{tt.challenge}
+			if got := len(Contributions(tt.activity, challenges)) == 1; got != tt.wantCounts {
+				t.Errorf("counts = %v, want %v", got, tt.wantCounts)
+			}
+			if got := IsLocked(tt.now, tt.activity, challenges); got != tt.wantLocked {
+				t.Errorf("IsLocked = %v, want %v", got, tt.wantLocked)
+			}
+			if got := len(Touched(challenges, tt.activity)) == 1; got != tt.wantTouched {
+				t.Errorf("touched = %v, want %v", got, tt.wantTouched)
+			}
+		})
+	}
+
+	// A run keeps its place in the other challenges; turned into a session,
+	// or a session into a run, an admin change recomputes the CrossFit one.
+	if got := Touched([]Participation{crossFit, running}, run, session); !slices.Equal(got, []string{"crossfit", "running"}) {
+		t.Fatalf("Touched(run to session) = %v, want both challenges", got)
+	}
+	if !IsLocked(lock, run, []Participation{leftAt(crossFit, lock), running}) {
+		t.Fatal("run in a locked week of the running challenge: not locked")
+	}
+	if got := Contributions(run, []Participation{crossFit, running}); len(got) != 1 || got[0].ChallengeID != "running" || got[0].DurationSeconds != 1800 {
+		t.Fatalf("Contributions(run) = %+v, want the running challenge only", got)
 	}
 }
 
@@ -328,6 +394,9 @@ func TestScoresRefusal(t *testing.T) {
 	monday.ChallengeID, thursday.ChallengeID = "monday", "thursday"
 	left := monday
 	left.Active, left.AbandonedAt = false, ptr(toronto(t, 2026, 3, 3, 9))
+	// Week 1 of monday locks on Monday 2026-03-09 at 7 am.
+	leftAfterLock := left
+	leftAfterLock.AbandonedAt = ptr(toronto(t, 2026, 3, 9, 7))
 	both := []Participation{monday, thursday}
 	noZone := monday
 	noZone.Location = nil
@@ -351,6 +420,8 @@ func TestScoresRefusal(t *testing.T) {
 		{"a part not found", saturday, []*ScoreTarget{target("monday", "2026-03-02"), nil}, both, apperr.CodeWODPartUnavailable},
 		{"a challenge the author is not in", saturday, []*ScoreTarget{target("other", "2026-03-02")}, both, apperr.CodeWODPartUnavailable},
 		{"a challenge the author left", saturday, []*ScoreTarget{target("monday", "2026-03-02")}, []Participation{left}, apperr.CodeWODPartUnavailable},
+		{"a challenge the author left once the week was locked: still ranked", saturday, []*ScoreTarget{target("monday", "2026-03-02")}, []Participation{leftAfterLock}, ""},
+		{"a week after leaving, even after a lock", crossFit(toronto(t, 2026, 3, 10, 18)), []*ScoreTarget{target("monday", "2026-03-10")}, []Participation{leftAfterLock}, apperr.CodeWODPartUnavailable},
 		{"an activity before the challenge", crossFit(toronto(t, 2026, 3, 1, 18)), []*ScoreTarget{target("monday", "2026-03-02")}, both, apperr.CodeWODPartUnavailable},
 		{"a WOD of the next week", saturday, []*ScoreTarget{target("monday", "2026-03-09")}, both, apperr.CodeWODOtherWeek},
 		{"a day before the challenge of the WOD", saturday, []*ScoreTarget{target("thursday", "2026-03-04")}, both, apperr.CodeWODOtherWeek},
@@ -373,14 +444,120 @@ func TestScoresRefusal(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			var got apperr.Code
-			var e *apperr.Error
-			if err := ScoresRefusal(tt.a, tt.targets, tt.challenges); errors.As(err, &e) {
-				got = e.Code
+			var refusal *apperr.Error
+			if err := ScoresRefusal(tt.a, make([]string, len(tt.targets)), tt.targets, tt.challenges); errors.As(err, &refusal) {
+				got = refusal.Code
 			} else if err != nil {
 				t.Fatalf("ScoresRefusal() = %v", err)
 			}
 			if got != tt.want {
 				t.Errorf("ScoresRefusal() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+// A refusal of a WOD names in params.wods every WOD refused, as sent, and
+// only them, with the code of the first refused (SC-API-577).
+func TestScoresRefusalNamesWODs(t *testing.T) {
+	monday, thursday := participation(t, [3]int{2026, 3, 2}, 3), participation(t, [3]int{2026, 3, 5}, 3)
+	monday.ChallengeID, thursday.ChallengeID = "monday", "thursday"
+	both := []Participation{monday, thursday}
+	saturday := Activity{SportCode: "crossfit", StartedAt: toronto(t, 2026, 3, 7, 18)}
+	target := func(challengeID, day string) *ScoreTarget { return &ScoreTarget{ChallengeID: challengeID, Day: day} }
+	for _, tt := range []struct {
+		name       string
+		activity   Activity
+		targets    []*ScoreTarget
+		challenges []Participation
+		wantCode   apperr.Code
+		wantParams map[string]string
+	}{
+		{"none refused", saturday, []*ScoreTarget{target("monday", "2026-03-02"), target("thursday", "2026-03-05")}, both, "", nil},
+		{"one challenge of two refuses", saturday, []*ScoreTarget{target("monday", "2026-03-02"), target("thursday", "2026-03-05")}, []Participation{thursday}, apperr.CodeWODPartUnavailable, map[string]string{"wods": "wod-0"}},
+		{"two refused, the code of the first", saturday, []*ScoreTarget{target("monday", "2026-03-09"), target("monday", "2026-03-02"), target("other", "2026-03-02")}, both, apperr.CodeWODOtherWeek, map[string]string{"wods": "wod-0,wod-2"}},
+		{"two refused, the other way round", saturday, []*ScoreTarget{target("other", "2026-03-02"), target("monday", "2026-03-09")}, both, apperr.CodeWODPartUnavailable, map[string]string{"wods": "wod-0,wod-1"}},
+		{"an unknown WOD, as sent", saturday, []*ScoreTarget{target("monday", "2026-03-02"), nil}, both, apperr.CodeWODPartUnavailable, map[string]string{"wods": "wod-1"}},
+		{"not CrossFit: no params", Activity{SportCode: "run", StartedAt: saturday.StartedAt}, []*ScoreTarget{target("monday", "2026-03-02")}, both, apperr.CodeScoresNotAllowed, nil},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			wodIDs := make([]string, len(tt.targets))
+			for index := range wodIDs {
+				wodIDs[index] = "wod-" + strconv.Itoa(index)
+			}
+			err := ScoresRefusal(tt.activity, wodIDs, tt.targets, tt.challenges)
+			if tt.wantCode == "" {
+				if err != nil {
+					t.Fatalf("ScoresRefusal() = %v, want nil", err)
+				}
+				return
+			}
+			var refusal *apperr.Error
+			if !errors.As(err, &refusal) || refusal.Code != tt.wantCode || !reflect.DeepEqual(refusal.Params, tt.wantParams) {
+				t.Fatalf("ScoresRefusal() = %v %v, want %s %v", err, refusal, tt.wantCode, tt.wantParams)
+			}
+		})
+	}
+}
+
+// WOD ids not aligned with their targets are a programming error, never a
+// refusal of the client.
+func TestScoresRefusalIDsNotAligned(t *testing.T) {
+	saturday := Activity{SportCode: "crossfit", StartedAt: toronto(t, 2026, 3, 7, 18)}
+	var refusal *apperr.Error
+	if err := ScoresRefusal(saturday, nil, []*ScoreTarget{nil}, nil); err == nil || errors.As(err, &refusal) {
+		t.Fatalf("ScoresRefusal() = %v, want an internal error", err)
+	}
+}
+
+// TestKeptAfterLeaving: an author who left a challenge once the week of the
+// activity was locked is still judged there (README §2.2, §2.3, SC-API-329);
+// left before, or still active, they are not kept.
+func TestKeptAfterLeaving(t *testing.T) {
+	// Monday 2026-06-01, 3 weeks: week 1 locks on Monday 2026-06-08 at 7:00.
+	june := participation(t, [3]int{2026, 6, 1}, 3)
+	june.ChallengeID = "june"
+	left := func(at time.Time) Participation {
+		gone := june
+		gone.Active, gone.AbandonedAt = false, &at
+		return gone
+	}
+	noZone := left(toronto(t, 2026, 6, 5, 12))
+	noZone.Location = nil
+	wednesday := toronto(t, 2026, 6, 3, 18) // in week 1
+	// Week 1 of march spans the switch to daylight time (Sunday 2026-03-08):
+	// it lasts 167 hours and locks on Monday 2026-03-09 at 7:00 EDT, 174
+	// hours after its start.
+	march := participation(t, [3]int{2026, 3, 2}, 3)
+	marchLeft := func(hour int) Participation {
+		gone := march
+		at := toronto(t, 2026, 3, 9, hour)
+		gone.Active, gone.AbandonedAt = false, &at
+		return gone
+	}
+	marchDay := toronto(t, 2026, 3, 4, 18)
+	for _, tt := range []struct {
+		name          string
+		participation Participation
+		startedAt     time.Time
+		kept          bool
+	}{
+		{"active", june, wednesday, false},
+		{"left after the lock of the week", left(toronto(t, 2026, 6, 9, 12)), wednesday, true},
+		{"left at the lock of the week", left(toronto(t, 2026, 6, 8, 7)), wednesday, true},
+		{"left before the lock of the week", left(toronto(t, 2026, 6, 8, 6)), wednesday, false},
+		{"left after the lock, an activity of a later week", left(toronto(t, 2026, 6, 9, 12)), toronto(t, 2026, 6, 10, 18), false},
+		{"left, an activity outside the challenge", left(toronto(t, 2026, 6, 30, 12)), toronto(t, 2026, 5, 30, 18), false},
+		{"left, an activity at the first instant of the challenge", left(toronto(t, 2026, 6, 9, 12)), june.StartsAt, true},
+		{"left, an activity at the end of the challenge, excluded", left(toronto(t, 2026, 6, 30, 12)), june.EndsAt, false},
+		{"left at the lock of a week with the switch to daylight time", marchLeft(7), marchDay, true},
+		{"left an hour before the lock of a week with the switch to daylight time", marchLeft(6), marchDay, false},
+		// Without a zone the lock cannot be told: kept.
+		{"left, a challenge whose zone is unknown", noZone, wednesday, true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if kept := keptAfterLeaving(tt.participation, tt.startedAt); kept != tt.kept {
+				t.Errorf("keptAfterLeaving() = %v, want %v", kept, tt.kept)
 			}
 		})
 	}

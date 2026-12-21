@@ -183,11 +183,12 @@ type Eliminated struct {
 func (e Elimination) Eliminations(w Window, participants []Participant, activities []Activity) []Eliminated {
 	weekly := e.weeklyDistances(w, participants, activities)
 	judged := w.LockedWeeks()
+	locks := judgedLocks(w, judged)
 	var out []Eliminated
 	for _, p := range participants {
 		upTo := judged
 		if p.Abandoned {
-			upTo = lockedWhenLeft(w, p.AbandonedAt, judged)
+			upTo = lockedWhenLeft(locks, p.AbandonedAt, judged)
 		}
 		distances := weekly[p.UserID]
 		judgement := e.judge(distances, upTo, e.firstWeekMinimum(w, p), e.arrivalWeek(w, p))
@@ -203,14 +204,22 @@ func (e Elimination) Eliminations(w Window, participants []Participant, activiti
 	return out
 }
 
-// lockedWhenLeft is how many of the judged weeks were locked when a
-// participant left at left (nil: none).
-func lockedWhenLeft(w Window, left *time.Time, judged int) int {
-	if left == nil {
-		return 0
+// judgedLocks is the lock of each of the judged weeks, locks[n] for week n
+// (index 0 unused): computed once, not once per participant who left.
+func judgedLocks(w Window, judged int) []time.Time {
+	locks := make([]time.Time, judged+1)
+	for n := 1; n <= judged; n++ {
+		locks[n] = w.WeekLocksAt(n)
 	}
+	return locks
+}
+
+// lockedWhenLeft is how many of the judged weeks were locked when a
+// participant left at left (nil: none), the weeks they are still ranked in
+// (RankedAfterLeaving); locks[n] is the lock of week n.
+func lockedWhenLeft(locks []time.Time, left *time.Time, judged int) int {
 	n := 0
-	for n < judged && !left.Before(w.WeekLocksAt(n+1)) {
+	for n < judged && leftWhenLocked(left, locks[n+1]) {
 		n++
 	}
 	return n

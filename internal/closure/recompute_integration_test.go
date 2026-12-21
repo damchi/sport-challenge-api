@@ -322,6 +322,10 @@ func (p *pausedData) Activities(ctx context.Context, challengeID string, w scori
 	return p.data.Activities(ctx, challengeID, w, weeklySport, minSessionSeconds, elevation, everyWeek)
 }
 
+func (p *pausedData) Workouts(ctx context.Context, challengeID string, w scoring.Window) ([]scoring.Workout, error) {
+	return p.data.Workouts(ctx, challengeID, w)
+}
+
 func (p *pausedData) Participants(ctx context.Context, challengeID string) ([]scoring.Participant, error) {
 	return p.data.Participants(ctx, challengeID)
 }

@@ -102,6 +102,27 @@ func TestPreview(t *testing.T) {
 			},
 		},
 		{
+			// WOD scores corrected in locked week 1 and in week 3; week 2, unchanged, is not told.
+			name: "a wod score corrected in a locked week",
+			before: reading{state: state("crossfit", false), board: eliminationBoard(nil), weeks: &leaderboard.Weeks{Current: 3, Locked: 2, WOD: map[string]map[string]map[int]int{
+				scoring.DivisionMen: {"a": {1: 25, 2: 25}}, scoring.DivisionWomen: {"b": {1: 25}}, scoring.RankingScratch: {"a": {1: 18, 2: 25}, "b": {1: 25}},
+			}}},
+			after: reading{state: state("crossfit", false), board: eliminationBoard(nil), weeks: &leaderboard.Weeks{Current: 3, Locked: 2, WOD: map[string]map[string]map[int]int{
+				scoring.DivisionMen: {"a": {1: 25, 2: 25, 3: 25}}, scoring.DivisionWomen: {"b": {1: 18}}, scoring.RankingScratch: {"a": {1: 25, 2: 25, 3: 18}, "b": {1: 18}},
+			}}},
+			want: ChallengePreview{
+				ChallengeID: challengeID, Title: "Juin", Status: StatusOngoing, ReferenceSport: SportChange{"crossfit", "crossfit"},
+				Weeks: []WeekChange{{Number: 1, Locked: true}, {Number: 3}},
+				Points: []PointsChange{
+					{User: a, Division: scoring.RankingScratch, Week: 1, Before: 18, After: 25},
+					{User: b, Division: scoring.DivisionWomen, Week: 1, Before: 25, After: 18},
+					{User: b, Division: scoring.RankingScratch, Week: 1, Before: 25, After: 18},
+					{User: a, Division: scoring.DivisionMen, Week: 3, After: 25, Provisional: true},
+					{User: a, Division: scoring.RankingScratch, Week: 3, After: 18, Provisional: true},
+				},
+			},
+		},
+		{
 			name: "eliminations alone judged again",
 			before: reading{
 				state: state("run", false, EliminationRow{User: a, WeekNumber: 2, DistanceMeters: 4000, RequiredMeters: 5000}),

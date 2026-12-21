@@ -21,9 +21,10 @@ func TestWeekPage(t *testing.T) {
 	// e, of the men, scores nothing: ranked at 0. d left after the lock of
 	// week 1: in week 1, out of week 2.
 	repo.participants = append(repo.participants, scoring.Participant{UserID: "e", Division: scoring.DivisionMen})
-	repo.workouts = append(repo.workouts, scoring.Workout{ID: "w2", Day: scoring.StartOfDay(2026, 6, 9, loc), Parts: []scoring.WODPart{
-		{ID: "p2", ScoreType: scoring.ScoreReps, Scores: []scoring.PartScore{{UserID: "a", Reps: 10}, {UserID: "b", Reps: 20}, {UserID: "c", Reps: 5}}},
-	}})
+	repo.workouts = append(repo.workouts, scoring.Workout{
+		ID: "w2", Day: scoring.StartOfDay(2026, 6, 9, loc), Counting: scoring.ScoreReps,
+		Results: []scoring.WODResult{{UserID: "a", Reps: 10}, {UserID: "b", Reps: 20}, {UserID: "c", Reps: 5}},
+	})
 	svc := NewService(&fakeChallenges{c: c}, pseudos, repo, clock.NewFake(now), 24*time.Hour)
 	if _, err := svc.Get(t.Context(), auth.Actor{ID: "a"}, "c1"); err != nil {
 		t.Fatal(err)
@@ -45,7 +46,7 @@ func TestWeekPage(t *testing.T) {
 			t.Fatalf("%s: week %+v, %d rankings", tt.name, got.Week, len(got.Categories))
 		}
 		for i, cat := range got.Categories {
-			line := cat.Division + " " + partLines(cat.Entries)
+			line := cat.Division + " " + wodLines(cat.Entries)
 			if len(cat.Entries) > 0 && cat.Entries[0].Abandoned { // d left after the lock of week 1: unmarked
 				t.Errorf("%s: ranking %d marks %s abandoned", tt.name, i, cat.Entries[0].UserID)
 			}
@@ -60,11 +61,11 @@ func TestWeekPage(t *testing.T) {
 
 	// Pages: the cursor carries the week.
 	first, err := svc.Page(t.Context(), auth.Actor{ID: "a"}, "c1", PageRequest{Category: CategoryWOD, Division: scoring.RankingScratch, Week: 1, Limit: 1})
-	if err != nil || len(first.Categories) != 1 || partLines(first.Categories[0].Entries) != "a:4:12:-" || first.Categories[0].Next == nil || first.Categories[0].Next.Week != 1 {
+	if err != nil || len(first.Categories) != 1 || wodLines(first.Categories[0].Entries) != "a:4:12:-" || first.Categories[0].Next == nil || first.Categories[0].Next.Week != 1 {
 		t.Fatalf("first page %+v, %v", first, err)
 	}
 	next, err := svc.Page(t.Context(), auth.Actor{ID: "a"}, "c1", PageRequest{Category: CategoryWOD, Division: scoring.RankingScratch, Week: 1, Limit: 1, After: first.Categories[0].Next})
-	if err != nil || partLines(next.Categories[0].Entries) != "e:5:0:-" || next.Categories[0].Next != nil {
+	if err != nil || wodLines(next.Categories[0].Entries) != "e:5:0:-" || next.Categories[0].Next != nil {
 		t.Fatalf("next page %+v, %v", next, err)
 	}
 	if general, err := svc.Page(t.Context(), auth.Actor{ID: "a"}, "c1", PageRequest{}); err != nil || general.Week != nil {
@@ -87,7 +88,7 @@ func TestWeekPageRefusals(t *testing.T) {
 		code         apperr.Code
 	}{
 		{"a week without a category", "week", svc, PageRequest{Week: 1}, apperr.CodeValidationFailed},
-		{"a week of another category", "week", svc, PageRequest{Category: CategoryAttendance, Week: 1}, apperr.CodeValidationFailed},
+		{"a week of a category not in the challenge", "category", svc, PageRequest{Category: CategoryCumulativeTime, Week: 1}, apperr.CodeValidationFailed},
 		{"a negative week", "week", svc, PageRequest{Category: CategoryWOD, Week: -1}, apperr.CodeValidationFailed},
 		{"a week after the challenge", "week", svc, PageRequest{Category: CategoryWOD, Week: 3}, apperr.CodeValidationFailed},
 		{"a week not started", "week", early, PageRequest{Category: CategoryWOD, Week: 2}, apperr.CodeValidationFailed},
@@ -146,8 +147,8 @@ func TestCategoryWeekPage(t *testing.T) {
 			t.Fatalf("%s: week %+v, overall %+v, %d rankings", tt.name, got.Week, got.Overall, len(got.Categories))
 		}
 		cat := got.Categories[0]
-		if cat.Type != tt.category || partLines(cat.Entries) != tt.want || cat.RankedCount != len(cat.Entries) || (cat.Me == nil) != (tt.want == "") {
-			t.Errorf("%s: %s %q (%d ranked, me %+v), want %q", tt.name, cat.Type, partLines(cat.Entries), cat.RankedCount, cat.Me, tt.want)
+		if cat.Type != tt.category || wodLines(cat.Entries) != tt.want || cat.RankedCount != len(cat.Entries) || (cat.Me == nil) != (tt.want == "") {
+			t.Errorf("%s: %s %q (%d ranked, me %+v), want %q", tt.name, cat.Type, wodLines(cat.Entries), cat.RankedCount, cat.Me, tt.want)
 		}
 	}
 	if repo.calls != 2 {
@@ -156,7 +157,7 @@ func TestCategoryWeekPage(t *testing.T) {
 
 	// The podium keeps a value above 0; the cursor carries the week.
 	first, err := svc.Page(t.Context(), auth.Actor{ID: "b"}, "c1", PageRequest{Category: CategoryElimination, Week: 2, Limit: 1})
-	if err != nil || partLines(first.Categories[0].Podium) != "a:1:3000:-" || partLines(first.Categories[0].Entries) != "b:2:-1000:-" || first.Categories[0].Next != nil {
+	if err != nil || wodLines(first.Categories[0].Podium) != "a:1:3000:-" || wodLines(first.Categories[0].Entries) != "b:2:-1000:-" || first.Categories[0].Next != nil {
 		t.Fatalf("elimination page %+v, %v", first, err)
 	}
 	time1, err := svc.Page(t.Context(), auth.Actor{ID: "b"}, "c1", PageRequest{Category: CategoryCumulativeTime, Week: 1, Limit: 1})
@@ -180,7 +181,7 @@ func TestCategoryWeekPageOnceFrozen(t *testing.T) {
 	repo.activities = []scoring.Activity{repo.activities[0], repo.activities[2]}
 	svc := NewService(&fakeChallenges{c: challenge}, pseudos, repo, clock.NewFake(challenge.EndsAt.Add(24*time.Hour)), 24*time.Hour)
 	got, err := svc.Page(t.Context(), auth.Actor{ID: "a"}, "c1", PageRequest{Category: CategoryCumulativeTime, Week: 1})
-	if err != nil || got.Week == nil || !got.Week.Locked || partLines(got.Categories[0].Entries) != "a:1:1000:-" {
+	if err != nil || got.Week == nil || !got.Week.Locked || wodLines(got.Categories[0].Entries) != "a:1:1000:-" {
 		t.Fatalf("frozen week 1 %+v, %v; want a first, from the activities", got, err)
 	}
 }
@@ -207,8 +208,8 @@ func TestCategoryWeekPageAfterLeaving(t *testing.T) {
 			t.Fatalf("week %d: %v", tt.week, err)
 		}
 		entries := got.Categories[0].Entries
-		if partLines(entries) != tt.want || slices.ContainsFunc(entries, func(line Ranked) bool { return line.Abandoned }) {
-			t.Errorf("week %d = %q (%+v), want %q, nobody marked abandoned", tt.week, partLines(entries), entries, tt.want)
+		if wodLines(entries) != tt.want || slices.ContainsFunc(entries, func(line Ranked) bool { return line.Abandoned }) {
+			t.Errorf("week %d = %q (%+v), want %q, nobody marked abandoned", tt.week, wodLines(entries), entries, tt.want)
 		}
 	}
 }

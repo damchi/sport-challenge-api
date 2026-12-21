@@ -3,8 +3,10 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -20,6 +22,7 @@ import (
 	"github.com/damchi/sport-challenge-api/internal/activity"
 	"github.com/damchi/sport-challenge-api/internal/admin"
 	"github.com/damchi/sport-challenge-api/internal/challenge"
+	"github.com/damchi/sport-challenge-api/internal/exercise"
 	"github.com/damchi/sport-challenge-api/internal/health"
 	"github.com/damchi/sport-challenge-api/internal/invitation"
 	"github.com/damchi/sport-challenge-api/internal/leaderboard"
@@ -41,10 +44,10 @@ const shutdownTimeout = 8 * time.Second
 // startupPingTimeout bounds the database check done at startup.
 const startupPingTimeout = 5 * time.Second
 
-// poolSize is the number of database connections of one instance. 3
-// instances at most hold 12 of the 22 that db-f1-micro leaves to the
-// application, next to the worker and migrate jobs (docs/deploiement.md).
-// Raise it only with that budget.
+// poolSize is the number of database connections of one instance: the
+// instances at most, the worker and migrate jobs share the connections of
+// the database (budget of docs/deploiement.md, values in the private
+// document). Raise it only with that budget.
 const poolSize = 4
 
 // requestTimeout bounds each request, waiting for a connection of the pool
@@ -66,6 +69,10 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	// Required here only: the worker shares the configuration but computes no fingerprint.
+	if cfg.SubjectHMACKey == nil {
+		return errors.New("invalid configuration: SUBJECT_HMAC_KEY is required")
+	}
 
 	if err := checkTrustedProxies(cfg.Env, cfg.TrustedProxies); err != nil {
 		return err
@@ -86,8 +93,9 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	// The pool closes when run returns, after srv.Shutdown below has drained
-	// the requests. Keep Shutdown in the body of run, not in a defer.
+	// The pool closes when run returns, after stopServer below has drained
+	// the requests, or closed the connections of those still running. Keep
+	// it in the body of run, not in a defer.
 	defer pool.Close()
 	pingDatabase(ctx, logger, pool.Ping)
 
@@ -104,19 +112,20 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	management := auth.NewAuth0Management(cfg.Auth0MgmtDomain, cfg.Auth0MgmtClientID, cfg.Auth0MgmtClientSecret)
-	svc := wire(gdb, clk, logger, management, cfg.AtRiskThreshold, build)
+	management := auth.NewAuth0Management(cfg.Auth0MgmtDomain, cfg.Auth0MgmtClientID, cfg.Auth0MgmtClientSecret, clk)
+	svc := wire(gdb, clk, logger, management, cfg.AtRiskThreshold, build, cfg.SubjectHMACKey)
 	challengeHandler := challenge.NewHandler(svc.challenges)
 	handlers := server{
 		Handler:            health.NewHandler(pool, logger, build),
 		userHandler:        user.NewHandler(svc.users),
 		sportHandler:       sport.NewHandler(svc.sports),
+		exerciseHandler:    exercise.NewHandler(svc.exercises),
 		challengeHandler:   challengeHandler,
 		activityHandler:    activity.NewHandler(svc.activities),
 		leaderboardHandler: leaderboard.NewHandler(svc.leaderboards),
 		invitationHandler:  invitation.NewHandler(svc.invitations, challengeHandler),
 		wodHandler:         wod.NewHandler(svc.wods),
-		adminHandler:       admin.NewHandler(svc.admin, svc.challengeCorrections, svc.memberCorrections, svc.activityCorrections, svc.accountCorrections),
+		adminHandler:       admin.NewHandler(svc.admin, svc.challengeCorrections, svc.memberCorrections, svc.activityCorrections, svc.accountCorrections, svc.wodCorrections),
 	}
 	opts := routerOptions{
 		allowedOrigins: cfg.CORSAllowedOrigins,
@@ -131,9 +140,14 @@ func run() error {
 	}
 	logRoutes(logger, router.Routes())
 
+	// requests is the context of every request, cancelled when the shutdown
+	// outlasts its delay (stopServer).
+	requests, cancelRequests := context.WithCancel(context.Background())
+	defer cancelRequests()
 	srv := &http.Server{
 		Addr:              ":" + strconv.Itoa(cfg.Port),
 		Handler:           router,
+		BaseContext:       func(net.Listener) context.Context { return requests },
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      30 * time.Second,
@@ -154,10 +168,22 @@ func run() error {
 	}
 
 	logger.Info("shutting down")
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
+	return stopServer(srv, cancelRequests, shutdownTimeout, logger)
+}
+
+// stopServer drains the requests of srv for at most delay. Past it, the
+// requests still running are cancelled (cancelRequests, the cancel of the
+// base context of srv) and their connections closed: they give their
+// database connections back, so that the pool closes (pool.Close, when run
+// returns) before Cloud Run kills the process.
+func stopServer(srv *http.Server, cancelRequests context.CancelFunc, delay time.Duration, logger *slog.Logger) error {
+	ctx, cancel := context.WithTimeout(context.Background(), delay)
 	defer cancel()
-	if err := srv.Shutdown(shutdownCtx); err != nil {
-		return fmt.Errorf("shutdown: %w", err)
+	if err := srv.Shutdown(ctx); err != nil {
+		cancelRequests()
+		closeErr := srv.Close()
+		logger.Error("server closed before its requests ended", slog.String("error", err.Error()))
+		return errors.Join(fmt.Errorf("shutdown: %w", err), closeErr)
 	}
 	logger.Info("server stopped")
 	return nil

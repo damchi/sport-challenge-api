@@ -25,8 +25,8 @@ type fakeRepo struct {
 	recorded   map[string][]scoring.Eliminated // by challenge, in the order recorded
 	closedAt   map[string]time.Time            // by challenge and week
 	failOn     string                          // challenge where reading the closed weeks fails
-	loads      int                             // calls to OpenChallenges
-	ended      []EndedChallenge
+	loads      int                             // calls to ClosableChallenges and EndedChallenges
+	ended      []ChallengeWithCategories
 	snapshots  map[string][]Snapshot // by challenge
 	snapshotAt time.Time
 	// last is the closure of the last week given with the snapshots.
@@ -37,6 +37,9 @@ type fakeRepo struct {
 	// deletedSince is how many SaveSnapshots fail as if an account ranked
 	// had been deleted since the ranking.
 	deletedSince int
+	// unwritten is how many eliminations of each closure CloseWeek does not
+	// write, as for participations erased since the judgement.
+	unwritten int
 	// steps logs, in order, the week locks taken, the transactions run and
 	// the results cleared; lockErr is the error of LockWeeks.
 	steps   []string
@@ -55,7 +58,7 @@ func (f *fakeRepo) WithWeeksShared(ctx context.Context, fn func(ctx context.Cont
 
 // Challenge reads a challenge of ended, else one of challenges with its
 // elimination category alone.
-func (f *fakeRepo) Challenge(_ context.Context, id string) (EndedChallenge, bool, error) {
+func (f *fakeRepo) Challenge(_ context.Context, id string) (ChallengeWithCategories, bool, error) {
 	for _, c := range f.ended {
 		if c.ID == id {
 			return c, true, nil
@@ -63,7 +66,7 @@ func (f *fakeRepo) Challenge(_ context.Context, id string) (EndedChallenge, bool
 	}
 	for _, c := range f.challenges {
 		if c.ID == id {
-			return EndedChallenge{
+			return ChallengeWithCategories{
 				ID: c.ID, Timezone: c.Timezone, StartsAt: c.StartsAt, EndsAt: c.EndsAt,
 				Categories: []Category{{
 					ID: c.CategoryID, Type: categoryElimination, Sport: c.Sport, StepMeters: c.StepMeters,
@@ -72,7 +75,7 @@ func (f *fakeRepo) Challenge(_ context.Context, id string) (EndedChallenge, bool
 			}, true, nil
 		}
 	}
-	return EndedChallenge{}, false, nil
+	return ChallengeWithCategories{}, false, nil
 }
 
 func (f *fakeRepo) ClearResults(_ context.Context, id string) error {
@@ -92,13 +95,13 @@ func newFakeRepo(cs ...Challenge) *fakeRepo {
 	return &fakeRepo{challenges: cs, closed: map[string][]int{}, recorded: map[string][]scoring.Eliminated{}, closedAt: map[string]time.Time{}, snapshots: map[string][]Snapshot{}}
 }
 
-func (f *fakeRepo) ClosableChallenges(context.Context, time.Time) ([]string, error) {
+func (f *fakeRepo) ClosableChallenges(context.Context, time.Time) ([]Listed, error) {
 	f.loads++
-	ids := make([]string, len(f.challenges))
-	for i, c := range f.challenges {
-		ids[i] = c.ID
+	listed := make([]Listed, len(f.challenges))
+	for index, c := range f.challenges {
+		listed[index] = Listed{ID: c.ID, Timezone: c.Timezone, StartsAt: c.StartsAt, EndsAt: c.EndsAt, Closed: f.closed[c.ID]}
 	}
-	return ids, nil
+	return listed, nil
 }
 
 func (f *fakeRepo) ClosedWeeks(_ context.Context, id string) ([]int, error) {
@@ -108,16 +111,16 @@ func (f *fakeRepo) ClosedWeeks(_ context.Context, id string) ([]int, error) {
 	return f.closed[id], nil
 }
 
-func (f *fakeRepo) CloseWeek(_ context.Context, c Challenge, week int, at time.Time, eliminated []scoring.Eliminated) (bool, error) {
+func (f *fakeRepo) CloseWeek(_ context.Context, c Challenge, week int, at time.Time, eliminated []scoring.Eliminated) (bool, int, error) {
 	for _, n := range f.closed[c.ID] {
 		if n == week {
-			return false, nil
+			return false, 0, nil
 		}
 	}
 	f.closed[c.ID] = append(f.closed[c.ID], week)
 	f.recorded[c.ID] = append(f.recorded[c.ID], eliminated...)
 	f.closedAt[fmt.Sprintf("%s/%d", c.ID, week)] = at
-	return true, nil
+	return true, max(len(eliminated)-f.unwritten, 0), nil
 }
 
 // EndedChallenges and SaveSnapshots keep the snapshots in memory, as the
@@ -174,6 +177,10 @@ func (f *fakeData) Activities(_ context.Context, _ string, _ scoring.Window, wee
 	return f.activities, nil
 }
 
+func (f *fakeData) Workouts(context.Context, string, scoring.Window) ([]scoring.Workout, error) {
+	return nil, nil
+}
+
 func discard() *slog.Logger { return slog.New(slog.NewJSONHandler(io.Discard, nil)) }
 
 func TestCloseWeeks(t *testing.T) {
@@ -219,6 +226,49 @@ func TestCloseWeeks(t *testing.T) {
 	}
 	wantWeek2 := scoring.Eliminated{UserID: "a", Week: 2, DistanceMeters: 1999, MinimumMeters: 2000}
 	wantWeek3 := scoring.Eliminated{UserID: "c", Week: 3, DistanceMeters: 0, MinimumMeters: 14000}
+
+	t.Run("no transaction without a week to close", func(t *testing.T) {
+		tests := []struct {
+			name   string
+			at     time.Time
+			closed []int
+		}{
+			{name: "before the lock of week 1", at: locked(1).Add(-time.Second)},
+			{name: "the weeks locked already closed", at: locked(2), closed: []int{1, 2}},
+			{name: "the last week locked, left to the finalization", at: locked(4), closed: []int{1, 2, 3}},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				repo, data := newFakeRepo(c), &fakeData{participants: participants, activities: activities}
+				repo.closed["c1"] = tt.closed
+				got, err := run(t, repo, data, tt.at)
+				if err != nil || got != (Result{}) || len(repo.steps) != 0 {
+					t.Fatalf("result %+v, err %v, steps %v, want nothing done and no transaction", got, err, repo.steps)
+				}
+			})
+		}
+	})
+
+	t.Run("a time zone not read still opens its transaction, to report it", func(t *testing.T) {
+		unreadable := c
+		unreadable.Timezone = "Mars/Olympus_Mons"
+		repo := newFakeRepo(unreadable)
+		if _, err := run(t, repo, &fakeData{}, locked(2)); err == nil || !reflect.DeepEqual(repo.steps, []string{"shared"}) {
+			t.Fatalf("err %v, steps %v, want the error of the time zone, under the shared lock", err, repo.steps)
+		}
+	})
+
+	t.Run("the eliminations not written are not counted", func(t *testing.T) {
+		repo, data := newFakeRepo(c), &fakeData{participants: participants, activities: activities}
+		repo.unwritten = 1
+		got, err := run(t, repo, data, locked(2))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := (Result{Challenges: 1, Weeks: 2, Eliminations: 0}); got != want {
+			t.Fatalf("result = %+v, want %+v", got, want)
+		}
+	})
 
 	t.Run("the lock of a week closes it", func(t *testing.T) {
 		repo, data := newFakeRepo(c), &fakeData{participants: participants, activities: activities}
@@ -410,7 +460,7 @@ func TestFinalizeChallenges(t *testing.T) {
 	// The last week locks at 7 am on the day after the end: the results are
 	// frozen then.
 	lock := time.Date(2026, 3, 30, 7, 0, 0, 0, loc).UTC()
-	c := EndedChallenge{
+	c := ChallengeWithCategories{
 		ID: "c1", Timezone: "America/Toronto", StartsAt: start.UTC(), EndsAt: end,
 		Categories: []Category{
 			{ID: "cat1", Type: categoryCumulativeTime},
@@ -461,7 +511,7 @@ func TestFinalizeChallenges(t *testing.T) {
 
 	t.Run("the lock of the last week freezes the ranking of every category", func(t *testing.T) {
 		repo := newFakeRepo()
-		repo.ended = []EndedChallenge{c}
+		repo.ended = []ChallengeWithCategories{c}
 		got, err := finalize(t, repo, lock)
 		if err != nil || got != (FinalizeResult{Challenges: 1}) {
 			t.Fatalf("result = %+v, err = %v, want 1 challenge", got, err)
@@ -498,7 +548,7 @@ func TestFinalizeChallenges(t *testing.T) {
 
 	t.Run("a last week without elimination is closed all the same", func(t *testing.T) {
 		repo := newFakeRepo()
-		repo.ended = []EndedChallenge{c}
+		repo.ended = []ChallengeWithCategories{c}
 		keepUp := append(runs("a", 5000, 7000, 9000, 11000), runs("b", 5000, 7000, 9000, 11000)...)
 		data := &fakeData{participants: participants, activities: keepUp}
 		svc := NewService(repo, data, clock.NewFake(lock), discard())
@@ -520,7 +570,7 @@ func TestFinalizeChallenges(t *testing.T) {
 			ID: "cat4", Type: categoryPoints, Criteria: []string{scoring.CriterionLongestDistance}, Podium: 5,
 			MinSessionSeconds: 1200,
 		})
-		repo.ended = []EndedChallenge{withPoints}
+		repo.ended = []ChallengeWithCategories{withPoints}
 		groups := make([]scoring.Activity, len(activities))
 		for i, a := range activities {
 			a.LongestSeconds, a.LongestMeters, a.Sessions = a.DurationSeconds, a.DistanceMeters, 1
@@ -560,7 +610,7 @@ func TestFinalizeChallenges(t *testing.T) {
 		withPoints.Categories = append(slices.Clone(c.Categories), Category{
 			ID: "cat4", Type: categoryPoints, Criteria: []string{scoring.CriterionWeeklyElevation}, Podium: 5, MinSessionSeconds: 1200,
 		})
-		repo.ended = []EndedChallenge{withPoints}
+		repo.ended = []ChallengeWithCategories{withPoints}
 		// a climbs more in weeks 1 and 2, b in weeks 3 and 4.
 		gains := map[string][]int{"a": {500, 400, 100, 0}, "b": {200, 300, 600, 700}}
 		groups := make([]scoring.Activity, len(activities))
@@ -602,7 +652,7 @@ func TestFinalizeChallenges(t *testing.T) {
 		// a 10 + 10 + 10 + 8; b 8 + 8 + 8 + 10. All acquired.
 		want := payload{Entries: []payloadEntry{{UserID: "a", Rank: 1, Value: 38}, {UserID: "b", Rank: 2, Value: 34}, {UserID: "quitter", Abandoned: true}}}
 		repo := newFakeRepo()
-		repo.ended = []EndedChallenge{withPoints}
+		repo.ended = []ChallengeWithCategories{withPoints}
 		svc := NewService(repo, &fakeData{participants: participants, activities: groups}, clock.NewFake(lock), discard())
 		if _, err := svc.FinalizeChallenges(t.Context()); err != nil {
 			t.Fatal(err)
@@ -627,7 +677,7 @@ func TestFinalizeChallenges(t *testing.T) {
 		repo := newFakeRepo()
 		withElevation := c
 		withElevation.Categories = append(slices.Clone(c.Categories), Category{ID: "cat5", Type: categoryElevation})
-		repo.ended = []EndedChallenge{withElevation}
+		repo.ended = []ChallengeWithCategories{withElevation}
 		gain := func(m int) *int { return &m }
 		climbs := slices.Clone(activities)
 		climbs = append(climbs,
@@ -656,7 +706,7 @@ func TestFinalizeChallenges(t *testing.T) {
 
 	t.Run("an account deleted since the ranking has the challenge ranked again", func(t *testing.T) {
 		repo := newFakeRepo()
-		repo.ended = []EndedChallenge{c}
+		repo.ended = []ChallengeWithCategories{c}
 		repo.deletedSince = 1
 		data := &fakeData{participants: participants, activities: activities}
 		got, err := NewService(repo, data, clock.NewFake(lock), discard()).FinalizeChallenges(t.Context())
@@ -671,7 +721,7 @@ func TestFinalizeChallenges(t *testing.T) {
 
 	t.Run("an account deleted at each attempt is left to the next run", func(t *testing.T) {
 		repo := newFakeRepo()
-		repo.ended = []EndedChallenge{c}
+		repo.ended = []ChallengeWithCategories{c}
 		repo.deletedSince = freezeAttempts
 		got, err := finalize(t, repo, lock)
 		if !errors.Is(err, errRankedAccountDeleted) || got != (FinalizeResult{}) || len(repo.snapshots) != 0 {
@@ -686,7 +736,7 @@ func TestFinalizeChallenges(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			repo := newFakeRepo()
-			repo.ended = []EndedChallenge{c}
+			repo.ended = []ChallengeWithCategories{c}
 			got, err := finalize(t, repo, at)
 			if err != nil || got != (FinalizeResult{}) || len(repo.snapshots) != 0 {
 				t.Fatalf("result = %+v, err = %v, snapshots = %v, want nothing", got, err, repo.snapshots)
@@ -696,7 +746,7 @@ func TestFinalizeChallenges(t *testing.T) {
 
 	t.Run("running again, even later, changes nothing", func(t *testing.T) {
 		repo := newFakeRepo()
-		repo.ended = []EndedChallenge{c}
+		repo.ended = []ChallengeWithCategories{c}
 		if _, err := finalize(t, repo, lock); err != nil {
 			t.Fatal(err)
 		}
@@ -712,7 +762,7 @@ func TestFinalizeChallenges(t *testing.T) {
 
 	t.Run("a run at the same time that lost records nothing", func(t *testing.T) {
 		repo := newFakeRepo()
-		repo.ended = []EndedChallenge{c}
+		repo.ended = []ChallengeWithCategories{c}
 		// The listing is stale: the challenge was finalized since it was read.
 		repo.snapshots["c1"] = []Snapshot{{CategoryID: "cat1"}}
 		svc := NewService(staleRepo{repo}, &fakeData{participants: participants, activities: activities}, clock.NewFake(lock), discard())
@@ -724,7 +774,7 @@ func TestFinalizeChallenges(t *testing.T) {
 
 	t.Run("an hour late gives the same ranking", func(t *testing.T) {
 		onTime, late := newFakeRepo(), newFakeRepo()
-		onTime.ended, late.ended = []EndedChallenge{c}, []EndedChallenge{c}
+		onTime.ended, late.ended = []ChallengeWithCategories{c}, []ChallengeWithCategories{c}
 		if _, err := finalize(t, onTime, lock); err != nil {
 			t.Fatal(err)
 		}
@@ -740,7 +790,7 @@ func TestFinalizeChallenges(t *testing.T) {
 		other := c
 		other.ID = "c2"
 		repo := newFakeRepo()
-		repo.ended = []EndedChallenge{c, other}
+		repo.ended = []ChallengeWithCategories{c, other}
 		repo.failOn = "c1"
 		got, err := finalize(t, repo, lock)
 		if err == nil || got != (FinalizeResult{Challenges: 1}) {
@@ -755,7 +805,7 @@ func TestFinalizeChallenges(t *testing.T) {
 		broken := c
 		broken.Categories = []Category{{ID: "cat9", Type: "fastest"}}
 		repo := newFakeRepo()
-		repo.ended = []EndedChallenge{broken}
+		repo.ended = []ChallengeWithCategories{broken}
 		if _, err := finalize(t, repo, lock); err == nil || len(repo.snapshots) != 0 {
 			t.Fatalf("err = %v, snapshots = %v, want an error and nothing recorded", err, repo.snapshots)
 		}
@@ -813,7 +863,7 @@ func TestRunsAwaitTheActivityWrites(t *testing.T) {
 		ID: "c1", Timezone: "America/Toronto", StartsAt: start.UTC(), EndsAt: start.AddDate(0, 0, 28).UTC(),
 		CategoryID: "cat3", Sport: "run", StepMeters: 2000,
 	}
-	ended := EndedChallenge{ID: "c1", Timezone: c.Timezone, StartsAt: c.StartsAt, EndsAt: c.EndsAt, Categories: []Category{{ID: "cat1", Type: categoryCumulativeTime}}}
+	ended := ChallengeWithCategories{ID: "c1", Timezone: c.Timezone, StartsAt: c.StartsAt, EndsAt: c.EndsAt, Categories: []Category{{ID: "cat1", Type: categoryCumulativeTime}}}
 	after := clock.NewFake(start.AddDate(0, 0, 40))
 
 	tests := []struct {
@@ -826,7 +876,7 @@ func TestRunsAwaitTheActivityWrites(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name+" waits once", func(t *testing.T) {
 			repo := newFakeRepo(c)
-			repo.ended = []EndedChallenge{ended}
+			repo.ended = []ChallengeWithCategories{ended}
 			if err := tt.run(NewService(repo, &fakeData{}, after, discard())); err != nil {
 				t.Fatal(err)
 			}
@@ -836,7 +886,7 @@ func TestRunsAwaitTheActivityWrites(t *testing.T) {
 		})
 		t.Run(tt.name+" judges nothing when the wait fails", func(t *testing.T) {
 			repo := newFakeRepo(c)
-			repo.ended = []EndedChallenge{ended}
+			repo.ended = []ChallengeWithCategories{ended}
 			repo.awaitErr = errors.New("database down")
 			data := &fakeData{}
 			err := tt.run(NewService(repo, data, after, discard()))
@@ -885,5 +935,17 @@ func TestCloseWeeksOneWeek(t *testing.T) {
 	got, err := NewService(repo, &fakeData{}, clock.NewFake(lock), discard()).CloseWeeks(t.Context())
 	if err != nil || got.Weeks != 0 || got.Eliminations != 0 || len(repo.closed["c1"]) != 0 {
 		t.Fatalf("CloseWeeks() = %+v, %v, closed %v; want nothing closed", got, err, repo.closed["c1"])
+	}
+}
+
+// TestCheckRankedReadsTheWODRankings: an account no longer among the
+// participants is caught in the rankings of the WOD too.
+func TestCheckRankedReadsTheWODRankings(t *testing.T) {
+	wod := Snapshot{Payload: json.RawMessage(`{"rankings":[{"division":"scratch","entries":[{"user_id":"a"},{"user_id":"gone"}]}]}`)}
+	if err := checkRanked([]Snapshot{wod}, []string{"a", "gone"}); err != nil {
+		t.Fatalf("checkRanked() = %v, want nil: both still participants", err)
+	}
+	if err := checkRanked([]Snapshot{wod}, []string{"a"}); !errors.Is(err, errRankedAccountDeleted) {
+		t.Fatalf("checkRanked() = %v, want errRankedAccountDeleted", err)
 	}
 }

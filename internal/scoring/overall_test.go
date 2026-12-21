@@ -45,6 +45,55 @@ func TestOverall(t *testing.T) {
 			want: []OverallEntry{line("a", 1, 2, 0, 0), line("b", 2, 1, 2, 1), line("c", 3, 1, 1, 2), line("d", 4, 0, 1, 1)},
 		},
 		{
+			// b, eliminated at rank 2, has no silver there (README §2.6, SC-API-586).
+			name:         "an eliminated participant wins no medal in the elimination",
+			participants: active("a", "b"),
+			rankings: [][]Entry{
+				ranking("a", "b"),
+				{{UserID: "a", Rank: 1, Value: 9000}, {UserID: "b", Rank: 2, Value: 5000, Progress: &Progress{Status: StatusEliminated, EliminatedWeek: 2}}},
+			},
+			want: []OverallEntry{line("a", 1, 2, 0, 0), line("b", 2, 0, 1, 0)},
+		},
+		{
+			name:         "everyone eliminated: no medal in the elimination, everyone tied at rank 1",
+			participants: active("a", "b"),
+			rankings: [][]Entry{{
+				{UserID: "a", Rank: 1, Value: 9000, Progress: &Progress{Status: StatusEliminated, EliminatedWeek: 2}},
+				{UserID: "b", Rank: 2, Value: 5000, Progress: &Progress{Status: StatusEliminated, EliminatedWeek: 1}},
+			}},
+			want: []OverallEntry{line("a", 1, 0, 0, 0), line("b", 1, 0, 0, 0)},
+		},
+		{
+			name:         "a survivor at 0 and an eliminated participant above 0: no medal for either",
+			participants: active("a", "b"),
+			rankings: [][]Entry{{
+				{UserID: "a", Rank: 1, Value: 0, Progress: &Progress{}},
+				{UserID: "b", Rank: 2, Value: 5000, Progress: &Progress{Status: StatusEliminated, EliminatedWeek: 1}},
+			}},
+			want: []OverallEntry{line("a", 1, 0, 0, 0), line("b", 1, 0, 0, 0)},
+		},
+		{
+			name:         "a survivor keeps its medal next to an eliminated participant at rank 3",
+			participants: active("a", "b", "c"),
+			rankings: [][]Entry{{
+				{UserID: "a", Rank: 1, Value: 9000, Progress: &Progress{}},
+				{UserID: "b", Rank: 2, Value: 7000, Progress: &Progress{}},
+				{UserID: "c", Rank: 3, Value: 5000, Progress: &Progress{Status: StatusEliminated, EliminatedWeek: 1}},
+			}},
+			want: []OverallEntry{line("a", 1, 1, 0, 0), line("b", 2, 0, 1, 0), line("c", 3, 0, 0, 0)},
+		},
+		{
+			// The zero value is the cumulative distance, even ranked by
+			// progress (README §2.6, SC-API-682).
+			name:         "a survivor with a negative progress and a distance wins its medal",
+			participants: active("a", "b"),
+			rankings: [][]Entry{{
+				{UserID: "a", Rank: 1, Value: 12000, Progress: &Progress{}},
+				{UserID: "b", Rank: 2, Value: 9000, Progress: &Progress{ProgressMeters: new(-4000)}},
+			}},
+			want: []OverallEntry{line("a", 1, 1, 0, 0), line("b", 2, 0, 1, 0)},
+		},
+		{
 			name:         "same golds: the silvers decide",
 			participants: active("a", "b", "c"),
 			rankings:     [][]Entry{ranking("a", "b", "c"), ranking("b", "c", "a"), ranking("c", "b", "a")},
@@ -266,9 +315,7 @@ func TestHasOverall(t *testing.T) {
 		{name: "no category", categoryTypes: nil, want: true},
 		{name: "cumulative time alone", categoryTypes: []string{"cumulative_time"}, want: true},
 		{name: "every category but CrossFit's", categoryTypes: []string{"cumulative_time", "cumulative_distance", "elimination", "points", "cumulative_elevation"}, want: true},
-		{name: "CrossFit challenge", categoryTypes: []string{CategoryAttendance, CategoryWOD}, want: false},
-		{name: "attendance alone", categoryTypes: []string{CategoryAttendance}, want: false},
-		{name: "WOD alone", categoryTypes: []string{CategoryWOD}, want: false},
+		{name: "CrossFit challenge", categoryTypes: []string{CategoryWOD}, want: false},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {

@@ -11,15 +11,16 @@ import (
 	"github.com/damchi/sport-challenge-api/internal/platform/apperr"
 	"github.com/damchi/sport-challenge-api/internal/platform/auth"
 	"github.com/damchi/sport-challenge-api/internal/platform/clock"
+	"github.com/damchi/sport-challenge-api/internal/scoring"
 )
 
 // repository is what the service needs from the storage.
 type repository interface {
 	Record(ctx context.Context, a Activity, decide func(ctx context.Context) error, attach func(ctx context.Context, stored Activity) error) (Activity, bool, error)
-	Update(ctx context.Context, actorID, id string, a Activity, decide func(ctx context.Context, current Activity) error) (Activity, error)
+	Update(ctx context.Context, actorID, id string, a Activity, decide func(ctx context.Context, current Activity) error, attach func(ctx context.Context, stored Activity) error) (Activity, error)
 	Delete(ctx context.Context, actorID, id string, at time.Time, decide func(ctx context.Context, current Activity) error) error
 	List(ctx context.Context, q ListQuery) ([]Activity, error)
-	Scores(ctx context.Context, ids []string, challengeID *string) ([]WODScore, error)
+	Results(ctx context.Context, ids []string, challengeID *string) ([]WODResult, error)
 	DayTotals(ctx context.Context, userID string, bounds []time.Time) ([]Totals, error)
 	SportCounts(ctx context.Context, userID string) ([]SportCount, int, error)
 	Weeks(ctx context.Context, q WeekQuery) ([]WeekTotals, error)
@@ -65,10 +66,16 @@ type Challenges interface {
 	AllActivitiesScope(ctx context.Context, actor auth.Actor, challengeID string) (Participation, map[string]Participation, error)
 }
 
-// WODs records the scores of an activity in the transaction of ctx, judge
-// getting their parts, nil when not found (module wod, RecordScores).
+// WODs writes the results of an activity in the transaction of ctx (module
+// wod). RecordResults replaces its results with results, possibly none,
+// those of a deleted challenge kept, judge getting their WODs, nil when not
+// found, its last call under their locks; DeleteResults deletes them all,
+// with the activity. Scoring is the way a WOD of format and variant counts,
+// with its start interval, nil without one.
 type WODs interface {
-	RecordScores(ctx context.Context, activityID, userID string, scores []Score, judge func(targets []*ScoreTarget) error) error
+	RecordResults(ctx context.Context, activityID, userID string, results []Result, judge func(targets []*ScoreTarget) error) error
+	DeleteResults(ctx context.Context, activityID string) error
+	Scoring(format, variant string, startInterval *int) string
 }
 
 // Service holds the use cases of the activities.
@@ -96,9 +103,9 @@ func NewService(repo repository, profiles Profiles, catalogue Catalogue, partici
 // checked in the transaction of the write; it is recorded even if it counts
 // nowhere (ADR 0001). With idempotencyKey, an activity of the actor recorded
 // before with the same key is returned instead, nothing being written, or 404
-// activity_not_found once deleted. Its WOD scores, if any, are recorded once
-// it is, in the same transaction (WODs), judged by ScoresRefusal on the
-// participations read there: a refusal writes neither.
+// activity_not_found once deleted. Its WOD results, if any, are
+// recorded once it is, in the same transaction (recordWODs), on the
+// participations read there: a refusal writes none of them.
 func (s *Service) Record(ctx context.Context, actorID string, idempotencyKey *string, draft Draft) (Recorded, error) {
 	complete, err := s.profiles.ProfileComplete(ctx, actorID)
 	if err != nil {
@@ -121,18 +128,13 @@ func (s *Service) Record(ctx context.Context, actorID string, idempotencyKey *st
 		if err != nil {
 			return fmt.Errorf("read participations: %w", err)
 		}
-		if IsLocked(s.clock.Now(), a.StartedAt, ps) {
+		if IsLocked(s.clock.Now(), a, ps) {
 			return apperr.New(apperr.CodeWeekLocked, nil)
 		}
 		challenges = ps
 		return nil
 	}, func(ctx context.Context, stored Activity) error {
-		if len(draft.Scores) == 0 {
-			return nil
-		}
-		return s.wods.RecordScores(ctx, stored.ID, actorID, draft.Scores, func(targets []*ScoreTarget) error {
-			return ScoresRefusal(stored, targets, challenges)
-		})
+		return s.recordWODs(ctx, stored, draft, challenges, false)
 	})
 	if err != nil {
 		return Recorded{}, storageError(err)
@@ -148,7 +150,7 @@ func (s *Service) Record(ctx context.Context, actorID string, idempotencyKey *st
 		Activity:      stored,
 		Contributions: Contributions(stored, challenges),
 		Created:       created,
-		Locked:        IsLocked(s.clock.Now(), stored.StartedAt, challenges),
+		Locked:        IsLocked(s.clock.Now(), stored, challenges),
 	}, nil
 }
 
@@ -156,10 +158,12 @@ func (s *Service) Record(ctx context.Context, actorID string, idempotencyKey *st
 // creation (Record): the body replaces every field entered. The activity of
 // someone else, a deleted or a missing one gives 404 activity_not_found. It
 // is refused with 422 week_locked when the week of its current start, or of
-// the new one, is locked (IsLocked), checked in the
-// transaction of the write. The profile is not checked again: the activity
-// was recorded with a complete one. A badge won stays won (README §2.7,
-// V1.1).
+// the new one, is locked (IsLocked), checked in the transaction of the
+// write. Its WOD results are always replaced there, those left out removed,
+// judged on the activity as replaced (recordWODs): a refusal changes nothing
+// (Q13). The profile is not checked
+// again: the activity was recorded with a complete one. A badge won stays
+// won (README §2.7, V1.1).
 func (s *Service) Update(ctx context.Context, actorID, id string, draft Draft) (Recorded, error) {
 	draft, err := s.validate(ctx, draft)
 	if err != nil {
@@ -176,11 +180,13 @@ func (s *Service) Update(ctx context.Context, actorID, id string, draft Draft) (
 		if err != nil {
 			return err
 		}
-		if IsLocked(s.clock.Now(), a.StartedAt, ps) {
+		if IsLocked(s.clock.Now(), a, ps) {
 			return apperr.New(apperr.CodeWeekLocked, nil)
 		}
 		challenges = ps
 		return nil
+	}, func(ctx context.Context, stored Activity) error {
+		return s.recordWODs(ctx, stored, draft, challenges, true)
 	})
 	if err != nil {
 		return Recorded{}, storageError(err)
@@ -188,16 +194,41 @@ func (s *Service) Update(ctx context.Context, actorID, id string, draft Draft) (
 	return Recorded{
 		Activity:      stored,
 		Contributions: Contributions(stored, challenges),
-		Locked:        IsLocked(s.clock.Now(), stored.StartedAt, challenges),
+		Locked:        IsLocked(s.clock.Now(), stored, challenges),
 	}, nil
 }
 
-// draftActivity is the activity of draft, its fields entered only.
+// recordWODs records the WOD results of draft on stored, in the transaction
+// of ctx, judged on challenges (resultsJudge). With replace, they replace what
+// stored carried, even none; otherwise none writes nothing.
+func (s *Service) recordWODs(ctx context.Context, stored Activity, draft Draft, challenges []Participation, replace bool) error {
+	if !replace && len(draft.Results) == 0 {
+		return nil
+	}
+	return s.wods.RecordResults(ctx, stored.ID, stored.UserID, draft.Results, s.resultsJudge(stored, draft.Results, challenges))
+}
+
+// resultsJudge judges the WODs results of candidate target by ScoresRefusal:
+// a session carries any WODs of its challenges, each once (README §2.5, Q-S).
+func (s *Service) resultsJudge(candidate Activity, results []Result, challenges []Participation) func(targets []*ScoreTarget) error {
+	wodIDs := make([]string, len(results))
+	for index, result := range results {
+		wodIDs[index] = result.WODID
+	}
+	return func(targets []*ScoreTarget) error {
+		return ScoresRefusal(candidate, wodIDs, targets, challenges)
+	}
+}
+
+// draftActivity is the activity of draft, its fields entered only. Its start
+// is kept to the microsecond, as the database stores it: the answer, the
+// admin journal and the comparison with the stored activity see the value
+// written.
 func draftActivity(d Draft) Activity {
 	return Activity{
 		SportCode:           d.SportCode,
 		SportLabel:          d.SportLabel,
-		StartedAt:           d.StartedAt.UTC(),
+		StartedAt:           d.StartedAt.UTC().Truncate(time.Microsecond),
 		DurationSeconds:     d.DurationSeconds,
 		DistanceMeters:      d.DistanceMeters,
 		ElevationGainMeters: d.ElevationGainMeters,
@@ -217,15 +248,19 @@ func (s *Service) EraseUser(ctx context.Context, userID string) error {
 }
 
 // Delete marks activity id of actorID deleted: it counts nowhere from then
-// on. As for Update, the activity of someone else gives 404
-// activity_not_found and a locked week (IsLocked) 422 week_locked.
+// on, and its WOD results are deleted with it, in the same transaction (README
+// §5.4). As for Update, the activity of someone else gives 404
+// activity_not_found and a locked week (IsLocked) 422 week_locked: nothing is
+// deleted then.
 func (s *Service) Delete(ctx context.Context, actorID, id string) error {
 	// This instant is only the deleted_at stored: the lock is checked against
 	// the clock read in the transaction, once the week lock is held
 	// (changeable).
 	err := s.repo.Delete(ctx, actorID, id, s.clock.Now(), func(ctx context.Context, current Activity) error {
-		_, err := s.changeable(ctx, actorID, current)
-		return err
+		if _, err := s.changeable(ctx, actorID, current); err != nil {
+			return err
+		}
+		return s.wods.DeleteResults(ctx, current.ID)
 	})
 	if err != nil {
 		return storageError(err)
@@ -307,6 +342,21 @@ func (s *Service) MySummary(ctx context.Context, actorID, tz string) (Summary, e
 		out.Total += c.Count
 	}
 	return out, nil
+}
+
+// SessionLock returns until when a CrossFit session of actorID starting at start may be
+// recorded or changed, its results included: the first instant Record and
+// Update refuse it with 422 week_locked (FirstLock), false when they never do.
+func (s *Service) SessionLock(ctx context.Context, actorID string, start time.Time) (Lock, bool, error) {
+	challenges, err := s.participations.Participations(ctx, actorID)
+	if err != nil {
+		return Lock{}, false, fmt.Errorf("read participations: %w", err)
+	}
+	lock, found := FirstLock(Activity{SportCode: scoring.CrossFitSport, StartedAt: start}, challenges)
+	if found && lock.Location == nil {
+		return Lock{}, false, errors.New("lock of a challenge without a time zone")
+	}
+	return lock, found, nil
 }
 
 // MyWeeks returns a page of the weeks of the activities of actorID in the
@@ -431,9 +481,9 @@ func (s *Service) OfChallenge(ctx context.Context, actor auth.Actor, challengeID
 // page reads the activities of q, limit asked plus one to tell whether a
 // next page exists, with where each counts and whether it is locked, among
 // the challenges that scope gives for its author (scope read once, and only
-// for a page with activities), and its WOD scores, all of them or those of
-// the WODs of challenge scoresOf when set, read once for the page.
-func (s *Service) page(ctx context.Context, q ListQuery, limit int, scoresOf *string, scope func(ctx context.Context) (func(userID string) []Participation, error)) (Page, error) {
+// for a page with activities), and its WOD results, all of them or those of
+// the WODs of challenge resultsOf when set, read once for the page.
+func (s *Service) page(ctx context.Context, q ListQuery, limit int, resultsOf *string, scope func(ctx context.Context) (func(userID string) []Participation, error)) (Page, error) {
 	rows, err := s.repo.List(ctx, q)
 	if err != nil {
 		return Page{}, fmt.Errorf("list activities: %w", err)
@@ -452,17 +502,9 @@ func (s *Service) page(ctx context.Context, q ListQuery, limit int, scoresOf *st
 	if err != nil {
 		return Page{}, err
 	}
-	ids := make([]string, len(rows))
-	for i, a := range rows {
-		ids[i] = a.ID
-	}
-	scores, err := s.repo.Scores(ctx, ids, scoresOf)
+	results, err := s.pageResults(ctx, rows, resultsOf)
 	if err != nil {
-		return Page{}, fmt.Errorf("read scores: %w", err)
-	}
-	byActivity := make(map[string][]WODScore, len(rows))
-	for _, sc := range scores {
-		byActivity[sc.ActivityID] = append(byActivity[sc.ActivityID], sc)
+		return Page{}, err
 	}
 	now := s.clock.Now()
 	for _, a := range rows {
@@ -470,11 +512,44 @@ func (s *Service) page(ctx context.Context, q ListQuery, limit int, scoresOf *st
 		page.Items = append(page.Items, Recorded{
 			Activity:      a,
 			Contributions: Contributions(a, ps),
-			Locked:        IsLocked(now, a.StartedAt, ps),
-			Scores:        append([]WODScore{}, byActivity[a.ID]...),
+			Locked:        IsLocked(now, a, ps),
+			Results:       results[a.ID],
 		})
 	}
 	return page, nil
+}
+
+// pageResults returns the results of each activity of rows, by its id, an
+// empty list without any, read in one query (Repository.Results), with the
+// way each WOD counts (WODs.Scoring).
+func (s *Service) pageResults(ctx context.Context, rows []Activity, resultsOf *string) (map[string][]WODResult, error) {
+	ids := make([]string, len(rows))
+	byActivity := make(map[string][]WODResult, len(rows))
+	for index, row := range rows {
+		ids[index], byActivity[row.ID] = row.ID, []WODResult{}
+	}
+	results, err := s.repo.Results(ctx, ids, resultsOf)
+	if err != nil {
+		return nil, fmt.Errorf("read results: %w", err)
+	}
+	for _, result := range results {
+		byActivity[result.ActivityID] = append(byActivity[result.ActivityID], s.scored(result))
+	}
+	return byActivity, nil
+}
+
+// scored is result with the way its WOD counts (WODs.Scoring), and without
+// the Rx/Scaled of a Max, which has none (Q-T) and is stored false.
+func (s *Service) scored(result WODResult) WODResult {
+	variant := ""
+	if result.Variant != nil {
+		variant = *result.Variant
+	}
+	result.Scoring = s.wods.Scoring(result.Format, variant, result.StartIntervalSeconds)
+	if result.Scoring == scoring.ScoreMax {
+		result.Rx = nil
+	}
+	return result
 }
 
 // validate checks draft against the catalogue at the instant of the clock
@@ -502,7 +577,7 @@ func (s *Service) changeable(ctx context.Context, actorID string, current Activi
 	if err != nil {
 		return nil, fmt.Errorf("read participations: %w", err)
 	}
-	if IsLocked(s.clock.Now(), current.StartedAt, ps) {
+	if IsLocked(s.clock.Now(), current, ps) {
 		return nil, apperr.New(apperr.CodeWeekLocked, nil)
 	}
 	return ps, nil

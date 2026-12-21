@@ -2,6 +2,7 @@ package activity
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -11,7 +12,6 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/damchi/sport-challenge-api/internal/platform/db"
-	"github.com/damchi/sport-challenge-api/internal/scoring"
 )
 
 // errAccountDeleted means the author's account was deleted (anonymized).
@@ -42,8 +42,9 @@ func NewRepository(gdb *gorm.DB) *Repository {
 // that it reads in it. The week lock is taken shared first, before decide
 // reads the clock (db.ShareWeekLock: the worker judges a week only once the
 // writes checked against its lock are committed), then the author's row
-// (lockUser). An activity of the same author with the same idempotency key
-// is returned as is, with false, decide not being called;
+// (lockUser) and their activities (lockActivities). An activity of the same
+// author with the same idempotency key is returned as is, with false, decide
+// not being called;
 // errActivityNotFound once it is deleted. Otherwise decide refuses with an
 // error, nothing being written then, or a is inserted, given to attach,
 // which writes what it carries or refuses, and returned with its
@@ -65,6 +66,9 @@ func (r *Repository) Record(ctx context.Context, a Activity, decide func(ctx con
 		if err := lockActivities(tx, a.UserID); err != nil {
 			return err
 		}
+		// A request of the same key waited for the lock of the author's
+		// activities (lockActivities), and finds the activity of the first
+		// one here; the unique index of the key stays the last guard.
 		if a.IdempotencyKey != nil {
 			found, ok, err := byKey(tx, a.UserID, *a.IdempotencyKey)
 			if err != nil || ok {
@@ -82,25 +86,14 @@ func (r *Repository) Record(ctx context.Context, a Activity, decide func(ctx con
 		err := tx.Raw(`INSERT INTO activities
 			(user_id, sport_code, sport_label, started_at, duration_seconds, distance_meters, elevation_gain_meters, source, idempotency_key)
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-			ON CONFLICT (user_id, idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING
 			RETURNING id`,
 			a.UserID, a.SportCode, a.SportLabel, a.StartedAt, a.DurationSeconds, a.DistanceMeters, a.ElevationGainMeters, a.Source, a.IdempotencyKey,
 		).Scan(&ids).Error
 		if err != nil {
 			return fmt.Errorf("insert activity: %w", err)
 		}
-		if len(ids) == 0 {
-			if a.IdempotencyKey == nil {
-				return errors.New("insert activity: conflict without an idempotency key")
-			}
-			// A request with the same key committed meanwhile: the insert
-			// waited for it, this new statement sees its activity.
-			found, ok, err := byKey(tx, a.UserID, *a.IdempotencyKey)
-			if err == nil && !ok {
-				err = errors.New("insert activity: key conflict without an activity")
-			}
-			out = found
-			return err
+		if len(ids) != 1 {
+			return errors.New("insert activity: no id returned")
 		}
 		out, created = a, true
 		out.ID = ids[0]
@@ -117,12 +110,14 @@ func (r *Repository) Record(ctx context.Context, a Activity, decide func(ctx con
 // locked first (lockUser), then the activity FOR UPDATE, so that a change
 // or a deletion of the same activity committed meanwhile is seen. decide
 // gets the activity as stored and refuses with an error, nothing being
-// written then. The source, the external id and the idempotency key stay.
+// written then. Once replaced, the activity is given to attach, which writes
+// what it carries or refuses, as in Record. The source, the external id and
+// the idempotency key stay.
 // A missing or deleted activity, or one of someone else, gives
 // errActivityNotFound; an anonymized actor errAccountDeleted.
-func (r *Repository) Update(ctx context.Context, actorID, id string, a Activity, decide func(ctx context.Context, current Activity) error) (Activity, error) {
+func (r *Repository) Update(ctx context.Context, actorID, id string, a Activity, decide func(ctx context.Context, current Activity) error, attach func(ctx context.Context, stored Activity) error) (Activity, error) {
 	var out Activity
-	err := r.change(ctx, actorID, id, decide, func(tx *gorm.DB, current Activity) error {
+	err := r.change(ctx, actorID, id, decide, func(ctx context.Context, tx *gorm.DB, current Activity) error {
 		// Only a new interval can create an overlap: an activity that keeps
 		// its start and duration (an older one maybe recorded before this
 		// rule) can still have its sport or distance changed.
@@ -144,7 +139,7 @@ func (r *Repository) Update(ctx context.Context, actorID, id string, a Activity,
 		out = current
 		out.SportCode, out.SportLabel, out.StartedAt = a.SportCode, a.SportLabel, a.StartedAt
 		out.DurationSeconds, out.DistanceMeters, out.ElevationGainMeters = a.DurationSeconds, a.DistanceMeters, a.ElevationGainMeters
-		return nil
+		return attach(ctx, out)
 	})
 	if err != nil {
 		return Activity{}, fmt.Errorf("update activity %s: %w", id, err)
@@ -153,9 +148,10 @@ func (r *Repository) Update(ctx context.Context, actorID, id string, a Activity,
 }
 
 // Delete marks activity id deleted at at, as Update does: decide gets the
-// activity as stored and refuses with an error, nothing being written then.
+// activity as stored and refuses with an error, nothing being written then,
+// what decide itself wrote in the transaction of its ctx included.
 func (r *Repository) Delete(ctx context.Context, actorID, id string, at time.Time, decide func(ctx context.Context, current Activity) error) error {
-	err := r.change(ctx, actorID, id, decide, func(tx *gorm.DB, _ Activity) error {
+	err := r.change(ctx, actorID, id, decide, func(_ context.Context, tx *gorm.DB, _ Activity) error {
 		if err := tx.Exec("UPDATE activities SET deleted_at = ? WHERE id = ?", at, id).Error; err != nil {
 			return fmt.Errorf("mark activity deleted: %w", err)
 		}
@@ -214,7 +210,7 @@ func (r *Repository) LockAccount(ctx context.Context, id string) error {
 // (Update, Delete), the week lock taken shared first as in Record. Only an
 // activity of actorID is read, so that the row of someone else is never
 // locked: theirs gives errActivityNotFound, as a missing one does.
-func (r *Repository) change(ctx context.Context, actorID, id string, decide func(ctx context.Context, current Activity) error, write func(tx *gorm.DB, current Activity) error) error {
+func (r *Repository) change(ctx context.Context, actorID, id string, decide func(ctx context.Context, current Activity) error, write func(ctx context.Context, tx *gorm.DB, current Activity) error) error {
 	return db.InTx(ctx, r.db, func(ctx context.Context) error {
 		tx := db.Conn(ctx, r.db)
 		if err := db.ShareWeekLock(tx); err != nil {
@@ -238,7 +234,7 @@ func (r *Repository) change(ctx context.Context, actorID, id string, decide func
 		if err := decide(ctx, rows[0]); err != nil {
 			return err
 		}
-		return write(tx, rows[0])
+		return write(ctx, tx, rows[0])
 	})
 }
 
@@ -272,27 +268,38 @@ func (r *Repository) List(ctx context.Context, q ListQuery) ([]Activity, error) 
 	return rows, nil
 }
 
-// Scores returns the WOD scores of the activities of ids, in one query,
-// those of a deleted challenge left out and only those of the WODs of
-// challenge challengeID when set, by day of their WOD, then challenge and
-// part. The load, kept in grams, is given in the unit of its part, rounded
-// to 0.01 lbs (scoring.GramsPerPound, as module wod converts it).
-func (r *Repository) Scores(ctx context.Context, ids []string, challengeID *string) ([]WODScore, error) {
-	var rows []WODScore
-	err := r.db.WithContext(ctx).Raw(`SELECT s.activity_id, w.challenge_id, w.id AS wod_id, s.wod_part_id AS part_id, w.day,
-			s.rx, s.time_seconds, s.rounds, s.reps, s.calories,
-			CASE p.load_unit WHEN 'lbs' THEN round(s.load_grams / CAST(? AS numeric), 2) ELSE s.load_grams / 1000.0 END::float8 AS load,
-			(s.height_distance_cm / 100.0)::float8 AS height_distance
-		FROM wod_scores s
-		JOIN wod_parts p ON p.id = s.wod_part_id
-		JOIN wods w ON w.id = p.wod_id
-		JOIN challenges c ON c.id = w.challenge_id AND c.deleted_at IS NULL
-		WHERE s.activity_id = ANY(CAST(? AS uuid[])) AND (CAST(? AS uuid) IS NULL OR w.challenge_id = CAST(? AS uuid))
-		ORDER BY w.day, w.challenge_id, p.position`, scoring.GramsPerPound, db.UUIDs(ids), challengeID, challengeID).Scan(&rows).Error
-	if err != nil {
-		return nil, fmt.Errorf("read wod scores: %w", err)
+// Results returns, in the transaction of ctx if any, the results of typed
+// WODs of the activities of ids, in one query, those of a deleted challenge
+// left out and only those of the WODs of challenge challengeID when set, by
+// day of their WOD, then challenge, then creation of the WOD; Scoring is left
+// for the service.
+func (r *Repository) Results(ctx context.Context, ids []string, challengeID *string) ([]WODResult, error) {
+	// GORM skips WODResult.SetTimes (gorm:"-"): the set times come as JSON,
+	// a set not finished null, read below.
+	var rows []struct {
+		WODResult
+		SetTimesJSON []byte
 	}
-	return rows, nil
+	err := db.Conn(ctx, r.db).Raw(`SELECT result.activity_id, w.challenge_id, w.id AS wod_id, w.title AS wod_title, w.day, w.format, w.variant, w.duration_seconds, w.max_unit, w.start_interval_seconds,
+			result.rx, result.time_seconds, result.rounds, result.reps, result.max_value, array_to_json(result.set_times) AS set_times_json
+		FROM wod_results result
+		JOIN wods w ON w.id = result.wod_id
+		JOIN challenges c ON c.id = w.challenge_id AND c.deleted_at IS NULL
+		WHERE result.activity_id = ANY(CAST(? AS uuid[])) AND (CAST(? AS uuid) IS NULL OR w.challenge_id = CAST(? AS uuid))
+		ORDER BY w.day, w.challenge_id, w.created_at, w.id`, db.UUIDs(ids), challengeID, challengeID).Scan(&rows).Error
+	if err != nil {
+		return nil, fmt.Errorf("read wod results: %w", err)
+	}
+	results := make([]WODResult, len(rows))
+	for index, row := range rows {
+		results[index] = row.WODResult
+		if row.SetTimesJSON != nil {
+			if err := json.Unmarshal(row.SetTimesJSON, &results[index].SetTimes); err != nil {
+				return nil, fmt.Errorf("read set times: %w", err)
+			}
+		}
+	}
+	return results, nil
 }
 
 // DayTotals returns the totals of the activities of userID, deleted ones

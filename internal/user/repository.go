@@ -21,21 +21,36 @@ var (
 	errUserNotFound   = errors.New("user not found")
 	errPseudoTaken    = errors.New("pseudo taken")
 	errAccountDeleted = errors.New("account deleted")
+	// errNoSubjectKey: an HMAC without key is a fingerprint anyone can rebuild.
+	errNoSubjectKey = errors.New("no subject key: fingerprints need config.SubjectHMACKey")
 )
 
 // Repository is the only access to the users table.
 type Repository struct {
-	db *gorm.DB
+	db         *gorm.DB
+	subjectKey []byte
 }
 
-// NewRepository returns a Repository on db.
-func NewRepository(db *gorm.DB) *Repository {
-	return &Repository{db: db}
+// NewRepository returns a Repository on db. subjectKey keys the fingerprint of
+// the subject of a deleted account (config.SubjectHMACKey); the worker, which
+// neither logs in nor deletes accounts, passes nil.
+func NewRepository(db *gorm.DB, subjectKey []byte) *Repository {
+	return &Repository{db: db, subjectKey: subjectKey}
+}
+
+// fingerprint is the fingerprint of subject under the repository's key, which
+// must be set.
+func (r *Repository) fingerprint(subject string) (string, error) {
+	if len(r.subjectKey) == 0 {
+		return "", errNoSubjectKey
+	}
+	return subjectFingerprint(r.subjectKey, subject), nil
 }
 
 // GetOrCreateBySubject returns the user of an auth subject, inserting it if
 // needed. A subject of a deleted account (its fingerprint is in
-// deleted_subjects) gives errAccountDeleted, and nothing is inserted.
+// deleted_subjects, or its deletion at Auth0 is pending) gives
+// errAccountDeleted, and nothing is inserted.
 //
 // The user is read first: the anonymization of an account replaces its
 // subject and stores the fingerprint in the same transaction, so a read that
@@ -52,8 +67,15 @@ func (r *Repository) GetOrCreateBySubject(ctx context.Context, subject string) (
 	if len(found) == 1 {
 		return found[0], nil
 	}
+	fingerprint, err := r.fingerprint(subject)
+	if err != nil {
+		return User{}, err
+	}
 	var deleted bool
-	if err := gdb.Raw("SELECT EXISTS (SELECT 1 FROM deleted_subjects WHERE fingerprint = decode(?, 'hex'))", subjectFingerprint(subject)).Scan(&deleted).Error; err != nil {
+	// A subject still pending deletion at Auth0 is refused too: it may get new
+	// tokens until then, its fingerprint purged or not.
+	if err := gdb.Raw("SELECT EXISTS (SELECT 1 FROM deleted_subjects WHERE fingerprint = decode(?, 'hex')) OR EXISTS (SELECT 1 FROM pending_auth0_deletions WHERE auth_subject = ?)",
+		fingerprint, subject).Scan(&deleted).Error; err != nil {
 		return User{}, fmt.Errorf("read deleted subjects: %w", err)
 	}
 	if deleted {
@@ -147,7 +169,11 @@ func (r *Repository) Delete(ctx context.Context, id string, at time.Time, erase 
 		if err != nil {
 			return fmt.Errorf("lock user: %w", err)
 		}
-		if err := tx.Exec("INSERT INTO deleted_subjects (fingerprint, deleted_at) VALUES (decode(?, 'hex'), ?)", subjectFingerprint(u.AuthSubject), at).Error; err != nil {
+		fingerprint, err := r.fingerprint(u.AuthSubject)
+		if err != nil {
+			return err
+		}
+		if err := tx.Exec("INSERT INTO deleted_subjects (fingerprint, deleted_at) VALUES (decode(?, 'hex'), ?)", fingerprint, at).Error; err != nil {
 			return fmt.Errorf("insert deleted subject: %w", err)
 		}
 		// The placeholder keeps auth_subject unique and tells nothing of the subject.
@@ -168,7 +194,7 @@ func (r *Repository) Delete(ctx context.Context, id string, at time.Time, erase 
 		// Recorded with the deletion, not after the commit: a process stopped
 		// before Auth0 is called leaves a row the worker replays. The account
 		// tells the admin which deleted account still waits for it.
-		if err := tx.Exec("INSERT INTO pending_auth0_deletions (auth_subject, user_id) VALUES (?, ?)", u.AuthSubject, id).Error; err != nil {
+		if err := tx.Exec("INSERT INTO pending_auth0_deletions (auth_subject, user_id, fingerprint) VALUES (?, ?, decode(?, 'hex'))", u.AuthSubject, id, fingerprint).Error; err != nil {
 			return fmt.Errorf("insert pending auth0 deletion: %w", err)
 		}
 		subject = u.AuthSubject
@@ -205,14 +231,30 @@ func (r *Repository) RecordAuth0DeletionFailure(ctx context.Context, subject, co
 	return nil
 }
 
-// RemovePendingAuth0Deletion removes the record of a deletion done at Auth0.
-// A record already removed (by a run at the same time) is not an error.
-func (r *Repository) RemovePendingAuth0Deletion(ctx context.Context, subject string) error {
-	err := r.db.WithContext(ctx).Exec("DELETE FROM pending_auth0_deletions WHERE auth_subject = ?", subject).Error
+// RemovePendingAuth0Deletion removes the record of a deletion done at Auth0,
+// and dates its fingerprint at (the end of the identity at Auth0), from which
+// its purge counts. A record already removed (by a run at the same time) is
+// not an error.
+func (r *Repository) RemovePendingAuth0Deletion(ctx context.Context, subject string, at time.Time) error {
+	err := r.db.WithContext(ctx).Exec(`WITH removed AS (DELETE FROM pending_auth0_deletions WHERE auth_subject = ? RETURNING fingerprint)
+		UPDATE deleted_subjects SET deleted_at = ? WHERE fingerprint IN (SELECT fingerprint FROM removed)`, subject, at).Error
 	if err != nil {
 		return fmt.Errorf("delete pending auth0 deletion: %w", err)
 	}
 	return nil
+}
+
+// PurgeDeletedSubjects removes the fingerprints dated before before, and
+// returns how many. A fingerprint whose deletion at Auth0 is still pending
+// stays: the identity may still issue tokens, and its retention only starts
+// once the deletion is done (RemovePendingAuth0Deletion dates it then).
+func (r *Repository) PurgeDeletedSubjects(ctx context.Context, before time.Time) (int64, error) {
+	res := r.db.WithContext(ctx).Exec(`DELETE FROM deleted_subjects WHERE deleted_at < ?
+		AND fingerprint NOT IN (SELECT fingerprint FROM pending_auth0_deletions WHERE fingerprint IS NOT NULL)`, before)
+	if res.Error != nil {
+		return 0, fmt.Errorf("purge deleted subjects: %w", res.Error)
+	}
+	return res.RowsAffected, nil
 }
 
 // UpdateProfile writes the changed profile columns of user id and returns the

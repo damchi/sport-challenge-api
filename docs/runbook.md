@@ -2,7 +2,7 @@
 
 Ce document rassemble les gestes d'exploitation de la production et la liste de contrôle avant l'ouverture au public. Il renvoie aux documents de détail plutôt que de les répéter.
 
-> **Notations.** Les commandes nomment la production telle qu'elle est (projet `sport-challenge-prod`, région `northamerica-northeast1`, ressources Cloud Run préfixées `sc`) : elles se copient sans rien remplacer (le préfixe `sc` vaut tant que la variable `CLOUD_RUN_NAME_PREFIX` du dépôt n'est pas redéfinie), sauf les paramètres propres à chaque incident, entre chevrons (`<révision>`, `<sha court précédent>`, `<version>`, `<secret>`, `<utilisateur>`, `<suffixe>`). L'infrastructure est décrite dans `docs/deploiement.md`.
+> **Notations.** Les commandes nomment la production telle qu'elle est (projet `sport-challenge-prod`, région `northamerica-northeast1`, ressources Cloud Run préfixées `sc`) : elles se copient sans rien remplacer (le préfixe `sc` vaut tant que la variable `CLOUD_RUN_NAME_PREFIX` de l'Environment `production` n'est pas redéfinie), sauf les paramètres propres à chaque incident, entre chevrons (`<révision>`, `<sha court précédent>`, `<version>`, `<secret>`, `<utilisateur>`, `<suffixe>`). L'infrastructure est décrite dans `docs/deploiement.md`.
 >
 > Toute commande qui modifie la production (base, secrets, révisions, ressources GCP) se fait à deux : une personne lance, une autre relit. Rien n'est lancé sur la production sans accord explicite.
 
@@ -71,8 +71,9 @@ Les tâches sont idempotentes : une relance ne refait pas un travail déjà fait
 | `close-weeks` | chaque heure pile | `sc-worker-close-weeks` |
 | `finalize-challenges` | chaque heure, à :10 | `sc-worker-finalize-challenges` |
 | `retry-auth0-deletions` | chaque heure, à :20 | `sc-worker-retry-auth0-deletions` |
+| `purge-deleted-subjects` | chaque heure, à :30 | `sc-worker-purge-deleted-subjects` |
 
-- **Symptômes** : l'alerte « Job Cloud Run en échec » (une exécution en échec dans Cloud Run > Jobs, nom du job dans l'incident) ou « close-weeks : aucune exécution réussie depuis 3 heures » / « retry-auth0-deletions : aucune exécution réussie depuis 6 heures » (le job ne tourne plus ou échoue à chaque fois ; vérifier aussi la planification dans Cloud Scheduler), `docs/deploiement.md`, « Alertes ». Selon le job : les semaines ne se clôturent pas, les classements finaux ne se figent pas, ou les comptes supprimés restent chez Auth0 (voir « Suppressions Auth0 en attente » ci-dessous).
+- **Symptômes** : l'alerte « Job Cloud Run en échec » (une exécution en échec dans Cloud Run > Jobs, nom du job dans l'incident) ou « close-weeks : aucune exécution réussie depuis 3 heures » / « retry-auth0-deletions » ou « purge-deleted-subjects : aucune exécution réussie depuis 6 heures » (le job ne tourne plus ou échoue à chaque fois ; vérifier aussi la planification dans Cloud Scheduler), `docs/deploiement.md`, « Alertes ». Selon le job : les semaines ne se clôturent pas, les classements finaux ne se figent pas, ou les comptes supprimés restent chez Auth0 (voir « Suppressions Auth0 en attente » ci-dessous).
 - **Diagnostic** : journaux de la dernière exécution (Cloud Run > Jobs > le job > Exécutions), puis cause (base indisponible, migration en attente, erreur de code).
 - **Relancer** une fois la cause traitée :
 
@@ -146,8 +147,8 @@ Ne jamais coller un secret dans un ticket, un message ou un journal. Un secret e
 - [ ] **Tenant Auth0 partagé** : `Olympish Web` n'a que les URL de production (aucun `localhost`) et n'est autorisée que sur `https://api.sport-challenge` ; la SPA locale n'est autorisée que sur `https://api.local.sport-challenge` ; utilisateurs de test nettoyés du tenant (`docs/auth0-setup.md`, « Conséquences du tenant unique »).
 - [ ] **Sauvegardes testées** : restauration d'une sauvegarde (ou clone à un instant donné) vers une **instance séparée**, puis vérification des données ; durée de l'opération notée ici.
 - [ ] **Quotas** vérifiés : instances maximales de Cloud Run, connexions Cloud SQL, quotas de l'API de gestion Auth0 (suppressions) et du plan Auth0 (utilisateurs actifs).
-- [ ] **Budget** : alertes de budget actives (50 %, 90 %, 100 %) et reçues par une adresse lue ; coût fixe de Cloud SQL (`db-f1-micro`, zonale) connu.
-- [ ] **Alertes** reçues au moins une fois (5xx, échec de job, absence de `close-weeks`, API injoignable) : chaque courriel est arrivé lors du test du 2026-11-17 (`docs/deploiement.md`, « Alertes ») ; à refaire si le canal ou l'adresse change.
+- [ ] **Budget** : alertes de budget actives (50 %, 90 %, 100 %) et reçues par une adresse lue ; coût fixe de Cloud SQL (gamme dans le document privé) connu.
+- [ ] **Alertes** reçues au moins une fois (5xx, échec de job, absence de `close-weeks`, absence de `retry-auth0-deletions`, absence de `purge-deleted-subjects`, API injoignable) : chaque courriel est arrivé lors du test du 2026-11-17 (`docs/deploiement.md`, « Alertes ») ; à refaire si le canal ou l'adresse change.
 - [ ] **Accès** : Environment `production` avec reviewers, tags `v*` protégés, deux personnes au plus avec les droits `down`/`force` sur le job de migration, vérifié dans la politique IAM du projet (`gcloud projects get-iam-policy sport-challenge-prod`).
 - [ ] Ce runbook relu, et les contacts du §7 remplis.
 

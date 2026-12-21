@@ -441,7 +441,7 @@ func TestTheCacheKeepsTheWODCategory(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return board.Categories[1:]
+		return board.Categories
 	}
 	first := get()
 	repo.workouts = nil // the scores are gone: not seen while kept

@@ -222,13 +222,20 @@ func TestInTxAnswersBusyOnADeadlock(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The other change holds bob, then, once the change below waits for
-	// him, asks for ann: the change waited first, so PostgreSQL finds the
-	// cycle from its side and rolls it back.
+	// him, asks for ann. PostgreSQL rolls back the one that finds the cycle,
+	// and each looks for it once, deadlock_timeout (1 s) after it starts to
+	// wait: the two start milliseconds apart, so either could be stopped.
+	// The other change looks for it a minute later (a setting kept to
+	// superusers, as the user of the test server is), which leaves the change
+	// below alone to find it, with a second for the other to ask for ann.
 	other, err := pool.Begin(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = other.Rollback(context.Background()) })
+	if _, err := other.Exec(t.Context(), `SET LOCAL deadlock_timeout = '1min'`); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := other.Exec(t.Context(), `SELECT 1 FROM users WHERE id = $1 FOR UPDATE`, bob); err != nil {
 		t.Fatal(err)
 	}

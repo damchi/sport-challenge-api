@@ -147,6 +147,36 @@ func (h *Handler) GetMyActivitySummary(ctx context.Context, req api.GetMyActivit
 	return api.GetMyActivitySummary200JSONResponse(out), nil
 }
 
+// GetMyActivityLock answers until when a CrossFit session of the
+// authenticated user starting at start may change, or 204 when never locked.
+func (h *Handler) GetMyActivityLock(ctx context.Context, req api.GetMyActivityLockRequestObject) (api.GetMyActivityLockResponseObject, error) {
+	actorID, ok := auth.UserID(ctx)
+	if !ok {
+		return nil, apperr.New(apperr.CodeUnauthenticated, nil)
+	}
+	lock, found, err := h.service.SessionLock(ctx, actorID, req.Params.Start)
+	if err != nil {
+		return nil, err
+	}
+	if !found {
+		return api.GetMyActivityLock204Response{}, nil
+	}
+	return api.GetMyActivityLock200JSONResponse{LocksAt: lock.At.UTC(), Timezone: lock.Location.String()}, nil
+}
+
+// isMidnightUTCMonday tells whether monday is a Monday at midnight UTC, as
+// the server writes the weeks cursor: the week is read from its date in UTC
+// (weekStarting), so an instant in another offset or at another hour could
+// start a page in the middle of a week.
+func isMidnightUTCMonday(monday time.Time) bool {
+	if monday.IsZero() {
+		return false
+	}
+	year, month, day := monday.UTC().Date()
+	midnight := time.Date(year, month, day, 0, 0, 0, 0, time.UTC)
+	return monday.Equal(midnight) && midnight.Weekday() == time.Monday
+}
+
 // ListMyActivityWeeks answers a page of the weeks of the activities of the
 // authenticated user, with their totals.
 func (h *Handler) ListMyActivityWeeks(ctx context.Context, req api.ListMyActivityWeeksRequestObject) (api.ListMyActivityWeeksResponseObject, error) {
@@ -161,7 +191,7 @@ func (h *Handler) ListMyActivityWeeks(ctx context.Context, req api.ListMyActivit
 		if err := httpx.DecodeCursor(*p.Cursor, after); err != nil {
 			return nil, err
 		}
-		if after.Monday.IsZero() || after.Monday.Weekday() != time.Monday {
+		if !isMidnightUTCMonday(after.Monday) {
 			return nil, apperr.InvalidFields(nil, "cursor")
 		}
 	}
@@ -314,7 +344,24 @@ func toDraft(b api.ActivityCreate) Draft {
 		DurationSeconds:     b.DurationSeconds,
 		DistanceMeters:      b.DistanceMeters,
 		ElevationGainMeters: b.ElevationGainMeters,
+		Results:             ToResults(b.WodResults),
 	}
+}
+
+// ToResults are the results of typed WODs of a body, none when left out.
+func ToResults(entered *[]api.WODResultCreate) []Result {
+	if entered == nil {
+		return nil
+	}
+	var results []Result
+	for _, result := range *entered {
+		var setTimes []*int
+		if result.SetTimes != nil {
+			setTimes = *result.SetTimes
+		}
+		results = append(results, Result{WODID: result.WodId.String(), Rx: result.Rx, TimeSeconds: result.TimeSeconds, Rounds: result.Rounds, Reps: result.Reps, MaxValue: result.MaxValue, SetTimes: setTimes})
+	}
+	return results
 }
 
 func toAPI(rec Recorded) (api.Activity, error) {
@@ -350,6 +397,49 @@ func toAPI(rec Recorded) (api.Activity, error) {
 			DurationSeconds: c.DurationSeconds,
 		})
 	}
+	if rec.Results != nil { // read by the lists only
+		results, err := ToWODResults(rec.Results)
+		if err != nil {
+			return api.Activity{}, err
+		}
+		out.WodResults = &results
+	}
+	return out, nil
+}
+
+// ToWODResults are results as the contract gives them: an empty list for
+// none.
+func ToWODResults(results []WODResult) ([]api.WODResult, error) {
+	out := make([]api.WODResult, 0, len(results))
+	for _, result := range results {
+		challengeID, err := uuid.Parse(result.ChallengeID)
+		if err != nil {
+			return nil, fmt.Errorf("result challenge id: %w", err)
+		}
+		wodID, err := uuid.Parse(result.WODID)
+		if err != nil {
+			return nil, fmt.Errorf("result wod id: %w", err)
+		}
+		out = append(out, api.WODResult{
+			ChallengeId:     challengeID,
+			WodId:           wodID,
+			WodTitle:        result.WODTitle,
+			Day:             openapi_types.Date{Time: result.Day},
+			Format:          api.WODFormat(result.Format),
+			Variant:         (*api.WODVariant)(result.Variant),
+			DurationSeconds: result.DurationSeconds,
+			Scoring:         api.WODScoring(result.Scoring),
+			Rx:              result.Rx,
+			TimeSeconds:     result.TimeSeconds,
+			Rounds:          result.Rounds,
+			Reps:            result.Reps,
+			MaxValue:        result.MaxValue,
+			MaxUnit:         (*api.WODMaxUnit)(result.MaxUnit),
+		})
+		if result.SetTimes != nil {
+			out[len(out)-1].SetTimes = &result.SetTimes
+		}
+	}
 	return out, nil
 }
 
@@ -359,6 +449,11 @@ func toParticipantActivity(item InWeek) (api.ParticipantActivity, error) {
 	converted, err := toAPI(item.Recorded)
 	if err != nil {
 		return api.ParticipantActivity{}, err
+	}
+	// Converted by toAPI; the list always carries them, empty for none.
+	results := []api.WODResult{}
+	if converted.WodResults != nil {
+		results = *converted.WodResults
 	}
 	return api.ParticipantActivity{
 		Id:                  converted.Id,
@@ -373,6 +468,7 @@ func toParticipantActivity(item InWeek) (api.ParticipantActivity, error) {
 		PaceSecondsPerKm:    converted.PaceSecondsPerKm,
 		Contributions:       converted.Contributions,
 		Locked:              converted.Locked,
+		WodResults:          results,
 		Week:                item.Week,
 	}, nil
 }
@@ -388,6 +484,11 @@ func toChallengeActivity(it Authored) (api.ChallengeActivity, error) {
 	if err != nil {
 		return api.ChallengeActivity{}, fmt.Errorf("author id: %w", err)
 	}
+	// Converted by toAPI; the feed always carries the list, empty for none.
+	results := []api.WODResult{}
+	if a.WodResults != nil {
+		results = *a.WodResults
+	}
 	return api.ChallengeActivity{
 		Id:                  a.Id,
 		SportCode:           a.SportCode,
@@ -401,6 +502,7 @@ func toChallengeActivity(it Authored) (api.ChallengeActivity, error) {
 		PaceSecondsPerKm:    a.PaceSecondsPerKm,
 		Contributions:       a.Contributions,
 		Locked:              a.Locked,
+		WodResults:          results,
 		Week:                it.Week,
 		User:                api.LeaderboardUser{Id: userID, Pseudo: it.Author.Pseudo, FirstName: it.Author.FirstName, LastName: it.Author.LastName},
 	}, nil

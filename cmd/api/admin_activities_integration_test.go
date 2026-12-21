@@ -4,10 +4,13 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"reflect"
 	"slices"
+	"strconv"
 	"testing"
 	"time"
 
@@ -40,28 +43,15 @@ func TestAdminActivityCorrections(t *testing.T) {
 	// frozen at now.
 	now := toronto(t, 2026, 5, 20, 12)
 	clk := clock.NewFake(now)
-	svc := wire(gdb, clk, logger, deletedAtAuth0{}, 24*time.Hour, buildinfo.Get())
+	svc := wire(gdb, clk, logger, deletedAtAuth0{}, 24*time.Hour, buildinfo.Get(), testSubjectKey)
 	users, activities, corrections := svc.users, svc.activities, svc.activityCorrections
 	// The admin journal and the weeks are read and judged as the worker
 	// (cmd/worker) does, beside the services.
 	adminRepo := admin.NewRepository(gdb)
 	worker := closure.NewService(closure.NewRepository(gdb), leaderboard.NewRepository(gdb), clk, logger)
 
-	exec := func(sql string, args ...any) {
-		t.Helper()
-		if _, err := pool.Exec(t.Context(), sql, args...); err != nil {
-			t.Fatal(err)
-		}
-	}
-	insertUser := func(subject string) string {
-		t.Helper()
-		var id string
-		if err := pool.QueryRow(t.Context(), "INSERT INTO users (auth_subject, first_name, last_name, pseudo, division) VALUES ($1, 'Test', 'User', $1, 'women') RETURNING id", subject).Scan(&id); err != nil {
-			t.Fatal(err)
-		}
-		return id
-	}
-	ann, bob, dan := insertUser("ann"), insertUser("bob"), insertUser("dan")
+	memberProfile := userProfile{pseudo: true, division: "women"}
+	ann, bob, dan := insertUser(t, pool, "ann", memberProfile), insertUser(t, pool, "bob", memberProfile), insertUser(t, pool, "dan", memberProfile)
 	// insertChallenge creates a challenge of weeks weeks from start, its
 	// categories those of categories (SQL values of $1), ann and bob its
 	// participants.
@@ -69,19 +59,19 @@ func TestAdminActivityCorrections(t *testing.T) {
 		t.Helper()
 		var id string
 		if err := pool.QueryRow(t.Context(), `INSERT INTO challenges (title, visibility, timezone, starts_at, ends_at, created_by)
-			VALUES ($1, 'private', 'America/Toronto', $2, $3, $4) RETURNING id`, title, start, start.AddDate(0, 0, 7*weeks), ann).Scan(&id); err != nil {
+			VALUES ($1, 'private', 'America/Toronto', $2, $3, $4) RETURNING id`, title, start, weeksAfter(t, start, weeks), ann).Scan(&id); err != nil {
 			t.Fatal(err)
 		}
-		exec(`INSERT INTO categories (challenge_id, type, position, params) VALUES `+categories, id)
-		exec(`INSERT INTO challenge_creators (challenge_id, user_id) VALUES ($1, $2)`, id, ann)
+		exec(t, pool, `INSERT INTO categories (challenge_id, type, position, params) VALUES `+categories, id)
+		exec(t, pool, `INSERT INTO challenge_creators (challenge_id, user_id) VALUES ($1, $2)`, id, ann)
 		for _, u := range []string{ann, bob} {
-			exec(`INSERT INTO participants (challenge_id, user_id, joined_at) VALUES ($1, $2, $3)`, id, u, start)
+			exec(t, pool, `INSERT INTO participants (challenge_id, user_id, joined_at) VALUES ($1, $2, $3)`, id, u, start)
 		}
 		return id
 	}
 	// spring and april share their weeks; may comes after them.
 	spring := insertChallenge("Spring", toronto(t, 2026, 4, 6, 0), 2, `($1, 'cumulative_time', 1, '{}'),
-		($1, 'cumulative_distance', 2, '{"factors": {"run": 1}}'), ($1, 'elimination', 3, '{"sport": "run", "step_meters": 2000}')`)
+		($1, 'cumulative_distance', 2, '{}'), ($1, 'elimination', 3, '{"sport": "run", "step_meters": 2000}')`)
 	april := insertChallenge("April", toronto(t, 2026, 4, 6, 0), 3, `($1, 'cumulative_time', 1, '{}'),
 		($1, 'points', 2, '{"criteria": ["longest_duration"], "podium": 5, "min_session_seconds": 1200}')`)
 	may := insertChallenge("May", toronto(t, 2026, 5, 4, 0), 2, `($1, 'cumulative_time', 1, '{}')`)
@@ -122,6 +112,9 @@ func TestAdminActivityCorrections(t *testing.T) {
 				t.Fatal(err)
 			}
 			out = append(out, id)
+		}
+		if err := rows.Err(); err != nil {
+			t.Fatal(err)
 		}
 		return out
 	}
@@ -404,7 +397,7 @@ func TestAdminActivityCorrections(t *testing.T) {
 
 	t.Run("left once its week was locked: still judged again", func(t *testing.T) {
 		// bob leaves spring after week 1 locked: it still judges him there.
-		exec(`UPDATE participants SET status = 'abandoned', abandoned_at = $3 WHERE challenge_id = $1 AND user_id = $2`,
+		exec(t, pool, `UPDATE participants SET status = 'abandoned', abandoned_at = $3 WHERE challenge_id = $1 AND user_id = $2`,
 			spring, bob, toronto(t, 2026, 4, 16, 12))
 		previews, err := corrections.Update(t.Context(), adminActor, bobWeek1, run(toronto(t, 2026, 4, 7, 10), 5500), "Distance corrigée", false)
 		if err != nil {
@@ -432,6 +425,17 @@ func TestAdminActivityCorrections(t *testing.T) {
 		if _, err := corrections.Delete(t.Context(), adminActor, recorded, "Séance de mai en double", false); err != nil {
 			t.Fatal(err)
 		}
+		// The reasons of the lines of ann written here.
+		mayReasons := []string{"Séance de mai", "Distance de mai", "Séance de mai en double"}
+		// And one of bob, which keeps its values: from what the cases
+		// before left, or from its first distance.
+		var bobMeters int
+		if err := pool.QueryRow(t.Context(), `SELECT distance_meters FROM activities WHERE id = $1`, bobWeek1).Scan(&bobMeters); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := corrections.Update(t.Context(), adminActor, bobWeek1, run(toronto(t, 2026, 4, 7, 10), 6000), "Distance de bob", false); err != nil {
+			t.Fatal(err)
+		}
 		before := journal()
 		if err := users.Delete(t.Context(), ann); err != nil {
 			t.Fatal(err)
@@ -443,13 +447,13 @@ func TestAdminActivityCorrections(t *testing.T) {
 		erased := 0
 		for i, a := range after {
 			b := before[i]
-			ofAnn := slices.Contains([]string{
-				"Montre mal réglée", "Mauvaise date", "Séance oubliée", "Séance en double",
-				"Séance de mai", "Distance de mai", "Séance de mai en double",
-			}, b.Reason)
+			ofAnn := slices.Contains(mayReasons, b.Reason) ||
+				slices.Contains([]string{"Montre mal réglée", "Mauvaise date", "Séance oubliée", "Séance en double"}, b.Reason)
 			want := b
 			if ofAnn {
-				erased++
+				if slices.Contains(mayReasons, b.Reason) {
+					erased++
+				}
 				// No value left; a creation still has no old value, a
 				// deletion no new one.
 				if b.OldValue != nil {
@@ -466,12 +470,216 @@ func TestAdminActivityCorrections(t *testing.T) {
 				t.Fatalf("journal line after the deletion\n%+v %s %s\nwant\n%+v %s %s", a, a.OldValue, a.NewValue, want, want.OldValue, want.NewValue)
 			}
 		}
-		if erased != 7 {
-			t.Fatalf("%d lines of ann's activities, want 7", erased)
+		// The lines of ann written above, those of the cases before too
+		// when they ran (any line of ann not erased fails above).
+		if erased != 3 {
+			t.Fatalf("%d lines of ann's activities written here erased, want 3", erased)
 		}
 		// Bob's line is untouched (checked above), and still has its values.
-		if b := line("Distance corrigée"); string(b.OldValue) != `{"distance_meters": 5000}` || string(b.NewValue) != `{"distance_meters": 5500}` {
+		if b := line("Distance de bob"); string(b.OldValue) != fmt.Sprintf(`{"distance_meters": %d}`, bobMeters) || string(b.NewValue) != `{"distance_meters": 6000}` {
 			t.Fatalf("line of bob %s %s, want its values", b.OldValue, b.NewValue)
 		}
 	})
+}
+
+// TestAdminCorrectsWODResults: an admin records, replaces and removes the WOD
+// results of an activity in a locked week, with the validations of an entry,
+// those of an author who left after the lock of that week included (README
+// §2.12); a preview gives the points of the WOD ranking before and after and
+// writes nothing.
+func TestAdminCorrectsWODResults(t *testing.T) {
+	fixture := newRecording(t)
+	svc := wire(fixture.gdb, fixture.clock, slog.New(slog.NewJSONHandler(io.Discard, nil)), deletedAtAuth0{}, 24*time.Hour, buildinfo.Get(), testSubjectKey)
+	// Week 1, which holds the WOD of 2026-06-02, is locked at recordNow.
+	parts := fixture.crossFit([3]int{2026, 6, 1}, 3, "active", "2026-06-02")
+	var challengeID, wodID string
+	if err := fixture.pool.QueryRow(t.Context(), `SELECT w.challenge_id, w.id FROM wods w JOIN wod_parts p ON p.wod_id = w.id WHERE p.id = $1`, parts[0]).Scan(&challengeID, &wodID); err != nil {
+		t.Fatal(err)
+	}
+	rival := fixture.newUser("rival")
+	fixture.join(challengeID, rival, "active")
+	if _, err := fixture.pool.Exec(t.Context(), `WITH c AS (INSERT INTO categories (challenge_id, type, position) VALUES ($1, 'wod', 2)),
+		a AS (INSERT INTO activities (user_id, sport_code, started_at, duration_seconds) VALUES ($2, 'crossfit', '2026-06-02 22:00Z', 3600) RETURNING id, user_id)
+		INSERT INTO wod_results (activity_id, user_id, wod_id, time_seconds, rx) SELECT id, user_id, $3, 400, true FROM a`, challengeID, rival, wodID); err != nil {
+		t.Fatal(err)
+	}
+	// The user is ranked in the women and the scratch, the rival in the scratch only.
+	if _, err := fixture.pool.Exec(t.Context(), `UPDATE participants SET division = 'women' WHERE user_id = $1`, fixture.user); err != nil {
+		t.Fatal(err)
+	}
+	adminActor := auth.Actor{ID: fixture.newUser("admin"), Admin: true}
+	draft := func(results ...activity.Result) activity.Draft {
+		return activity.Draft{SportCode: "crossfit", StartedAt: toronto(t, 2026, 6, 2, 18), DurationSeconds: 3600, Results: results}
+	}
+	prescribed := true
+	timed := func(seconds int) activity.Result {
+		return activity.Result{WODID: wodID, Rx: &prescribed, TimeSeconds: &seconds}
+	}
+	// stored is the time of the result of the user, 0 for none.
+	stored := func() int {
+		t.Helper()
+		var seconds int
+		if err := fixture.pool.QueryRow(t.Context(), `SELECT coalesce(max(time_seconds), 0) FROM wod_results WHERE user_id = $1`, fixture.user).Scan(&seconds); err != nil {
+			t.Fatal(err)
+		}
+		return seconds
+	}
+	// rows are the activities of the user and the journal lines written.
+	type rows struct{ activities, journalLines int }
+	rowCounts := func() rows {
+		t.Helper()
+		var counted rows
+		if err := fixture.pool.QueryRow(t.Context(), `SELECT (SELECT count(*) FROM activities WHERE user_id = $1), (SELECT count(*) FROM admin_actions)`, fixture.user).Scan(&counted.activities, &counted.journalLines); err != nil {
+			t.Fatal(err)
+		}
+		return counted
+	}
+	// The judge of an entry refuses, and nothing is written (README §2.5).
+	weekTwo := draft(timed(300))
+	weekTwo.StartedAt = toronto(t, 2026, 6, 9, 18)
+	notCrossFit := draft(timed(300))
+	notCrossFit.SportCode = "strength"
+	for _, tt := range []struct {
+		name  string
+		draft activity.Draft
+		want  apperr.Code
+	}{
+		{"the WOD of another week", weekTwo, apperr.CodeWODOtherWeek},
+		{"another sport than CrossFit", notCrossFit, apperr.CodeScoresNotAllowed},
+	} {
+		_, err := svc.activityCorrections.Record(t.Context(), adminActor, fixture.user, nil, tt.draft, "Refusé : "+tt.name, false)
+		if !errors.Is(err, apperr.New(tt.want, nil)) {
+			t.Errorf("%s: Record() = %v, want %s", tt.name, err, tt.want)
+		}
+		if counted := rowCounts(); counted != (rows{}) || stored() != 0 {
+			t.Errorf("%s: %+v, stored %d; want nothing written", tt.name, counted, stored())
+		}
+	}
+	// The preview gives, in week 1, locked, the points of the user in their
+	// division then the scratch, and those of the rival they pass.
+	previews, err := svc.activityCorrections.Record(t.Context(), adminActor, fixture.user, nil, draft(timed(300)), "", true)
+	if err != nil || len(previews) != 1 {
+		t.Fatalf("preview = %+v, %v; want one challenge", previews, err)
+	}
+	if counted := rowCounts(); counted != (rows{}) || stored() != 0 {
+		t.Fatalf("preview: %+v, stored %d; want nothing written", counted, stored())
+	}
+	type pointsLine struct {
+		user, division      string
+		week, before, after int
+		provisional         bool
+	}
+	var lines []pointsLine
+	for _, change := range previews[0].Points {
+		lines = append(lines, pointsLine{change.User.ID, change.Division, change.Week, change.Before, change.After, change.Provisional})
+	}
+	wantByUser := map[string][]pointsLine{
+		fixture.user: {{fixture.user, "women", 1, 0, 25, false}, {fixture.user, "scratch", 1, 0, 25, false}},
+		rival:        {{rival, "scratch", 1, 25, 18, false}},
+	}
+	// The preview lists the participants by ID.
+	var wantLines []pointsLine
+	for _, user := range slices.Sorted(maps.Keys(wantByUser)) {
+		wantLines = append(wantLines, wantByUser[user]...)
+	}
+	if !reflect.DeepEqual(lines, wantLines) {
+		t.Fatalf("points of the preview = %+v, want %+v", lines, wantLines)
+	}
+	key := "wod-correction"
+	if _, err := svc.activityCorrections.Record(t.Context(), adminActor, fixture.user, &key, draft(timed(300)), "Résultat oublié", false); err != nil || stored() != 300 {
+		t.Fatalf("Record() = %v, stored %d; want 300 s in a locked week", err, stored())
+	}
+	// Its key replayed with other results changes nothing, touches no challenge.
+	before := rowCounts()
+	if replayed, err := svc.activityCorrections.Record(t.Context(), adminActor, fixture.user, &key, draft(timed(200)), "Rejoué", false); err != nil || len(replayed) != 0 {
+		t.Fatalf("replayed key: %+v, %v; want no challenge touched", replayed, err)
+	}
+	if counted := rowCounts(); counted != before || stored() != 300 {
+		t.Fatalf("replayed key: %+v, stored %d; want %+v, 300 s", counted, stored(), before)
+	}
+	var activityID string
+	if err := fixture.pool.QueryRow(t.Context(), `SELECT id FROM activities WHERE user_id = $1`, fixture.user).Scan(&activityID); err != nil {
+		t.Fatal(err)
+	}
+	reps := 50
+	sameDay, sameDaySeconds := fixture.forTime(parts[0], "2026-06-02"), 270
+	for _, tt := range []struct {
+		name, sql string
+		draft     activity.Draft
+		want      apperr.Code
+		stored    int
+	}{
+		{"reps for a WOD without a time cap", "SELECT 1", draft(activity.Result{WODID: wodID, Rx: &prescribed, Reps: &reps}), apperr.CodeValidationFailed, 300},
+		{"replaced", "SELECT 1", draft(timed(250)), "", 250},
+		{"two WODs of its day (Q-S)", "SELECT 1", draft(timed(250), activity.Result{WODID: sameDay.wodID, Rx: &prescribed, TimeSeconds: &sameDaySeconds}), "", 270},
+		{"its author left after the lock: still counted", `UPDATE participants SET status = 'abandoned', abandoned_at = '2026-06-09 12:00Z' WHERE user_id = '` + fixture.user + `'`, draft(timed(260)), "", 260},
+		{"left out: removed", "SELECT 1", draft(), "", 0},
+	} {
+		if _, err := fixture.pool.Exec(t.Context(), tt.sql); err != nil {
+			t.Fatal(err)
+		}
+		_, err := svc.activityCorrections.Update(t.Context(), adminActor, activityID, tt.draft, "Résultat corrigé : "+tt.name, false)
+		if tt.want == "" && err != nil || tt.want != "" && !errors.Is(err, apperr.New(tt.want, nil)) || stored() != tt.stored {
+			t.Errorf("%s: Update() = %v, stored %d; want %q, %d", tt.name, err, stored(), tt.want, tt.stored)
+		}
+	}
+	// A result recorded for an author who left the challenge: refused when they
+	// left before the lock of its week, added when after (README §2.3). The
+	// user has no result left (left out: removed).
+	morning := draft(timed(280))
+	morning.StartedAt = toronto(t, 2026, 6, 2, 8)
+	for _, tt := range []struct {
+		name, abandonedAt string
+		want              apperr.Code
+		stored, added     int
+	}{
+		{"left before the lock", "2026-06-05 12:00Z", apperr.CodeWODPartUnavailable, 0, 0},
+		{"left after the lock", "2026-06-09 12:00Z", "", 280, 1},
+	} {
+		before := rowCounts()
+		if _, err := fixture.pool.Exec(t.Context(), `UPDATE participants SET abandoned_at = $2 WHERE user_id = $1`, fixture.user, tt.abandonedAt); err != nil {
+			t.Fatal(err)
+		}
+		_, err := svc.activityCorrections.Record(t.Context(), adminActor, fixture.user, nil, morning, "Résultat ajouté : "+tt.name, false)
+		if tt.want == "" && err != nil || tt.want != "" && !errors.Is(err, apperr.New(tt.want, nil)) || stored() != tt.stored {
+			t.Errorf("%s: Record() = %v, stored %d; want %q, %d", tt.name, err, stored(), tt.want, tt.stored)
+		}
+		if counted, want := rowCounts(), (rows{before.activities + tt.added, before.journalLines + tt.added}); counted != want {
+			t.Errorf("%s: %+v, want %+v", tt.name, counted, want)
+		}
+	}
+
+	// The journal keeps the results before and after, those changed alone,
+	// each with the way its WOD counts (a For Time: in time, no variant),
+	// until the deletion of the account erases them (README §2.12).
+	journaled := func(reason string, old, written any) {
+		t.Helper()
+		var equal bool
+		if err := fixture.pool.QueryRow(t.Context(), `SELECT old_value IS NOT DISTINCT FROM CAST($2 AS jsonb) AND new_value IS NOT DISTINCT FROM CAST($3 AS jsonb)
+			FROM admin_actions WHERE reason = $1`, reason, old, written).Scan(&equal); err != nil || !equal {
+			t.Fatalf("journal line %q: %v, want old %v, new %v", reason, err, old, written)
+		}
+	}
+	result := func(seconds int) string {
+		return `[{"wod_id": "` + wodID + `", "scoring": "time", "variant": null, "rx": true, "time_seconds": ` + strconv.Itoa(seconds) + `, "rounds": null, "reps": null, "max_value": null, "max_unit": null}]`
+	}
+	journaled("Résultat oublié", nil, `{"sport_code": "crossfit", "sport_label": null, "started_at": "2026-06-02T22:00:00Z", "duration_seconds": 3600,
+		"distance_meters": null, "elevation_gain_meters": null, "wod_results": `+result(300)+`}`)
+	journaled("Résultat corrigé : replaced", `{"wod_results": `+result(300)+`}`, `{"wod_results": `+result(250)+`}`)
+	journaled("Résultat corrigé : left out: removed", `{"wod_results": `+result(260)+`}`, `{"wod_results": []}`)
+	// rival as creator too: the deletion of the last creator of a challenge
+	// in progress is refused (README §2.2).
+	if _, err := fixture.pool.Exec(t.Context(), "INSERT INTO challenge_creators (challenge_id, user_id) VALUES ($1, $2)", challengeID, rival); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.users.Delete(t.Context(), fixture.user); err != nil {
+		t.Fatal(err)
+	}
+	journaled("Résultat oublié", nil, `{}`)
+	journaled("Résultat corrigé : replaced", `{}`, `{}`)
+	var kept int
+	if err := fixture.pool.QueryRow(t.Context(), `SELECT count(*) FROM admin_actions WHERE target_id = $1
+		AND (coalesce(old_value, '{}') <> '{}' OR coalesce(new_value, '{}') <> '{}')`, activityID).Scan(&kept); err != nil || kept != 0 {
+		t.Fatalf("%d lines of the activity keep values, %v; want none", kept, err)
+	}
 }

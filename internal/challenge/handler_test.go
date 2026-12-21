@@ -161,6 +161,9 @@ func TestCreateChallengeOptionalCategories(t *testing.T) {
 		{"every category", `"categories":{"cumulative_distance":{},"elimination":{"step_meters":1500},"points":{"criteria":["session_count"],"podium":5},"cumulative_elevation":{}},`, []string{
 			"cumulative_time@1", "cumulative_distance@2", "elimination@3", "points@4", "cumulative_elevation@5",
 		}},
+		// CrossFit: the WOD alone, no cumulative time (README §2.1, Q-U).
+		{"crossfit", `"reference_sport":"crossfit",`, []string{"wod@7"}},
+		{"crossfit, no category chosen", `"reference_sport":"crossfit","categories":{},`, []string{"wod@7"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -246,6 +249,86 @@ func TestCreateChallengeWithAReferenceSport(t *testing.T) {
 	}
 }
 
+// TestCreateChallengeWithWODs: the WODs of the body reach the module wod
+// as drafts (README §2.1, Q-AA); more than 50 are refused by the contract,
+// nothing created.
+func TestCreateChallengeWithWODs(t *testing.T) {
+	crossFit := `{"title":"Box","visibility":"private","timezone":"America/Toronto","start_date":"2026-03-04","weeks":2,"reference_sport":"crossfit","wods":[%s]}`
+	wodBody := `{"day":"2026-03-05","title":"Fran","format":"max","max_unit":"kg","duration_seconds":600,"parts":[{"exercises":[{"code":"deadlift","unit":"reps"}]}]}`
+	repo := &fakeRepository{}
+	created := &createdWODs{}
+	svc := NewService(repo, fakeProfiles{complete: true}, fakeCatalogue{}, fakeStandings{}, clock.NewFake(now)).WithWODs(created)
+	// Its exercises, with their load, height and scaled version (Q-AD, Q-AE).
+	exercisesBody := `{"day":"2026-03-06","format":"for_time","parts":[{"exercises":[` +
+		`{"code":"box_jump","unit":"reps","quantity":{"men":15},"height":{"men":30,"women":24,"unit":"in"},"scaled":{"quantity":{"men":10},"height":{"men":24,"unit":"in"}}},` +
+		`{"code":"back_squat","unit":"reps","quantity":{"men":10},"load":{"men":135,"women":95,"unit":"lbs"},"scaled":{"name":"Air squats","load":{"men":95,"unit":"lbs"}}}]}]}`
+	// Its sets, rep scheme, parts and start interval (Q-AF, Q-AH).
+	setsBody := `{"day":"2026-03-07","format":"max","max_unit":"lbs","start_interval_seconds":120,"parts":[` +
+		`{"rounds":5,"exercises":[{"code":"deadlift","unit":"reps"}]},{"reps_scheme":[21],"exercises":[{"code":"thruster","unit":"reps"}]}]}`
+	rec, _ := post(t, svc, fmt.Sprintf(crossFit, wodBody+","+exercisesBody+","+setsBody))
+	unit, duration, title := "kg", 600, "Fran"
+	boxJump, backSquat, airSquats := "box_jump", "back_squat", "Air squats"
+	jumpWomen, squatWomen := 24.0, 95.0
+	deadlift, thruster, lbs, interval, rounds := "deadlift", "thruster", "lbs", 120, 5
+	want := []WODDraft{
+		{Day: "2026-03-05", Title: &title, Format: "max", DurationSeconds: &duration, MaxUnit: &unit, Parts: []WODPart{{Exercises: []WODExercise{{Code: &deadlift, Unit: "reps"}}}}},
+		{Day: "2026-03-06", Format: "for_time", Parts: []WODPart{{Exercises: []WODExercise{
+			{
+				Code: &boxJump, Unit: "reps", Quantity: &WODQuantity{Men: 15}, Height: &WODMeasure{Men: 30, Women: &jumpWomen, Unit: "in"},
+				Scaled: &WODScaledExercise{Quantity: &WODQuantity{Men: 10}, Height: &WODMeasure{Men: 24, Unit: "in"}},
+			},
+			{
+				Code: &backSquat, Unit: "reps", Quantity: &WODQuantity{Men: 10}, Load: &WODMeasure{Men: 135, Women: &squatWomen, Unit: "lbs"},
+				Scaled: &WODScaledExercise{Name: &airSquats, Load: &WODMeasure{Men: 95, Unit: "lbs"}},
+			},
+		}}}},
+		{Day: "2026-03-07", Format: "max", MaxUnit: &lbs, StartIntervalSeconds: &interval, Parts: []WODPart{
+			{Rounds: &rounds, Exercises: []WODExercise{{Code: &deadlift, Unit: "reps"}}},
+			{RepsScheme: []int{21}, Exercises: []WODExercise{{Code: &thruster, Unit: "reps"}}},
+		}},
+	}
+	if rec.Code != http.StatusCreated || !reflect.DeepEqual(created.wods, want) {
+		t.Fatalf("got %d, wods %+v, want 201 and %+v", rec.Code, created.wods, want)
+	}
+
+	repo, created = &fakeRepository{}, &createdWODs{}
+	svc = NewService(repo, fakeProfiles{complete: true}, fakeCatalogue{}, fakeStandings{}, clock.NewFake(now)).WithWODs(created)
+	rec, out := post(t, svc, fmt.Sprintf(crossFit, strings.Repeat(wodBody+",", 50)+wodBody))
+	refusal, _ := out["error"].(map[string]any)
+	params, _ := refusal["params"].(map[string]any)
+	if rec.Code != http.StatusBadRequest || refusal["code"] != "validation_failed" || params["fields"] != "wods" || repo.created != nil || created.wods != nil {
+		t.Fatalf("51 wods: got %d %v, want 400 validation_failed on wods, nothing created", rec.Code, out)
+	}
+
+	// A WOD without exercises (Q-AB), on its parts.
+	repo, created = &fakeRepository{}, &createdWODs{}
+	svc = NewService(repo, fakeProfiles{complete: true}, fakeCatalogue{}, fakeStandings{}, clock.NewFake(now)).WithWODs(created)
+	rec, out = post(t, svc, fmt.Sprintf(crossFit, strings.Replace(wodBody, `,"parts":[{"exercises":[{"code":"deadlift","unit":"reps"}]}]`, "", 1)))
+	refusal, _ = out["error"].(map[string]any)
+	params, _ = refusal["params"].(map[string]any)
+	if rec.Code != http.StatusBadRequest || params["fields"] != "wods.0.parts" || repo.created != nil || created.wods != nil {
+		t.Fatalf("a wod without exercises: got %d %v, want 400 validation_failed on wods.0.parts, nothing created", rec.Code, out)
+	}
+
+	// A WOD with a description, refused by the contract (Q-AB).
+	repo, created = &fakeRepository{}, &createdWODs{}
+	svc = NewService(repo, fakeProfiles{complete: true}, fakeCatalogue{}, fakeStandings{}, clock.NewFake(now)).WithWODs(created)
+	rec, out = post(t, svc, fmt.Sprintf(crossFit, strings.Replace(wodBody, `"format"`, `"description":"21-15-9","format"`, 1)))
+	if refusal, _ = out["error"].(map[string]any); rec.Code != http.StatusBadRequest || refusal["code"] != "validation_failed" || repo.created != nil || created.wods != nil {
+		t.Fatalf("a wod with a description: got %d %v, want 400 validation_failed, nothing created", rec.Code, out)
+	}
+
+	// With another sport, on wods.
+	repo, created = &fakeRepository{}, &createdWODs{}
+	svc = NewService(repo, fakeProfiles{complete: true}, fakeCatalogue{}, fakeStandings{}, clock.NewFake(now)).WithWODs(created)
+	rec, out = post(t, svc, strings.Replace(fmt.Sprintf(crossFit, wodBody), `"crossfit"`, `"ride"`, 1))
+	refusal, _ = out["error"].(map[string]any)
+	params, _ = refusal["params"].(map[string]any)
+	if rec.Code != http.StatusBadRequest || params["fields"] != "wods" || repo.created != nil || created.wods != nil {
+		t.Fatalf("wods of a ride challenge: got %d %v, want 400 validation_failed on wods, nothing created", rec.Code, out)
+	}
+}
+
 func TestCreateChallengeRefusals(t *testing.T) {
 	tests := []struct {
 		name       string
@@ -263,6 +346,9 @@ func TestCreateChallengeRefusals(t *testing.T) {
 		{name: "reference sport over 32 characters", complete: true, body: strings.Replace(validBody, `"weeks":6`, `"weeks":6,"reference_sport":"`+strings.Repeat("a", 33)+`"`, 1), wantStatus: 400, wantCode: "validation_failed", wantFields: "reference_sport"},
 		// Every km counts one km (README §2.4): the field left the contract.
 		{name: "former distance_factors", complete: true, body: strings.Replace(validBody, `"weeks":6`, `"weeks":6,"distance_factors":{"ride":0.25}`, 1), wantStatus: 400, wantCode: "validation_failed"},
+		// The service trims the title (80 characters, accepted): only the
+		// technical bound of the contract refuses the 230 characters sent.
+		{name: "title over the 200 characters of the contract, spaces included", complete: true, body: strings.Replace(validBody, `"Spring run"`, `"`+strings.Repeat("a", 80)+strings.Repeat(" ", 150)+`"`, 1), wantStatus: 400, wantCode: "validation_failed", wantFields: "title"},
 		{name: "missing title", complete: true, body: strings.Replace(validBody, `"title":"Spring run",`, "", 1), wantStatus: 400, wantCode: "validation_failed", wantFields: "title"},
 		{name: "NUL in the title: 400, not a 500 from the database", complete: true, body: strings.Replace(validBody, `"Spring run"`, `"Spring\u0000run"`, 1), wantStatus: 400, wantCode: "validation_failed", wantFields: "title"},
 		{name: "categories as a list", complete: true, body: strings.Replace(validBody, `"categories":{"cumulative_distance":{},"elimination":{"step_meters":2000}}`, `"categories":[]`, 1), wantStatus: 400, wantCode: "validation_failed", wantFields: "categories"},
@@ -280,9 +366,9 @@ func TestCreateChallengeRefusals(t *testing.T) {
 			wantStatus: 400, wantCode: "validation_failed", wantFields: "categories.elimination,categories.elimination.step_meters",
 		},
 		{
-			// Refused until its own challenge ships (README §2.1, SC-API-245).
-			name: "crossfit as the reference", complete: true, body: `{"title":"CrossFit spring","visibility":"public","timezone":"America/Toronto","start_date":"2026-03-04","weeks":6,"reference_sport":"crossfit","categories":{}}`,
-			wantStatus: 400, wantCode: "validation_failed", wantFields: "reference_sport",
+			// Its categories are fixed: none is chosen (README §2.1, SC-API-274).
+			name: "crossfit with points", complete: true, body: `{"title":"CrossFit spring","visibility":"public","timezone":"America/Toronto","start_date":"2026-03-04","weeks":6,"reference_sport":"crossfit","categories":{"points":{"criteria":["session_count"],"podium":5}}}`,
+			wantStatus: 400, wantCode: "validation_failed", wantFields: "categories.points",
 		},
 		{name: "elimination without step", complete: true, body: strings.Replace(validBody, `{"step_meters":2000}`, `{}`, 1), wantStatus: 400, wantCode: "validation_failed", wantFields: "categories.elimination.step_meters"},
 		{name: "null categories", complete: true, body: strings.Replace(validBody, `"categories":{"cumulative_distance":{},"elimination":{"step_meters":2000}}`, `"categories":null`, 1), wantStatus: 400, wantCode: "validation_failed", wantFields: "categories"},
@@ -391,6 +477,8 @@ func TestListChallengesMyWeek(t *testing.T) {
 		}},
 		{Type: CategoryPoints, Rank: 2, RankedCount: 7, Provisional: &provisional},
 		{Type: CategoryElevation, Rank: 4, RankedCount: 7},
+		{Type: CategoryWOD, Division: scoring.DivisionWomen, Rank: 1, RankedCount: 3, Provisional: &provisional},
+		{Type: CategoryWOD, Division: scoring.RankingScratch, Rank: 2, RankedCount: 7, Provisional: &provisional},
 	}}}}
 	svc := NewService(repo, fakeProfiles{}, fakeCatalogue{}, standings, clock.NewFake(now))
 
@@ -406,11 +494,13 @@ func TestListChallengesMyWeek(t *testing.T) {
 	}
 	got, _ := json.Marshal(first["my_week"])
 	want := `{"rankings":[` +
-		`{"elimination":null,"provisional_points":null,"rank":1,"ranked_count":7,"type":"cumulative_time"},` +
-		`{"elimination":null,"provisional_points":null,"rank":5,"ranked_count":7,"type":"cumulative_distance"},` +
-		`{"elimination":{"distance_meters":6000,"double_or_nothing":true,"eliminated_week":null,"minimum_meters":7000,"progress_meters":1000,"status":"at_risk","week_ends_at":"` + weekEnd.UTC().Format(time.RFC3339) + `"},"provisional_points":null,"rank":3,"ranked_count":7,"type":"elimination"},` +
-		`{"elimination":null,"provisional_points":12,"rank":2,"ranked_count":7,"type":"points"},` +
-		`{"elimination":null,"provisional_points":null,"rank":4,"ranked_count":7,"type":"cumulative_elevation"}` +
+		`{"division":null,"elimination":null,"provisional_points":null,"rank":1,"ranked_count":7,"type":"cumulative_time"},` +
+		`{"division":null,"elimination":null,"provisional_points":null,"rank":5,"ranked_count":7,"type":"cumulative_distance"},` +
+		`{"division":null,"elimination":{"distance_meters":6000,"double_or_nothing":true,"eliminated_week":null,"minimum_meters":7000,"progress_meters":1000,"status":"at_risk","week_ends_at":"` + weekEnd.UTC().Format(time.RFC3339) + `"},"provisional_points":null,"rank":3,"ranked_count":7,"type":"elimination"},` +
+		`{"division":null,"elimination":null,"provisional_points":12,"rank":2,"ranked_count":7,"type":"points"},` +
+		`{"division":null,"elimination":null,"provisional_points":null,"rank":4,"ranked_count":7,"type":"cumulative_elevation"},` +
+		`{"division":"women","elimination":null,"provisional_points":12,"rank":1,"ranked_count":3,"type":"wod"},` +
+		`{"division":"scratch","elimination":null,"provisional_points":12,"rank":2,"ranked_count":7,"type":"wod"}` +
 		`],"week":2,"week_ends_at":"` + weekEnd.UTC().Format(time.RFC3339) + `"}`
 	if string(got) != want {
 		t.Fatalf("my_week\n%s\nwant\n%s", got, want)
@@ -786,30 +876,17 @@ func TestGetChallengeHasOverall(t *testing.T) {
 	}
 }
 
-// TestToDetailHasOverall checks the rule of the leaderboard
-// (scoring.HasOverall): no overall ranking in a CrossFit challenge. Its
-// categories are not in the contract of this branch yet, hence no request.
-func TestToDetailHasOverall(t *testing.T) {
-	tests := []struct {
-		name       string
-		categories []Category
-		want       bool
-	}{
-		{name: "cumulative time", categories: []Category{{Type: CategoryCumulativeTime, Position: 1}}, want: true},
-		{name: "CrossFit", categories: []Category{{Type: scoring.CategoryAttendance, Position: 1}, {Type: scoring.CategoryWOD, Position: 2}}, want: false},
-	}
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			challenge := stored(VisibilityPublic)
-			challenge.Categories = test.categories
-			out, err := toDetail(Detail{Challenge: *challenge})
-			if err != nil {
-				t.Fatal(err)
-			}
-			if out.HasOverall != test.want {
-				t.Errorf("has_overall = %v, want %v", out.HasOverall, test.want)
-			}
-		})
+// TestGetCrossFitChallengeHasNoOverall: no overall ranking in a CrossFit
+// challenge (scoring.HasOverall), answered by the route, its response
+// checked against the contract.
+func TestGetCrossFitChallengeHasNoOverall(t *testing.T) {
+	repo := &fakeRepository{challenge: stored(VisibilityPublic)}
+	repo.challenge.ReferenceSport = "crossfit"
+	repo.challenge.Categories = []Category{{Type: scoring.CategoryWOD, Position: 7}}
+	svc := NewService(repo, fakeProfiles{}, fakeCatalogue{}, fakeStandings{}, clock.NewFake(time.Date(2026, 3, 5, 12, 0, 0, 0, time.UTC)))
+	rec, out := serve(t, svc, http.MethodGet, "/api/v1/challenges/11111111-1111-1111-1111-111111111111", "")
+	if rec.Code != http.StatusOK || out["has_overall"] != false {
+		t.Fatalf("got %d, has_overall %v, want 200 and false", rec.Code, out["has_overall"])
 	}
 }
 

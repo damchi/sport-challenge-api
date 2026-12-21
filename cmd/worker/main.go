@@ -4,6 +4,7 @@
 //	worker close-weeks
 //	worker finalize-challenges
 //	worker retry-auth0-deletions
+//	worker purge-deleted-subjects
 package main
 
 import (
@@ -42,13 +43,17 @@ const taskFinalizeChallenges = "finalize-challenges"
 // at Auth0 that failed.
 const taskRetryAuth0Deletions = "retry-auth0-deletions"
 
+// taskPurgeDeletedSubjects is the name of the task that purges the
+// fingerprints of deleted subjects once kept long enough.
+const taskPurgeDeletedSubjects = "purge-deleted-subjects"
+
 // poolSize is the number of database connections of a worker job. A task runs
 // its queries one after the other: one connection would do, the second is a
 // margin. Counted in the budget of docs/deploiement.md.
 const poolSize = 2
 
 // errUsage is returned for a missing or unknown task.
-var errUsage = errors.New("usage: worker close-weeks|finalize-challenges|retry-auth0-deletions")
+var errUsage = errors.New("usage: worker close-weeks|finalize-challenges|retry-auth0-deletions|purge-deleted-subjects")
 
 func main() {
 	if err := run(os.Args[1:]); err != nil {
@@ -103,28 +108,67 @@ func run(args []string) error {
 	// The closure judges from the same data as the rankings.
 	service := closure.NewService(closure.NewRepository(gdb), leaderboard.NewRepository(gdb), clk, logger)
 	runs := workerrun.NewService(workerrun.NewRepository(gdb), clk, logger)
+	// Only the replay and the purge of the user module are used: no
+	// participations to abandon, no fingerprint to compute (no key).
+	management := auth.NewAuth0Management(cfg.Auth0MgmtDomain, cfg.Auth0MgmtClientID, cfg.Auth0MgmtClientSecret, clk)
+	deps := taskDeps{
+		closure:   service,
+		deletions: user.NewService(user.NewRepository(gdb, nil), nil, nil, management, clk, logger),
+		logger:    logger,
+	}
 	// Each run is recorded for the admin dashboard, failure included.
 	return runs.Run(ctx, task, func(ctx context.Context) error {
-		switch task {
-		case taskCloseWeeks:
-			result, err := service.CloseWeeks(ctx)
-			logTaskResult(ctx, logger, task, err,
+		return taskRuns()[task](ctx, deps) // a task of taskRuns: parseTask checked it
+	})
+}
+
+// closer closes the weeks and finalizes the challenges (closure.Service).
+type closer interface {
+	CloseWeeks(ctx context.Context) (closure.Result, error)
+	FinalizeChallenges(ctx context.Context) (closure.FinalizeResult, error)
+}
+
+// deletionReplayer replays the deletions pending at Auth0 and purges the
+// fingerprints of deleted subjects (user.Service).
+type deletionReplayer interface {
+	RetryAuth0Deletions(ctx context.Context) (user.RetryResult, error)
+	PurgeDeletedSubjects(ctx context.Context) (int64, error)
+}
+
+// taskDeps are the services the tasks run with.
+type taskDeps struct {
+	closure   closer
+	deletions deletionReplayer
+	logger    *slog.Logger
+}
+
+// taskRuns gives each task of the worker its run: the only list of the
+// tasks, so that parseTask accepts none without one.
+func taskRuns() map[string]func(ctx context.Context, deps taskDeps) error {
+	return map[string]func(ctx context.Context, deps taskDeps) error{
+		taskCloseWeeks: func(ctx context.Context, deps taskDeps) error {
+			result, err := deps.closure.CloseWeeks(ctx)
+			logTaskResult(ctx, deps.logger, taskCloseWeeks, err,
 				slog.Int("challenges", result.Challenges), slog.Int("weeks", result.Weeks), slog.Int("eliminations", result.Eliminations))
 			return err
-		case taskFinalizeChallenges:
-			result, err := service.FinalizeChallenges(ctx)
-			logTaskResult(ctx, logger, task, err, slog.Int("challenges", result.Challenges))
+		},
+		taskFinalizeChallenges: func(ctx context.Context, deps taskDeps) error {
+			result, err := deps.closure.FinalizeChallenges(ctx)
+			logTaskResult(ctx, deps.logger, taskFinalizeChallenges, err, slog.Int("challenges", result.Challenges))
 			return err
-		case taskRetryAuth0Deletions:
-			// Only the replay is used: no participations to abandon.
-			management := auth.NewAuth0Management(cfg.Auth0MgmtDomain, cfg.Auth0MgmtClientID, cfg.Auth0MgmtClientSecret)
-			result, err := user.NewService(user.NewRepository(gdb), nil, nil, management, clk, logger).RetryAuth0Deletions(ctx)
-			logTaskResult(ctx, logger, task, err, slog.Int("deleted", result.Deleted), slog.Int("failed", result.Failed), slog.Int("blocked", result.Blocked))
+		},
+		taskRetryAuth0Deletions: func(ctx context.Context, deps taskDeps) error {
+			result, err := deps.deletions.RetryAuth0Deletions(ctx)
+			logTaskResult(ctx, deps.logger, taskRetryAuth0Deletions, err,
+				slog.Int("deleted", result.Deleted), slog.Int("failed", result.Failed), slog.Int("blocked", result.Blocked))
 			return err
-		default:
-			return errUsage
-		}
-	})
+		},
+		taskPurgeDeletedSubjects: func(ctx context.Context, deps taskDeps) error {
+			purged, err := deps.deletions.PurgeDeletedSubjects(ctx)
+			logTaskResult(ctx, deps.logger, taskPurgeDeletedSubjects, err, slog.Int64("purged", purged))
+			return err
+		},
+	}
 }
 
 // logTaskResult logs the end of a task with its counters: "task failed" at
@@ -140,9 +184,13 @@ func logTaskResult(ctx context.Context, logger *slog.Logger, task string, err er
 	logger.LogAttrs(ctx, slog.LevelInfo, "task done", attrs...)
 }
 
-// parseTask reads the name of the task: exactly one known argument.
+// parseTask reads the name of the task: exactly one argument, a task of
+// taskRuns.
 func parseTask(args []string) (string, error) {
-	if len(args) != 1 || (args[0] != taskCloseWeeks && args[0] != taskFinalizeChallenges && args[0] != taskRetryAuth0Deletions) {
+	if len(args) != 1 {
+		return "", errUsage
+	}
+	if _, ok := taskRuns()[args[0]]; !ok {
 		return "", errUsage
 	}
 	return args[0], nil

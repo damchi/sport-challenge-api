@@ -47,6 +47,7 @@ const (
 	AdminActionTargetTypeChallenge   AdminActionTargetType = "challenge"
 	AdminActionTargetTypeParticipant AdminActionTargetType = "participant"
 	AdminActionTargetTypeUser        AdminActionTargetType = "user"
+	AdminActionTargetTypeWod         AdminActionTargetType = "wod"
 )
 
 // Valid indicates whether the value is a known member of the AdminActionTargetType enum.
@@ -59,6 +60,8 @@ func (e AdminActionTargetType) Valid() bool {
 	case AdminActionTargetTypeParticipant:
 		return true
 	case AdminActionTargetTypeUser:
+		return true
+	case AdminActionTargetTypeWod:
 		return true
 	default:
 		return false
@@ -260,6 +263,27 @@ func (e AdminInvitationStatus) Valid() bool {
 	}
 }
 
+// Defines values for AdminPointsChangeDivision.
+const (
+	AdminPointsChangeDivisionMen     AdminPointsChangeDivision = "men"
+	AdminPointsChangeDivisionScratch AdminPointsChangeDivision = "scratch"
+	AdminPointsChangeDivisionWomen   AdminPointsChangeDivision = "women"
+)
+
+// Valid indicates whether the value is a known member of the AdminPointsChangeDivision enum.
+func (e AdminPointsChangeDivision) Valid() bool {
+	switch e {
+	case AdminPointsChangeDivisionMen:
+		return true
+	case AdminPointsChangeDivisionScratch:
+		return true
+	case AdminPointsChangeDivisionWomen:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for AdminUserState.
 const (
 	AdminUserStateActive               AdminUserState = "active"
@@ -379,9 +403,10 @@ func (e AdminWorkerRunOutcome) Valid() bool {
 
 // Defines values for AdminWorkerTaskTask.
 const (
-	CloseWeeks          AdminWorkerTaskTask = "close-weeks"
-	FinalizeChallenges  AdminWorkerTaskTask = "finalize-challenges"
-	RetryAuth0Deletions AdminWorkerTaskTask = "retry-auth0-deletions"
+	CloseWeeks           AdminWorkerTaskTask = "close-weeks"
+	FinalizeChallenges   AdminWorkerTaskTask = "finalize-challenges"
+	PurgeDeletedSubjects AdminWorkerTaskTask = "purge-deleted-subjects"
+	RetryAuth0Deletions  AdminWorkerTaskTask = "retry-auth0-deletions"
 )
 
 // Valid indicates whether the value is a known member of the AdminWorkerTaskTask enum.
@@ -390,6 +415,8 @@ func (e AdminWorkerTaskTask) Valid() bool {
 	case CloseWeeks:
 		return true
 	case FinalizeChallenges:
+		return true
+	case PurgeDeletedSubjects:
 		return true
 	case RetryAuth0Deletions:
 		return true
@@ -432,6 +459,7 @@ const (
 	CategoryTypeCumulativeTime      CategoryType = "cumulative_time"
 	CategoryTypeElimination         CategoryType = "elimination"
 	CategoryTypePoints              CategoryType = "points"
+	CategoryTypeWod                 CategoryType = "wod"
 )
 
 // Valid indicates whether the value is a known member of the CategoryType enum.
@@ -446,6 +474,8 @@ func (e CategoryType) Valid() bool {
 	case CategoryTypeElimination:
 		return true
 	case CategoryTypePoints:
+		return true
+	case CategoryTypeWod:
 		return true
 	default:
 		return false
@@ -497,21 +527,40 @@ func (e CategoryParamsPodium) Valid() bool {
 	}
 }
 
+// Defines values for CategoryRankingDivision.
+const (
+	CategoryRankingDivisionMen     CategoryRankingDivision = "men"
+	CategoryRankingDivisionScratch CategoryRankingDivision = "scratch"
+	CategoryRankingDivisionWomen   CategoryRankingDivision = "women"
+)
+
+// Valid indicates whether the value is a known member of the CategoryRankingDivision enum.
+func (e CategoryRankingDivision) Valid() bool {
+	switch e {
+	case CategoryRankingDivisionMen:
+		return true
+	case CategoryRankingDivisionScratch:
+		return true
+	case CategoryRankingDivisionWomen:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for CategoryRankingType.
 const (
-	CategoryRankingTypeAttendance          CategoryRankingType = "attendance"
 	CategoryRankingTypeCumulativeDistance  CategoryRankingType = "cumulative_distance"
 	CategoryRankingTypeCumulativeElevation CategoryRankingType = "cumulative_elevation"
 	CategoryRankingTypeCumulativeTime      CategoryRankingType = "cumulative_time"
 	CategoryRankingTypeElimination         CategoryRankingType = "elimination"
 	CategoryRankingTypePoints              CategoryRankingType = "points"
+	CategoryRankingTypeWod                 CategoryRankingType = "wod"
 )
 
 // Valid indicates whether the value is a known member of the CategoryRankingType enum.
 func (e CategoryRankingType) Valid() bool {
 	switch e {
-	case CategoryRankingTypeAttendance:
-		return true
 	case CategoryRankingTypeCumulativeDistance:
 		return true
 	case CategoryRankingTypeCumulativeElevation:
@@ -521,6 +570,8 @@ func (e CategoryRankingType) Valid() bool {
 	case CategoryRankingTypeElimination:
 		return true
 	case CategoryRankingTypePoints:
+		return true
+	case CategoryRankingTypeWod:
 		return true
 	default:
 		return false
@@ -784,16 +835,16 @@ func (e ChallengeSummaryVisibility) Valid() bool {
 
 // Defines values for Division.
 const (
-	Men   Division = "men"
-	Women Division = "women"
+	DivisionMen   Division = "men"
+	DivisionWomen Division = "women"
 )
 
 // Valid indicates whether the value is a known member of the Division enum.
 func (e Division) Valid() bool {
 	switch e {
-	case Men:
+	case DivisionMen:
 		return true
-	case Women:
+	case DivisionWomen:
 		return true
 	default:
 		return false
@@ -866,6 +917,7 @@ const (
 	ErrorCodeDistanceNotAllowed     ErrorCode = "distance_not_allowed"
 	ErrorCodeDistanceRequired       ErrorCode = "distance_required"
 	ErrorCodeElevationNotAllowed    ErrorCode = "elevation_not_allowed"
+	ErrorCodeExerciseAlreadyExists  ErrorCode = "exercise_already_exists"
 	ErrorCodeFieldNotEditable       ErrorCode = "field_not_editable"
 	ErrorCodeForbidden              ErrorCode = "forbidden"
 	ErrorCodeInternalError          ErrorCode = "internal_error"
@@ -880,15 +932,20 @@ const (
 	ErrorCodeProfileIncomplete      ErrorCode = "profile_incomplete"
 	ErrorCodeRateLimited            ErrorCode = "rate_limited"
 	ErrorCodeRegistrationClosed     ErrorCode = "registration_closed"
+	ErrorCodeScoresNotAllowed       ErrorCode = "scores_not_allowed"
 	ErrorCodeTokenExpired           ErrorCode = "token_expired"
+	ErrorCodeTooManyExercises       ErrorCode = "too_many_exercises"
 	ErrorCodeUnauthenticated        ErrorCode = "unauthenticated"
 	ErrorCodeUserNotFound           ErrorCode = "user_not_found"
 	ErrorCodeValidationFailed       ErrorCode = "validation_failed"
 	ErrorCodeWeekLocked             ErrorCode = "week_locked"
 	ErrorCodeWodAlreadyEntered      ErrorCode = "wod_already_entered"
-	ErrorCodeWodDayTaken            ErrorCode = "wod_day_taken"
 	ErrorCodeWodNotFound            ErrorCode = "wod_not_found"
+	ErrorCodeWodOtherWeek           ErrorCode = "wod_other_week"
+	ErrorCodeWodOutsideChallenge    ErrorCode = "wod_outside_challenge"
+	ErrorCodeWodPartUnavailable     ErrorCode = "wod_part_unavailable"
 	ErrorCodeWodScored              ErrorCode = "wod_scored"
+	ErrorCodeWodSessionSeparated    ErrorCode = "wod_session_separated"
 )
 
 // Valid indicates whether the value is a known member of the ErrorCode enum.
@@ -920,6 +977,8 @@ func (e ErrorCode) Valid() bool {
 		return true
 	case ErrorCodeElevationNotAllowed:
 		return true
+	case ErrorCodeExerciseAlreadyExists:
+		return true
 	case ErrorCodeFieldNotEditable:
 		return true
 	case ErrorCodeForbidden:
@@ -948,7 +1007,11 @@ func (e ErrorCode) Valid() bool {
 		return true
 	case ErrorCodeRegistrationClosed:
 		return true
+	case ErrorCodeScoresNotAllowed:
+		return true
 	case ErrorCodeTokenExpired:
+		return true
+	case ErrorCodeTooManyExercises:
 		return true
 	case ErrorCodeUnauthenticated:
 		return true
@@ -960,11 +1023,38 @@ func (e ErrorCode) Valid() bool {
 		return true
 	case ErrorCodeWodAlreadyEntered:
 		return true
-	case ErrorCodeWodDayTaken:
-		return true
 	case ErrorCodeWodNotFound:
 		return true
+	case ErrorCodeWodOtherWeek:
+		return true
+	case ErrorCodeWodOutsideChallenge:
+		return true
+	case ErrorCodeWodPartUnavailable:
+		return true
 	case ErrorCodeWodScored:
+		return true
+	case ErrorCodeWodSessionSeparated:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ExerciseUnit.
+const (
+	ExerciseUnitCalories ExerciseUnit = "calories"
+	ExerciseUnitMeters   ExerciseUnit = "meters"
+	ExerciseUnitReps     ExerciseUnit = "reps"
+)
+
+// Valid indicates whether the value is a known member of the ExerciseUnit enum.
+func (e ExerciseUnit) Valid() bool {
+	switch e {
+	case ExerciseUnitCalories:
+		return true
+	case ExerciseUnitMeters:
+		return true
+	case ExerciseUnitReps:
 		return true
 	default:
 		return false
@@ -1004,18 +1094,21 @@ func (e Language) Valid() bool {
 	}
 }
 
-// Defines values for LoadUnit.
+// Defines values for MyRankingDivision.
 const (
-	Kg  LoadUnit = "kg"
-	Lbs LoadUnit = "lbs"
+	MyRankingDivisionMen     MyRankingDivision = "men"
+	MyRankingDivisionScratch MyRankingDivision = "scratch"
+	MyRankingDivisionWomen   MyRankingDivision = "women"
 )
 
-// Valid indicates whether the value is a known member of the LoadUnit enum.
-func (e LoadUnit) Valid() bool {
+// Valid indicates whether the value is a known member of the MyRankingDivision enum.
+func (e MyRankingDivision) Valid() bool {
 	switch e {
-	case Kg:
+	case MyRankingDivisionMen:
 		return true
-	case Lbs:
+	case MyRankingDivisionScratch:
+		return true
+	case MyRankingDivisionWomen:
 		return true
 	default:
 		return false
@@ -1029,6 +1122,7 @@ const (
 	MyRankingTypeCumulativeTime      MyRankingType = "cumulative_time"
 	MyRankingTypeElimination         MyRankingType = "elimination"
 	MyRankingTypePoints              MyRankingType = "points"
+	MyRankingTypeWod                 MyRankingType = "wod"
 )
 
 // Valid indicates whether the value is a known member of the MyRankingType enum.
@@ -1044,6 +1138,8 @@ func (e MyRankingType) Valid() bool {
 		return true
 	case MyRankingTypePoints:
 		return true
+	case MyRankingTypeWod:
+		return true
 	default:
 		return false
 	}
@@ -1051,7 +1147,6 @@ func (e MyRankingType) Valid() bool {
 
 // Defines values for OverallMedalCategory.
 const (
-	OverallMedalCategoryAttendance          OverallMedalCategory = "attendance"
 	OverallMedalCategoryCumulativeDistance  OverallMedalCategory = "cumulative_distance"
 	OverallMedalCategoryCumulativeElevation OverallMedalCategory = "cumulative_elevation"
 	OverallMedalCategoryCumulativeTime      OverallMedalCategory = "cumulative_time"
@@ -1062,8 +1157,6 @@ const (
 // Valid indicates whether the value is a known member of the OverallMedalCategory enum.
 func (e OverallMedalCategory) Valid() bool {
 	switch e {
-	case OverallMedalCategoryAttendance:
-		return true
 	case OverallMedalCategoryCumulativeDistance:
 		return true
 	case OverallMedalCategoryCumulativeElevation:
@@ -1247,36 +1340,6 @@ func (e ReadinessStatus) Valid() bool {
 	}
 }
 
-// Defines values for ScoreType.
-const (
-	Calories       ScoreType = "calories"
-	HeightDistance ScoreType = "height_distance"
-	Load           ScoreType = "load"
-	Reps           ScoreType = "reps"
-	RoundsReps     ScoreType = "rounds_reps"
-	Time           ScoreType = "time"
-)
-
-// Valid indicates whether the value is a known member of the ScoreType enum.
-func (e ScoreType) Valid() bool {
-	switch e {
-	case Calories:
-		return true
-	case HeightDistance:
-		return true
-	case Load:
-		return true
-	case Reps:
-		return true
-	case RoundsReps:
-		return true
-	case Time:
-		return true
-	default:
-		return false
-	}
-}
-
 // Defines values for SportDistanceMode.
 const (
 	None     SportDistanceMode = "none"
@@ -1292,6 +1355,147 @@ func (e SportDistanceMode) Valid() bool {
 	case Optional:
 		return true
 	case Required:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WODFormat.
+const (
+	WODFormatAmrap   WODFormat = "amrap"
+	WODFormatEmom    WODFormat = "emom"
+	WODFormatForTime WODFormat = "for_time"
+	WODFormatMax     WODFormat = "max"
+	WODFormatTabata  WODFormat = "tabata"
+)
+
+// Valid indicates whether the value is a known member of the WODFormat enum.
+func (e WODFormat) Valid() bool {
+	switch e {
+	case WODFormatAmrap:
+		return true
+	case WODFormatEmom:
+		return true
+	case WODFormatForTime:
+		return true
+	case WODFormatMax:
+		return true
+	case WODFormatTabata:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WODHeightUnit.
+const (
+	WODHeightUnitCm WODHeightUnit = "cm"
+	WODHeightUnitIn WODHeightUnit = "in"
+)
+
+// Valid indicates whether the value is a known member of the WODHeightUnit enum.
+func (e WODHeightUnit) Valid() bool {
+	switch e {
+	case WODHeightUnitCm:
+		return true
+	case WODHeightUnitIn:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WODLoadUnit.
+const (
+	WODLoadUnitKg  WODLoadUnit = "kg"
+	WODLoadUnitLbs WODLoadUnit = "lbs"
+)
+
+// Valid indicates whether the value is a known member of the WODLoadUnit enum.
+func (e WODLoadUnit) Valid() bool {
+	switch e {
+	case WODLoadUnitKg:
+		return true
+	case WODLoadUnitLbs:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WODMaxUnit.
+const (
+	WODMaxUnitCm  WODMaxUnit = "cm"
+	WODMaxUnitIn  WODMaxUnit = "in"
+	WODMaxUnitKg  WODMaxUnit = "kg"
+	WODMaxUnitLbs WODMaxUnit = "lbs"
+)
+
+// Valid indicates whether the value is a known member of the WODMaxUnit enum.
+func (e WODMaxUnit) Valid() bool {
+	switch e {
+	case WODMaxUnitCm:
+		return true
+	case WODMaxUnitIn:
+		return true
+	case WODMaxUnitKg:
+		return true
+	case WODMaxUnitLbs:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WODScoring.
+const (
+	WODScoringMax        WODScoring = "max"
+	WODScoringReps       WODScoring = "reps"
+	WODScoringRoundsReps WODScoring = "rounds_reps"
+	WODScoringSetTimes   WODScoring = "set_times"
+	WODScoringTime       WODScoring = "time"
+)
+
+// Valid indicates whether the value is a known member of the WODScoring enum.
+func (e WODScoring) Valid() bool {
+	switch e {
+	case WODScoringMax:
+		return true
+	case WODScoringReps:
+		return true
+	case WODScoringRoundsReps:
+		return true
+	case WODScoringSetTimes:
+		return true
+	case WODScoringTime:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WODVariant.
+const (
+	WODVariantCumulativeTime WODVariant = "cumulative_time"
+	WODVariantDeathBy        WODVariant = "death_by"
+	WODVariantLowestInterval WODVariant = "lowest_interval"
+	WODVariantMaxReps        WODVariant = "max_reps"
+	WODVariantTotal          WODVariant = "total"
+)
+
+// Valid indicates whether the value is a known member of the WODVariant enum.
+func (e WODVariant) Valid() bool {
+	switch e {
+	case WODVariantCumulativeTime:
+		return true
+	case WODVariantDeathBy:
+		return true
+	case WODVariantLowestInterval:
+		return true
+	case WODVariantMaxReps:
+		return true
+	case WODVariantTotal:
 		return true
 	default:
 		return false
@@ -1378,20 +1582,18 @@ func (e ListChallengesParamsStatus) Valid() bool {
 
 // Defines values for GetLeaderboardParamsCategory.
 const (
-	GetLeaderboardParamsCategoryAttendance          GetLeaderboardParamsCategory = "attendance"
 	GetLeaderboardParamsCategoryCumulativeDistance  GetLeaderboardParamsCategory = "cumulative_distance"
 	GetLeaderboardParamsCategoryCumulativeElevation GetLeaderboardParamsCategory = "cumulative_elevation"
 	GetLeaderboardParamsCategoryCumulativeTime      GetLeaderboardParamsCategory = "cumulative_time"
 	GetLeaderboardParamsCategoryElimination         GetLeaderboardParamsCategory = "elimination"
 	GetLeaderboardParamsCategoryOverall             GetLeaderboardParamsCategory = "overall"
 	GetLeaderboardParamsCategoryPoints              GetLeaderboardParamsCategory = "points"
+	GetLeaderboardParamsCategoryWod                 GetLeaderboardParamsCategory = "wod"
 )
 
 // Valid indicates whether the value is a known member of the GetLeaderboardParamsCategory enum.
 func (e GetLeaderboardParamsCategory) Valid() bool {
 	switch e {
-	case GetLeaderboardParamsCategoryAttendance:
-		return true
 	case GetLeaderboardParamsCategoryCumulativeDistance:
 		return true
 	case GetLeaderboardParamsCategoryCumulativeElevation:
@@ -1403,6 +1605,29 @@ func (e GetLeaderboardParamsCategory) Valid() bool {
 	case GetLeaderboardParamsCategoryOverall:
 		return true
 	case GetLeaderboardParamsCategoryPoints:
+		return true
+	case GetLeaderboardParamsCategoryWod:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetLeaderboardParamsDivision.
+const (
+	GetLeaderboardParamsDivisionMen     GetLeaderboardParamsDivision = "men"
+	GetLeaderboardParamsDivisionScratch GetLeaderboardParamsDivision = "scratch"
+	GetLeaderboardParamsDivisionWomen   GetLeaderboardParamsDivision = "women"
+)
+
+// Valid indicates whether the value is a known member of the GetLeaderboardParamsDivision enum.
+func (e GetLeaderboardParamsDivision) Valid() bool {
+	switch e {
+	case GetLeaderboardParamsDivisionMen:
+		return true
+	case GetLeaderboardParamsDivisionScratch:
+		return true
+	case GetLeaderboardParamsDivisionWomen:
 		return true
 	default:
 		return false
@@ -1427,6 +1652,27 @@ func (e GetParticipantWeeksParamsCategory) Valid() bool {
 	case GetParticipantWeeksParamsCategoryCumulativeTime:
 		return true
 	case GetParticipantWeeksParamsCategoryElimination:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetWodLeaderboardParamsDivision.
+const (
+	GetWodLeaderboardParamsDivisionMen     GetWodLeaderboardParamsDivision = "men"
+	GetWodLeaderboardParamsDivisionScratch GetWodLeaderboardParamsDivision = "scratch"
+	GetWodLeaderboardParamsDivisionWomen   GetWodLeaderboardParamsDivision = "women"
+)
+
+// Valid indicates whether the value is a known member of the GetWodLeaderboardParamsDivision enum.
+func (e GetWodLeaderboardParamsDivision) Valid() bool {
+	switch e {
+	case GetWodLeaderboardParamsDivisionMen:
+		return true
+	case GetWodLeaderboardParamsDivisionScratch:
+		return true
+	case GetWodLeaderboardParamsDivisionWomen:
 		return true
 	default:
 		return false
@@ -1463,6 +1709,11 @@ type Activity struct {
 	// SportLabel Label of the sport `other`, cleaned; null for the others.
 	SportLabel *string   `json:"sport_label"`
 	StartedAt  time.Time `json:"started_at"`
+
+	// WodResults In the lists only, absent from the answers of the creation and of
+	// the change: the results of typed WODs the activity carries,
+	// possibly none, those of a deleted challenge left out.
+	WodResults *[]WODResult `json:"wod_results,omitempty"`
 }
 
 // ActivitySource defines model for Activity.Source.
@@ -1486,8 +1737,8 @@ type ActivityContribution struct {
 // ActivityCreate defines model for ActivityCreate.
 type ActivityCreate struct {
 	// DistanceMeters Required or refused according to the sport's `distance_mode`.
-	DistanceMeters  *int `json:"distance_meters,omitempty"`
-	DurationSeconds int  `json:"duration_seconds"`
+	DistanceMeters  *ActivityDistance `json:"distance_meters,omitempty"`
+	DurationSeconds ActivityDuration  `json:"duration_seconds"`
 
 	// ElevationGainMeters Positive elevation gain in meters, optional; it counts for the
 	// `cumulative_elevation` category and the `weekly_elevation`
@@ -1495,7 +1746,7 @@ type ActivityCreate struct {
 	// badge). Refused (`elevation_not_allowed`)
 	// when the sport's `elevation_allowed` is false or the activity has
 	// no distance. On a change, leaving it out removes it.
-	ElevationGainMeters *int `json:"elevation_gain_meters,omitempty"`
+	ElevationGainMeters *ActivityElevationGain `json:"elevation_gain_meters,omitempty"`
 
 	// SportCode Code of a sport of the catalogue (`GET /api/v1/sports`): a
 	// lowercase letter, then lowercase letters, digits or `_`, as the
@@ -1503,7 +1754,7 @@ type ActivityCreate struct {
 	//
 	//
 	// Example: run
-	SportCode string `json:"sport_code"`
+	SportCode ActivitySportCode `json:"sport_code"`
 
 	// SportLabel Free label of the sport `other`, required for it and refused for
 	// the others: 2 to 40 characters once spaces are cleaned, 2 of them
@@ -1513,13 +1764,21 @@ type ActivityCreate struct {
 	// formatting character (Unicode Cf, such as U+200B or U+202E) but
 	// U+200C, U+200D, U+200E, U+200F and the tags of flags (U+E0020 to
 	// U+E007F).
-	SportLabel *string `json:"sport_label,omitempty"`
+	SportLabel *ActivitySportLabel `json:"sport_label,omitempty"`
 
 	// StartedAt Start of the activity; never before 2000-01-01T00:00:00Z, and the
 	// activity is entered once done: its end (`started_at` plus
 	// `duration_seconds`) is never in the future either (5 minutes of
 	// tolerance).
 	StartedAt time.Time `json:"started_at"`
+
+	// WodResults Results of WODs the activity carries, one per WOD (a WOD sent
+	// twice is refused, `validation_failed`); `crossfit` only. A session
+	// carries any WODs of its challenges, several of one day included,
+	// each of the week of the challenge it starts in. On a
+	// change, leaving it out removes them (see `updateActivity`). 100
+	// is a technical bound.
+	WodResults *ActivityWODResults `json:"wod_results,omitempty"`
 }
 
 // ActivityDay defines model for ActivityDay.
@@ -1530,6 +1789,29 @@ type ActivityDay struct {
 	Sessions        int                `json:"sessions"`
 }
 
+// ActivityDistance Required or refused according to the sport's `distance_mode`.
+type ActivityDistance = int
+
+// ActivityDuration defines model for ActivityDuration.
+type ActivityDuration = int
+
+// ActivityElevationGain Positive elevation gain in meters, optional; it counts for the
+// `cumulative_elevation` category and the `weekly_elevation`
+// criterion of the `points` category, and for nothing else (no
+// badge). Refused (`elevation_not_allowed`)
+// when the sport's `elevation_allowed` is false or the activity has
+// no distance. On a change, leaving it out removes it.
+type ActivityElevationGain = int
+
+// ActivityLock defines model for ActivityLock.
+type ActivityLock struct {
+	// LocksAt From when the session may no longer change.
+	LocksAt time.Time `json:"locks_at"`
+
+	// Timezone IANA time zone of the challenge giving `locks_at`.
+	Timezone string `json:"timezone"`
+}
+
 // ActivityPage defines model for ActivityPage.
 type ActivityPage struct {
 	Items []Activity `json:"items"`
@@ -1537,6 +1819,23 @@ type ActivityPage struct {
 	// NextCursor Pass it as `cursor` for the next page; null on the last page.
 	NextCursor *string `json:"next_cursor"`
 }
+
+// ActivitySportCode Code of a sport of the catalogue (`GET /api/v1/sports`): a
+// lowercase letter, then lowercase letters, digits or `_`, as the
+// catalogue allows (constraint `sports_code_check`).
+//
+// Example: run
+type ActivitySportCode = string
+
+// ActivitySportLabel Free label of the sport `other`, required for it and refused for
+// the others: 2 to 40 characters once spaces are cleaned, 2 of them
+// visible (the kept formatting characters below do not count), no
+// control character, no line or
+// paragraph separator (U+2028, U+2029), no invisible or bidirectional
+// formatting character (Unicode Cf, such as U+200B or U+202E) but
+// U+200C, U+200D, U+200E, U+200F and the tags of flags (U+E0020 to
+// U+E007F).
+type ActivitySportLabel = string
 
 // ActivitySummary defines model for ActivitySummary.
 type ActivitySummary struct {
@@ -1556,6 +1855,14 @@ type ActivitySummary struct {
 	// TotalDurationSeconds Sum of the durations of the activities counted in `total`; 0 without any.
 	TotalDurationSeconds int `json:"total_duration_seconds"`
 }
+
+// ActivityWODResults Results of WODs the activity carries, one per WOD (a WOD sent
+// twice is refused, `validation_failed`); `crossfit` only. A session
+// carries any WODs of its challenges, several of one day included,
+// each of the week of the challenge it starts in. On a
+// change, leaving it out removes them (see `updateActivity`). 100
+// is a technical bound.
+type ActivityWODResults = []WODResultCreate
 
 // ActivityWeek defines model for ActivityWeek.
 type ActivityWeek struct {
@@ -1615,6 +1922,27 @@ type AdminAccountReason struct {
 }
 
 // AdminAction An admin change, as the journal keeps it.
+//
+// For a line whose `target_type` is `activity`, `old_value` and
+// `new_value` hold the fields of the activity, those changed only for a
+// change: `sport_code`, `started_at`, `duration_seconds`, and
+// `sport_label`, `distance_meters`, `elevation_gain_meters` (each null
+// when not entered), and `wod_results`, the results of typed WODs it
+// carries, those of a deleted challenge left out. Each result is
+// `{wod_id, scoring, variant, rx, time_seconds, rounds, reps,
+// max_value, max_unit}`, as in `WODResult` (`variant` null for a
+// format without one, `max_unit` null but for a `max`, a value null
+// when not entered), with `set_times` too for a `set_times` result
+// alone (Q-AG): `scoring`, `variant` and `max_unit` are those of
+// its WOD when the line was written, kept even if the WOD changes type
+// or is deleted afterwards. Older lines may lack `scoring`, `variant`,
+// `max_value` or `max_unit` in their results. When the account of the
+// activity is deleted, `old_value` and `new_value` are emptied
+// (`{}`); a null one stays null.
+//
+// For a `wod.update` line that changes `parts`, `old_value` and
+// `new_value` also hold `format`, even unchanged: how the exercises
+// read depends on it. Older lines may lack it.
 type AdminAction struct {
 	// Action Stable code of the change (`challenge.update`, `participant.add`...), translated by the client.
 	Action string `json:"action"`
@@ -1627,10 +1955,10 @@ type AdminAction struct {
 	CreatedAt    time.Time            `json:"created_at"`
 	Id           openapi_types.UUID   `json:"id"`
 
-	// NewValue What the change wrote, the fields it changed only; null when it removed the target.
+	// NewValue What the change wrote, the fields it changed only (and `format` with `parts`, above); null when it removed the target.
 	NewValue *map[string]interface{} `json:"new_value"`
 
-	// OldValue What the change replaced, the fields it changed only; null when it created the target.
+	// OldValue What the change replaced, the fields it changed only (and `format` with `parts`, above); null when it created the target.
 	OldValue *map[string]interface{} `json:"old_value"`
 
 	// Reason The reason the admin gave.
@@ -1690,6 +2018,11 @@ type AdminActivity struct {
 	// SportLabel Label of the sport `other`; null for the others.
 	SportLabel *string   `json:"sport_label"`
 	StartedAt  time.Time `json:"started_at"`
+
+	// WodResults As `Activity.wod_results` in the lists: the results of typed WODs
+	// the activity carries, possibly none, those of a deleted challenge
+	// left out.
+	WodResults []WODResult `json:"wod_results"`
 }
 
 // AdminActivitySource defines model for AdminActivity.Source.
@@ -1721,27 +2054,47 @@ type AdminActivityPage struct {
 // AdminActivityWrite An activity written by an admin: the fields of `ActivityCreate`, with
 // their bounds and rules, and the reason of the change.
 type AdminActivityWrite struct {
-	// DistanceMeters As in `ActivityCreate`.
-	DistanceMeters *int `json:"distance_meters,omitempty"`
+	// DistanceMeters Required or refused according to the sport's `distance_mode`.
+	DistanceMeters *ActivityDistance `json:"distance_meters,omitempty"`
 
 	// DryRun Preview the change, writing nothing. `false` when absent.
-	DryRun          *bool `json:"dry_run,omitempty"`
-	DurationSeconds int   `json:"duration_seconds"`
+	DryRun          *bool            `json:"dry_run,omitempty"`
+	DurationSeconds ActivityDuration `json:"duration_seconds"`
 
-	// ElevationGainMeters As in `ActivityCreate`.
-	ElevationGainMeters *int `json:"elevation_gain_meters,omitempty"`
+	// ElevationGainMeters Positive elevation gain in meters, optional; it counts for the
+	// `cumulative_elevation` category and the `weekly_elevation`
+	// criterion of the `points` category, and for nothing else (no
+	// badge). Refused (`elevation_not_allowed`)
+	// when the sport's `elevation_allowed` is false or the activity has
+	// no distance. On a change, leaving it out removes it.
+	ElevationGainMeters *ActivityElevationGain `json:"elevation_gain_meters,omitempty"`
 
 	// Reason Required, except with `dry_run` (a preview writes nothing); checked whenever present.
 	Reason AdminReason `json:"reason,omitempty"`
 
-	// SportCode As in `ActivityCreate`.
-	SportCode string `json:"sport_code"`
+	// SportCode Code of a sport of the catalogue (`GET /api/v1/sports`): a
+	// lowercase letter, then lowercase letters, digits or `_`, as the
+	// catalogue allows (constraint `sports_code_check`).
+	//
+	//
+	// Example: run
+	SportCode ActivitySportCode `json:"sport_code"`
 
-	// SportLabel As in `ActivityCreate`.
-	SportLabel *string `json:"sport_label,omitempty"`
+	// SportLabel Free label of the sport `other`, required for it and refused for
+	// the others: 2 to 40 characters once spaces are cleaned, 2 of them
+	// visible (the kept formatting characters below do not count), no
+	// control character, no line or
+	// paragraph separator (U+2028, U+2029), no invisible or bidirectional
+	// formatting character (Unicode Cf, such as U+200B or U+202E) but
+	// U+200C, U+200D, U+200E, U+200F and the tags of flags (U+E0020 to
+	// U+E007F).
+	SportLabel *ActivitySportLabel `json:"sport_label,omitempty"`
 
 	// StartedAt As in `ActivityCreate`.
 	StartedAt time.Time `json:"started_at"`
+
+	// WodResults As in `ActivityCreate`, without the week lock; on a change, leaving it out removes them (see `updateAdminActivity`).
+	WodResults *ActivityWODResults `json:"wod_results,omitempty"`
 }
 
 // AdminBuild The build of the API that answers, as `GET /health` gives it.
@@ -1781,7 +2134,10 @@ type AdminChallengeDetail struct {
 	EndsAt       time.Time          `json:"ends_at"`
 	Id           openapi_types.UUID `json:"id"`
 
-	// Invitations Every invitation link of the challenge, most recent first. The token is never kept, so never given.
+	// Invitations Every invitation link of the challenge, most recent first,
+	// without a limit: README §2.9 sets no cap on the links, only the
+	// rate limit slows their creation (README §2.12, SC-API-615). The
+	// token is never kept, so never given.
 	Invitations      []AdminInvitation `json:"invitations"`
 	MembersCanInvite bool              `json:"members_can_invite"`
 
@@ -1836,9 +2192,10 @@ type AdminChallengePreview struct {
 	// moves to another week or distance.
 	Eliminations []AdminEliminationChange `json:"eliminations"`
 
-	// Points In the points category, each participant whose points of a week
-	// change, by week then participant; empty without a points
-	// category, and for the deletion or the restore of a challenge.
+	// Points In the points category, or in each WOD ranking (`division`), each
+	// participant whose points of a week change, by week then
+	// participant; empty without either, and for the deletion or the
+	// restore of a challenge.
 	Points []AdminPointsChange `json:"points"`
 
 	// ReferenceSport The reference sport before and after the change: a change of the
@@ -1932,7 +2289,9 @@ type AdminChallengeSummaryVisibility string
 type AdminChallengeUpdate struct {
 	// Categories Replaces the optional categories as a whole, with their settings:
 	// a setting left out takes its default, as at creation (the
-	// `min_session_minutes` of the points goes back to 20).
+	// `min_session_minutes` of the points goes back to 20). A CrossFit
+	// challenge has fixed categories: any chosen is refused (400
+	// `validation_failed` on `categories`).
 	Categories *CategoriesCreate `json:"categories,omitempty"`
 
 	// Description As at creation; an empty string removes it.
@@ -1945,10 +2304,9 @@ type AdminChallengeUpdate struct {
 	// Reason Required, except with `dry_run` (a preview writes nothing); checked whenever present.
 	Reason AdminReason `json:"reason,omitempty"`
 
-	// ReferenceSport As at creation.
-	// `crossfit` is refused (400 `validation_failed` on `reference_sport`)
-	// until its own challenge ships, and so is any change to a challenge
-	// that has it, the challenge being checked again in full.
+	// ReferenceSport As at creation. A challenge does not enter `crossfit` nor leave it
+	// (400 `validation_failed` on `reference_sport`); `crossfit` may be
+	// sent again to a CrossFit challenge.
 	// Moving to a sport without distance is refused while the challenge
 	// keeps a category or a criterion that needs one (send `categories`
 	// without them).
@@ -1963,7 +2321,8 @@ type AdminChallengeUpdate struct {
 	StartDate *openapi_types.Date `json:"start_date,omitempty"`
 
 	// Timezone IANA time zone; the first local day stays the same day in it
-	// unless `start_date` is given.
+	// unless `start_date` is given. A CrossFit challenge keeps its own:
+	// another is refused (400 `validation_failed` on `timezone`).
 	//
 	//
 	// Example: America/Toronto
@@ -2072,7 +2431,8 @@ type AdminInvitation struct {
 	InvitedBy AdminUserRef `json:"invited_by"`
 	RevokedAt *time.Time   `json:"revoked_at"`
 
-	// Status `revoked` once a creator revoked it, else `expired` once
+	// Status `revoked` once revoked (`revoked_at`; no route revokes a link
+	// yet), else `expired` once
 	// `expires_at` is past, else `cancelled` when its author may no
 	// longer invite (no longer a creator, nor an active participant of
 	// a challenge whose members may invite: README §5.7), else `active`.
@@ -2081,7 +2441,8 @@ type AdminInvitation struct {
 	Status AdminInvitationStatus `json:"status"`
 }
 
-// AdminInvitationStatus `revoked` once a creator revoked it, else `expired` once
+// AdminInvitationStatus `revoked` once revoked (`revoked_at`; no route revokes a link
+// yet), else `expired` once
 // `expires_at` is past, else `cancelled` when its author may no
 // longer invite (no longer a creator, nor an active participant of
 // a challenge whose members may invite: README §5.7), else `active`.
@@ -2101,6 +2462,19 @@ type AdminParticipantAdd struct {
 	UserId openapi_types.UUID `json:"user_id"`
 }
 
+// AdminParticipantDivision defines model for AdminParticipantDivision.
+type AdminParticipantDivision struct {
+	// Division Division of the WOD rankings of a CrossFit challenge (README §2.8),
+	// a stable code the apps translate.
+	Division Division `json:"division"`
+
+	// DryRun Preview the change, writing nothing. `false` when absent.
+	DryRun *bool `json:"dry_run,omitempty"`
+
+	// Reason Required, except with `dry_run` (a preview writes nothing); checked whenever present.
+	Reason AdminReason `json:"reason,omitempty"`
+}
+
 // AdminPointsChange defines model for AdminPointsChange.
 type AdminPointsChange struct {
 	// After The points of the week after the change; 0 when not ranked in it.
@@ -2109,6 +2483,9 @@ type AdminPointsChange struct {
 	// Before The points of the week before the change; 0 when not ranked in it.
 	Before int `json:"before"`
 
+	// Division The WOD ranking, in a CrossFit challenge; absent in the points category.
+	Division *AdminPointsChangeDivision `json:"division,omitempty"`
+
 	// Provisional The week is not locked after the change, its points provisional.
 	Provisional bool `json:"provisional"`
 
@@ -2116,6 +2493,9 @@ type AdminPointsChange struct {
 	User       AdminUserRef `json:"user"`
 	WeekNumber int          `json:"week_number"`
 }
+
+// AdminPointsChangeDivision The WOD ranking, in a CrossFit challenge; absent in the points category.
+type AdminPointsChangeDivision string
 
 // AdminReason Why the admin makes the change, kept in the journal: 3 to 500
 // characters once surrounding spaces are removed, 3 of them visible; no
@@ -2346,6 +2726,54 @@ type AdminUserUpdate struct {
 	Reason AdminReason `json:"reason"`
 }
 
+// AdminWODCreate A WOD added or changed by an admin: the fields of `WODCreate`, with their bounds
+// and rules, and the reason of the change.
+type AdminWODCreate struct {
+	// CoachNote The note of the coach, displayed only; optional, absent or `null` for none; something visible, 500 characters at most, no hidden character but line breaks and tabs (checked by the service).
+	CoachNote *string `json:"coach_note,omitempty"`
+
+	// Day Any local day of the challenge, past ones included.
+	Day openapi_types.Date `json:"day"`
+
+	// DryRun Preview the change, writing nothing. `false` when absent.
+	DryRun *bool `json:"dry_run,omitempty"`
+
+	// DurationSeconds The time given of a WOD, refused for a `for_time` and a `tabata` (README §2.5, Q-I). Required for an `amrap` (60 to 14400, to the second) and an `emom` (whole minutes, 60 to 14400); optional for a `max` (60 to 14400, to the second), displayed only (Q-Y).
+	DurationSeconds *WODDuration `json:"duration_seconds,omitempty"`
+
+	// Format The format of the WOD, for all of it (README §2.3, Q-A, Q-O). Required to create or change a WOD (400 `validation_failed` on `format` without it), so a typed WOD stays typed (README §5.4).
+	Format WODFormat `json:"format"`
+
+	// MaxUnit The unit of a `max`, a load in `kg` or `lbs` or a height in `cm` or in inches, `in`; required for a `max` and refused otherwise (README §2.5, Q-O, Q-AD).
+	MaxUnit *WODMaxUnit `json:"max_unit,omitempty"`
+
+	// Parts The parts of the WOD, its exercises in order (README §2.5, Q-AB, Q-AH):
+	// 1 to 10 for a `for_time` or an `amrap`, one for the other formats,
+	// that of a `max` of a single exercise, 30 exercises at most in all
+	// (`validation_failed` on `parts` otherwise).
+	Parts WODParts `json:"parts"`
+
+	// Reason Required, except with `dry_run` (a preview writes nothing); checked whenever present.
+	Reason AdminReason `json:"reason,omitempty"`
+
+	// StartIntervalSeconds A set starts every so many seconds (README §2.5, Q-AF, Q-AG), its sets
+	// times the interval 4 h at most: optional for a `max` of 2 sets or
+	// more, displayed only, and for a `for_time` of a single part of 2 sets
+	// or more, without a `time_cap_seconds`, whose participants then enter
+	// one time per set (`scoring` `set_times`); refused otherwise
+	// (`validation_failed` on `start_interval_seconds`).
+	StartIntervalSeconds *WODStartInterval `json:"start_interval_seconds,omitempty"`
+
+	// TimeCapSeconds Optional time cap of a `for_time`, 1 to 14400, refused otherwise (README §2.5, Q-D, Q-I).
+	TimeCapSeconds *WODTimeCap `json:"time_cap_seconds,omitempty"`
+
+	// Title Optional, 80 characters at most once trimmed (checked by the service).
+	Title *WODTitle `json:"title,omitempty"`
+
+	// Variant Required for an `emom` (`max_reps`, `death_by` or `cumulative_time`); for a `tabata`, `total` (the default when absent) or `lowest_interval`; refused otherwise (README §2.5, Q-B).
+	Variant *WODVariant `json:"variant,omitempty"`
+}
+
 // AdminWeekChange defines model for AdminWeekChange.
 type AdminWeekChange struct {
 	Change     AdminWeekChangeChange `json:"change"`
@@ -2410,7 +2838,9 @@ type BestResultType string
 
 // CategoriesCreate The optional categories the creator chooses, each present to be
 // part of the challenge; the cumulative time is always there. Absent,
-// the challenge has the cumulative time only. Frozen at creation.
+// the challenge has the cumulative time only. Frozen at creation. A
+// CrossFit challenge (`reference_sport` `crossfit`) has the WOD
+// instead, and takes none of these (absent or empty).
 type CategoriesCreate struct {
 	// CumulativeDistance Cumulative distance: the real distance of every activity that has
 	// one, whatever its sport (1 km counts 1 km); no settings of its own.
@@ -2434,12 +2864,16 @@ type Category struct {
 	// Params Frozen settings of the category.
 	Params CategoryParams `json:"params"`
 
-	// Position Fixed by type, gaps left by the missing categories (cumulative_time 1, cumulative_distance 2, elimination 3, points 4, cumulative_elevation 5).
-	Position int          `json:"position"`
-	Type     CategoryType `json:"type"`
+	// Position Fixed by type, gaps left by the missing categories (cumulative_time 1, cumulative_distance 2, elimination 3, points 4, cumulative_elevation 5, wod 7; 6 unused).
+	Position int `json:"position"`
+
+	// Type A CrossFit challenge has `wod`, and no other category; every
+	// other challenge has `cumulative_time`.
+	Type CategoryType `json:"type"`
 }
 
-// CategoryType defines model for Category.Type.
+// CategoryType A CrossFit challenge has `wod`, and no other category; every
+// other challenge has `cumulative_time`.
 type CategoryType string
 
 // CategoryParams Frozen settings of the category.
@@ -2468,34 +2902,54 @@ type CategoryParamsPodium int
 
 // CategoryRanking defines model for CategoryRanking.
 type CategoryRanking struct {
-	// Entries Without `limit`, every participant but the deleted accounts; with
+	// Division The ranking of the `wod` category; absent in the other categories.
+	Division *CategoryRankingDivision `json:"division,omitempty"`
+
+	// Entries Without `limit`, every participant but the deleted accounts (those
+	// of the `division` for the `men` and `women` rankings; those ranked
+	// in it for a week of any category or a WOD); with
 	// `limit`, a page of the lines after the podium. Ranked ones first,
 	// best first; abandoned ones last. `value` is in seconds for
 	// `cumulative_time`, in meters for `cumulative_distance`,
 	// `elimination` and `cumulative_elevation`, in points acquired for
-	// `points`, in CrossFit sessions for `attendance` (a CrossFit
-	// challenge: one mixed ranking, every session counted).
+	// `points` and `wod` (for a week of either or a WOD, its points,
+	// provisional until the week locks).
 	Entries []LeaderboardEntry `json:"entries"`
 
 	// Me The line of the user in the category (abandoned included),
 	// wherever it is in the ranking; null when they are not a
-	// participant.
+	// participant, not of the `division` of a `wod` ranking, or not
+	// ranked in the week or the WOD.
 	Me *LeaderboardEntry `json:"me"`
 
 	// NextCursor The cursor of the next page of the category; null at the end, and without `limit`.
 	NextCursor *string `json:"next_cursor"`
 
 	// Podium With `limit`, the lines of ranks 1 to 3, equal ones included,
-	// with a value above 0 (a value of 0 is in `entries`); null without
-	// `limit`.
+	// with a value above 0 and not eliminated (the others are in
+	// `entries`); null without `limit`.
 	Podium *[]LeaderboardEntry `json:"podium"`
 
 	// RankedCount How many participants are ranked in the category, abandoned ones
 	// and deleted accounts left out: the `ranked_count` of `MyRanking`,
-	// frozen with the results once the challenge is over.
+	// frozen with the results once the challenge is over. For a week or
+	// a WOD of the `wod` category, how many participants are ranked in it.
 	RankedCount int                 `json:"ranked_count"`
 	Type        CategoryRankingType `json:"type"`
+
+	// Unscored In a ranking of a WOD only (`getWodLeaderboard`), absent
+	// elsewhere: the participants who have not left and have no result
+	// in the WOD yet, those of the `division` for the `men` and
+	// `women` rankings, all of them for `scratch` (one without a division
+	// is in `scratch` alone). Whole on every page, sorted by display name
+	// (the pseudo, else the first and last names, case and accents
+	// ignored); empty once the week of the WOD is locked, when no result
+	// can be entered any more, and once the results are frozen.
+	Unscored *[]LeaderboardUser `json:"unscored,omitempty"`
 }
+
+// CategoryRankingDivision The ranking of the `wod` category; absent in the other categories.
+type CategoryRankingDivision string
 
 // CategoryRankingType defines model for CategoryRanking.Type.
 type CategoryRankingType string
@@ -2548,8 +3002,8 @@ type ChallengeEliminationRanking string
 type ChallengeVisibility string
 
 // ChallengeActivity An activity in the list of a challenge: the fields of `Activity`,
-// `contributions` and `locked` read from this challenge only, plus its
-// week and its author.
+// `contributions`, `locked` and `wod_results` read from this challenge
+// only, plus its week and its author.
 type ChallengeActivity struct {
 	// Contributions What the activity brings, now, to this challenge when it counts
 	// in it: at most one item, none for an author who abandoned.
@@ -2583,6 +3037,10 @@ type ChallengeActivity struct {
 	// Week Week of the challenge the activity started in, from 1, in the
 	// time zone of the challenge; given for an author who abandoned too.
 	Week int `json:"week"`
+
+	// WodResults The results the activity carries for the WODs of this challenge
+	// only, possibly none.
+	WodResults []WODResult `json:"wod_results"`
 }
 
 // ChallengeActivitySource defines model for ChallengeActivity.Source.
@@ -2611,7 +3069,9 @@ type ChallengeCounts struct {
 type ChallengeCreate struct {
 	// Categories The optional categories the creator chooses, each present to be
 	// part of the challenge; the cumulative time is always there. Absent,
-	// the challenge has the cumulative time only. Frozen at creation.
+	// the challenge has the cumulative time only. Frozen at creation. A
+	// CrossFit challenge (`reference_sport` `crossfit`) has the WOD
+	// instead, and takes none of these (absent or empty).
 	Categories *CategoriesCreate `json:"categories,omitempty"`
 
 	// Description 2000 characters at most; an empty string means no description. No
@@ -2630,9 +3090,12 @@ type ChallengeCreate struct {
 	// ReferenceSport Code of the sport the elimination is run in: a sport of the
 	// catalogue whose distance is
 	// required or none (`distance_mode` `required` or `none`), otherwise
-	// 400 `validation_failed` on `reference_sport`; `crossfit` is refused
-	// the same way until its own challenge ships (README §2.1). Without
-	// distance, 400 `validation_failed` names each choice that needs one:
+	// 400 `validation_failed` on `reference_sport`. `crossfit` gives the
+	// `wod` category alone: 400 `validation_failed`
+	// names each category chosen (`categories.cumulative_distance`,
+	// `categories.cumulative_elevation`, `categories.elimination`,
+	// `categories.points`; README §2.1). Else,
+	// without distance, 400 `validation_failed` names each choice that needs one:
 	// `categories.cumulative_distance`, `categories.cumulative_elevation`,
 	// `categories.elimination`, `categories.points.criteria` (with
 	// `longest_distance`, `weekly_elevation` or `fastest_run`). `run`
@@ -2655,7 +3118,7 @@ type ChallengeCreate struct {
 
 	// Title 3 to 80 characters once surrounding spaces are removed, 3 of them
 	// visible (the kept formatting characters below do not count); checked
-	// by the service, not by the schema, which would count those spaces. No
+	// by the service; the schema only caps it at 200, spaces included. No
 	// control character, no line or
 	// paragraph separator (U+2028, U+2029), no invisible or bidirectional
 	// formatting character (Unicode Cf, such as U+200B or U+202E) but
@@ -2667,11 +3130,19 @@ type ChallengeCreate struct {
 	Title      string                    `json:"title"`
 	Visibility ChallengeCreateVisibility `json:"visibility"`
 
-	// Weeks Duration in whole weeks, 1 to 52. In a challenge whose week 1
-	// is not judged (started before week 1 was judged), an elimination needs
-	// 2 weeks at least (`validation_failed` on
-	// `categories.elimination`).
+	// Weeks Duration in whole weeks, 1 to 52. Week 1 of a challenge created
+	// now is judged, so an elimination fits a challenge of one week.
 	Weeks int `json:"weeks"`
+
+	// Wods The WODs of a CrossFit challenge, created with it, all or none
+	// (README §2.1, Q-AA): optional, 50 at most. Each follows the rules
+	// of `POST /challenges/{challengeId}/wods` (a day of the challenge,
+	// today or later); a refused one answers 400 `validation_failed`
+	// naming its place and its field (`wods.1.duration_seconds`,
+	// `wods.0.day`), and nothing is created. Those of a day are listed in
+	// the order given (Q-M). With another `reference_sport`, a list
+	// that is not empty answers 400 `validation_failed` on `wods`.
+	Wods *[]WODCreate `json:"wods,omitempty"`
 }
 
 // ChallengeCreateVisibility defines model for ChallengeCreate.Visibility.
@@ -2778,7 +3249,7 @@ type ChallengeSummary struct {
 	// (at the lock of its last week) and where the user is an active
 	// participant ranked in at least one category; null otherwise
 	// (`public`, upcoming or ongoing, results not frozen yet, abandoned
-	// or excluded).
+	// or excluded, a CrossFit challenge).
 	BestResult *BestResult `json:"best_result"`
 
 	// CurrentWeek Number of the current week; null before the start and after the
@@ -2894,7 +3365,7 @@ type ChallengeWeek struct {
 
 	// LocksAt 7 am, local time, the first day of the next week (for the last
 	// week, the first day after the challenge; README §2.3, §2.5): from
-	// then on, the activities of the week, WOD scores included, can no
+	// then on, the activities of the week, WOD results included, can no
 	// longer be added, changed or deleted, except by an admin
 	// correction. The same instant as `AdminChallengeWeek.locks_at`.
 	LocksAt  time.Time `json:"locks_at"`
@@ -3054,6 +3525,31 @@ type Error struct {
 // ErrorCode Stable error codes. Each ticket adds the codes it returns.
 type ErrorCode string
 
+// Exercise defines model for Exercise.
+type Exercise struct {
+	// Code Stable code, translated by the apps (`back_squat`, `row`...).
+	//
+	// Example: row
+	Code string `json:"code"`
+
+	// TakesHeight Whether the exercise is done to a height (a box).
+	TakesHeight bool `json:"takes_height"`
+
+	// TakesLoad Whether the exercise is done with a load (a barbell, dumbbells).
+	TakesLoad bool `json:"takes_load"`
+
+	// Units The units its quantity may be given in, the default first.
+	Units []ExerciseUnit `json:"units"`
+}
+
+// ExerciseList defines model for ExerciseList.
+type ExerciseList struct {
+	Exercises []Exercise `json:"exercises"`
+}
+
+// ExerciseUnit Unit of the quantity of an exercise.
+type ExerciseUnit string
+
 // Health defines model for Health.
 type Health struct {
 	// Commit The full SHA of the Git commit the running build was made from, or `unknown`.
@@ -3091,8 +3587,8 @@ type InvitationPreview struct {
 }
 
 // InvitationTokenRequest The token of an invitation link, in the body so that no URL carries
-// it. No format is checked: a malformed token is an invalid invitation
-// (404), never a 400; a missing or empty one is a 400.
+// it. No format is checked: a malformed token of 1 to 256 characters is
+// an invalid invitation (404); a missing, empty or longer one is a 400.
 type InvitationTokenRequest struct {
 	Token string `json:"token"`
 }
@@ -3116,6 +3612,9 @@ type Leaderboard struct {
 	// Week The week ranked, with the `week` parameter of `getLeaderboard`;
 	// null for every other ranking.
 	Week *LeaderboardWeek `json:"week"`
+
+	// Wod The WOD ranked, in the leaderboard of a typed WOD (`getWodLeaderboard`); null for every other ranking.
+	Wod *LeaderboardWOD `json:"wod"`
 }
 
 // LeaderboardEntry defines model for LeaderboardEntry.
@@ -3125,15 +3624,22 @@ type LeaderboardEntry struct {
 	// Elimination Only in the `elimination` category, and null for a participant who abandoned.
 	Elimination *EliminationProgress `json:"elimination"`
 
-	// ProvisionalPoints Only in the `points` category: the points of the weeks started but
-	// not locked yet, not counted in `value` nor in the rank. Null in the
-	// other categories, for a participant who abandoned, once every
-	// started week is locked, and in the frozen results.
+	// ProvisionalPoints Only in the `points` and `wod` categories: the points of the weeks
+	// started but not locked yet, not counted in `value` nor in the
+	// rank. Null in the other categories, for a participant who
+	// abandoned, once every started week is locked, in the frozen
+	// results, and in the rankings of a week or of a WOD.
 	ProvisionalPoints *int `json:"provisional_points"`
 
 	// Rank Null for a participant who abandoned.
-	Rank *int            `json:"rank"`
-	User LeaderboardUser `json:"user"`
+	Rank *int `json:"rank"`
+
+	// Score Only in the leaderboard of a WOD, for the
+	// members of the challenge (participants, abandoned included, and
+	// creators) and the admins; null for the other readers and in the
+	// other rankings.
+	Score *WODScore       `json:"score"`
+	User  LeaderboardUser `json:"user"`
 
 	// Value Null for a participant who abandoned. 0 or more, except in the
 	// ranking of a week of the `elimination` category (`week` of
@@ -3158,6 +3664,21 @@ type LeaderboardUser struct {
 	Pseudo *Pseudo `json:"pseudo"`
 }
 
+// LeaderboardWOD defines model for LeaderboardWOD.
+type LeaderboardWOD struct {
+	// Format The format of the WOD, for all of it (README §2.3, Q-A, Q-O). Required to create or change a WOD (400 `validation_failed` on `format` without it), so a typed WOD stays typed (README §5.4).
+	Format WODFormat `json:"format"`
+
+	// MaxUnit The unit of a `max`; null for the other formats.
+	MaxUnit *WODMaxUnit `json:"max_unit"`
+
+	// Scoring The way a WOD counts (README §2.3, Q-C, Q-O); `set_times`, one time per set, for a `for_time` with a `start_interval_seconds` (Q-AG).
+	Scoring WODScoring `json:"scoring"`
+
+	// Variant That of an `emom` or a `tabata`; null for the other formats.
+	Variant *WODVariant `json:"variant"`
+}
+
 // LeaderboardWeek defines model for LeaderboardWeek.
 type LeaderboardWeek struct {
 	// Locked The week is locked (7 am, local time, on the first day of the next
@@ -3167,9 +3688,6 @@ type LeaderboardWeek struct {
 	// Number The number of the week in the challenge, from 1.
 	Number int `json:"number"`
 }
-
-// LoadUnit Required for a part scored for `load`, refused otherwise.
-type LoadUnit string
 
 // Me defines model for Me.
 type Me struct {
@@ -3238,14 +3756,64 @@ type MeUpdate struct {
 	Pseudo nullable.Nullable[string] `json:"pseudo,omitempty"`
 }
 
+// MyExercise defines model for MyExercise.
+type MyExercise struct {
+	// CreatedAt The instant the exercise was added (UTC).
+	CreatedAt time.Time `json:"created_at"`
+
+	// Id Identifier of the exercise in the user's list; a WOD keeps a copy of the exercise, never this link.
+	Id openapi_types.UUID `json:"id"`
+
+	// Name As the user wrote it, cleaned; shown as plain text, never translated.
+	//
+	// Example: Sled push
+	Name string `json:"name"`
+
+	// TakesHeight Whether the exercise is done to a height; never with a load.
+	TakesHeight bool `json:"takes_height"`
+
+	// TakesLoad Whether the exercise is done with a load.
+	TakesLoad bool `json:"takes_load"`
+
+	// Unit Unit of the quantity of an exercise.
+	Unit ExerciseUnit `json:"unit"`
+}
+
+// MyExerciseCreate defines model for MyExerciseCreate.
+type MyExerciseCreate struct {
+	// Name 2 to 60 characters once cleaned, 2 of them visible, no hidden character; at most 60 as sent too. Unique for the user, regardless of case.
+	//
+	// Example: Sled push
+	Name string `json:"name"`
+
+	// TakesHeight Whether the exercise is done to a height; refused with `takes_load`.
+	TakesHeight *bool `json:"takes_height,omitempty"`
+
+	// TakesLoad Whether the exercise is done with a load.
+	TakesLoad *bool `json:"takes_load,omitempty"`
+
+	// Unit Unit of the quantity of an exercise.
+	Unit ExerciseUnit `json:"unit"`
+}
+
+// MyExerciseList defines model for MyExerciseList.
+type MyExerciseList struct {
+	// Exercises The user's exercises, the most recent first.
+	Exercises []MyExercise `json:"exercises"`
+}
+
 // MyRanking defines model for MyRanking.
 type MyRanking struct {
+	// Division The ranking of the `wod` category: the user's division (`men` or
+	// `women`), or `scratch` (everyone); null in the other categories.
+	Division *MyRankingDivision `json:"division"`
+
 	// Elimination Only in the `elimination` category, as in the leaderboard; null in the other categories.
 	Elimination *EliminationProgress `json:"elimination"`
 
-	// ProvisionalPoints Only in the `points` category, as in the leaderboard: the points of
-	// the weeks started but not locked yet; null in the other categories
-	// and once every started week is locked.
+	// ProvisionalPoints Only in the `points` and `wod` categories, as in the leaderboard:
+	// the points of the weeks started but not locked yet; null in the
+	// other categories and once every started week is locked.
 	ProvisionalPoints *int `json:"provisional_points"`
 
 	// Rank The user's rank, as in the leaderboard; equal values share it (1, 1, 3).
@@ -3256,12 +3824,20 @@ type MyRanking struct {
 	Type        MyRankingType `json:"type"`
 }
 
+// MyRankingDivision The ranking of the `wod` category: the user's division (`men` or
+// `women`), or `scratch` (everyone); null in the other categories.
+type MyRankingDivision string
+
 // MyRankingType defines model for MyRanking.Type.
 type MyRankingType string
 
 // MyWeek defines model for MyWeek.
 type MyWeek struct {
 	// Rankings The user's line in each category of the challenge, in their order.
+	// The `wod` category of a CrossFit challenge gives one line per
+	// ranking: the user's division then `scratch`, or `scratch` alone
+	// for a participant without a division. So the lines do not match
+	// `categories` by position: read `type` and `division`.
 	Rankings []MyRanking `json:"rankings"`
 
 	// Week Number of the current week.
@@ -3303,7 +3879,9 @@ type OverallEntry struct {
 
 // OverallMedal A medal of a week or a final one, both worth the same.
 type OverallMedal struct {
-	// Category The category of the podium the medal comes from (a `type` of `CategoryRanking`).
+	// Category The category of the podium the medal comes from (a `type` of
+	// `CategoryRanking`); never `wod`: a CrossFit challenge has no
+	// overall ranking.
 	Category OverallMedalCategory `json:"category"`
 
 	// Place The place on that podium, gold for the 1st (ties included), silver for the 2nd, bronze for the 3rd.
@@ -3313,7 +3891,9 @@ type OverallMedal struct {
 	Week *int `json:"week"`
 }
 
-// OverallMedalCategory The category of the podium the medal comes from (a `type` of `CategoryRanking`).
+// OverallMedalCategory The category of the podium the medal comes from (a `type` of
+// `CategoryRanking`); never `wod`: a CrossFit challenge has no
+// overall ranking.
 type OverallMedalCategory string
 
 // OverallMedalPlace The place on that podium, gold for the 1st (ties included), silver for the 2nd, bronze for the 3rd.
@@ -3370,8 +3950,8 @@ type Participant struct {
 type ParticipantStatus string
 
 // ParticipantActivity An activity in the list of a participant of a challenge: the fields
-// of `Activity`, `contributions` and `locked` read from this challenge
-// only, plus its week.
+// of `Activity`, `contributions`, `locked` and `wod_results` read from
+// this challenge only, plus its week.
 type ParticipantActivity struct {
 	// Contributions What the activity brings, now, to this challenge when it counts
 	// in it: at most one item, none for a participant who abandoned.
@@ -3405,6 +3985,10 @@ type ParticipantActivity struct {
 	// time zone of the challenge; given for a participant who abandoned
 	// too.
 	Week int `json:"week"`
+
+	// WodResults The results the activity carries for the WODs of this challenge
+	// only, possibly none.
+	WodResults []WODResult `json:"wod_results"`
 }
 
 // ParticipantActivitySource defines model for ParticipantActivity.Source.
@@ -3596,9 +4180,6 @@ type Readiness struct {
 // ReadinessStatus defines model for Readiness.Status.
 type ReadinessStatus string
 
-// ScoreType defines model for ScoreType.
-type ScoreType string
-
 // Sport defines model for Sport.
 type Sport struct {
 	// Code Stable code, translated by the apps (`run`, `ride`, `other`...).
@@ -3633,76 +4214,414 @@ type SportList struct {
 
 // WOD defines model for WOD.
 type WOD struct {
-	Day         openapi_types.Date `json:"day"`
-	Description string             `json:"description"`
-	Id          openapi_types.UUID `json:"id"`
-	Parts       []WODPart          `json:"parts"`
-	Title       *string            `json:"title"`
+	// CoachNote The note of the coach, displayed only; `null` without one (README §2.5, Q-N).
+	CoachNote *string            `json:"coach_note"`
+	Day       openapi_types.Date `json:"day"`
+
+	// DurationSeconds The time given of an `amrap` or an `emom`, or the optional one of a `max` (Q-Y); null otherwise.
+	DurationSeconds *int `json:"duration_seconds"`
+
+	// Editable Whether its creators may still change its title
+	// and coach note (`updateWod`), the same for every
+	// reader. True until the week of its day is locked (7 am, local time
+	// of the challenge, on the first day of the next week), with or
+	// without a score; false from then on (README §2.5, SC-API-288, Q-H).
+	//
+	// It does not cover what a result of it that counts freezes before
+	// that lock: its deletion, its week, its format, variant, duration,
+	// time cap, unit, exercises, sets, parts and start interval (422
+	// `wod_scored`): `has_counting_result` does.
+	Editable bool `json:"editable"`
+
+	// Format The format of the WOD, for all of it (README §2.3, Q-A, Q-O). Required to create or change a WOD (400 `validation_failed` on `format` without it), so a typed WOD stays typed (README §5.4).
+	Format WODFormat `json:"format"`
+
+	// HasCountingResult Whether one of its results counts, the same for every reader: its
+	// author is ranked in the week of the WOD, an active participant or
+	// one who left at or after the lock of that week (README §2.5, Q-H).
+	// Before that lock, its creators may then no longer delete it, move
+	// it to another week, nor change its format, variant, duration, time
+	// cap, unit, exercises (their order, quantity, load, height and
+	// scaled version), sets, parts or start interval (422 `wod_scored`,
+	// Q-AI); its title and coach note still change; false again once
+	// none of its results counts any more. Always false for a WOD just
+	// created.
+	HasCountingResult bool               `json:"has_counting_result"`
+	Id                openapi_types.UUID `json:"id"`
+
+	// MaxUnit The unit of a `max`; null for the other formats.
+	MaxUnit *WODMaxUnit `json:"max_unit"`
+
+	// MyResultActivityId The activity that carries the reader's own result for this WOD, one
+	// at most (README §5.4); `null` when the reader has none, never the
+	// result of another participant. Given by `listWods`; always `null`
+	// in the responses of `createWod` and `updateWod`: read the program
+	// again (SC-API-775).
+	MyResultActivityId *openapi_types.UUID `json:"my_result_activity_id"`
+
+	// Parts Its parts, its exercises in order; `[]` for a WOD made before exercises were required (SC-API-773).
+	Parts []WODPart `json:"parts"`
+
+	// Scoring What a participant enters and how the WOD ranks, from its format and variant (README §2.3, Q-C).
+	Scoring WODScoring `json:"scoring"`
+
+	// StartIntervalSeconds A set starts every so many seconds, see `WODStartInterval`; null without one.
+	StartIntervalSeconds *int `json:"start_interval_seconds"`
+
+	// TimeCapSeconds The time cap of a `for_time`; null without one, and for the other formats.
+	TimeCapSeconds *int `json:"time_cap_seconds"`
+
+	// Title `null` for a WOD without one (README §2.5, Q-AB).
+	Title *string `json:"title"`
+
+	// Variant That of an `emom` or a `tabata`; null for the other formats.
+	Variant *WODVariant `json:"variant"`
 }
 
-// WODCreate defines model for WODCreate.
+// WODCreate A WOD published or changed by its creators, as a list of exercises (README §2.5, Q-AB).
 type WODCreate struct {
-	// Day Local day of the challenge, before its start included.
+	// CoachNote The note of the coach, displayed only; optional, absent or `null` for none; something visible, 500 characters at most, no hidden character but line breaks and tabs (checked by the service).
+	CoachNote *string `json:"coach_note,omitempty"`
+
+	// Day Local day of the challenge, today or later (before its start included); a change may keep a past day.
 	Day openapi_types.Date `json:"day"`
 
-	// Description Something visible, 2000 characters at most, no hidden character but line breaks and tabs (checked by the service).
-	Description WODText         `json:"description"`
-	Parts       []WODPartCreate `json:"parts"`
+	// DurationSeconds The time given of a WOD, refused for a `for_time` and a `tabata` (README §2.5, Q-I). Required for an `amrap` (60 to 14400, to the second) and an `emom` (whole minutes, 60 to 14400); optional for a `max` (60 to 14400, to the second), displayed only (Q-Y).
+	DurationSeconds *WODDuration `json:"duration_seconds,omitempty"`
+
+	// Format The format of the WOD, for all of it (README §2.3, Q-A, Q-O). Required to create or change a WOD (400 `validation_failed` on `format` without it), so a typed WOD stays typed (README §5.4).
+	Format WODFormat `json:"format"`
+
+	// MaxUnit The unit of a `max`, a load in `kg` or `lbs` or a height in `cm` or in inches, `in`; required for a `max` and refused otherwise (README §2.5, Q-O, Q-AD).
+	MaxUnit *WODMaxUnit `json:"max_unit,omitempty"`
+
+	// Parts The parts of the WOD, its exercises in order (README §2.5, Q-AB, Q-AH):
+	// 1 to 10 for a `for_time` or an `amrap`, one for the other formats,
+	// that of a `max` of a single exercise, 30 exercises at most in all
+	// (`validation_failed` on `parts` otherwise).
+	Parts WODParts `json:"parts"`
+
+	// StartIntervalSeconds A set starts every so many seconds (README §2.5, Q-AF, Q-AG), its sets
+	// times the interval 4 h at most: optional for a `max` of 2 sets or
+	// more, displayed only, and for a `for_time` of a single part of 2 sets
+	// or more, without a `time_cap_seconds`, whose participants then enter
+	// one time per set (`scoring` `set_times`); refused otherwise
+	// (`validation_failed` on `start_interval_seconds`).
+	StartIntervalSeconds *WODStartInterval `json:"start_interval_seconds,omitempty"`
+
+	// TimeCapSeconds Optional time cap of a `for_time`, 1 to 14400, refused otherwise (README §2.5, Q-D, Q-I).
+	TimeCapSeconds *WODTimeCap `json:"time_cap_seconds,omitempty"`
 
 	// Title Optional, 80 characters at most once trimmed (checked by the service).
-	Title *string `json:"title,omitempty"`
+	Title *WODTitle `json:"title,omitempty"`
+
+	// Variant Required for an `emom` (`max_reps`, `death_by` or `cumulative_time`); for a `tabata`, `total` (the default when absent) or `lowest_interval`; refused otherwise (README §2.5, Q-B).
+	Variant *WODVariant `json:"variant,omitempty"`
 }
+
+// WODDuration The time given of a WOD, refused for a `for_time` and a `tabata` (README §2.5, Q-I). Required for an `amrap` (60 to 14400, to the second) and an `emom` (whole minutes, 60 to 14400); optional for a `max` (60 to 14400, to the second), displayed only (Q-Y).
+type WODDuration = int
+
+// WODExercise An exercise of a WOD (README §2.5, Q-AC): `code`, one of the base
+// catalogue (`getExercises`), or `name`, that of an exercise a user
+// created, one of the two, never both (`validation_failed` on `code`
+// otherwise). The WOD keeps a copy: it never changes with the list of
+// its author, and anyone who may change the WOD may change it.
+type WODExercise struct {
+	// Code A code of the base catalogue, translated by the client; unknown ones refused.
+	//
+	// Example: strict_pull_up
+	Code *string `json:"code,omitempty"`
+
+	// Height Its height, absent without one; refused in a `max`, whose result is the height.
+	Height *WODHeight `json:"height,omitempty"`
+
+	// Load Its load, absent without one; refused in a `max`, whose result is the load.
+	Load *WODLoad `json:"load,omitempty"`
+
+	// Name Kept as written, cleaned, never translated; 2 to 60 characters once cleaned, 2 of them visible, no hidden character.
+	//
+	// Example: Sled push
+	Name *string `json:"name,omitempty"`
+
+	// Quantity Absent where optional, see `WODQuantity`.
+	Quantity *WODQuantity `json:"quantity,omitempty"`
+
+	// Scaled Its scaled version (README §2.5, Q-AE), absent without one; refused in a `max`.
+	Scaled *WODScaledExercise `json:"scaled,omitempty"`
+
+	// Unit Unit of its quantity, one the catalogue allows for a `code`.
+	Unit ExerciseUnit `json:"unit"`
+}
+
+// WODFormat The format of the WOD, for all of it (README §2.3, Q-A, Q-O). Required to create or change a WOD (400 `validation_failed` on `format` without it), so a typed WOD stays typed (README §5.4).
+type WODFormat string
+
+// WODHeight A height (README §2.5, Q-AD): 1 to 500 cm, a whole number, or 0.5 to
+// 200 in by 0.5 (`validation_failed` otherwise).
+type WODHeight struct {
+	// Men The height for the men, and for the women without `women`.
+	//
+	// Example: 30
+	Men float64 `json:"men"`
+
+	// Unit The unit of the height, for the men and the women.
+	Unit WODHeightUnit `json:"unit"`
+
+	// Women Absent when the women do as the men.
+	//
+	// Example: 24
+	Women *float64 `json:"women,omitempty"`
+}
+
+// WODHeightUnit The unit of the height, for the men and the women.
+type WODHeightUnit string
 
 // WODList defines model for WODList.
 type WODList struct {
 	Wods []WOD `json:"wods"`
 }
 
-// WODPart defines model for WODPart.
+// WODLoad A load (README §2.5, Q-AD), 0.5 to 1000 by 0.5 (`validation_failed` otherwise).
+type WODLoad struct {
+	// Men The load for the men, and for the women without `women`.
+	//
+	// Example: 135
+	Men float64 `json:"men"`
+
+	// Unit The unit of the load, for the men and the women.
+	Unit WODLoadUnit `json:"unit"`
+
+	// Women Absent when the women do as the men.
+	//
+	// Example: 95
+	Women *float64 `json:"women,omitempty"`
+}
+
+// WODLoadUnit The unit of the load, for the men and the women.
+type WODLoadUnit string
+
+// WODMaxUnit The unit of a `max`, a load in `kg` or `lbs` or a height in `cm` or in inches, `in`; required for a `max` and refused otherwise (README §2.5, Q-O, Q-AD).
+type WODMaxUnit string
+
+// WODPart A part of a WOD, its exercises in order.
 type WODPart struct {
-	Description string `json:"description"`
+	// Exercises Its exercises, in the order done.
+	Exercises []WODExercise `json:"exercises"`
 
-	// Editable Whether its creators may still change its score type, time cap
-	// and unit: false once it has a score or once the week of its WOD
-	// is locked (Q9, Q10).
-	Editable       bool               `json:"editable"`
-	Id             openapi_types.UUID `json:"id"`
-	LoadUnit       *LoadUnit          `json:"load_unit"`
-	Position       int                `json:"position"`
-	ScoreType      ScoreType          `json:"score_type"`
-	TimeCapSeconds *int               `json:"time_cap_seconds"`
+	// RepsScheme The reps of each set of a `for_time` that change at each set
+	// (21-15-9), one value per set (`rounds`); its exercises then take
+	// no quantity. Refused otherwise (`validation_failed` on
+	// `parts.<i>.reps_scheme`).
+	//
+	//
+	// Example: [21,15,9]
+	RepsScheme *[]int `json:"reps_scheme,omitempty"`
+
+	// Rounds Its sets (README §2.5, Q-AF), absent for 1: in a `for_time`, in
+	// an `amrap` but in its last part, which repeats, and in a `max`
+	// (displayed only); refused otherwise (`validation_failed` on
+	// `parts.<i>.rounds`).
+	//
+	//
+	// Example: 3
+	Rounds *int `json:"rounds,omitempty"`
 }
 
-// WODPartCreate defines model for WODPartCreate.
-type WODPartCreate struct {
-	// Description Something visible, 2000 characters at most, no hidden character but line breaks and tabs (checked by the service).
-	Description WODText `json:"description"`
+// WODParts The parts of the WOD, its exercises in order (README §2.5, Q-AB, Q-AH):
+// 1 to 10 for a `for_time` or an `amrap`, one for the other formats,
+// that of a `max` of a single exercise, 30 exercises at most in all
+// (`validation_failed` on `parts` otherwise).
+type WODParts = []WODPart
 
-	// LoadUnit Required for a part scored for `load`, refused otherwise.
-	LoadUnit  *LoadUnit `json:"load_unit,omitempty"`
-	ScoreType ScoreType `json:"score_type"`
+// WODQuantity The quantity of an exercise, in its unit: 1 to 10000 reps or
+// calories, 1 to 100000 m. Required in a `for_time` and in an `amrap`
+// of 2 exercises or more; optional otherwise (an `amrap` of one
+// exercise counts its reps, an `emom`, a `tabata`, the reps of a `max`).
+type WODQuantity struct {
+	// Men The quantity for the men, and for the women without `women`.
+	Men int `json:"men"`
 
-	// TimeCapSeconds Optional, 1 to 14400, for a part scored for `time` only.
-	TimeCapSeconds *int `json:"time_cap_seconds,omitempty"`
+	// Women Absent when the women do as the men.
+	Women *int `json:"women,omitempty"`
 }
 
-// WODText Something visible, 2000 characters at most, no hidden character but line breaks and tabs (checked by the service).
-type WODText = string
+// WODResult Result of a typed WOD, with the values of `WODResultCreate`, each
+// null when not entered. To send it back as a `WODResultCreate`, leave
+// out the null ones, `challenge_id`, `wod_title`, `day`, `format`,
+// `variant`, `duration_seconds`, `scoring` and `max_unit`.
+type WODResult struct {
+	ChallengeId openapi_types.UUID `json:"challenge_id"`
 
-// AdminCursor defines model for AdminCursor.
-type AdminCursor = string
+	// Day Local day of the WOD in its challenge.
+	Day openapi_types.Date `json:"day"`
 
-// AdminLimit defines model for AdminLimit.
-type AdminLimit = int
+	// DurationSeconds The time given of its WOD, an `amrap` or an `emom`, or the optional one of a `max` (Q-Y); null otherwise.
+	DurationSeconds *int `json:"duration_seconds"`
+
+	// Format The format of the WOD, for all of it (README §2.3, Q-A, Q-O). Required to create or change a WOD (400 `validation_failed` on `format` without it), so a typed WOD stays typed (README §5.4).
+	Format WODFormat `json:"format"`
+
+	// MaxUnit The unit of its WOD when a `max` (README §2.5, Q-O); null for the other formats.
+	MaxUnit *WODMaxUnit `json:"max_unit"`
+
+	// MaxValue In the `max_unit` of the result.
+	MaxValue *float64 `json:"max_value"`
+	Reps     *int     `json:"reps"`
+	Rounds   *int     `json:"rounds"`
+
+	// Rx Done as prescribed (Rx); false is Scaled. Null for a `max`, which has none (README §2.3, Q-T).
+	Rx *bool `json:"rx"`
+
+	// Scoring The way a WOD counts (README §2.3, Q-C, Q-O); `set_times`, one time per set, for a `for_time` with a `start_interval_seconds` (Q-AG).
+	Scoring WODScoring `json:"scoring"`
+
+	// SetTimes The time of each set of a `set_times` result, in order, `null` for
+	// a set not finished (README §2.5, Q-AG); null for the other ways of
+	// counting.
+	SetTimes    *[]*int `json:"set_times"`
+	TimeSeconds *int    `json:"time_seconds"`
+
+	// Variant That of an `emom` or a `tabata`; null for the other formats.
+	Variant *WODVariant        `json:"variant"`
+	WodId   openapi_types.UUID `json:"wod_id"`
+
+	// WodTitle Null when the WOD has no title.
+	WodTitle *string `json:"wod_title"`
+}
+
+// WODResultCreate Result of a typed WOD, with the values its `scoring` takes and no
+// other (`validation_failed` on `wod_results.<index>.<field>` for a
+// value missing, extra or out of bounds; README §2.3, Q-C, Q-D, Q-I):
+// `time`, `time_seconds`, at most the `time_cap_seconds` of a
+// `for_time` (equal to it, the WOD is finished) or the
+// `duration_seconds` of an `emom` `cumulative_time`, or `reps` instead,
+// the reps done at the time cap of a `for_time` not finished, only when
+// it has a `time_cap_seconds` (otherwise `validation_failed` on
+// `wod_results.<index>.reps`);
+// `rounds_reps`, `rounds` and `reps`, the `rounds` of an `emom`
+// `death_by` (its minutes done) at most its minutes; `reps`, `reps`;
+// `max`, `max_value`, in the `max_unit` of the WOD: a load in `kg` or
+// `lbs` of 0.5 to 1000 by 0.5, or a height in `cm` of 1 to 500, a whole
+// number, or in `in` of 0.5 to 200 by 0.5 (README §2.5, Q-O, Q-AD);
+// `set_times`, the field of the same name, one item per set of the WOD, in order
+// (README §2.5, Q-AG). `rx` is required for every `scoring` but
+// `max`, and refused for a `max` (`validation_failed` on
+// `wod_results.<index>.rx`; README §2.3, Q-T).
+type WODResultCreate struct {
+	// MaxValue The load or the height of a `max`, in the `max_unit` of the WOD.
+	MaxValue *float64 `json:"max_value,omitempty"`
+
+	// Reps Reps done; for `rounds_reps`, those after the last full round.
+	Reps *int `json:"reps,omitempty"`
+
+	// Rounds Full rounds done, or the minutes done of an `emom` `death_by`.
+	Rounds *int `json:"rounds,omitempty"`
+
+	// Rx Done as prescribed (Rx); false is Scaled. Left out for a `max`.
+	Rx *bool `json:"rx,omitempty"`
+
+	// SetTimes The time of each set of a `for_time` with a
+	// `start_interval_seconds`, in order, as many as its sets: 1 s to
+	// the interval (equal to it, the set is finished), or `null` for a
+	// set not finished (README §2.5, Q-AG).
+	SetTimes *[]*int `json:"set_times,omitempty"`
+
+	// TimeSeconds At most the time cap or the duration of the WOD; equal to the time cap, the WOD is finished.
+	TimeSeconds *int `json:"time_seconds,omitempty"`
+
+	// WodId A typed WOD (`WOD.id`), in lowercase.
+	WodId openapi_types.UUID `json:"wod_id"`
+}
+
+// WODScaledExercise The scaled version of an exercise (README §2.5, Q-AE), done in Scaled:
+// only what changes, an absent field staying that of the exercise;
+// empty, it is refused (`validation_failed` on `scaled`). Another
+// exercise is a `code` or a `name`, as in `WODExercise`, its quantity
+// in the unit of the exercise (`validation_failed` on `scaled.code` for
+// a code whose catalogue refuses that unit).
+type WODScaledExercise struct {
+	// Code A code of the base catalogue, as in `WODExercise`.
+	Code *string `json:"code,omitempty"`
+
+	// Height Absent where it stays that of the exercise.
+	Height *WODHeight `json:"height,omitempty"`
+
+	// Load Absent where it stays that of the exercise.
+	Load *WODLoad `json:"load,omitempty"`
+
+	// Name A created exercise, as in `WODExercise`.
+	//
+	// Example: Hanging knee raises
+	Name *string `json:"name,omitempty"`
+
+	// Quantity Absent where it stays that of the exercise.
+	Quantity *WODQuantity `json:"quantity,omitempty"`
+}
+
+// WODScore The result of a participant on a WOD, each value null when not
+// entered: `time_seconds`, or `reps` when stopped at the time cap, for
+// time; `rounds` and `reps` for rounds and reps; `reps` for reps;
+// `max_value` for a max; `set_times` for set times.
+type WODScore struct {
+	// MaxValue The load or the height of a `max`, in the `max_unit` of the WOD.
+	MaxValue *float64 `json:"max_value"`
+	Reps     *int     `json:"reps"`
+	Rounds   *int     `json:"rounds"`
+
+	// Rx Done as prescribed (Rx); false is Scaled. Null for a `max`, which has none (README §2.3, Q-T).
+	Rx *bool `json:"rx"`
+
+	// SetTimes The time of each set, in order, `null` for a set not finished
+	// (README §2.3, Q-AG). Ranked by the most sets finished, then the
+	// smallest total of their times.
+	SetTimes    *[]*int `json:"set_times"`
+	TimeSeconds *int    `json:"time_seconds"`
+}
+
+// WODScoring The way a WOD counts (README §2.3, Q-C, Q-O); `set_times`, one time per set, for a `for_time` with a `start_interval_seconds` (Q-AG).
+type WODScoring string
+
+// WODStartInterval A set starts every so many seconds (README §2.5, Q-AF, Q-AG), its sets
+// times the interval 4 h at most: optional for a `max` of 2 sets or
+// more, displayed only, and for a `for_time` of a single part of 2 sets
+// or more, without a `time_cap_seconds`, whose participants then enter
+// one time per set (`scoring` `set_times`); refused otherwise
+// (`validation_failed` on `start_interval_seconds`).
+type WODStartInterval = int
+
+// WODTimeCap Optional time cap of a `for_time`, 1 to 14400, refused otherwise (README §2.5, Q-D, Q-I).
+type WODTimeCap = int
+
+// WODTitle Optional, 80 characters at most once trimmed (checked by the service).
+type WODTitle = string
+
+// WODVariant Required for an `emom` (`max_reps`, `death_by` or `cumulative_time`); for a `tabata`, `total` (the default when absent) or `lowest_interval`; refused otherwise (README §2.5, Q-B).
+type WODVariant string
 
 // AdminUserId defines model for AdminUserId.
 type AdminUserId = openapi_types.UUID
+
+// Cursor defines model for Cursor.
+type Cursor = string
+
+// Limit defines model for Limit.
+type Limit = int
+
+// RankingCursor defines model for RankingCursor.
+type RankingCursor = string
+
+// RankingLimit defines model for RankingLimit.
+type RankingLimit = int
 
 // SportFilter Example: run
 type SportFilter = string
 
 // TimeZone Example: America/Toronto
 type TimeZone = string
+
+// AccountBlocked Single error format of the API. Clients translate `code`; `message` is only an English fallback.
+type AccountBlocked = Error
 
 // ActivityNotFound Single error format of the API. Clients translate `code`; `message` is only an English fallback.
 type ActivityNotFound = Error
@@ -3721,6 +4640,9 @@ type AdminParticipantNotFound = Error
 
 // AdminUserNotFound Single error format of the API. Clients translate `code`; `message` is only an English fallback.
 type AdminUserNotFound = Error
+
+// AdminWodNotFound Single error format of the API. Clients translate `code`; `message` is only an English fallback.
+type AdminWodNotFound = Error
 
 // Busy Single error format of the API. Clients translate `code`; `message` is only an English fallback.
 type Busy = Error
@@ -3758,10 +4680,12 @@ type ListAdminActionsParams struct {
 	TargetId    *openapi_types.UUID    `form:"target_id,omitempty" json:"target_id,omitempty"`
 	AdminId     *openapi_types.UUID    `form:"admin_id,omitempty" json:"admin_id,omitempty"`
 	ChallengeId *openapi_types.UUID    `form:"challenge_id,omitempty" json:"challenge_id,omitempty"`
-	Limit       *AdminLimit            `form:"limit,omitempty" json:"limit,omitempty"`
 
-	// Cursor The `next_cursor` of the previous page, as is, with the same filters.
-	Cursor *AdminCursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+	// Limit How many items per page.
+	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Cursor The `next_cursor` of the previous page, as is (with the same filters, on a route that has some).
+	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
 }
 
 // ListAdminChallengesParams defines parameters for ListAdminChallenges.
@@ -3773,10 +4697,12 @@ type ListAdminChallengesParams struct {
 
 	// Deleted true for the deleted challenges only, false for the others only; absent for both.
 	Deleted *bool `form:"deleted,omitempty" json:"deleted,omitempty"`
-	Limit   *int  `form:"limit,omitempty" json:"limit,omitempty"`
 
-	// Cursor The `next_cursor` of the previous page, as is, with the same filters.
-	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
+	// Limit How many items per page.
+	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Cursor The `next_cursor` of the previous page, as is (with the same filters, on a route that has some).
+	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
 }
 
 // ListAdminChallengesParamsStatus defines parameters for ListAdminChallenges.
@@ -3787,18 +4713,20 @@ type ListAdminChallengesParamsVisibility string
 
 // ListAdminUsersParams defines parameters for ListAdminUsers.
 type ListAdminUsersParams struct {
-	Limit *AdminLimit `form:"limit,omitempty" json:"limit,omitempty"`
+	// Limit How many items per page.
+	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
 
-	// Cursor The `next_cursor` of the previous page, as is, with the same filters.
-	Cursor *AdminCursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+	// Cursor The `next_cursor` of the previous page, as is (with the same filters, on a route that has some).
+	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
 }
 
 // ListAdminUserActivitiesParams defines parameters for ListAdminUserActivities.
 type ListAdminUserActivitiesParams struct {
-	Limit *AdminLimit `form:"limit,omitempty" json:"limit,omitempty"`
+	// Limit How many items per page.
+	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
 
-	// Cursor The `next_cursor` of the previous page, as is, with the same filters.
-	Cursor *AdminCursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+	// Cursor The `next_cursor` of the previous page, as is (with the same filters, on a route that has some).
+	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
 }
 
 // CreateAdminActivityParams defines parameters for CreateAdminActivity.
@@ -3809,20 +4737,23 @@ type CreateAdminActivityParams struct {
 
 // ListAdminUserChallengesParams defines parameters for ListAdminUserChallenges.
 type ListAdminUserChallengesParams struct {
-	Limit *AdminLimit `form:"limit,omitempty" json:"limit,omitempty"`
+	// Limit How many items per page.
+	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
 
-	// Cursor The `next_cursor` of the previous page, as is, with the same filters.
-	Cursor *AdminCursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+	// Cursor The `next_cursor` of the previous page, as is (with the same filters, on a route that has some).
+	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
 }
 
 // ListChallengesParams defines parameters for ListChallenges.
 type ListChallengesParams struct {
 	Scope  *ListChallengesParamsScope  `form:"scope,omitempty" json:"scope,omitempty"`
 	Status *ListChallengesParamsStatus `form:"status,omitempty" json:"status,omitempty"`
-	Limit  *int                        `form:"limit,omitempty" json:"limit,omitempty"`
 
-	// Cursor The `next_cursor` of the previous page, as is.
-	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
+	// Limit How many items per page.
+	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Cursor The `next_cursor` of the previous page, as is (with the same filters, on a route that has some).
+	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
 }
 
 // ListChallengesParamsScope defines parameters for ListChallenges.
@@ -3833,10 +4764,11 @@ type ListChallengesParamsStatus string
 
 // ListChallengeActivitiesParams defines parameters for ListChallengeActivities.
 type ListChallengeActivitiesParams struct {
-	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
+	// Limit How many items per page.
+	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
 
-	// Cursor The `next_cursor` of the previous page, as is.
-	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
+	// Cursor The `next_cursor` of the previous page, as is (with the same filters, on a route that has some).
+	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
 }
 
 // GetLeaderboardParams defines parameters for GetLeaderboard.
@@ -3847,55 +4779,67 @@ type GetLeaderboardParams struct {
 	// (`categories` empty); CrossFit: 400 `validation_failed` on `category`.
 	Category *GetLeaderboardParamsCategory `form:"category,omitempty" json:"category,omitempty"`
 
+	// Division The ranking of the `wod` category to answer alone; without, the
+	// three. Only with `category=wod` (otherwise 400
+	// `validation_failed` on `division`). Required there with `cursor`,
+	// and the division of the cursor.
+	Division *GetLeaderboardParamsDivision `form:"division,omitempty" json:"division,omitempty"`
+
 	// Week The number of the week whose result ranks `category`; without,
 	// the rankings of the whole challenge. Only with `category`, other
 	// than `overall`, and a week of the challenge that has started
-	// (otherwise 400 `validation_failed` on `week`; in a CrossFit
-	// challenge, only with `wod`). A category not in the challenge
-	// answers 400 `validation_failed` on `category`. With `cursor`, the
-	// week of the cursor (otherwise 400 `validation_failed` on
-	// `cursor`).
+	// (otherwise 400 `validation_failed` on `week`). A category not in
+	// the challenge answers 400 `validation_failed` on `category`. With
+	// `cursor`, the week of the cursor (otherwise 400
+	// `validation_failed` on `cursor`).
 	//
-	// The ranking of the week is that of its weekly podium (README
-	// §2.3): `value` is the time, distance or elevation gain of the
-	// week, the points of the week in the `points` category
-	// (provisional until the week locks), the progress of the week in
-	// the `elimination` category (it may be 0 or less: never on the
-	// podium). Only the participants ranked in the week are listed:
-	// in the `elimination` category, neither one in their base week,
-	// nor one eliminated from their elimination week on, nor the weeks
-	// around a double or nothing (`me` is then null); one
-	// who abandoned once the week was locked is ranked there, with
-	// `abandoned` false. `elimination` and `provisional_points` are
-	// null, `overall` too. Always computed from the activities, even
-	// once the results are frozen: a deleted account is left out and
-	// the participants after it move up.
+	// In the `wod` category, the points of the week rank its three
+	// rankings. In another category, the ranking of the week is that of
+	// its weekly podium (README §2.3): `value` is the time, distance or
+	// elevation gain of the week, the points of the week in the
+	// `points` category (provisional until the week locks), the
+	// progress of the week in the `elimination` category (it may be 0
+	// or less: never on the podium). Only the participants ranked in
+	// the week are listed: in the `elimination` category, neither one
+	// in their base week, nor one eliminated from their elimination
+	// week on, nor the weeks around a double or nothing (`me` is then
+	// null); one who abandoned once the week was locked is ranked
+	// there, with `abandoned` false. `elimination` and
+	// `provisional_points` are null, `overall` too. Once the results
+	// are frozen, the `wod` category is read in them; the others are
+	// still computed from the activities. In both, a deleted account is
+	// left out and the participants after it move up.
 	Week *int `form:"week,omitempty" json:"week,omitempty"`
 
 	// Limit How many lines after the podium; without, every line. Required with `cursor`.
-	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
+	Limit *RankingLimit `form:"limit,omitempty" json:"limit,omitempty"`
 
-	// Cursor The `next_cursor` of the previous page of the category, as is.
-	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
+	// Cursor The `next_cursor` of the previous page of the ranking, as is.
+	Cursor *RankingCursor `form:"cursor,omitempty" json:"cursor,omitempty"`
 }
 
 // GetLeaderboardParamsCategory defines parameters for GetLeaderboard.
 type GetLeaderboardParamsCategory string
 
+// GetLeaderboardParamsDivision defines parameters for GetLeaderboard.
+type GetLeaderboardParamsDivision string
+
 // ListParticipantsParams defines parameters for ListParticipants.
 type ListParticipantsParams struct {
-	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
+	// Limit How many items per page.
+	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
 
-	// Cursor The `next_cursor` of the previous page, as is.
-	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
+	// Cursor The `next_cursor` of the previous page, as is (with the same filters, on a route that has some).
+	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
 }
 
 // ListParticipantActivitiesParams defines parameters for ListParticipantActivities.
 type ListParticipantActivitiesParams struct {
-	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
+	// Limit How many items per page.
+	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
 
-	// Cursor The `next_cursor` of the previous page, as is.
-	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
+	// Cursor The `next_cursor` of the previous page, as is (with the same filters, on a route that has some).
+	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
 }
 
 // GetParticipantWeeksParams defines parameters for GetParticipantWeeks.
@@ -3906,6 +4850,21 @@ type GetParticipantWeeksParams struct {
 // GetParticipantWeeksParamsCategory defines parameters for GetParticipantWeeks.
 type GetParticipantWeeksParamsCategory string
 
+// GetWodLeaderboardParams defines parameters for GetWodLeaderboard.
+type GetWodLeaderboardParams struct {
+	// Division The ranking to answer alone; without, the three. Required with `cursor`, and that of the cursor.
+	Division *GetWodLeaderboardParamsDivision `form:"division,omitempty" json:"division,omitempty"`
+
+	// Limit How many lines after the podium; without, every line. Required with `cursor`.
+	Limit *RankingLimit `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Cursor The `next_cursor` of the previous page of the ranking, as is.
+	Cursor *RankingCursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+}
+
+// GetWodLeaderboardParamsDivision defines parameters for GetWodLeaderboard.
+type GetWodLeaderboardParamsDivision string
+
 // ListMyActivitiesParams defines parameters for ListMyActivities.
 type ListMyActivitiesParams struct {
 	// Sport Keeps the activities of this sport of the catalogue (`other` keeps
@@ -3913,10 +4872,18 @@ type ListMyActivitiesParams struct {
 	Sport *SportFilter `form:"sport,omitempty" json:"sport,omitempty"`
 	From  *time.Time   `form:"from,omitempty" json:"from,omitempty"`
 	To    *time.Time   `form:"to,omitempty" json:"to,omitempty"`
-	Limit *int         `form:"limit,omitempty" json:"limit,omitempty"`
 
-	// Cursor The `next_cursor` of the previous page, as is.
-	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
+	// Limit How many items per page.
+	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Cursor The `next_cursor` of the previous page, as is (with the same filters, on a route that has some).
+	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+}
+
+// GetMyActivityLockParams defines parameters for GetMyActivityLock.
+type GetMyActivityLockParams struct {
+	// Start When the session starts.
+	Start time.Time `form:"start" json:"start"`
 }
 
 // GetMyActivitySummaryParams defines parameters for GetMyActivitySummary.
@@ -3941,10 +4908,12 @@ type ListMyActivityWeeksParams struct {
 	// Sport Keeps the activities of this sport of the catalogue (`other` keeps
 	// every activity of the sport `other`). An unknown sport keeps none.
 	Sport *SportFilter `form:"sport,omitempty" json:"sport,omitempty"`
-	Limit *int         `form:"limit,omitempty" json:"limit,omitempty"`
 
-	// Cursor The `next_cursor` of the previous page, as is.
-	Cursor *string `form:"cursor,omitempty" json:"cursor,omitempty"`
+	// Limit How many items per page.
+	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Cursor The `next_cursor` of the previous page, as is (with the same filters, on a route that has some).
+	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
 }
 
 // CreateActivityJSONRequestBody defines body for CreateActivity for application/json ContentType.
@@ -3977,11 +4946,23 @@ type AddAdminParticipantJSONRequestBody = AdminParticipantAdd
 // ExcludeAdminParticipantJSONRequestBody defines body for ExcludeAdminParticipant for application/json ContentType.
 type ExcludeAdminParticipantJSONRequestBody = AdminCorrectionReason
 
+// SetAdminParticipantDivisionJSONRequestBody defines body for SetAdminParticipantDivision for application/json ContentType.
+type SetAdminParticipantDivisionJSONRequestBody = AdminParticipantDivision
+
 // ReinstateAdminParticipantJSONRequestBody defines body for ReinstateAdminParticipant for application/json ContentType.
 type ReinstateAdminParticipantJSONRequestBody = AdminCorrectionReason
 
 // RestoreAdminChallengeJSONRequestBody defines body for RestoreAdminChallenge for application/json ContentType.
 type RestoreAdminChallengeJSONRequestBody = AdminChallengeRestore
+
+// CreateAdminWodJSONRequestBody defines body for CreateAdminWod for application/json ContentType.
+type CreateAdminWodJSONRequestBody = AdminWODCreate
+
+// DeleteAdminWodJSONRequestBody defines body for DeleteAdminWod for application/json ContentType.
+type DeleteAdminWodJSONRequestBody = AdminCorrectionReason
+
+// UpdateAdminWodJSONRequestBody defines body for UpdateAdminWod for application/json ContentType.
+type UpdateAdminWodJSONRequestBody = AdminWODCreate
 
 // SearchAdminUsersJSONRequestBody defines body for SearchAdminUsers for application/json ContentType.
 type SearchAdminUsersJSONRequestBody = AdminUserSearch
@@ -4013,6 +4994,9 @@ type AddCreatorJSONRequestBody = CreatorAdd
 // CreateWodJSONRequestBody defines body for CreateWod for application/json ContentType.
 type CreateWodJSONRequestBody = WODCreate
 
+// UpdateWodJSONRequestBody defines body for UpdateWod for application/json ContentType.
+type UpdateWodJSONRequestBody = WODCreate
+
 // AcceptInvitationJSONRequestBody defines body for AcceptInvitation for application/json ContentType.
 type AcceptInvitationJSONRequestBody = InvitationTokenRequest
 
@@ -4021,6 +5005,9 @@ type OpenInvitationJSONRequestBody = InvitationTokenRequest
 
 // PatchMeJSONRequestBody defines body for PatchMe for application/json ContentType.
 type PatchMeJSONRequestBody = MeUpdate
+
+// CreateMyExerciseJSONRequestBody defines body for CreateMyExercise for application/json ContentType.
+type CreateMyExerciseJSONRequestBody = MyExerciseCreate
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
@@ -4066,12 +5053,24 @@ type ServerInterface interface {
 	// ExcludeAdminParticipant Exclude any participant, a creator included, for an admin
 	// (DELETE /api/v1/admin/challenges/{challengeId}/participants/{userId})
 	ExcludeAdminParticipant(c *gin.Context, challengeId openapi_types.UUID, userId openapi_types.UUID)
+	// SetAdminParticipantDivision Set the division of a participant of a CrossFit challenge, for an admin
+	// (PUT /api/v1/admin/challenges/{challengeId}/participants/{userId}/division)
+	SetAdminParticipantDivision(c *gin.Context, challengeId openapi_types.UUID, userId openapi_types.UUID)
 	// ReinstateAdminParticipant Reinstate a participant who abandoned or was excluded, for an admin
 	// (POST /api/v1/admin/challenges/{challengeId}/participants/{userId}/reinstate)
 	ReinstateAdminParticipant(c *gin.Context, challengeId openapi_types.UUID, userId openapi_types.UUID)
 	// RestoreAdminChallenge Restore a deleted challenge, for an admin
 	// (POST /api/v1/admin/challenges/{challengeId}/restore)
 	RestoreAdminChallenge(c *gin.Context, challengeId openapi_types.UUID)
+	// CreateAdminWod Add a WOD to a CrossFit challenge, for an admin
+	// (POST /api/v1/admin/challenges/{challengeId}/wods)
+	CreateAdminWod(c *gin.Context, challengeId openapi_types.UUID)
+	// DeleteAdminWod Delete a WOD of a CrossFit challenge, for an admin
+	// (DELETE /api/v1/admin/challenges/{challengeId}/wods/{wodId})
+	DeleteAdminWod(c *gin.Context, challengeId openapi_types.UUID, wodId openapi_types.UUID)
+	// UpdateAdminWod Change a WOD of a CrossFit challenge, for an admin
+	// (PATCH /api/v1/admin/challenges/{challengeId}/wods/{wodId})
+	UpdateAdminWod(c *gin.Context, challengeId openapi_types.UUID, wodId openapi_types.UUID)
 	// GetAdminStats Read the figures of the admin dashboard
 	// (GET /api/v1/admin/stats)
 	GetAdminStats(c *gin.Context)
@@ -4162,6 +5161,15 @@ type ServerInterface interface {
 	// DeleteWod Delete a WOD
 	// (DELETE /api/v1/challenges/{challengeId}/wods/{wodId})
 	DeleteWod(c *gin.Context, challengeId openapi_types.UUID, wodId openapi_types.UUID)
+	// UpdateWod Change a WOD
+	// (PATCH /api/v1/challenges/{challengeId}/wods/{wodId})
+	UpdateWod(c *gin.Context, challengeId openapi_types.UUID, wodId openapi_types.UUID)
+	// GetWodLeaderboard Get the leaderboard of a typed WOD
+	// (GET /api/v1/challenges/{challengeId}/wods/{wodId}/leaderboard)
+	GetWodLeaderboard(c *gin.Context, challengeId openapi_types.UUID, wodId openapi_types.UUID, params GetWodLeaderboardParams)
+	// GetExercises List the base exercises
+	// (GET /api/v1/exercises)
+	GetExercises(c *gin.Context)
 	// AcceptInvitation Accept an invitation
 	// (POST /api/v1/invitations/accept)
 	AcceptInvitation(c *gin.Context)
@@ -4180,12 +5188,21 @@ type ServerInterface interface {
 	// ListMyActivities List my activities
 	// (GET /api/v1/me/activities)
 	ListMyActivities(c *gin.Context, params ListMyActivitiesParams)
+	// GetMyActivityLock Tell until when a CrossFit session may change
+	// (GET /api/v1/me/activities/lock)
+	GetMyActivityLock(c *gin.Context, params GetMyActivityLockParams)
 	// GetMyActivitySummary Summarize my activities
 	// (GET /api/v1/me/activities/summary)
 	GetMyActivitySummary(c *gin.Context, params GetMyActivitySummaryParams)
 	// ListMyActivityWeeks List the totals of my weeks
 	// (GET /api/v1/me/activities/weeks)
 	ListMyActivityWeeks(c *gin.Context, params ListMyActivityWeeksParams)
+	// ListMyExercises List my exercises
+	// (GET /api/v1/me/exercises)
+	ListMyExercises(c *gin.Context)
+	// CreateMyExercise Add an exercise to my list
+	// (POST /api/v1/me/exercises)
+	CreateMyExercise(c *gin.Context)
 	// GetSports List the sports
 	// (GET /api/v1/sports)
 	GetSports(c *gin.Context)
@@ -4682,6 +5699,40 @@ func (siw *ServerInterfaceWrapper) ExcludeAdminParticipant(c *gin.Context) {
 	siw.Handler.ExcludeAdminParticipant(c, challengeId, userId)
 }
 
+// SetAdminParticipantDivision operation middleware
+func (siw *ServerInterfaceWrapper) SetAdminParticipantDivision(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "challengeId" -------------
+	var challengeId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "challengeId", c.Param("challengeId"), &challengeId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter challengeId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "userId" -------------
+	var userId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "userId", c.Param("userId"), &userId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter userId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.SetAdminParticipantDivision(c, challengeId, userId)
+}
+
 // ReinstateAdminParticipant operation middleware
 func (siw *ServerInterfaceWrapper) ReinstateAdminParticipant(c *gin.Context) {
 
@@ -4739,6 +5790,99 @@ func (siw *ServerInterfaceWrapper) RestoreAdminChallenge(c *gin.Context) {
 	}
 
 	siw.Handler.RestoreAdminChallenge(c, challengeId)
+}
+
+// CreateAdminWod operation middleware
+func (siw *ServerInterfaceWrapper) CreateAdminWod(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "challengeId" -------------
+	var challengeId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "challengeId", c.Param("challengeId"), &challengeId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter challengeId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.CreateAdminWod(c, challengeId)
+}
+
+// DeleteAdminWod operation middleware
+func (siw *ServerInterfaceWrapper) DeleteAdminWod(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "challengeId" -------------
+	var challengeId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "challengeId", c.Param("challengeId"), &challengeId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter challengeId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "wodId" -------------
+	var wodId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "wodId", c.Param("wodId"), &wodId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter wodId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.DeleteAdminWod(c, challengeId, wodId)
+}
+
+// UpdateAdminWod operation middleware
+func (siw *ServerInterfaceWrapper) UpdateAdminWod(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "challengeId" -------------
+	var challengeId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "challengeId", c.Param("challengeId"), &challengeId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter challengeId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "wodId" -------------
+	var wodId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "wodId", c.Param("wodId"), &wodId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter wodId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.UpdateAdminWod(c, challengeId, wodId)
 }
 
 // GetAdminStats operation middleware
@@ -5373,6 +6517,14 @@ func (siw *ServerInterfaceWrapper) GetLeaderboard(c *gin.Context) {
 		return
 	}
 
+	// ------------- Optional query parameter "division" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "division", c.Request.URL.Query(), &params.Division, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter division: %w", err), http.StatusBadRequest)
+		return
+	}
+
 	// ------------- Optional query parameter "week" -------------
 
 	err = runtime.BindQueryParameterWithOptions("form", true, false, "week", c.Request.URL.Query(), &params.Week, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
@@ -5701,6 +6853,114 @@ func (siw *ServerInterfaceWrapper) DeleteWod(c *gin.Context) {
 	siw.Handler.DeleteWod(c, challengeId, wodId)
 }
 
+// UpdateWod operation middleware
+func (siw *ServerInterfaceWrapper) UpdateWod(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "challengeId" -------------
+	var challengeId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "challengeId", c.Param("challengeId"), &challengeId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter challengeId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "wodId" -------------
+	var wodId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "wodId", c.Param("wodId"), &wodId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter wodId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.UpdateWod(c, challengeId, wodId)
+}
+
+// GetWodLeaderboard operation middleware
+func (siw *ServerInterfaceWrapper) GetWodLeaderboard(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "challengeId" -------------
+	var challengeId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "challengeId", c.Param("challengeId"), &challengeId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter challengeId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Path parameter "wodId" -------------
+	var wodId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "wodId", c.Param("wodId"), &wodId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter wodId: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetWodLeaderboardParams
+
+	// ------------- Optional query parameter "division" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "division", c.Request.URL.Query(), &params.Division, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter division: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", c.Request.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter limit: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", c.Request.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter cursor: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.GetWodLeaderboard(c, challengeId, wodId, params)
+}
+
+// GetExercises operation middleware
+func (siw *ServerInterfaceWrapper) GetExercises(c *gin.Context) {
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.GetExercises(c)
+}
+
 // AcceptInvitation operation middleware
 func (siw *ServerInterfaceWrapper) AcceptInvitation(c *gin.Context) {
 
@@ -5825,6 +7085,33 @@ func (siw *ServerInterfaceWrapper) ListMyActivities(c *gin.Context) {
 	siw.Handler.ListMyActivities(c, params)
 }
 
+// GetMyActivityLock operation middleware
+func (siw *ServerInterfaceWrapper) GetMyActivityLock(c *gin.Context) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetMyActivityLockParams
+
+	// ------------- Required query parameter "start" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "start", c.Request.URL.Query(), &params.Start, runtime.BindQueryParameterOptions{Type: "string", Format: "date-time"})
+	if err != nil {
+		siw.ErrorHandler(c, fmt.Errorf("Invalid format for parameter start: %w", err), http.StatusBadRequest)
+		return
+	}
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.GetMyActivityLock(c, params)
+}
+
 // GetMyActivitySummary operation middleware
 func (siw *ServerInterfaceWrapper) GetMyActivitySummary(c *gin.Context) {
 
@@ -5903,6 +7190,32 @@ func (siw *ServerInterfaceWrapper) ListMyActivityWeeks(c *gin.Context) {
 	siw.Handler.ListMyActivityWeeks(c, params)
 }
 
+// ListMyExercises operation middleware
+func (siw *ServerInterfaceWrapper) ListMyExercises(c *gin.Context) {
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.ListMyExercises(c)
+}
+
+// CreateMyExercise operation middleware
+func (siw *ServerInterfaceWrapper) CreateMyExercise(c *gin.Context) {
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		middleware(c)
+		if c.IsAborted() {
+			return
+		}
+	}
+
+	siw.Handler.CreateMyExercise(c)
+}
+
 // GetSports operation middleware
 func (siw *ServerInterfaceWrapper) GetSports(c *gin.Context) {
 
@@ -5976,8 +7289,12 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.PATCH(options.BaseURL+"/api/v1/me", wrapper.PatchMe)
 	router.GET(options.BaseURL+"/api/v1/me/activities", wrapper.ListMyActivities)
 	router.GET(options.BaseURL+"/api/v1/me/activities/summary", wrapper.GetMyActivitySummary)
+	router.GET(options.BaseURL+"/api/v1/me/activities/lock", wrapper.GetMyActivityLock)
 	router.GET(options.BaseURL+"/api/v1/me/activities/weeks", wrapper.ListMyActivityWeeks)
 	router.GET(options.BaseURL+"/api/v1/sports", wrapper.GetSports)
+	router.GET(options.BaseURL+"/api/v1/exercises", wrapper.GetExercises)
+	router.GET(options.BaseURL+"/api/v1/me/exercises", wrapper.ListMyExercises)
+	router.POST(options.BaseURL+"/api/v1/me/exercises", wrapper.CreateMyExercise)
 	router.GET(options.BaseURL+"/api/v1/challenges", wrapper.ListChallenges)
 	router.POST(options.BaseURL+"/api/v1/challenges", wrapper.CreateChallenge)
 	router.DELETE(options.BaseURL+"/api/v1/challenges/:challengeId", wrapper.DeleteChallenge)
@@ -5997,6 +7314,8 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.GET(options.BaseURL+"/api/v1/challenges/:challengeId/wods", wrapper.ListWods)
 	router.POST(options.BaseURL+"/api/v1/challenges/:challengeId/wods", wrapper.CreateWod)
 	router.DELETE(options.BaseURL+"/api/v1/challenges/:challengeId/wods/:wodId", wrapper.DeleteWod)
+	router.PATCH(options.BaseURL+"/api/v1/challenges/:challengeId/wods/:wodId", wrapper.UpdateWod)
+	router.GET(options.BaseURL+"/api/v1/challenges/:challengeId/wods/:wodId/leaderboard", wrapper.GetWodLeaderboard)
 	router.POST(options.BaseURL+"/api/v1/invitations/open", wrapper.OpenInvitation)
 	router.POST(options.BaseURL+"/api/v1/invitations/accept", wrapper.AcceptInvitation)
 	router.POST(options.BaseURL+"/api/v1/activities", wrapper.CreateActivity)
@@ -6011,8 +7330,12 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.POST(options.BaseURL+"/api/v1/admin/challenges/:challengeId/participants", wrapper.AddAdminParticipant)
 	router.DELETE(options.BaseURL+"/api/v1/admin/challenges/:challengeId/participants/:userId", wrapper.ExcludeAdminParticipant)
 	router.POST(options.BaseURL+"/api/v1/admin/challenges/:challengeId/participants/:userId/reinstate", wrapper.ReinstateAdminParticipant)
+	router.PUT(options.BaseURL+"/api/v1/admin/challenges/:challengeId/participants/:userId/division", wrapper.SetAdminParticipantDivision)
 	router.DELETE(options.BaseURL+"/api/v1/admin/challenges/:challengeId/creators/:userId", wrapper.RemoveAdminCreator)
 	router.PUT(options.BaseURL+"/api/v1/admin/challenges/:challengeId/creators/:userId", wrapper.AddAdminCreator)
+	router.POST(options.BaseURL+"/api/v1/admin/challenges/:challengeId/wods", wrapper.CreateAdminWod)
+	router.DELETE(options.BaseURL+"/api/v1/admin/challenges/:challengeId/wods/:wodId", wrapper.DeleteAdminWod)
+	router.PATCH(options.BaseURL+"/api/v1/admin/challenges/:challengeId/wods/:wodId", wrapper.UpdateAdminWod)
 	router.GET(options.BaseURL+"/api/v1/admin/users", wrapper.ListAdminUsers)
 	router.POST(options.BaseURL+"/api/v1/admin/users/search", wrapper.SearchAdminUsers)
 	router.DELETE(options.BaseURL+"/api/v1/admin/users/:userId", wrapper.DeleteAdminUser)
@@ -6028,6 +7351,8 @@ func RegisterHandlersWithOptions(router gin.IRouter, si ServerInterface, options
 	router.GET(options.BaseURL+"/api/v1/admin/actions", wrapper.ListAdminActions)
 }
 
+type AccountBlockedJSONResponse Error
+
 type ActivityNotFoundJSONResponse Error
 
 type AdminActivityNotFoundJSONResponse Error
@@ -6039,6 +7364,8 @@ type AdminNotFoundJSONResponse Error
 type AdminParticipantNotFoundJSONResponse Error
 
 type AdminUserNotFoundJSONResponse Error
+
+type AdminWodNotFoundJSONResponse Error
 
 type BusyJSONResponse Error
 
@@ -6134,6 +7461,20 @@ func (response CreateActivity401JSONResponse) VisitCreateActivityResponse(w http
 		w.Header().Set("WWW-Authenticate", fmt.Sprint(*response.Headers.WWWAuthenticate))
 	}
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateActivity403JSONResponse struct{ AccountBlockedJSONResponse }
+
+func (response CreateActivity403JSONResponse) VisitCreateActivityResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -6240,6 +7581,20 @@ func (response DeleteActivity401JSONResponse) VisitDeleteActivityResponse(w http
 		w.Header().Set("WWW-Authenticate", fmt.Sprint(*response.Headers.WWWAuthenticate))
 	}
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteActivity403JSONResponse struct{ AccountBlockedJSONResponse }
+
+func (response DeleteActivity403JSONResponse) VisitDeleteActivityResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -6357,6 +7712,20 @@ func (response UpdateActivity401JSONResponse) VisitUpdateActivityResponse(w http
 	return err
 }
 
+type UpdateActivity403JSONResponse struct{ AccountBlockedJSONResponse }
+
+func (response UpdateActivity403JSONResponse) VisitUpdateActivityResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type UpdateActivity404JSONResponse struct{ ActivityNotFoundJSONResponse }
 
 func (response UpdateActivity404JSONResponse) VisitUpdateActivityResponse(w http.ResponseWriter) error {
@@ -6469,6 +7838,20 @@ func (response ListAdminActions401JSONResponse) VisitListAdminActionsResponse(w 
 	return err
 }
 
+type ListAdminActions403JSONResponse struct{ AccountBlockedJSONResponse }
+
+func (response ListAdminActions403JSONResponse) VisitListAdminActionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListAdminActions404JSONResponse struct{ AdminNotFoundJSONResponse }
 
 func (response ListAdminActions404JSONResponse) VisitListAdminActionsResponse(w http.ResponseWriter) error {
@@ -6564,6 +7947,20 @@ func (response DeleteAdminActivity401JSONResponse) VisitDeleteAdminActivityRespo
 		w.Header().Set("WWW-Authenticate", fmt.Sprint(*response.Headers.WWWAuthenticate))
 	}
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteAdminActivity403JSONResponse struct{ AccountBlockedJSONResponse }
+
+func (response DeleteAdminActivity403JSONResponse) VisitDeleteAdminActivityResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -6679,6 +8076,20 @@ func (response UpdateAdminActivity401JSONResponse) VisitUpdateAdminActivityRespo
 		w.Header().Set("WWW-Authenticate", fmt.Sprint(*response.Headers.WWWAuthenticate))
 	}
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateAdminActivity403JSONResponse struct{ AccountBlockedJSONResponse }
+
+func (response UpdateAdminActivity403JSONResponse) VisitUpdateAdminActivityResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -6811,6 +8222,20 @@ func (response ListAdminChallenges401JSONResponse) VisitListAdminChallengesRespo
 	return err
 }
 
+type ListAdminChallenges403JSONResponse struct{ AccountBlockedJSONResponse }
+
+func (response ListAdminChallenges403JSONResponse) VisitListAdminChallengesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListAdminChallenges404JSONResponse struct{ AdminNotFoundJSONResponse }
 
 func (response ListAdminChallenges404JSONResponse) VisitListAdminChallengesResponse(w http.ResponseWriter) error {
@@ -6906,6 +8331,20 @@ func (response DeleteAdminChallenge401JSONResponse) VisitDeleteAdminChallengeRes
 		w.Header().Set("WWW-Authenticate", fmt.Sprint(*response.Headers.WWWAuthenticate))
 	}
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteAdminChallenge403JSONResponse struct{ AccountBlockedJSONResponse }
+
+func (response DeleteAdminChallenge403JSONResponse) VisitDeleteAdminChallengeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -7024,6 +8463,20 @@ func (response GetAdminChallenge401JSONResponse) VisitGetAdminChallengeResponse(
 	return err
 }
 
+type GetAdminChallenge403JSONResponse struct{ AccountBlockedJSONResponse }
+
+func (response GetAdminChallenge403JSONResponse) VisitGetAdminChallengeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetAdminChallenge404JSONResponse Error
 
 func (response GetAdminChallenge404JSONResponse) VisitGetAdminChallengeResponse(w http.ResponseWriter) error {
@@ -7119,6 +8572,20 @@ func (response UpdateAdminChallenge401JSONResponse) VisitUpdateAdminChallengeRes
 		w.Header().Set("WWW-Authenticate", fmt.Sprint(*response.Headers.WWWAuthenticate))
 	}
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateAdminChallenge403JSONResponse struct{ AccountBlockedJSONResponse }
+
+func (response UpdateAdminChallenge403JSONResponse) VisitUpdateAdminChallengeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -7247,6 +8714,20 @@ func (response RemoveAdminCreator401JSONResponse) VisitRemoveAdminCreatorRespons
 		w.Header().Set("WWW-Authenticate", fmt.Sprint(*response.Headers.WWWAuthenticate))
 	}
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RemoveAdminCreator403JSONResponse struct{ AccountBlockedJSONResponse }
+
+func (response RemoveAdminCreator403JSONResponse) VisitRemoveAdminCreatorResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -7381,6 +8862,20 @@ func (response AddAdminCreator401JSONResponse) VisitAddAdminCreatorResponse(w ht
 	return err
 }
 
+type AddAdminCreator403JSONResponse struct{ AccountBlockedJSONResponse }
+
+func (response AddAdminCreator403JSONResponse) VisitAddAdminCreatorResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type AddAdminCreator404JSONResponse struct {
 	AdminChallengeNotFoundJSONResponse
 }
@@ -7506,6 +9001,20 @@ func (response AddAdminParticipant401JSONResponse) VisitAddAdminParticipantRespo
 		w.Header().Set("WWW-Authenticate", fmt.Sprint(*response.Headers.WWWAuthenticate))
 	}
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddAdminParticipant403JSONResponse struct{ AccountBlockedJSONResponse }
+
+func (response AddAdminParticipant403JSONResponse) VisitAddAdminParticipantResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -7652,6 +9161,20 @@ func (response ExcludeAdminParticipant401JSONResponse) VisitExcludeAdminParticip
 	return err
 }
 
+type ExcludeAdminParticipant403JSONResponse struct{ AccountBlockedJSONResponse }
+
+func (response ExcludeAdminParticipant403JSONResponse) VisitExcludeAdminParticipantResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ExcludeAdminParticipant404JSONResponse struct {
 	AdminParticipantNotFoundJSONResponse
 }
@@ -7702,6 +9225,150 @@ func (response ExcludeAdminParticipant500JSONResponse) VisitExcludeAdminParticip
 type ExcludeAdminParticipant503JSONResponse struct{ BusyJSONResponse }
 
 func (response ExcludeAdminParticipant503JSONResponse) VisitExcludeAdminParticipantResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetAdminParticipantDivisionRequestObject struct {
+	ChallengeId openapi_types.UUID `json:"challengeId"`
+	UserId      openapi_types.UUID `json:"userId"`
+	Body        *SetAdminParticipantDivisionJSONRequestBody
+}
+
+type SetAdminParticipantDivisionResponseObject interface {
+	VisitSetAdminParticipantDivisionResponse(w http.ResponseWriter) error
+}
+
+type SetAdminParticipantDivision200JSONResponse AdminCorrection
+
+func (response SetAdminParticipantDivision200JSONResponse) VisitSetAdminParticipantDivisionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetAdminParticipantDivision400JSONResponse struct{ ValidationFailedJSONResponse }
+
+func (response SetAdminParticipantDivision400JSONResponse) VisitSetAdminParticipantDivisionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetAdminParticipantDivision401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response SetAdminParticipantDivision401JSONResponse) VisitSetAdminParticipantDivisionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.WWWAuthenticate != nil {
+		w.Header().Set("WWW-Authenticate", fmt.Sprint(*response.Headers.WWWAuthenticate))
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetAdminParticipantDivision403JSONResponse struct{ AccountBlockedJSONResponse }
+
+func (response SetAdminParticipantDivision403JSONResponse) VisitSetAdminParticipantDivisionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetAdminParticipantDivision404JSONResponse struct {
+	AdminParticipantNotFoundJSONResponse
+}
+
+func (response SetAdminParticipantDivision404JSONResponse) VisitSetAdminParticipantDivisionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetAdminParticipantDivision422JSONResponse Error
+
+func (response SetAdminParticipantDivision422JSONResponse) VisitSetAdminParticipantDivisionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetAdminParticipantDivision429JSONResponse struct{ RateLimitedJSONResponse }
+
+func (response SetAdminParticipantDivision429JSONResponse) VisitSetAdminParticipantDivisionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetAdminParticipantDivision500JSONResponse struct{ InternalErrorJSONResponse }
+
+func (response SetAdminParticipantDivision500JSONResponse) VisitSetAdminParticipantDivisionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetAdminParticipantDivision503JSONResponse struct{ BusyJSONResponse }
+
+func (response SetAdminParticipantDivision503JSONResponse) VisitSetAdminParticipantDivisionResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response); err != nil {
@@ -7764,6 +9431,20 @@ func (response ReinstateAdminParticipant401JSONResponse) VisitReinstateAdminPart
 		w.Header().Set("WWW-Authenticate", fmt.Sprint(*response.Headers.WWWAuthenticate))
 	}
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReinstateAdminParticipant403JSONResponse struct{ AccountBlockedJSONResponse }
+
+func (response ReinstateAdminParticipant403JSONResponse) VisitReinstateAdminParticipantResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -7883,6 +9564,20 @@ func (response RestoreAdminChallenge401JSONResponse) VisitRestoreAdminChallengeR
 	return err
 }
 
+type RestoreAdminChallenge403JSONResponse struct{ AccountBlockedJSONResponse }
+
+func (response RestoreAdminChallenge403JSONResponse) VisitRestoreAdminChallengeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type RestoreAdminChallenge404JSONResponse Error
 
 func (response RestoreAdminChallenge404JSONResponse) VisitRestoreAdminChallengeResponse(w http.ResponseWriter) error {
@@ -7956,6 +9651,433 @@ func (response RestoreAdminChallenge503JSONResponse) VisitRestoreAdminChallengeR
 	return err
 }
 
+type CreateAdminWodRequestObject struct {
+	ChallengeId openapi_types.UUID `json:"challengeId"`
+	Body        *CreateAdminWodJSONRequestBody
+}
+
+type CreateAdminWodResponseObject interface {
+	VisitCreateAdminWodResponse(w http.ResponseWriter) error
+}
+
+type CreateAdminWod200JSONResponse AdminCorrection
+
+func (response CreateAdminWod200JSONResponse) VisitCreateAdminWodResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateAdminWod400JSONResponse struct{ ValidationFailedJSONResponse }
+
+func (response CreateAdminWod400JSONResponse) VisitCreateAdminWodResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateAdminWod401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response CreateAdminWod401JSONResponse) VisitCreateAdminWodResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.WWWAuthenticate != nil {
+		w.Header().Set("WWW-Authenticate", fmt.Sprint(*response.Headers.WWWAuthenticate))
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateAdminWod403JSONResponse struct{ AccountBlockedJSONResponse }
+
+func (response CreateAdminWod403JSONResponse) VisitCreateAdminWodResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateAdminWod404JSONResponse struct {
+	AdminChallengeNotFoundJSONResponse
+}
+
+func (response CreateAdminWod404JSONResponse) VisitCreateAdminWodResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateAdminWod422JSONResponse Error
+
+func (response CreateAdminWod422JSONResponse) VisitCreateAdminWodResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateAdminWod429JSONResponse struct{ RateLimitedJSONResponse }
+
+func (response CreateAdminWod429JSONResponse) VisitCreateAdminWodResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateAdminWod500JSONResponse struct{ InternalErrorJSONResponse }
+
+func (response CreateAdminWod500JSONResponse) VisitCreateAdminWodResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateAdminWod503JSONResponse struct{ BusyJSONResponse }
+
+func (response CreateAdminWod503JSONResponse) VisitCreateAdminWodResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteAdminWodRequestObject struct {
+	ChallengeId openapi_types.UUID `json:"challengeId"`
+	WodId       openapi_types.UUID `json:"wodId"`
+	Body        *DeleteAdminWodJSONRequestBody
+}
+
+type DeleteAdminWodResponseObject interface {
+	VisitDeleteAdminWodResponse(w http.ResponseWriter) error
+}
+
+type DeleteAdminWod200JSONResponse AdminCorrection
+
+func (response DeleteAdminWod200JSONResponse) VisitDeleteAdminWodResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteAdminWod400JSONResponse struct{ ValidationFailedJSONResponse }
+
+func (response DeleteAdminWod400JSONResponse) VisitDeleteAdminWodResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteAdminWod401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response DeleteAdminWod401JSONResponse) VisitDeleteAdminWodResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.WWWAuthenticate != nil {
+		w.Header().Set("WWW-Authenticate", fmt.Sprint(*response.Headers.WWWAuthenticate))
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteAdminWod403JSONResponse struct{ AccountBlockedJSONResponse }
+
+func (response DeleteAdminWod403JSONResponse) VisitDeleteAdminWodResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteAdminWod404JSONResponse struct{ AdminWodNotFoundJSONResponse }
+
+func (response DeleteAdminWod404JSONResponse) VisitDeleteAdminWodResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteAdminWod422JSONResponse Error
+
+func (response DeleteAdminWod422JSONResponse) VisitDeleteAdminWodResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteAdminWod429JSONResponse struct{ RateLimitedJSONResponse }
+
+func (response DeleteAdminWod429JSONResponse) VisitDeleteAdminWodResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteAdminWod500JSONResponse struct{ InternalErrorJSONResponse }
+
+func (response DeleteAdminWod500JSONResponse) VisitDeleteAdminWodResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteAdminWod503JSONResponse struct{ BusyJSONResponse }
+
+func (response DeleteAdminWod503JSONResponse) VisitDeleteAdminWodResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateAdminWodRequestObject struct {
+	ChallengeId openapi_types.UUID `json:"challengeId"`
+	WodId       openapi_types.UUID `json:"wodId"`
+	Body        *UpdateAdminWodJSONRequestBody
+}
+
+type UpdateAdminWodResponseObject interface {
+	VisitUpdateAdminWodResponse(w http.ResponseWriter) error
+}
+
+type UpdateAdminWod200JSONResponse AdminCorrection
+
+func (response UpdateAdminWod200JSONResponse) VisitUpdateAdminWodResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateAdminWod400JSONResponse struct{ ValidationFailedJSONResponse }
+
+func (response UpdateAdminWod400JSONResponse) VisitUpdateAdminWodResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateAdminWod401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response UpdateAdminWod401JSONResponse) VisitUpdateAdminWodResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.WWWAuthenticate != nil {
+		w.Header().Set("WWW-Authenticate", fmt.Sprint(*response.Headers.WWWAuthenticate))
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateAdminWod403JSONResponse struct{ AccountBlockedJSONResponse }
+
+func (response UpdateAdminWod403JSONResponse) VisitUpdateAdminWodResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateAdminWod404JSONResponse struct{ AdminWodNotFoundJSONResponse }
+
+func (response UpdateAdminWod404JSONResponse) VisitUpdateAdminWodResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateAdminWod422JSONResponse Error
+
+func (response UpdateAdminWod422JSONResponse) VisitUpdateAdminWodResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateAdminWod429JSONResponse struct{ RateLimitedJSONResponse }
+
+func (response UpdateAdminWod429JSONResponse) VisitUpdateAdminWodResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateAdminWod500JSONResponse struct{ InternalErrorJSONResponse }
+
+func (response UpdateAdminWod500JSONResponse) VisitUpdateAdminWodResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateAdminWod503JSONResponse struct{ BusyJSONResponse }
+
+func (response UpdateAdminWod503JSONResponse) VisitUpdateAdminWodResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(503)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetAdminStatsRequestObject struct {
 }
 
@@ -7990,6 +10112,20 @@ func (response GetAdminStats401JSONResponse) VisitGetAdminStatsResponse(w http.R
 		w.Header().Set("WWW-Authenticate", fmt.Sprint(*response.Headers.WWWAuthenticate))
 	}
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetAdminStats403JSONResponse struct{ AccountBlockedJSONResponse }
+
+func (response GetAdminStats403JSONResponse) VisitGetAdminStatsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -8092,6 +10228,20 @@ func (response ListAdminUsers401JSONResponse) VisitListAdminUsersResponse(w http
 	return err
 }
 
+type ListAdminUsers403JSONResponse struct{ AccountBlockedJSONResponse }
+
+func (response ListAdminUsers403JSONResponse) VisitListAdminUsersResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListAdminUsers404JSONResponse struct{ AdminNotFoundJSONResponse }
 
 func (response ListAdminUsers404JSONResponse) VisitListAdminUsersResponse(w http.ResponseWriter) error {
@@ -8190,6 +10340,20 @@ func (response SearchAdminUsers401JSONResponse) VisitSearchAdminUsersResponse(w 
 	return err
 }
 
+type SearchAdminUsers403JSONResponse struct{ AccountBlockedJSONResponse }
+
+func (response SearchAdminUsers403JSONResponse) VisitSearchAdminUsersResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type SearchAdminUsers404JSONResponse struct{ AdminNotFoundJSONResponse }
 
 func (response SearchAdminUsers404JSONResponse) VisitSearchAdminUsersResponse(w http.ResponseWriter) error {
@@ -8279,6 +10443,20 @@ func (response DeleteAdminUser401JSONResponse) VisitDeleteAdminUserResponse(w ht
 		w.Header().Set("WWW-Authenticate", fmt.Sprint(*response.Headers.WWWAuthenticate))
 	}
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteAdminUser403JSONResponse struct{ AccountBlockedJSONResponse }
+
+func (response DeleteAdminUser403JSONResponse) VisitDeleteAdminUserResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -8409,6 +10587,20 @@ func (response GetAdminUser401JSONResponse) VisitGetAdminUserResponse(w http.Res
 	return err
 }
 
+type GetAdminUser403JSONResponse struct{ AccountBlockedJSONResponse }
+
+func (response GetAdminUser403JSONResponse) VisitGetAdminUserResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetAdminUser404JSONResponse struct{ AdminUserNotFoundJSONResponse }
 
 func (response GetAdminUser404JSONResponse) VisitGetAdminUserResponse(w http.ResponseWriter) error {
@@ -8504,6 +10696,20 @@ func (response UpdateAdminUser401JSONResponse) VisitUpdateAdminUserResponse(w ht
 		w.Header().Set("WWW-Authenticate", fmt.Sprint(*response.Headers.WWWAuthenticate))
 	}
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateAdminUser403JSONResponse struct{ AccountBlockedJSONResponse }
+
+func (response UpdateAdminUser403JSONResponse) VisitUpdateAdminUserResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -8635,6 +10841,20 @@ func (response ListAdminUserActivities401JSONResponse) VisitListAdminUserActivit
 	return err
 }
 
+type ListAdminUserActivities403JSONResponse struct{ AccountBlockedJSONResponse }
+
+func (response ListAdminUserActivities403JSONResponse) VisitListAdminUserActivitiesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListAdminUserActivities404JSONResponse struct{ AdminUserNotFoundJSONResponse }
 
 func (response ListAdminUserActivities404JSONResponse) VisitListAdminUserActivitiesResponse(w http.ResponseWriter) error {
@@ -8731,6 +10951,20 @@ func (response CreateAdminActivity401JSONResponse) VisitCreateAdminActivityRespo
 		w.Header().Set("WWW-Authenticate", fmt.Sprint(*response.Headers.WWWAuthenticate))
 	}
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateAdminActivity403JSONResponse struct{ AccountBlockedJSONResponse }
+
+func (response CreateAdminActivity403JSONResponse) VisitCreateAdminActivityResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -8989,6 +11223,20 @@ func (response ListAdminUserChallenges401JSONResponse) VisitListAdminUserChallen
 	return err
 }
 
+type ListAdminUserChallenges403JSONResponse struct{ AccountBlockedJSONResponse }
+
+func (response ListAdminUserChallenges403JSONResponse) VisitListAdminUserChallengesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListAdminUserChallenges404JSONResponse struct{ AdminUserNotFoundJSONResponse }
 
 func (response ListAdminUserChallenges404JSONResponse) VisitListAdminUserChallengesResponse(w http.ResponseWriter) error {
@@ -9084,6 +11332,20 @@ func (response UnblockAdminUser401JSONResponse) VisitUnblockAdminUserResponse(w 
 		w.Header().Set("WWW-Authenticate", fmt.Sprint(*response.Headers.WWWAuthenticate))
 	}
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UnblockAdminUser403JSONResponse struct{ AccountBlockedJSONResponse }
+
+func (response UnblockAdminUser403JSONResponse) VisitUnblockAdminUserResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -9200,6 +11462,20 @@ func (response ListChallenges401JSONResponse) VisitListChallengesResponse(w http
 	return err
 }
 
+type ListChallenges403JSONResponse struct{ AccountBlockedJSONResponse }
+
+func (response ListChallenges403JSONResponse) VisitListChallengesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListChallenges429JSONResponse struct{ RateLimitedJSONResponse }
 
 func (response ListChallenges429JSONResponse) VisitListChallengesResponse(w http.ResponseWriter) error {
@@ -9280,6 +11556,20 @@ func (response CreateChallenge401JSONResponse) VisitCreateChallengeResponse(w ht
 		w.Header().Set("WWW-Authenticate", fmt.Sprint(*response.Headers.WWWAuthenticate))
 	}
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateChallenge403JSONResponse struct{ AccountBlockedJSONResponse }
+
+func (response CreateChallenge403JSONResponse) VisitCreateChallengeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -9484,6 +11774,20 @@ func (response GetChallenge401JSONResponse) VisitGetChallengeResponse(w http.Res
 		w.Header().Set("WWW-Authenticate", fmt.Sprint(*response.Headers.WWWAuthenticate))
 	}
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetChallenge403JSONResponse struct{ AccountBlockedJSONResponse }
+
+func (response GetChallenge403JSONResponse) VisitGetChallengeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -9713,6 +12017,20 @@ func (response AbandonChallenge401JSONResponse) VisitAbandonChallengeResponse(w 
 	return err
 }
 
+type AbandonChallenge403JSONResponse struct{ AccountBlockedJSONResponse }
+
+func (response AbandonChallenge403JSONResponse) VisitAbandonChallengeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type AbandonChallenge404JSONResponse Error
 
 func (response AbandonChallenge404JSONResponse) VisitAbandonChallengeResponse(w http.ResponseWriter) error {
@@ -9822,6 +12140,20 @@ func (response ListChallengeActivities401JSONResponse) VisitListChallengeActivit
 		w.Header().Set("WWW-Authenticate", fmt.Sprint(*response.Headers.WWWAuthenticate))
 	}
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListChallengeActivities403JSONResponse struct{ AccountBlockedJSONResponse }
+
+func (response ListChallengeActivities403JSONResponse) VisitListChallengeActivitiesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -10177,6 +12509,20 @@ func (response JoinChallenge401JSONResponse) VisitJoinChallengeResponse(w http.R
 	return err
 }
 
+type JoinChallenge403JSONResponse struct{ AccountBlockedJSONResponse }
+
+func (response JoinChallenge403JSONResponse) VisitJoinChallengeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type JoinChallenge404JSONResponse struct{ ChallengeNotFoundJSONResponse }
 
 func (response JoinChallenge404JSONResponse) VisitJoinChallengeResponse(w http.ResponseWriter) error {
@@ -10304,6 +12650,20 @@ func (response GetLeaderboard401JSONResponse) VisitGetLeaderboardResponse(w http
 	return err
 }
 
+type GetLeaderboard403JSONResponse struct{ AccountBlockedJSONResponse }
+
+func (response GetLeaderboard403JSONResponse) VisitGetLeaderboardResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetLeaderboard404JSONResponse struct{ ChallengeNotFoundJSONResponse }
 
 func (response GetLeaderboard404JSONResponse) VisitGetLeaderboardResponse(w http.ResponseWriter) error {
@@ -10399,6 +12759,20 @@ func (response ListParticipants401JSONResponse) VisitListParticipantsResponse(w 
 		w.Header().Set("WWW-Authenticate", fmt.Sprint(*response.Headers.WWWAuthenticate))
 	}
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListParticipants403JSONResponse struct{ AccountBlockedJSONResponse }
+
+func (response ListParticipants403JSONResponse) VisitListParticipantsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -10624,6 +12998,20 @@ func (response ListParticipantActivities401JSONResponse) VisitListParticipantAct
 	return err
 }
 
+type ListParticipantActivities403JSONResponse struct{ AccountBlockedJSONResponse }
+
+func (response ListParticipantActivities403JSONResponse) VisitListParticipantActivitiesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListParticipantActivities404JSONResponse Error
 
 func (response ListParticipantActivities404JSONResponse) VisitListParticipantActivitiesResponse(w http.ResponseWriter) error {
@@ -10719,6 +13107,20 @@ func (response GetParticipantPoints401JSONResponse) VisitGetParticipantPointsRes
 		w.Header().Set("WWW-Authenticate", fmt.Sprint(*response.Headers.WWWAuthenticate))
 	}
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetParticipantPoints403JSONResponse struct{ AccountBlockedJSONResponse }
+
+func (response GetParticipantPoints403JSONResponse) VisitGetParticipantPointsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -10823,6 +13225,20 @@ func (response GetParticipantWeeks401JSONResponse) VisitGetParticipantWeeksRespo
 	return err
 }
 
+type GetParticipantWeeks403JSONResponse struct{ AccountBlockedJSONResponse }
+
+func (response GetParticipantWeeks403JSONResponse) VisitGetParticipantWeeksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetParticipantWeeks404JSONResponse Error
 
 func (response GetParticipantWeeks404JSONResponse) VisitGetParticipantWeeksResponse(w http.ResponseWriter) error {
@@ -10917,6 +13333,20 @@ func (response ListWods401JSONResponse) VisitListWodsResponse(w http.ResponseWri
 		w.Header().Set("WWW-Authenticate", fmt.Sprint(*response.Headers.WWWAuthenticate))
 	}
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListWods403JSONResponse struct{ AccountBlockedJSONResponse }
+
+func (response ListWods403JSONResponse) VisitListWodsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -11044,20 +13474,6 @@ func (response CreateWod404JSONResponse) VisitCreateWodResponse(w http.ResponseW
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(404)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
-type CreateWod409JSONResponse Error
-
-func (response CreateWod409JSONResponse) VisitCreateWodResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := json.NewEncoder(&buf).Encode(response); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(409)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -11228,6 +13644,339 @@ func (response DeleteWod500JSONResponse) VisitDeleteWodResponse(w http.ResponseW
 	return err
 }
 
+type UpdateWodRequestObject struct {
+	ChallengeId openapi_types.UUID `json:"challengeId"`
+	WodId       openapi_types.UUID `json:"wodId"`
+	Body        *UpdateWodJSONRequestBody
+}
+
+type UpdateWodResponseObject interface {
+	VisitUpdateWodResponse(w http.ResponseWriter) error
+}
+
+type UpdateWod200JSONResponse WOD
+
+func (response UpdateWod200JSONResponse) VisitUpdateWodResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateWod400JSONResponse struct{ ValidationFailedJSONResponse }
+
+func (response UpdateWod400JSONResponse) VisitUpdateWodResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateWod401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response UpdateWod401JSONResponse) VisitUpdateWodResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.WWWAuthenticate != nil {
+		w.Header().Set("WWW-Authenticate", fmt.Sprint(*response.Headers.WWWAuthenticate))
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateWod403JSONResponse struct{ ForbiddenJSONResponse }
+
+func (response UpdateWod403JSONResponse) VisitUpdateWodResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateWod404JSONResponse Error
+
+func (response UpdateWod404JSONResponse) VisitUpdateWodResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateWod422JSONResponse Error
+
+func (response UpdateWod422JSONResponse) VisitUpdateWodResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateWod429JSONResponse struct{ RateLimitedJSONResponse }
+
+func (response UpdateWod429JSONResponse) VisitUpdateWodResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateWod500JSONResponse struct{ InternalErrorJSONResponse }
+
+func (response UpdateWod500JSONResponse) VisitUpdateWodResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetWodLeaderboardRequestObject struct {
+	ChallengeId openapi_types.UUID `json:"challengeId"`
+	WodId       openapi_types.UUID `json:"wodId"`
+	Params      GetWodLeaderboardParams
+}
+
+type GetWodLeaderboardResponseObject interface {
+	VisitGetWodLeaderboardResponse(w http.ResponseWriter) error
+}
+
+type GetWodLeaderboard200JSONResponse Leaderboard
+
+func (response GetWodLeaderboard200JSONResponse) VisitGetWodLeaderboardResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetWodLeaderboard400JSONResponse Error
+
+func (response GetWodLeaderboard400JSONResponse) VisitGetWodLeaderboardResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetWodLeaderboard401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response GetWodLeaderboard401JSONResponse) VisitGetWodLeaderboardResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.WWWAuthenticate != nil {
+		w.Header().Set("WWW-Authenticate", fmt.Sprint(*response.Headers.WWWAuthenticate))
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetWodLeaderboard403JSONResponse struct{ AccountBlockedJSONResponse }
+
+func (response GetWodLeaderboard403JSONResponse) VisitGetWodLeaderboardResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetWodLeaderboard404JSONResponse Error
+
+func (response GetWodLeaderboard404JSONResponse) VisitGetWodLeaderboardResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetWodLeaderboard429JSONResponse struct{ RateLimitedJSONResponse }
+
+func (response GetWodLeaderboard429JSONResponse) VisitGetWodLeaderboardResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetWodLeaderboard500JSONResponse struct{ InternalErrorJSONResponse }
+
+func (response GetWodLeaderboard500JSONResponse) VisitGetWodLeaderboardResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetExercisesRequestObject struct {
+}
+
+type GetExercisesResponseObject interface {
+	VisitGetExercisesResponse(w http.ResponseWriter) error
+}
+
+type GetExercises200ResponseHeaders struct {
+	CacheControl string
+}
+
+type GetExercises200JSONResponse struct {
+	Body    ExerciseList
+	Headers GetExercises200ResponseHeaders
+}
+
+func (response GetExercises200JSONResponse) VisitGetExercisesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", fmt.Sprint(response.Headers.CacheControl))
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetExercises401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response GetExercises401JSONResponse) VisitGetExercisesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.WWWAuthenticate != nil {
+		w.Header().Set("WWW-Authenticate", fmt.Sprint(*response.Headers.WWWAuthenticate))
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetExercises403JSONResponse struct{ AccountBlockedJSONResponse }
+
+func (response GetExercises403JSONResponse) VisitGetExercisesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetExercises429JSONResponse struct{ RateLimitedJSONResponse }
+
+func (response GetExercises429JSONResponse) VisitGetExercisesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetExercises500JSONResponse struct{ InternalErrorJSONResponse }
+
+func (response GetExercises500JSONResponse) VisitGetExercisesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type AcceptInvitationRequestObject struct {
 	Body *AcceptInvitationJSONRequestBody
 }
@@ -11277,6 +14026,20 @@ func (response AcceptInvitation401JSONResponse) VisitAcceptInvitationResponse(w 
 		w.Header().Set("WWW-Authenticate", fmt.Sprint(*response.Headers.WWWAuthenticate))
 	}
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AcceptInvitation403JSONResponse struct{ AccountBlockedJSONResponse }
+
+func (response AcceptInvitation403JSONResponse) VisitAcceptInvitationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -11403,6 +14166,20 @@ func (response OpenInvitation401JSONResponse) VisitOpenInvitationResponse(w http
 		w.Header().Set("WWW-Authenticate", fmt.Sprint(*response.Headers.WWWAuthenticate))
 	}
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type OpenInvitation403JSONResponse struct{ AccountBlockedJSONResponse }
+
+func (response OpenInvitation403JSONResponse) VisitOpenInvitationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -11567,6 +14344,20 @@ func (response GetMe401JSONResponse) VisitGetMeResponse(w http.ResponseWriter) e
 	return err
 }
 
+type GetMe403JSONResponse struct{ AccountBlockedJSONResponse }
+
+func (response GetMe403JSONResponse) VisitGetMeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetMe429JSONResponse struct{ RateLimitedJSONResponse }
 
 func (response GetMe429JSONResponse) VisitGetMeResponse(w http.ResponseWriter) error {
@@ -11647,6 +14438,20 @@ func (response PatchMe401JSONResponse) VisitPatchMeResponse(w http.ResponseWrite
 		w.Header().Set("WWW-Authenticate", fmt.Sprint(*response.Headers.WWWAuthenticate))
 	}
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PatchMe403JSONResponse struct{ AccountBlockedJSONResponse }
+
+func (response PatchMe403JSONResponse) VisitPatchMeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -11749,6 +14554,20 @@ func (response ListMyActivities401JSONResponse) VisitListMyActivitiesResponse(w 
 	return err
 }
 
+type ListMyActivities403JSONResponse struct{ AccountBlockedJSONResponse }
+
+func (response ListMyActivities403JSONResponse) VisitListMyActivitiesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListMyActivities429JSONResponse struct{ RateLimitedJSONResponse }
 
 func (response ListMyActivities429JSONResponse) VisitListMyActivitiesResponse(w http.ResponseWriter) error {
@@ -11769,6 +14588,112 @@ func (response ListMyActivities429JSONResponse) VisitListMyActivitiesResponse(w 
 type ListMyActivities500JSONResponse struct{ InternalErrorJSONResponse }
 
 func (response ListMyActivities500JSONResponse) VisitListMyActivitiesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetMyActivityLockRequestObject struct {
+	Params GetMyActivityLockParams
+}
+
+type GetMyActivityLockResponseObject interface {
+	VisitGetMyActivityLockResponse(w http.ResponseWriter) error
+}
+
+type GetMyActivityLock200JSONResponse ActivityLock
+
+func (response GetMyActivityLock200JSONResponse) VisitGetMyActivityLockResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetMyActivityLock204Response struct {
+}
+
+func (response GetMyActivityLock204Response) VisitGetMyActivityLockResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type GetMyActivityLock400JSONResponse struct{ ValidationFailedJSONResponse }
+
+func (response GetMyActivityLock400JSONResponse) VisitGetMyActivityLockResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetMyActivityLock401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response GetMyActivityLock401JSONResponse) VisitGetMyActivityLockResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.WWWAuthenticate != nil {
+		w.Header().Set("WWW-Authenticate", fmt.Sprint(*response.Headers.WWWAuthenticate))
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetMyActivityLock403JSONResponse struct{ AccountBlockedJSONResponse }
+
+func (response GetMyActivityLock403JSONResponse) VisitGetMyActivityLockResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetMyActivityLock429JSONResponse struct{ RateLimitedJSONResponse }
+
+func (response GetMyActivityLock429JSONResponse) VisitGetMyActivityLockResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetMyActivityLock500JSONResponse struct{ InternalErrorJSONResponse }
+
+func (response GetMyActivityLock500JSONResponse) VisitGetMyActivityLockResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response); err != nil {
@@ -11829,6 +14754,20 @@ func (response GetMyActivitySummary401JSONResponse) VisitGetMyActivitySummaryRes
 		w.Header().Set("WWW-Authenticate", fmt.Sprint(*response.Headers.WWWAuthenticate))
 	}
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetMyActivitySummary403JSONResponse struct{ AccountBlockedJSONResponse }
+
+func (response GetMyActivitySummary403JSONResponse) VisitGetMyActivitySummaryResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -11917,6 +14856,20 @@ func (response ListMyActivityWeeks401JSONResponse) VisitListMyActivityWeeksRespo
 	return err
 }
 
+type ListMyActivityWeeks403JSONResponse struct{ AccountBlockedJSONResponse }
+
+func (response ListMyActivityWeeks403JSONResponse) VisitListMyActivityWeeksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListMyActivityWeeks429JSONResponse struct{ RateLimitedJSONResponse }
 
 func (response ListMyActivityWeeks429JSONResponse) VisitListMyActivityWeeksResponse(w http.ResponseWriter) error {
@@ -11937,6 +14890,215 @@ func (response ListMyActivityWeeks429JSONResponse) VisitListMyActivityWeeksRespo
 type ListMyActivityWeeks500JSONResponse struct{ InternalErrorJSONResponse }
 
 func (response ListMyActivityWeeks500JSONResponse) VisitListMyActivityWeeksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListMyExercisesRequestObject struct {
+}
+
+type ListMyExercisesResponseObject interface {
+	VisitListMyExercisesResponse(w http.ResponseWriter) error
+}
+
+type ListMyExercises200JSONResponse MyExerciseList
+
+func (response ListMyExercises200JSONResponse) VisitListMyExercisesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListMyExercises401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response ListMyExercises401JSONResponse) VisitListMyExercisesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.WWWAuthenticate != nil {
+		w.Header().Set("WWW-Authenticate", fmt.Sprint(*response.Headers.WWWAuthenticate))
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListMyExercises403JSONResponse struct{ AccountBlockedJSONResponse }
+
+func (response ListMyExercises403JSONResponse) VisitListMyExercisesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListMyExercises429JSONResponse struct{ RateLimitedJSONResponse }
+
+func (response ListMyExercises429JSONResponse) VisitListMyExercisesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListMyExercises500JSONResponse struct{ InternalErrorJSONResponse }
+
+func (response ListMyExercises500JSONResponse) VisitListMyExercisesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(500)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateMyExerciseRequestObject struct {
+	Body *CreateMyExerciseJSONRequestBody
+}
+
+type CreateMyExerciseResponseObject interface {
+	VisitCreateMyExerciseResponse(w http.ResponseWriter) error
+}
+
+type CreateMyExercise201JSONResponse MyExercise
+
+func (response CreateMyExercise201JSONResponse) VisitCreateMyExerciseResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateMyExercise400JSONResponse struct{ ValidationFailedJSONResponse }
+
+func (response CreateMyExercise400JSONResponse) VisitCreateMyExerciseResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(400)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateMyExercise401JSONResponse struct{ UnauthorizedJSONResponse }
+
+func (response CreateMyExercise401JSONResponse) VisitCreateMyExerciseResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.WWWAuthenticate != nil {
+		w.Header().Set("WWW-Authenticate", fmt.Sprint(*response.Headers.WWWAuthenticate))
+	}
+	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateMyExercise403JSONResponse struct{ AccountBlockedJSONResponse }
+
+func (response CreateMyExercise403JSONResponse) VisitCreateMyExerciseResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateMyExercise409JSONResponse Error
+
+func (response CreateMyExercise409JSONResponse) VisitCreateMyExerciseResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateMyExercise422JSONResponse Error
+
+func (response CreateMyExercise422JSONResponse) VisitCreateMyExerciseResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(422)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateMyExercise429JSONResponse struct{ RateLimitedJSONResponse }
+
+func (response CreateMyExercise429JSONResponse) VisitCreateMyExerciseResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if response.Headers.RetryAfter != nil {
+		w.Header().Set("Retry-After", fmt.Sprint(*response.Headers.RetryAfter))
+	}
+	w.WriteHeader(429)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateMyExercise500JSONResponse struct{ InternalErrorJSONResponse }
+
+func (response CreateMyExercise500JSONResponse) VisitCreateMyExerciseResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(response); err != nil {
@@ -11990,6 +15152,20 @@ func (response GetSports401JSONResponse) VisitGetSportsResponse(w http.ResponseW
 		w.Header().Set("WWW-Authenticate", fmt.Sprint(*response.Headers.WWWAuthenticate))
 	}
 	w.WriteHeader(401)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSports403JSONResponse struct{ AccountBlockedJSONResponse }
+
+func (response GetSports403JSONResponse) VisitGetSportsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(403)
 	_, err := buf.WriteTo(w)
 	return err
 }
@@ -12159,12 +15335,24 @@ type StrictServerInterface interface {
 	// ExcludeAdminParticipant Exclude any participant, a creator included, for an admin
 	// (DELETE /api/v1/admin/challenges/{challengeId}/participants/{userId})
 	ExcludeAdminParticipant(ctx context.Context, request ExcludeAdminParticipantRequestObject) (ExcludeAdminParticipantResponseObject, error)
+	// SetAdminParticipantDivision Set the division of a participant of a CrossFit challenge, for an admin
+	// (PUT /api/v1/admin/challenges/{challengeId}/participants/{userId}/division)
+	SetAdminParticipantDivision(ctx context.Context, request SetAdminParticipantDivisionRequestObject) (SetAdminParticipantDivisionResponseObject, error)
 	// ReinstateAdminParticipant Reinstate a participant who abandoned or was excluded, for an admin
 	// (POST /api/v1/admin/challenges/{challengeId}/participants/{userId}/reinstate)
 	ReinstateAdminParticipant(ctx context.Context, request ReinstateAdminParticipantRequestObject) (ReinstateAdminParticipantResponseObject, error)
 	// RestoreAdminChallenge Restore a deleted challenge, for an admin
 	// (POST /api/v1/admin/challenges/{challengeId}/restore)
 	RestoreAdminChallenge(ctx context.Context, request RestoreAdminChallengeRequestObject) (RestoreAdminChallengeResponseObject, error)
+	// CreateAdminWod Add a WOD to a CrossFit challenge, for an admin
+	// (POST /api/v1/admin/challenges/{challengeId}/wods)
+	CreateAdminWod(ctx context.Context, request CreateAdminWodRequestObject) (CreateAdminWodResponseObject, error)
+	// DeleteAdminWod Delete a WOD of a CrossFit challenge, for an admin
+	// (DELETE /api/v1/admin/challenges/{challengeId}/wods/{wodId})
+	DeleteAdminWod(ctx context.Context, request DeleteAdminWodRequestObject) (DeleteAdminWodResponseObject, error)
+	// UpdateAdminWod Change a WOD of a CrossFit challenge, for an admin
+	// (PATCH /api/v1/admin/challenges/{challengeId}/wods/{wodId})
+	UpdateAdminWod(ctx context.Context, request UpdateAdminWodRequestObject) (UpdateAdminWodResponseObject, error)
 	// GetAdminStats Read the figures of the admin dashboard
 	// (GET /api/v1/admin/stats)
 	GetAdminStats(ctx context.Context, request GetAdminStatsRequestObject) (GetAdminStatsResponseObject, error)
@@ -12255,6 +15443,15 @@ type StrictServerInterface interface {
 	// DeleteWod Delete a WOD
 	// (DELETE /api/v1/challenges/{challengeId}/wods/{wodId})
 	DeleteWod(ctx context.Context, request DeleteWodRequestObject) (DeleteWodResponseObject, error)
+	// UpdateWod Change a WOD
+	// (PATCH /api/v1/challenges/{challengeId}/wods/{wodId})
+	UpdateWod(ctx context.Context, request UpdateWodRequestObject) (UpdateWodResponseObject, error)
+	// GetWodLeaderboard Get the leaderboard of a typed WOD
+	// (GET /api/v1/challenges/{challengeId}/wods/{wodId}/leaderboard)
+	GetWodLeaderboard(ctx context.Context, request GetWodLeaderboardRequestObject) (GetWodLeaderboardResponseObject, error)
+	// GetExercises List the base exercises
+	// (GET /api/v1/exercises)
+	GetExercises(ctx context.Context, request GetExercisesRequestObject) (GetExercisesResponseObject, error)
 	// AcceptInvitation Accept an invitation
 	// (POST /api/v1/invitations/accept)
 	AcceptInvitation(ctx context.Context, request AcceptInvitationRequestObject) (AcceptInvitationResponseObject, error)
@@ -12273,12 +15470,21 @@ type StrictServerInterface interface {
 	// ListMyActivities List my activities
 	// (GET /api/v1/me/activities)
 	ListMyActivities(ctx context.Context, request ListMyActivitiesRequestObject) (ListMyActivitiesResponseObject, error)
+	// GetMyActivityLock Tell until when a CrossFit session may change
+	// (GET /api/v1/me/activities/lock)
+	GetMyActivityLock(ctx context.Context, request GetMyActivityLockRequestObject) (GetMyActivityLockResponseObject, error)
 	// GetMyActivitySummary Summarize my activities
 	// (GET /api/v1/me/activities/summary)
 	GetMyActivitySummary(ctx context.Context, request GetMyActivitySummaryRequestObject) (GetMyActivitySummaryResponseObject, error)
 	// ListMyActivityWeeks List the totals of my weeks
 	// (GET /api/v1/me/activities/weeks)
 	ListMyActivityWeeks(ctx context.Context, request ListMyActivityWeeksRequestObject) (ListMyActivityWeeksResponseObject, error)
+	// ListMyExercises List my exercises
+	// (GET /api/v1/me/exercises)
+	ListMyExercises(ctx context.Context, request ListMyExercisesRequestObject) (ListMyExercisesResponseObject, error)
+	// CreateMyExercise Add an exercise to my list
+	// (POST /api/v1/me/exercises)
+	CreateMyExercise(ctx context.Context, request CreateMyExerciseRequestObject) (CreateMyExerciseResponseObject, error)
 	// GetSports List the sports
 	// (GET /api/v1/sports)
 	GetSports(ctx context.Context, request GetSportsRequestObject) (GetSportsResponseObject, error)
@@ -12897,6 +16103,51 @@ func (sh *strictHandler) ExcludeAdminParticipant(ctx *gin.Context, challengeId o
 	}
 }
 
+// SetAdminParticipantDivision operation middleware
+func (sh *strictHandler) SetAdminParticipantDivision(ctx *gin.Context, challengeId openapi_types.UUID, userId openapi_types.UUID) {
+	var request SetAdminParticipantDivisionRequestObject
+
+	request.ChallengeId = challengeId
+	request.UserId = userId
+
+	var body SetAdminParticipantDivisionJSONRequestBody
+	var err error
+	// A request validator built on kin-openapi's openapi3filter with
+	// KeepValidatedValue leaves the value it validated on the body. Bind
+	// that value, matching member names exactly, so the handler receives
+	// what was validated instead of a second, case-insensitive decode.
+	if vb, ok := ctx.Request.Body.(interface{ ValidatedValue() any }); !ok || runtime.BindJSONValue(vb.ValidatedValue(), &body) != nil {
+		err = ctx.ShouldBindJSON(&body)
+	} else if binding.Validator != nil {
+		// ShouldBindJSON runs the struct validator after decoding; keep that.
+		err = binding.Validator.ValidateStruct(&body)
+	}
+	if err != nil {
+		sh.options.RequestErrorHandlerFunc(ctx, err)
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx *gin.Context, request interface{}) (interface{}, error) {
+		return sh.ssi.SetAdminParticipantDivision(ctx, request.(SetAdminParticipantDivisionRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SetAdminParticipantDivision")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		sh.options.HandlerErrorFunc(ctx, err)
+	} else if validResponse, ok := response.(SetAdminParticipantDivisionResponseObject); ok {
+		if err := validResponse.VisitSetAdminParticipantDivisionResponse(ctx.Writer); err != nil {
+			sh.options.ResponseErrorHandlerFunc(ctx, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(ctx, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // ReinstateAdminParticipant operation middleware
 func (sh *strictHandler) ReinstateAdminParticipant(ctx *gin.Context, challengeId openapi_types.UUID, userId openapi_types.UUID) {
 	var request ReinstateAdminParticipantRequestObject
@@ -12979,6 +16230,140 @@ func (sh *strictHandler) RestoreAdminChallenge(ctx *gin.Context, challengeId ope
 		sh.options.HandlerErrorFunc(ctx, err)
 	} else if validResponse, ok := response.(RestoreAdminChallengeResponseObject); ok {
 		if err := validResponse.VisitRestoreAdminChallengeResponse(ctx.Writer); err != nil {
+			sh.options.ResponseErrorHandlerFunc(ctx, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(ctx, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateAdminWod operation middleware
+func (sh *strictHandler) CreateAdminWod(ctx *gin.Context, challengeId openapi_types.UUID) {
+	var request CreateAdminWodRequestObject
+
+	request.ChallengeId = challengeId
+
+	var body CreateAdminWodJSONRequestBody
+	var err error
+	// A request validator built on kin-openapi's openapi3filter with
+	// KeepValidatedValue leaves the value it validated on the body. Bind
+	// that value, matching member names exactly, so the handler receives
+	// what was validated instead of a second, case-insensitive decode.
+	if vb, ok := ctx.Request.Body.(interface{ ValidatedValue() any }); !ok || runtime.BindJSONValue(vb.ValidatedValue(), &body) != nil {
+		err = ctx.ShouldBindJSON(&body)
+	} else if binding.Validator != nil {
+		// ShouldBindJSON runs the struct validator after decoding; keep that.
+		err = binding.Validator.ValidateStruct(&body)
+	}
+	if err != nil {
+		sh.options.RequestErrorHandlerFunc(ctx, err)
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx *gin.Context, request interface{}) (interface{}, error) {
+		return sh.ssi.CreateAdminWod(ctx, request.(CreateAdminWodRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateAdminWod")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		sh.options.HandlerErrorFunc(ctx, err)
+	} else if validResponse, ok := response.(CreateAdminWodResponseObject); ok {
+		if err := validResponse.VisitCreateAdminWodResponse(ctx.Writer); err != nil {
+			sh.options.ResponseErrorHandlerFunc(ctx, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(ctx, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteAdminWod operation middleware
+func (sh *strictHandler) DeleteAdminWod(ctx *gin.Context, challengeId openapi_types.UUID, wodId openapi_types.UUID) {
+	var request DeleteAdminWodRequestObject
+
+	request.ChallengeId = challengeId
+	request.WodId = wodId
+
+	var body DeleteAdminWodJSONRequestBody
+	var err error
+	// A request validator built on kin-openapi's openapi3filter with
+	// KeepValidatedValue leaves the value it validated on the body. Bind
+	// that value, matching member names exactly, so the handler receives
+	// what was validated instead of a second, case-insensitive decode.
+	if vb, ok := ctx.Request.Body.(interface{ ValidatedValue() any }); !ok || runtime.BindJSONValue(vb.ValidatedValue(), &body) != nil {
+		err = ctx.ShouldBindJSON(&body)
+	} else if binding.Validator != nil {
+		// ShouldBindJSON runs the struct validator after decoding; keep that.
+		err = binding.Validator.ValidateStruct(&body)
+	}
+	if err != nil {
+		sh.options.RequestErrorHandlerFunc(ctx, err)
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx *gin.Context, request interface{}) (interface{}, error) {
+		return sh.ssi.DeleteAdminWod(ctx, request.(DeleteAdminWodRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteAdminWod")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		sh.options.HandlerErrorFunc(ctx, err)
+	} else if validResponse, ok := response.(DeleteAdminWodResponseObject); ok {
+		if err := validResponse.VisitDeleteAdminWodResponse(ctx.Writer); err != nil {
+			sh.options.ResponseErrorHandlerFunc(ctx, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(ctx, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UpdateAdminWod operation middleware
+func (sh *strictHandler) UpdateAdminWod(ctx *gin.Context, challengeId openapi_types.UUID, wodId openapi_types.UUID) {
+	var request UpdateAdminWodRequestObject
+
+	request.ChallengeId = challengeId
+	request.WodId = wodId
+
+	var body UpdateAdminWodJSONRequestBody
+	var err error
+	// A request validator built on kin-openapi's openapi3filter with
+	// KeepValidatedValue leaves the value it validated on the body. Bind
+	// that value, matching member names exactly, so the handler receives
+	// what was validated instead of a second, case-insensitive decode.
+	if vb, ok := ctx.Request.Body.(interface{ ValidatedValue() any }); !ok || runtime.BindJSONValue(vb.ValidatedValue(), &body) != nil {
+		err = ctx.ShouldBindJSON(&body)
+	} else if binding.Validator != nil {
+		// ShouldBindJSON runs the struct validator after decoding; keep that.
+		err = binding.Validator.ValidateStruct(&body)
+	}
+	if err != nil {
+		sh.options.RequestErrorHandlerFunc(ctx, err)
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx *gin.Context, request interface{}) (interface{}, error) {
+		return sh.ssi.UpdateAdminWod(ctx, request.(UpdateAdminWodRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdateAdminWod")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		sh.options.HandlerErrorFunc(ctx, err)
+	} else if validResponse, ok := response.(UpdateAdminWodResponseObject); ok {
+		if err := validResponse.VisitUpdateAdminWodResponse(ctx.Writer); err != nil {
 			sh.options.ResponseErrorHandlerFunc(ctx, err)
 		}
 	} else if response != nil {
@@ -13956,6 +17341,103 @@ func (sh *strictHandler) DeleteWod(ctx *gin.Context, challengeId openapi_types.U
 	}
 }
 
+// UpdateWod operation middleware
+func (sh *strictHandler) UpdateWod(ctx *gin.Context, challengeId openapi_types.UUID, wodId openapi_types.UUID) {
+	var request UpdateWodRequestObject
+
+	request.ChallengeId = challengeId
+	request.WodId = wodId
+
+	var body UpdateWodJSONRequestBody
+	var err error
+	// A request validator built on kin-openapi's openapi3filter with
+	// KeepValidatedValue leaves the value it validated on the body. Bind
+	// that value, matching member names exactly, so the handler receives
+	// what was validated instead of a second, case-insensitive decode.
+	if vb, ok := ctx.Request.Body.(interface{ ValidatedValue() any }); !ok || runtime.BindJSONValue(vb.ValidatedValue(), &body) != nil {
+		err = ctx.ShouldBindJSON(&body)
+	} else if binding.Validator != nil {
+		// ShouldBindJSON runs the struct validator after decoding; keep that.
+		err = binding.Validator.ValidateStruct(&body)
+	}
+	if err != nil {
+		sh.options.RequestErrorHandlerFunc(ctx, err)
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx *gin.Context, request interface{}) (interface{}, error) {
+		return sh.ssi.UpdateWod(ctx, request.(UpdateWodRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdateWod")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		sh.options.HandlerErrorFunc(ctx, err)
+	} else if validResponse, ok := response.(UpdateWodResponseObject); ok {
+		if err := validResponse.VisitUpdateWodResponse(ctx.Writer); err != nil {
+			sh.options.ResponseErrorHandlerFunc(ctx, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(ctx, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetWodLeaderboard operation middleware
+func (sh *strictHandler) GetWodLeaderboard(ctx *gin.Context, challengeId openapi_types.UUID, wodId openapi_types.UUID, params GetWodLeaderboardParams) {
+	var request GetWodLeaderboardRequestObject
+
+	request.ChallengeId = challengeId
+	request.WodId = wodId
+	request.Params = params
+
+	handler := func(ctx *gin.Context, request interface{}) (interface{}, error) {
+		return sh.ssi.GetWodLeaderboard(ctx, request.(GetWodLeaderboardRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetWodLeaderboard")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		sh.options.HandlerErrorFunc(ctx, err)
+	} else if validResponse, ok := response.(GetWodLeaderboardResponseObject); ok {
+		if err := validResponse.VisitGetWodLeaderboardResponse(ctx.Writer); err != nil {
+			sh.options.ResponseErrorHandlerFunc(ctx, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(ctx, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetExercises operation middleware
+func (sh *strictHandler) GetExercises(ctx *gin.Context) {
+	var request GetExercisesRequestObject
+
+	handler := func(ctx *gin.Context, request interface{}) (interface{}, error) {
+		return sh.ssi.GetExercises(ctx, request.(GetExercisesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetExercises")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		sh.options.HandlerErrorFunc(ctx, err)
+	} else if validResponse, ok := response.(GetExercisesResponseObject); ok {
+		if err := validResponse.VisitGetExercisesResponse(ctx.Writer); err != nil {
+			sh.options.ResponseErrorHandlerFunc(ctx, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(ctx, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // AcceptInvitation operation middleware
 func (sh *strictHandler) AcceptInvitation(ctx *gin.Context) {
 	var request AcceptInvitationRequestObject
@@ -14156,6 +17638,32 @@ func (sh *strictHandler) ListMyActivities(ctx *gin.Context, params ListMyActivit
 	}
 }
 
+// GetMyActivityLock operation middleware
+func (sh *strictHandler) GetMyActivityLock(ctx *gin.Context, params GetMyActivityLockParams) {
+	var request GetMyActivityLockRequestObject
+
+	request.Params = params
+
+	handler := func(ctx *gin.Context, request interface{}) (interface{}, error) {
+		return sh.ssi.GetMyActivityLock(ctx, request.(GetMyActivityLockRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetMyActivityLock")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		sh.options.HandlerErrorFunc(ctx, err)
+	} else if validResponse, ok := response.(GetMyActivityLockResponseObject); ok {
+		if err := validResponse.VisitGetMyActivityLockResponse(ctx.Writer); err != nil {
+			sh.options.ResponseErrorHandlerFunc(ctx, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(ctx, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // GetMyActivitySummary operation middleware
 func (sh *strictHandler) GetMyActivitySummary(ctx *gin.Context, params GetMyActivitySummaryParams) {
 	var request GetMyActivitySummaryRequestObject
@@ -14201,6 +17709,72 @@ func (sh *strictHandler) ListMyActivityWeeks(ctx *gin.Context, params ListMyActi
 		sh.options.HandlerErrorFunc(ctx, err)
 	} else if validResponse, ok := response.(ListMyActivityWeeksResponseObject); ok {
 		if err := validResponse.VisitListMyActivityWeeksResponse(ctx.Writer); err != nil {
+			sh.options.ResponseErrorHandlerFunc(ctx, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(ctx, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListMyExercises operation middleware
+func (sh *strictHandler) ListMyExercises(ctx *gin.Context) {
+	var request ListMyExercisesRequestObject
+
+	handler := func(ctx *gin.Context, request interface{}) (interface{}, error) {
+		return sh.ssi.ListMyExercises(ctx, request.(ListMyExercisesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListMyExercises")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		sh.options.HandlerErrorFunc(ctx, err)
+	} else if validResponse, ok := response.(ListMyExercisesResponseObject); ok {
+		if err := validResponse.VisitListMyExercisesResponse(ctx.Writer); err != nil {
+			sh.options.ResponseErrorHandlerFunc(ctx, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(ctx, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateMyExercise operation middleware
+func (sh *strictHandler) CreateMyExercise(ctx *gin.Context) {
+	var request CreateMyExerciseRequestObject
+
+	var body CreateMyExerciseJSONRequestBody
+	var err error
+	// A request validator built on kin-openapi's openapi3filter with
+	// KeepValidatedValue leaves the value it validated on the body. Bind
+	// that value, matching member names exactly, so the handler receives
+	// what was validated instead of a second, case-insensitive decode.
+	if vb, ok := ctx.Request.Body.(interface{ ValidatedValue() any }); !ok || runtime.BindJSONValue(vb.ValidatedValue(), &body) != nil {
+		err = ctx.ShouldBindJSON(&body)
+	} else if binding.Validator != nil {
+		// ShouldBindJSON runs the struct validator after decoding; keep that.
+		err = binding.Validator.ValidateStruct(&body)
+	}
+	if err != nil {
+		sh.options.RequestErrorHandlerFunc(ctx, err)
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx *gin.Context, request interface{}) (interface{}, error) {
+		return sh.ssi.CreateMyExercise(ctx, request.(CreateMyExerciseRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateMyExercise")
+	}
+
+	response, err := handler(ctx, request)
+
+	if err != nil {
+		sh.options.HandlerErrorFunc(ctx, err)
+	} else if validResponse, ok := response.(CreateMyExerciseResponseObject); ok {
+		if err := validResponse.VisitCreateMyExerciseResponse(ctx.Writer); err != nil {
 			sh.options.ResponseErrorHandlerFunc(ctx, err)
 		}
 	} else if response != nil {
@@ -14285,610 +17859,787 @@ func (sh *strictHandler) GetReady(ctx *gin.Context) {
 // const string: with thousands of chunks the chained `+` fold is several
 // times slower for the Go compiler than parsing a slice literal.
 var swaggerSpec = []string{
-	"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",
+	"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",
 }
 
 // decodeSpec returns the embedded OpenAPI spec as raw JSON bytes,

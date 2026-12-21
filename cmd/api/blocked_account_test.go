@@ -12,6 +12,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/damchi/sport-challenge-api/internal/api/apitest"
 	"github.com/damchi/sport-challenge-api/internal/platform/apperr"
 	"github.com/damchi/sport-challenge-api/internal/platform/clock"
 	"github.com/damchi/sport-challenge-api/internal/user"
@@ -46,7 +47,11 @@ func (b blockedAccounts) Delete(ctx context.Context, id string, _ time.Time, era
 	return blockedSubject, nil
 }
 
-func (blockedAccounts) RemovePendingAuth0Deletion(context.Context, string) error { return nil }
+func (blockedAccounts) RemovePendingAuth0Deletion(context.Context, string, time.Time) error {
+	return nil
+}
+
+func (blockedAccounts) PurgeDeletedSubjects(context.Context, time.Time) (int64, error) { return 0, nil }
 
 func (blockedAccounts) GetByID(context.Context, string) (user.User, error) {
 	return user.User{}, errNotReached
@@ -113,7 +118,7 @@ func (b *blockedAccountTest) router(t *testing.T, lock deletionLockFunc) *gin.En
 // DELETE /me deletes it, at Auth0 too; every other protected route, GET and
 // PATCH /me and those of every other module and of /admin included, and a
 // path matching no route, answer 403 account_blocked before reaching any
-// storage.
+// storage, as the contract declares it on each of those routes.
 func TestOnlyTheDeletionOfItsAccountIsOpenToABlockedAccount(t *testing.T) {
 	public := map[string]bool{"GET /health": true, "GET /ready": true}
 	var b blockedAccountTest
@@ -128,8 +133,12 @@ func TestOnlyTheDeletionOfItsAccountIsOpenToABlockedAccount(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			req := httptest.NewRequest(route.Method, pathParam.ReplaceAllString(route.Path, "${1}"+blockedID), nil)
 			req.Header.Set("Authorization", "Bearer some.access.token")
-			status, code := serve(t, r, req)
+			rec := httptest.NewRecorder()
+			r.ServeHTTP(rec, req)
+			status, code := rec.Code, errorCodeOf(t, rec)
 			if status == http.StatusForbidden && code == "account_blocked" {
+				// Each operation declares the answer (AccountBlocked).
+				apitest.ValidateResponse(t, req, rec)
 				return
 			}
 			open = append(open, name)

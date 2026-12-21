@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"reflect"
@@ -254,7 +255,7 @@ func TestCloseWeeksFromTheDatabase(t *testing.T) {
 		repo := NewRepository(gdb)
 		c := Challenge{ID: challengeID, CategoryID: categoryID}
 		// A negative distance breaks a check of the elimination.
-		_, err := repo.CloseWeek(t.Context(), c, 4, weekEnd(3), []scoring.Eliminated{{UserID: b, Week: 4, DistanceMeters: -1, MinimumMeters: 2}})
+		_, _, err := repo.CloseWeek(t.Context(), c, 4, weekEnd(3), []scoring.Eliminated{{UserID: b, Week: 4, DistanceMeters: -1, MinimumMeters: 2}})
 		if err == nil {
 			t.Fatal("error = nil, want the check of the distance")
 		}
@@ -264,8 +265,6 @@ func TestCloseWeeksFromTheDatabase(t *testing.T) {
 	})
 }
 
-// TestCloseWeeksOfAParticipantWhoAbandonedSinceTheWeekEnded pins the choice
-// documented on CloseWeeks: who is abandoned is read when the task runs.
 // TestCloseWeeksOfAParticipantWhoAbandonedAfterTheLock: in a challenge
 // without points, a participant who leaves after week 2 locked, before the
 // worker judged it, is eliminated in it, from the runs read of an abandoned
@@ -303,6 +302,8 @@ func TestCloseWeeksOfAParticipantWhoAbandonedAfterTheLock(t *testing.T) {
 	}
 }
 
+// TestCloseWeeksOfAParticipantWhoAbandonedSinceTheWeekEnded pins the choice
+// documented on CloseWeeks: who is abandoned is read when the task runs.
 func TestCloseWeeksOfAParticipantWhoAbandonedSinceTheWeekEnded(t *testing.T) {
 	pool := testdb.New(t)
 	gdb, err := db.NewGorm(pool, slog.New(slog.NewJSONHandler(io.Discard, nil)))
@@ -512,6 +513,7 @@ func TestFinalizeChallengesFromTheDatabase(t *testing.T) {
 			ParticipantsOf(context.Context, []string) (map[string][]scoring.Participant, error)
 			ActivitiesOf(context.Context, []leaderboard.Scope) (map[string][]scoring.Activity, error)
 			WODsOf(context.Context, []leaderboard.Scope) (map[string][]scoring.Workout, error)
+			TypedWOD(context.Context, string, string, scoring.Window) (leaderboard.TypedWOD, bool, error)
 			Snapshots(context.Context, string) (map[string]json.RawMessage, time.Time, error)
 			SnapshotsOf(context.Context, []string) (map[string]map[string]json.RawMessage, error)
 			DeletedAccounts(context.Context, []string) (map[string]bool, error)
@@ -869,6 +871,7 @@ func TestChallengeWithPoints(t *testing.T) {
 		ParticipantsOf(context.Context, []string) (map[string][]scoring.Participant, error)
 		ActivitiesOf(context.Context, []leaderboard.Scope) (map[string][]scoring.Activity, error)
 		WODsOf(context.Context, []leaderboard.Scope) (map[string][]scoring.Workout, error)
+		TypedWOD(context.Context, string, string, scoring.Window) (leaderboard.TypedWOD, bool, error)
 		Snapshots(context.Context, string) (map[string]json.RawMessage, time.Time, error)
 		SnapshotsOf(context.Context, []string) (map[string]map[string]json.RawMessage, error)
 		DeletedAccounts(context.Context, []string) (map[string]bool, error)
@@ -901,6 +904,7 @@ func TestChallengeWithPoints(t *testing.T) {
 		ParticipantsOf(context.Context, []string) (map[string][]scoring.Participant, error)
 		ActivitiesOf(context.Context, []leaderboard.Scope) (map[string][]scoring.Activity, error)
 		WODsOf(context.Context, []leaderboard.Scope) (map[string][]scoring.Workout, error)
+		TypedWOD(context.Context, string, string, scoring.Window) (leaderboard.TypedWOD, bool, error)
 		Snapshots(context.Context, string) (map[string]json.RawMessage, time.Time, error)
 		SnapshotsOf(context.Context, []string) (map[string]map[string]json.RawMessage, error)
 		DeletedAccounts(context.Context, []string) (map[string]bool, error)
@@ -993,6 +997,7 @@ func TestChallengeWithElevation(t *testing.T) {
 		ParticipantsOf(context.Context, []string) (map[string][]scoring.Participant, error)
 		ActivitiesOf(context.Context, []leaderboard.Scope) (map[string][]scoring.Activity, error)
 		WODsOf(context.Context, []leaderboard.Scope) (map[string][]scoring.Workout, error)
+		TypedWOD(context.Context, string, string, scoring.Window) (leaderboard.TypedWOD, bool, error)
 		Snapshots(context.Context, string) (map[string]json.RawMessage, time.Time, error)
 		SnapshotsOf(context.Context, []string) (map[string]map[string]json.RawMessage, error)
 		DeletedAccounts(context.Context, []string) (map[string]bool, error)
@@ -1019,5 +1024,315 @@ func TestChallengeWithElevation(t *testing.T) {
 	wantAfter := []scoring.Entry{{UserID: b, Rank: 1, Value: 1100}, {UserID: c, Rank: 2}, {UserID: quitter, Abandoned: true}}
 	if got := elevation(leaderboard.NewRepository(gdb)); !reflect.DeepEqual(got, wantAfter) {
 		t.Fatalf("after the deletion of a: %+v, want %+v", got, wantAfter)
+	}
+}
+
+// TestChallengeWithCrossFit: finalize-challenges freezes the WOD of a
+// CrossFit challenge, its only category (Q-U), once, a max with its value;
+// a recompute erases and freezes it again, the same (README §2.6, §2.12, Q-O).
+func TestChallengeWithCrossFit(t *testing.T) {
+	pool := testdb.New(t)
+	gdb, err := db.NewGorm(pool, slog.New(slog.NewJSONHandler(io.Discard, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := seed{t: t, pool: pool}
+	loc, err := time.LoadLocation("America/Toronto")
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := time.Date(2026, 3, 2, 0, 0, 0, 0, loc)
+	lock := time.Date(2026, 3, 16, 7, 0, 0, 0, loc).UTC() // the last of 2 weeks
+	m, w, n := s.user("m"), s.user("w"), s.user("n")
+	var id, wod, maxWOD, setsWOD string
+	s.scan(&id, `INSERT INTO challenges (title, visibility, timezone, reference_sport, starts_at, ends_at, created_by)
+		VALUES ('WOD', 'public', 'America/Toronto', 'crossfit', $1, $2, $3) RETURNING id`, start, start.AddDate(0, 0, 14), m)
+	// The attendance row of a challenge created before SC-API-704, left until
+	// SC-API-672, is skipped.
+	s.exec(`INSERT INTO categories (challenge_id, type, position) VALUES ($1, 'attendance', 6), ($1, 'wod', 7)`, id)
+	s.exec(`INSERT INTO participants (challenge_id, user_id, division, joined_at) VALUES ($1, $2, 'men', $5), ($1, $3, 'women', $5), ($1, $4, NULL, $5)`, id, m, w, n, start)
+	s.scan(&wod, `INSERT INTO wods (challenge_id, day, description, created_by, format) VALUES ($1, '2026-03-02', 'Fran', $2, 'for_time') RETURNING id`, id, m)
+	s.exec(`INSERT INTO wod_parts (wod_id, position, description) VALUES ($1, 1, '21-15-9')`, wod)
+	s.scan(&maxWOD, `INSERT INTO wods (challenge_id, day, description, created_by, format, max_unit) VALUES ($1, '2026-03-03', 'Deadlift', $2, 'max', 'kg') RETURNING id`, id, m)
+	maxValues := map[string]float64{m: 100, w: 100, n: 80}
+	for user, seconds := range map[string]int{m: 300, w: 400, n: 350} {
+		var activity string
+		s.scan(&activity, `INSERT INTO activities (user_id, sport_code, started_at, duration_seconds) VALUES ($1, 'crossfit', $2, 3600) RETURNING id`, user, start.Add(18*time.Hour))
+		s.exec(`INSERT INTO wod_results (activity_id, user_id, wod_id, time_seconds, rx) VALUES ($1, $2, $3, $4, true)`, activity, user, wod, seconds)
+		s.exec(`INSERT INTO wod_results (activity_id, user_id, wod_id, max_value, rx) VALUES ($1, $2, $3, $4, false)`, activity, user, maxWOD, maxValues[user])
+	}
+	s.exec(`INSERT INTO activities (user_id, sport_code, started_at, duration_seconds) VALUES ($1, 'crossfit', $2, 600)`, m, start.AddDate(0, 0, 8))
+	// In week 2, a For Time with a start interval: m alone, two sets of three
+	// finished (Q-AG).
+	s.scan(&setsWOD, `INSERT INTO wods (challenge_id, day, description, created_by, format, start_interval_seconds) VALUES ($1, '2026-03-10', 'Sets', $2, 'for_time', 210) RETURNING id`, id, m)
+	var setsActivity string
+	s.scan(&setsActivity, `INSERT INTO activities (user_id, sport_code, started_at, duration_seconds) VALUES ($1, 'crossfit', $2, 3600) RETURNING id`, m, start.AddDate(0, 0, 8).Add(18*time.Hour))
+	s.exec(`INSERT INTO wod_results (activity_id, user_id, wod_id, set_times, rx) VALUES ($1, $2, $3, '{180,NULL,200}', true)`, setsActivity, m, setsWOD)
+
+	service := func(now time.Time) *Service {
+		return NewService(NewRepository(gdb), leaderboard.NewRepository(gdb), clock.NewFake(now), slog.New(slog.NewJSONHandler(io.Discard, nil)))
+	}
+	frozen := func() (rankings string) {
+		t.Helper()
+		if got := s.snapshots(id); len(got) != 1 {
+			t.Fatalf("%d snapshots, want the WOD alone", len(got))
+		}
+		var raw []byte
+		s.scan(&raw, `SELECT payload FROM result_snapshot WHERE challenge_id = $1 AND category_type = 'wod'`, id)
+		var p wodPayload
+		if err := json.Unmarshal(raw, &p); err != nil {
+			t.Fatal(err)
+		}
+		for _, r := range p.Rankings {
+			for _, e := range r.Entries {
+				rankings += fmt.Sprintf("%s:%s#%d ", r.Division, map[string]string{m: "m", w: "w", n: "n"}[e.UserID], e.Rank)
+			}
+		}
+		return rankings
+	}
+
+	ch := leaderboard.Challenge{
+		ID: id, Timezone: "America/Toronto", StartsAt: start.UTC(), EndsAt: start.AddDate(0, 0, 14).UTC(),
+		Categories:      []leaderboard.Category{{Type: leaderboard.CategoryWOD}},
+		ReadsActivities: true,
+	}
+	board := func() *leaderboard.Service {
+		return leaderboard.NewService(staticChallenge{ch}, noProfiles{}, leaderboard.NewRepository(gdb), clock.NewFake(lock.Add(time.Hour)), time.Hour)
+	}
+	weekOne := func() leaderboard.Page {
+		t.Helper()
+		wk, err := board().Page(t.Context(), auth.Actor{ID: w}, id, leaderboard.PageRequest{Category: leaderboard.CategoryWOD, Week: 1})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return wk
+	}
+	computed := weekOne()
+	setsOf := func() leaderboard.Page {
+		t.Helper()
+		page, err := board().WODPage(t.Context(), auth.Actor{ID: w}, id, setsWOD, leaderboard.PageRequest{Division: scoring.RankingScratch})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return page
+	}
+	setsComputed := setsOf()
+
+	if got, err := service(lock).FinalizeChallenges(t.Context()); err != nil || got != (FinalizeResult{Challenges: 1}) {
+		t.Fatalf("result = %+v, err = %v, want 1 challenge", got, err)
+	}
+	if frozen := weekOne(); !frozen.ComputedAt.Equal(lock) || !reflect.DeepEqual(frozen.Categories, computed.Categories) {
+		t.Fatalf("week 1 frozen at %s: %+v; want at %s %+v", frozen.ComputedAt, frozen.Categories, lock, computed.Categories)
+	}
+	rankings := frozen()
+	// n, without a division, is in the scratch only. Fran ranks m, n, w; the max m and w first, ex aequo, then n.
+	if want := "men:m#1 women:w#1 scratch:m#1 scratch:w#2 scratch:n#3 "; rankings != want {
+		t.Fatalf("WOD rankings %q, want %q", rankings, want)
+	}
+	// The detail of each line, by week and WOD: m first of the men in Fran
+	// and in the max, with its value.
+	var detail []byte
+	setTimes := []int{180, 200}
+	s.scan(&detail, `SELECT payload->'rankings'->0->'entries'->0->'wod_weeks' FROM result_snapshot WHERE challenge_id = $1 AND category_type = 'wod'`, id)
+	var weeks []wodWeek
+	if err := json.Unmarshal(detail, &weeks); err != nil || !reflect.DeepEqual(weeks, []wodWeek{
+		{Week: 1, Points: 50, WODs: []wodOfAWeek{
+			{WODID: wod, Rank: 1, Points: 25, Result: &wodResult{Rx: true, TimeSeconds: 300}},
+			{WODID: maxWOD, Rank: 1, Points: 25, Result: &wodResult{MaxValue: 100}},
+		}},
+		{Week: 2, Points: 25, WODs: []wodOfAWeek{
+			{WODID: setsWOD, Rank: 1, Points: 25, Result: &wodResult{Rx: true, SetTimes: []*int{&setTimes[0], nil, &setTimes[1]}}},
+		}},
+	}) {
+		t.Fatalf("frozen detail of m = %s, %v", detail, err)
+	}
+	if got, err := service(lock.Add(time.Hour)).FinalizeChallenges(t.Context()); err != nil || got != (FinalizeResult{}) {
+		t.Fatalf("second run: result = %+v, err = %v, want nothing", got, err)
+	}
+
+	// The leaderboard reads them frozen, at the instant of the freeze, week
+	// rankings as they were computed.
+	page, err := board().Page(t.Context(), auth.Actor{ID: w}, id, leaderboard.PageRequest{Category: leaderboard.CategoryWOD, Division: scoring.DivisionWomen})
+	if err != nil || !page.ComputedAt.Equal(lock) || len(page.Categories) != 1 || page.Categories[0].Me == nil || page.Categories[0].Me.Rank != 1 {
+		t.Fatalf("women's WOD page = %+v, %v; want w first, frozen at %s", page, err, lock)
+	}
+	// The max read frozen: its value, no Rx, its unit.
+	maxPage, err := board().WODPage(t.Context(), auth.Actor{ID: w}, id, maxWOD, leaderboard.PageRequest{Division: scoring.RankingScratch})
+	if err != nil || maxPage.WOD == nil || maxPage.WOD.MaxUnit != "kg" || len(maxPage.Categories) != 1 {
+		t.Fatalf("max page = %+v, %v; want the scratch of a max in kg", maxPage, err)
+	}
+	if last := maxPage.Categories[0].Entries[2]; last.UserID != n || last.Rank != 3 || last.Score == nil || last.Score.Rx != nil || *last.Score.MaxValue != 80 {
+		t.Fatalf("frozen max, last line %+v, want n third with 80 and no Rx", last)
+	}
+	// The set times read frozen, in order, a set not finished nil: the same
+	// lines as computed before the freeze.
+	setsPage := setsOf()
+	if !setsPage.ComputedAt.Equal(lock) || len(setsPage.Categories) != 1 || len(setsPage.Categories[0].Entries) != 1 || setsPage.Categories[0].Entries[0].Score == nil ||
+		!reflect.DeepEqual(setsPage.Categories[0].Entries[0].Score.SetTimes, []*int{&setTimes[0], nil, &setTimes[1]}) || !reflect.DeepEqual(setsPage.Categories, setsComputed.Categories) {
+		t.Fatalf("frozen set times page = %+v; want m alone with 180, not finished, 200, as computed: %+v", setsPage, setsComputed)
+	}
+	// A reader who is not a member: the rank, no set times (Q15).
+	outsider := ch
+	outsider.ReadsActivities = false
+	hidden, err := leaderboard.NewService(staticChallenge{outsider}, noProfiles{}, leaderboard.NewRepository(gdb), clock.NewFake(lock.Add(time.Hour)), time.Hour).
+		WODPage(t.Context(), auth.Actor{ID: w}, id, setsWOD, leaderboard.PageRequest{Division: scoring.RankingScratch})
+	if err != nil || len(hidden.Categories[0].Entries) != 1 || hidden.Categories[0].Entries[0].Rank != 1 || hidden.Categories[0].Entries[0].Score != nil {
+		t.Fatalf("frozen set times page, not a member = %+v, %v; want m first without a score", hidden, err)
+	}
+	// Frozen before the set times were kept: read without them, the rank
+	// unchanged. m is first of rankings 0 (men) and 2 (scratch), week 2 its
+	// second.
+	s.exec(`UPDATE result_snapshot SET payload = payload #- '{rankings,0,entries,0,wod_weeks,1,wods,0,result,set_times}' #- '{rankings,2,entries,0,wod_weeks,1,wods,0,result,set_times}'
+		WHERE challenge_id = $1 AND category_type = 'wod'`, id)
+	if old := setsOf().Categories[0].Entries[0]; old.Rank != 1 || old.Score == nil || old.Score.SetTimes != nil {
+		t.Fatalf("set times page frozen before = %+v, want m first without set times", old)
+	}
+
+	s.exec(`UPDATE result_snapshot SET payload = '{"rankings": []}' WHERE challenge_id = $1 AND category_type = 'wod'`, id)
+	err = db.InTx(t.Context(), gdb, func(ctx context.Context) error {
+		if err := db.LockWeeks(db.Conn(ctx, gdb)); err != nil {
+			return err
+		}
+		return service(lock.Add(2*time.Hour)).Recompute(ctx, id)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rerankings := frozen(); rerankings != rankings {
+		t.Fatalf("recomputed %q, want the results frozen by the worker", rerankings)
+	}
+	var redetail []byte
+	s.scan(&redetail, `SELECT payload->'rankings'->0->'entries'->0->'wod_weeks' FROM result_snapshot WHERE challenge_id = $1 AND category_type = 'wod'`, id)
+	if string(redetail) != string(detail) {
+		t.Fatalf("recomputed detail of m = %s, want %s, the value of the max frozen again", redetail, detail)
+	}
+}
+
+// TestCloseWeekCountsTheEliminationsWritten: CloseWeek counts the rows it
+// writes, not the participants judged: none for a participant without a
+// participation (erased since the judgement), and none again on a run that
+// finds the week closed.
+func TestCloseWeekCountsTheEliminationsWritten(t *testing.T) {
+	pool := testdb.New(t)
+	gdb, err := db.NewGorm(pool, slog.New(slog.NewJSONHandler(io.Discard, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := seed{t: t, pool: pool}
+	creator, kept, gone := s.user("creator"), s.user("kept"), s.user("gone")
+	start := time.Date(2026, 5, 4, 4, 0, 0, 0, time.UTC)
+	challengeID, categoryID := s.challenge(creator, start, false)
+	// gone has no participation any more: their account was erased after
+	// the judgement.
+	s.exec(`INSERT INTO participants (challenge_id, user_id, joined_at) VALUES ($1, $2, $3)`, challengeID, kept, start)
+	c := Challenge{ID: challengeID, CategoryID: categoryID}
+	eliminated := []scoring.Eliminated{{UserID: kept, Week: 1, DistanceMeters: 1, MinimumMeters: 2}, {UserID: gone, Week: 1, DistanceMeters: 1, MinimumMeters: 2}}
+	repo := NewRepository(gdb)
+
+	recorded, written, err := repo.CloseWeek(t.Context(), c, 1, start.AddDate(0, 0, 8), eliminated)
+	if err != nil || !recorded || written != 1 {
+		t.Fatalf("CloseWeek() = %v, %d, %v, want recorded with 1 elimination written", recorded, written, err)
+	}
+	recorded, written, err = repo.CloseWeek(t.Context(), c, 1, start.AddDate(0, 0, 9), eliminated)
+	if err != nil || recorded || written != 0 {
+		t.Fatalf("CloseWeek() again = %v, %d, %v, want nothing recorded nor written", recorded, written, err)
+	}
+}
+
+// TestClosableChallengesGiveTheirClosedWeeks: each challenge listed comes
+// with its window and only its own weeks closed, in order, read for all of
+// them at once.
+func TestClosableChallengesGiveTheirClosedWeeks(t *testing.T) {
+	pool := testdb.New(t)
+	gdb, err := db.NewGorm(pool, slog.New(slog.NewJSONHandler(io.Discard, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := seed{t: t, pool: pool}
+	creator := s.user("creator")
+	start := time.Date(2026, 5, 4, 4, 0, 0, 0, time.UTC)
+	withClosures, _ := s.challenge(creator, start, false)
+	withNone, _ := s.challenge(creator, start.AddDate(0, 0, 1), false)
+	s.exec(`INSERT INTO week_closure (challenge_id, week_number, closed_at) VALUES ($1, 2, $2), ($1, 1, $2)`, withClosures, start.AddDate(0, 0, 15))
+
+	got, err := NewRepository(gdb).ClosableChallenges(t.Context(), start.AddDate(0, 0, 16))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []Listed{
+		{ID: withClosures, Timezone: "America/Toronto", StartsAt: start, EndsAt: start.AddDate(0, 0, 28), Closed: []int{1, 2}},
+		{ID: withNone, Timezone: "America/Toronto", StartsAt: start.AddDate(0, 0, 1), EndsAt: start.AddDate(0, 0, 29)},
+	}
+	if len(got) != len(want) {
+		t.Fatalf("listed %+v, want %+v", got, want)
+	}
+	for index := range want {
+		listed, expected := got[index], want[index]
+		if listed.ID != expected.ID || listed.Timezone != expected.Timezone || !listed.StartsAt.Equal(expected.StartsAt) ||
+			!listed.EndsAt.Equal(expected.EndsAt) || !slices.Equal(listed.Closed, expected.Closed) {
+			t.Fatalf("listed[%d] = %+v, want %+v", index, listed, expected)
+		}
+	}
+}
+
+// TestClosableChallengesCountLocalWeeks: the weeks of a window are counted
+// in its local days, a time change included (November: a week of 169 h;
+// March: 167 h; UTC: none). Each window has 4 weeks, as scoring.Window
+// counts them: with its weeks 1 to 3 closed it is no longer listed, with 2
+// it still is, so a count of 3 or 5 would fail. A time zone PostgreSQL
+// does not know lists the challenge, so that its transaction reports it,
+// without failing the others.
+func TestClosableChallengesCountLocalWeeks(t *testing.T) {
+	pool := testdb.New(t)
+	gdb, err := db.NewGorm(pool, slog.New(slog.NewJSONHandler(io.Discard, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := seed{t: t, pool: pool}
+	creator := s.user("creator")
+	toronto, err := time.LoadLocation("America/Toronto")
+	if err != nil {
+		t.Fatal(err)
+	}
+	windows := []struct {
+		zone       string
+		start, end time.Time
+	}{
+		{"America/Toronto", time.Date(2026, 10, 26, 0, 0, 0, 0, toronto), time.Date(2026, 11, 23, 0, 0, 0, 0, toronto)},
+		{"America/Toronto", time.Date(2027, 3, 1, 0, 0, 0, 0, toronto), time.Date(2027, 3, 29, 0, 0, 0, 0, toronto)},
+		{"UTC", time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC), time.Date(2026, 6, 29, 0, 0, 0, 0, time.UTC)},
+	}
+	newChallenge := func(zone string, start, end time.Time, closed int) string {
+		id, _ := s.challenge(creator, start, false)
+		s.exec(`UPDATE challenges SET timezone = $2, ends_at = $3 WHERE id = $1`, id, zone, end)
+		for week := 1; week <= closed; week++ {
+			s.exec(`INSERT INTO week_closure (challenge_id, week_number, closed_at) VALUES ($1, $2, $3)`, id, week, end)
+		}
+		return id
+	}
+	var want []string
+	for _, window := range windows {
+		if weeks := (scoring.Window{Start: window.start, End: window.end, Location: window.start.Location()}).Weeks(); weeks != 4 {
+			t.Fatalf("window from %v: %d weeks for scoring.Window, want 4", window.start, weeks)
+		}
+		newChallenge(window.zone, window.start, window.end, 3)
+		want = append(want, newChallenge(window.zone, window.start, window.end, 2))
+	}
+	november := windows[0]
+	unknownZone := newChallenge("Mars/Olympus_Mons", november.start, november.end, 3)
+	want = append(want, unknownZone)
+
+	got, err := NewRepository(gdb).ClosableChallenges(t.Context(), time.Date(2027, 4, 1, 0, 0, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids []string
+	for _, listed := range got {
+		ids = append(ids, listed.ID)
+	}
+	slices.Sort(ids)
+	slices.Sort(want)
+	if !slices.Equal(ids, want) {
+		t.Fatalf("listed %v, want %v", ids, want)
 	}
 }

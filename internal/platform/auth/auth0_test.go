@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
-	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -167,6 +166,13 @@ func TestVerify(t *testing.T) {
 		{name: "HMAC algorithm", raw: hmacToken, wantErr: ErrInvalidToken},
 		{name: "missing subject", raw: sign(t, key, with(map[string]any{"sub": nil})), wantErr: ErrInvalidToken},
 		{name: "machine-to-machine grant", raw: sign(t, key, with(map[string]any{"gty": "client-credentials"})), wantErr: ErrInvalidToken},
+		{name: "grant types as an array", raw: sign(t, key, with(map[string]any{"gty": []string{"refresh_token"}}))},
+		{name: "machine-to-machine grant in an array", raw: sign(t, key, with(map[string]any{"gty": []string{"refresh_token", "client-credentials"}})), wantErr: ErrInvalidToken},
+		{name: "null grant type", raw: sign(t, key, with(map[string]any{"gty": (*string)(nil)}))},
+		{name: "no grant type in the array", raw: sign(t, key, with(map[string]any{"gty": []string{}}))},
+		// Read on its exact name only, as Auth0 writes it.
+		{name: "grant type under another case", raw: sign(t, key, with(map[string]any{"GTY": "client-credentials"}))},
+		{name: "grant type neither a string nor an array", raw: sign(t, key, with(map[string]any{"gty": 7})), wantErr: ErrInvalidToken},
 		{name: "machine-to-machine subject", raw: sign(t, key, with(map[string]any{"sub": "abc123@clients"})), wantErr: ErrInvalidToken},
 		{name: "garbage", raw: "not-a-jwt", wantErr: ErrInvalidToken},
 	}
@@ -196,13 +202,12 @@ func TestVerifyCancelledContextIsNotAnInvalidToken(t *testing.T) {
 	}
 }
 
-// TestVerifyExposesOnlyTheExpectedClaims: subject, e-mail (only from the
-// namespaced claim of the Auth0 Action, never a plain "email"), expiration
-// and scopes.
+// TestVerifyExposesOnlyTheExpectedClaims: subject and e-mail (only from the
+// namespaced claim of the Auth0 Action, never a plain "email").
 func TestVerifyExposesOnlyTheExpectedClaims(t *testing.T) {
 	key := newSigningKey(t, "key-1")
 	v := newTestVerifier(t, newJWKSServer(t, key), time.Minute)
-	exp := time.Now().Add(10 * time.Minute).Truncate(time.Second)
+	exp := time.Now().Add(10 * time.Minute)
 
 	tests := []struct {
 		name      string
@@ -221,8 +226,8 @@ func TestVerifyExposesOnlyTheExpectedClaims(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			want := Claims{Subject: "email|123", Email: tt.wantEmail, ExpiresAt: exp, Scopes: []string{"openid", "profile", "email"}}
-			if got.Subject != want.Subject || got.Email != want.Email || !got.ExpiresAt.Equal(want.ExpiresAt) || !slices.Equal(got.Scopes, want.Scopes) {
+			want := Claims{Subject: "email|123", Email: tt.wantEmail}
+			if got.Subject != want.Subject || got.Email != want.Email {
 				t.Fatalf("Verify() = %+v, want %+v", got, want)
 			}
 		})

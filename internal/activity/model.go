@@ -24,13 +24,14 @@ type Activity struct {
 	IdempotencyKey *string
 }
 
-// Score is a score entered for part PartID of a WOD, as wod.ScoreDraft: each
-// value nil when not entered, the load in the unit of the part.
-type Score struct {
-	PartID                              string
-	Rx                                  bool
-	TimeSeconds, Rounds, Reps, Calories *int
-	Load, HeightDistance                *float64
+// Result is the result entered for WOD WODID, as wod.ResultEntry: each value
+// nil when not entered, those its format counts checked by module wod.
+type Result struct {
+	WODID                     string
+	Rx                        *bool
+	TimeSeconds, Rounds, Reps *int
+	MaxValue                  *float64
+	SetTimes                  []*int
 }
 
 // Recorded is an activity once recorded, with what it brings now to each
@@ -44,20 +45,31 @@ type Recorded struct {
 	// Locked is true once its week is locked in a challenge where it counts
 	// (IsLocked): it can no longer be changed nor deleted.
 	Locked bool
-	// Scores are the WOD scores it carries, as the lists read them; nil
-	// elsewhere.
-	Scores []WODScore
+	// Results are the results of typed WODs it carries, as the lists read
+	// them; nil elsewhere.
+	Results []WODResult
 }
 
-// WODScore is a WOD score an activity carries, as the lists read it: its
-// part, its WOD (challenge, local day), the load in the unit of the part and
-// the height or distance in metres, each value nil when not set.
-type WODScore struct {
-	ActivityID, ChallengeID, WODID, PartID string
-	Day                                    time.Time
-	Rx                                     bool
-	TimeSeconds, Rounds, Reps, Calories    *int
-	Load, HeightDistance                   *float64
+// WODResult is the result of a typed WOD an activity carries, as the lists
+// read it: its WOD (challenge, title, local day, format, variant, duration,
+// unit of a max, start interval and the way it counts), each value nil when
+// not set.
+type WODResult struct {
+	ActivityID, ChallengeID, WODID string
+	WODTitle                       *string
+	Day                            time.Time
+	Format                         string
+	Variant                        *string
+	DurationSeconds                *int
+	MaxUnit                        *string
+	StartIntervalSeconds           *int
+	Scoring                        string
+	Rx                             *bool
+	TimeSeconds, Rounds, Reps      *int
+	MaxValue                       *float64
+	// SetTimes are the times of the sets, nil for a set not finished; nil
+	// for the other ways of counting.
+	SetTimes []*int `gorm:"-"`
 }
 
 // ListQuery selects a page of the activities of some users, deleted ones

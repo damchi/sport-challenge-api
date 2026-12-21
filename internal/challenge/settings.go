@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/damchi/sport-challenge-api/internal/platform/apperr"
 	"github.com/damchi/sport-challenge-api/internal/platform/auth"
 	"github.com/damchi/sport-challenge-api/internal/scoring"
 )
@@ -64,7 +65,10 @@ var errReferenceChanged = errors.New("reference sport changed meanwhile")
 // (categoriesOf), the cumulative time always among them. A change after
 // which a challenge without any creator with an account is upcoming or
 // ongoing answers 422 no_creator (AdminNoCreatorRefusal): the admin names a
-// creator first. A missing or deleted challenge answers 404
+// creator first. One that leaves a WOD outside a CrossFit challenge answers
+// 422 wod_outside_challenge (AdminWODsRefusal), a first day that separates a
+// scored WOD from a session that counts 422 wod_session_separated
+// (AdminSessionsRefusal). A missing or deleted challenge answers 404
 // challenge_not_found.
 //
 // It writes in the transaction ctx carries, under the lock of the
@@ -91,6 +95,9 @@ func (s *Service) AdminUpdate(ctx context.Context, actor auth.Actor, id string, 
 
 	var out SettingsChange
 	err = s.repo.UpdateSettings(ctx, id, actor.ID, s.clock.Now(), func(c Challenge, cats []Category, creators int) (Challenge, error) {
+		if fields := crossFitLocks(c, changes); len(fields) > 0 {
+			return Challenge{}, apperr.InvalidFields(nil, fields...)
+		}
 		before, err := draftOf(c, cats)
 		if err != nil {
 			return Challenge{}, err
@@ -104,6 +111,14 @@ func (s *Service) AdminUpdate(ctx context.Context, actor auth.Actor, id string, 
 		window, err := ValidateSettings(draft, at, referenceMode)
 		if err != nil {
 			return Challenge{}, err
+		}
+		if c.ReferenceSport == crossFitSport {
+			// A WOD, or a session, is stored under the week lock, which this transaction
+			// holds alone: none is stored meanwhile. One that waits for it
+			// is judged on the new window (wod.Service.Create, Update).
+			if err := s.keepsWODs(ctx, c, draft.Timezone, window); err != nil {
+				return Challenge{}, err
+			}
 		}
 		next := c
 		next.Title = strings.TrimSpace(draft.Title)
@@ -140,6 +155,34 @@ func (s *Service) AdminUpdate(ctx context.Context, actor auth.Actor, id string, 
 		return SettingsChange{}, challengeErr(err)
 	}
 	return out, nil
+}
+
+// keepsWODs refuses a window of challenge c, in timezone, that leaves one of
+// its WODs outside (AdminWODsRefusal) or, its first day moved, separates one
+// from a session that carries its scores and counts (AdminSessionsRefusal).
+func (s *Service) keepsWODs(ctx context.Context, c Challenge, timezone string, window Window) error {
+	loc, err := location(timezone)
+	if err != nil {
+		return fmt.Errorf("challenge time zone %q: %w", timezone, err)
+	}
+	days, err := s.wods.Days(ctx, c.ID)
+	if err != nil {
+		return fmt.Errorf("read wod days: %w", err)
+	}
+	weeks := scoring.Window{Start: window.StartsAt, End: window.EndsAt, Location: loc}
+	if err := AdminWODsRefusal(weeks, days); err != nil || window.StartsAt.Equal(c.StartsAt) {
+		return err
+	}
+	currentLoc, err := location(c.Timezone)
+	if err != nil {
+		return fmt.Errorf("challenge time zone %q: %w", c.Timezone, err)
+	}
+	sessions, err := s.wods.Sessions(ctx, c.ID)
+	if err != nil {
+		return fmt.Errorf("read wod sessions: %w", err)
+	}
+	current := scoring.Window{Start: c.StartsAt, End: c.EndsAt, Location: currentLoc}
+	return AdminSessionsRefusal(current, weeks, sessions)
 }
 
 // apply returns d with changes made.

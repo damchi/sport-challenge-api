@@ -30,31 +30,71 @@ func (r *Repository) AwaitActivityWrites(ctx context.Context) error {
 	return db.AwaitWeekWrites(ctx, r.db)
 }
 
-// ClosableChallenges lists the ids of the challenges not deleted and started
-// at now, over or not, with an elimination category, that still have a week
-// to close before the last one (which is left to the finalization of the
-// challenge). A window holds a whole number of weeks; rounding the number of
-// weeks absorbs a time change. Only the closures of the weeks before the
-// last one count: the finalization may have closed the last week while an
+// ClosableChallenges lists the challenges not deleted and started at now,
+// over or not, with an elimination category, that still have a week to
+// close before the last one (which is left to the finalization of the
+// challenge), with the weeks they closed, read in a second query for all of
+// them. A window holds a whole number of weeks from local midnight to local
+// midnight: its weeks are its local days over 7, so a time change counts no
+// hour (never 7 × 24 h). A time zone PostgreSQL does not know lists the
+// challenge anyway: its transaction reports the error, as before, and the
+// others are still closed. Only the closures of the weeks before the last
+// one count: the finalization may have closed the last week while an
 // earlier one is still open. The service reads each one again under the
 // lock of the weeks.
-func (r *Repository) ClosableChallenges(ctx context.Context, now time.Time) ([]string, error) {
-	var ids []string
-	err := db.Conn(ctx, r.db).Raw(
-		`SELECT c.id
+func (r *Repository) ClosableChallenges(ctx context.Context, now time.Time) ([]Listed, error) {
+	conn := db.Conn(ctx, r.db)
+	var rows []struct {
+		ID       string
+		Timezone string
+		StartsAt time.Time
+		EndsAt   time.Time
+	}
+	err := conn.Raw(
+		`SELECT c.id, c.timezone, c.starts_at, c.ends_at
 		FROM challenges c
+		CROSS JOIN LATERAL (SELECT CASE WHEN c.timezone IN (SELECT name FROM pg_timezone_names)
+			THEN (CAST(c.ends_at AT TIME ZONE c.timezone AS date) - CAST(c.starts_at AT TIME ZONE c.timezone AS date)) / 7
+			END AS total) weeks
 		WHERE c.deleted_at IS NULL AND c.starts_at <= @now
 			AND EXISTS (SELECT 1 FROM categories cat WHERE cat.challenge_id = c.id AND cat.type = 'elimination')
-			AND (SELECT count(*) FROM week_closure wc WHERE wc.challenge_id = c.id
-					AND wc.week_number < round(extract(epoch FROM c.ends_at - c.starts_at) / 604800))
-				< round(extract(epoch FROM c.ends_at - c.starts_at) / 604800) - 1
+			AND (weeks.total IS NULL
+				OR (SELECT count(*) FROM week_closure wc WHERE wc.challenge_id = c.id AND wc.week_number < weeks.total)
+					< weeks.total - 1)
 		ORDER BY c.starts_at, c.id`,
 		map[string]any{"now": now},
-	).Scan(&ids).Error
+	).Scan(&rows).Error
 	if err != nil {
 		return nil, fmt.Errorf("read closable challenges: %w", err)
 	}
-	return ids, nil
+	if len(rows) == 0 {
+		return nil, nil
+	}
+	ids := make(db.UUIDs, len(rows))
+	for index, row := range rows {
+		ids[index] = row.ID
+	}
+	var closures []struct {
+		ChallengeID string
+		WeekNumber  int
+	}
+	err = conn.Raw(
+		`SELECT challenge_id, week_number FROM week_closure
+		WHERE challenge_id = ANY(CAST(@ids AS uuid[])) ORDER BY challenge_id, week_number`,
+		map[string]any{"ids": ids},
+	).Scan(&closures).Error
+	if err != nil {
+		return nil, fmt.Errorf("read closed weeks of the closable challenges: %w", err)
+	}
+	closed := make(map[string][]int, len(rows))
+	for _, closure := range closures {
+		closed[closure.ChallengeID] = append(closed[closure.ChallengeID], closure.WeekNumber)
+	}
+	listed := make([]Listed, len(rows))
+	for index, row := range rows {
+		listed[index] = Listed{ID: row.ID, Timezone: row.Timezone, StartsAt: row.StartsAt, EndsAt: row.EndsAt, Closed: closed[row.ID]}
+	}
+	return listed, nil
 }
 
 // ClosedWeeks gives the numbers of the weeks of the challenge already closed.
@@ -71,11 +111,12 @@ func (r *Repository) ClosedWeeks(ctx context.Context, challengeID string) ([]int
 }
 
 // CloseWeek records the closure of a week and its eliminations in one
-// transaction. The closure goes first: a run that closed the week at the
-// same time wins, and this one records nothing (false).
-func (r *Repository) CloseWeek(ctx context.Context, c Challenge, week int, closedAt time.Time, eliminated []scoring.Eliminated) (bool, error) {
-	var recorded bool
-	err := db.WithTx(ctx, r.db, func(tx *gorm.DB) error {
+// transaction, and returns how many elimination rows it wrote. The closure
+// goes first: a run that closed the week at the same time wins, and this one
+// records nothing (false). The accounts to eliminate are then locked
+// (lockAccountsQuery) before their rows are written, as SaveSnapshots does.
+func (r *Repository) CloseWeek(ctx context.Context, c Challenge, week int, closedAt time.Time, eliminated []scoring.Eliminated) (recorded bool, written int, err error) {
+	err = db.WithTx(ctx, r.db, func(tx *gorm.DB) error {
 		res := tx.Exec(
 			`INSERT INTO week_closure (challenge_id, week_number, closed_at) VALUES (@id, @week, @closed_at)
 			ON CONFLICT (challenge_id, week_number) DO NOTHING`,
@@ -87,22 +128,54 @@ func (r *Repository) CloseWeek(ctx context.Context, c Challenge, week int, close
 		if res.RowsAffected == 0 {
 			return nil
 		}
-		if err := insertEliminations(tx, c.ID, c.CategoryID, eliminated); err != nil {
+		if err := lockAccounts(tx, eliminated); err != nil {
 			return err
 		}
-		recorded = true
+		inserted, insertErr := insertEliminations(tx, c.ID, c.CategoryID, eliminated)
+		if insertErr != nil {
+			return insertErr
+		}
+		recorded, written = true, inserted
 		return nil
 	})
-	return recorded, err
+	return recorded, written, err
+}
+
+// lockAccountsQuery takes FOR SHARE, in the order of their ids, the users
+// @ids whose account is not deleted: an account deletion, which locks its
+// user row first, either commits before, its participation then gone (no
+// row written for it), or waits for the eliminations to be written, then
+// erases them. A recompute has locked them already (Corrections.Run), but
+// for one who joined since: then, as an account deletion and a run of the
+// worker can, the two may wait for each other, and PostgreSQL ends one.
+const lockAccountsQuery = `SELECT id FROM users WHERE id = ANY(CAST(@ids AS uuid[])) AND anonymized_at IS NULL
+ORDER BY id FOR SHARE`
+
+// lockAccounts locks the accounts of eliminated (lockAccountsQuery).
+func lockAccounts(tx *gorm.DB, eliminated []scoring.Eliminated) error {
+	if len(eliminated) == 0 {
+		return nil
+	}
+	ids := make(db.UUIDs, len(eliminated))
+	for index, elimination := range eliminated {
+		ids[index] = elimination.UserID
+	}
+	// The lock is the point, not the rows read.
+	if err := tx.Exec(lockAccountsQuery, map[string]any{"ids": ids}).Error; err != nil {
+		return fmt.Errorf("lock eliminated accounts: %w", err)
+	}
+	return nil
 }
 
 // insertEliminations records the eliminations of a week in category
-// categoryID. A participant is eliminated once: an existing row is the
-// earlier judgement. A participation erased since the judgement (account
-// deleted) gets none.
-func insertEliminations(tx *gorm.DB, challengeID, categoryID string, eliminated []scoring.Eliminated) error {
+// categoryID, and returns how many rows it wrote. A participant is
+// eliminated once: an existing row is the earlier judgement. A participation
+// erased since the judgement (an account deleted before its user was
+// locked) gets none.
+func insertEliminations(tx *gorm.DB, challengeID, categoryID string, eliminated []scoring.Eliminated) (int, error) {
+	inserted := 0
 	for _, e := range eliminated {
-		if err := tx.Exec(
+		res := tx.Exec(
 			`INSERT INTO elimination (challenge_id, category_id, user_id, week_number, distance_meters, required_meters)
 			SELECT @challenge, @category, @user, @week, @distance, @minimum
 			WHERE EXISTS (SELECT 1 FROM participants WHERE challenge_id = @challenge AND user_id = @user)
@@ -111,11 +184,13 @@ func insertEliminations(tx *gorm.DB, challengeID, categoryID string, eliminated 
 				"challenge": challengeID, "category": categoryID, "user": e.UserID,
 				"week": e.Week, "distance": e.DistanceMeters, "minimum": e.MinimumMeters,
 			},
-		).Error; err != nil {
-			return fmt.Errorf("insert elimination: %w", err)
+		)
+		if res.Error != nil {
+			return inserted, fmt.Errorf("insert elimination: %w", res.Error)
 		}
+		inserted += int(res.RowsAffected)
 	}
-	return nil
+	return inserted, nil
 }
 
 // EndedChallenges lists the ids of the challenges not deleted, with a
@@ -142,13 +217,13 @@ func (r *Repository) EndedChallenges(ctx context.Context, now time.Time) ([]stri
 
 // Challenge reads challenge id, not deleted, with its categories, whatever
 // its status; false when there is none.
-func (r *Repository) Challenge(ctx context.Context, id string) (EndedChallenge, bool, error) {
+func (r *Repository) Challenge(ctx context.Context, id string) (ChallengeWithCategories, bool, error) {
 	out, err := r.readChallenges(ctx, `c.id = @id`, map[string]any{"id": id})
 	if err != nil {
-		return EndedChallenge{}, false, fmt.Errorf("read challenge: %w", err)
+		return ChallengeWithCategories{}, false, fmt.Errorf("read challenge: %w", err)
 	}
 	if len(out) == 0 {
-		return EndedChallenge{}, false, nil
+		return ChallengeWithCategories{}, false, nil
 	}
 	return out[0], true, nil
 }
@@ -156,7 +231,7 @@ func (r *Repository) Challenge(ctx context.Context, id string) (EndedChallenge, 
 // readChallenges reads the challenges not deleted that match where (SQL on
 // challenges c, a constant of the callers, never an input; parameters args), each with its categories in position
 // order, the frozen settings of each read from categories.params.
-func (r *Repository) readChallenges(ctx context.Context, where string, args map[string]any) ([]EndedChallenge, error) {
+func (r *Repository) readChallenges(ctx context.Context, where string, args map[string]any) ([]ChallengeWithCategories, error) {
 	var rows []struct {
 		ID                string
 		Timezone          string
@@ -183,6 +258,7 @@ func (r *Repository) readChallenges(ctx context.Context, where string, args map[
 			COALESCE((cat.params->>'min_session_seconds')::int, 0) AS min_session_seconds
 		FROM challenges c
 		JOIN categories cat ON cat.challenge_id = c.id
+			AND cat.type <> 'attendance' -- shortcut: attendance rows stay until SC-API-672, drop this filter with them
 		WHERE c.deleted_at IS NULL AND `+where+`
 		ORDER BY c.ends_at, c.id, cat.position`,
 		args,
@@ -190,10 +266,10 @@ func (r *Repository) readChallenges(ctx context.Context, where string, args map[
 	if err != nil {
 		return nil, err
 	}
-	var out []EndedChallenge
+	var out []ChallengeWithCategories
 	for _, row := range rows {
 		if len(out) == 0 || out[len(out)-1].ID != row.ID {
-			out = append(out, EndedChallenge{ID: row.ID, Timezone: row.Timezone, StartsAt: row.StartsAt.UTC(), EndsAt: row.EndsAt.UTC()})
+			out = append(out, ChallengeWithCategories{ID: row.ID, Timezone: row.Timezone, StartsAt: row.StartsAt.UTC(), EndsAt: row.EndsAt.UTC()})
 		}
 		cat := Category{
 			ID: row.CategoryID, Type: row.Type, Sport: row.Sport, StepMeters: row.StepMeters, FirstWeekMinMeters: row.FirstWeekMin,
@@ -303,7 +379,7 @@ func (r *Repository) SaveSnapshots(ctx context.Context, challengeID string, crea
 		).Error; err != nil {
 			return fmt.Errorf("insert last week closure: %w", err)
 		}
-		if err := insertEliminations(tx, challengeID, last.CategoryID, last.Eliminated); err != nil {
+		if _, err := insertEliminations(tx, challengeID, last.CategoryID, last.Eliminated); err != nil {
 			return err
 		}
 		recorded = true
@@ -313,19 +389,27 @@ func (r *Repository) SaveSnapshots(ctx context.Context, challengeID string, crea
 }
 
 // checkRanked fails with errRankedAccountDeleted when a participant ranked
-// in snapshots is not among the participants locked, whose account is not
-// deleted.
+// in snapshots, the WOD rankings included, is not among the participants
+// locked, whose account is not deleted.
 func checkRanked(snapshots []Snapshot, locked []string) error {
 	active := make(map[string]bool, len(locked))
 	for _, id := range locked {
 		active[id] = true
 	}
 	for _, s := range snapshots {
-		var p payload
+		// Every category but the WOD has its entries; the WOD, its rankings.
+		var p struct {
+			payload
+			wodPayload
+		}
 		if err := json.Unmarshal(s.Payload, &p); err != nil {
 			return fmt.Errorf("decode snapshot of category %s: %w", s.CategoryID, err)
 		}
-		for _, e := range p.Entries {
+		entries := p.Entries
+		for _, r := range p.Rankings {
+			entries = append(entries, r.Entries...)
+		}
+		for _, e := range entries {
 			if !active[e.UserID] {
 				return errRankedAccountDeleted
 			}

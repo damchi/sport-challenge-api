@@ -48,6 +48,18 @@ const (
 	// without any creator who still has an account back upcoming or ongoing
 	// (README §2.12): the admin names a creator first.
 	CodeNoCreator Code = "no_creator"
+	// CodeWODOutsideChallenge refuses an admin change of the duration or the
+	// first day that would leave a WOD outside its challenge (README §2.12).
+	CodeWODOutsideChallenge Code = "wod_outside_challenge"
+	// CodeWODSessionSeparated refuses an admin change of a first day, or of a WOD, that would
+	// take a session out of the week of a WOD it scores (README §2.12).
+	CodeWODSessionSeparated Code = "wod_session_separated"
+	// CodeExerciseAlreadyExists refuses an exercise whose name the user
+	// already gave one, regardless of case (README §2.5).
+	CodeExerciseAlreadyExists Code = "exercise_already_exists"
+	// CodeTooManyExercises refuses an exercise beyond the 200 of a user
+	// (README §2.5).
+	CodeTooManyExercises Code = "too_many_exercises"
 	// CodeChallengeEnded refuses a change to a finished challenge.
 	CodeChallengeEnded Code = "challenge_ended"
 	// CodeDistanceRequired refuses an activity without distance for a sport
@@ -68,28 +80,21 @@ const (
 	// CodeNotCrossFitChallenge refuses a WOD in a challenge that is not a
 	// CrossFit challenge.
 	CodeNotCrossFitChallenge Code = "not_crossfit_challenge"
-	// CodeWODScored refuses deleting a WOD with a scored part, moving it to
-	// another day, or adding or removing a part.
+	// CodeWODScored refuses deleting a WOD a result of which counts, moving
+	// it to another week, changing its format or variant, adding or removing
+	// a part, or making that result invalid (README §2.5, §2.12).
 	CodeWODScored Code = "wod_scored"
-	// CodeWODPartScored refuses changing a scored part of a WOD but its
-	// description.
-	CodeWODPartScored Code = "wod_part_scored"
-	// CodeScoresNotAllowed refuses WOD scores on an activity whose sport is
+	// CodeScoresNotAllowed refuses WOD results on an activity whose sport is
 	// not CrossFit.
 	CodeScoresNotAllowed Code = "scores_not_allowed"
-	// CodeWODPartUnavailable refuses a score for a part that is unknown or of
+	// CodeWODPartUnavailable refuses a result for a WOD that is unknown or of
 	// a challenge where the activity does not count, alike.
 	CodeWODPartUnavailable Code = "wod_part_unavailable"
-	// CodeWODOtherWeek refuses a score for a WOD whose day is not in the week
+	// CodeWODOtherWeek refuses a result for a WOD whose day is not in the week
 	// of its challenge the activity starts in.
 	CodeWODOtherWeek Code = "wod_other_week"
-	// CodeWODDayTaken refuses a second WOD on a day of a challenge.
-	CodeWODDayTaken Code = "wod_day_taken"
-	// CodeScoreAlreadyEntered refuses a score for a part of a WOD its
-	// participant already scored.
-	CodeScoreAlreadyEntered Code = "score_already_entered"
-	// CodeWODAlreadyEntered refuses a score for a part of a WOD its
-	// participant already entered on another activity (Q3).
+	// CodeWODAlreadyEntered refuses a result of a WOD its participant already
+	// entered on another activity (Q3).
 	CodeWODAlreadyEntered Code = "wod_already_entered"
 	// CodeFieldNotEditable refuses a change to a field frozen at creation.
 	CodeFieldNotEditable Code = "field_not_editable"
@@ -156,6 +161,14 @@ func definitionOf(code Code) (definition, bool) {
 		return definition{http.StatusUnprocessableEntity, "Last creator of a challenge"}, true
 	case CodeNoCreator:
 		return definition{http.StatusUnprocessableEntity, "Challenge without a creator"}, true
+	case CodeWODOutsideChallenge:
+		return definition{http.StatusUnprocessableEntity, "A WOD outside the challenge"}, true
+	case CodeWODSessionSeparated:
+		return definition{http.StatusUnprocessableEntity, "A session out of the week of its WOD"}, true
+	case CodeExerciseAlreadyExists:
+		return definition{http.StatusConflict, "Exercise already exists"}, true
+	case CodeTooManyExercises:
+		return definition{http.StatusUnprocessableEntity, "Too many exercises"}, true
 	case CodeChallengeEnded:
 		return definition{http.StatusUnprocessableEntity, "Challenge ended"}, true
 	case CodeDistanceRequired:
@@ -172,18 +185,12 @@ func definitionOf(code Code) (definition, bool) {
 		return definition{http.StatusUnprocessableEntity, "Not a CrossFit challenge"}, true
 	case CodeWODScored:
 		return definition{http.StatusUnprocessableEntity, "WOD already scored"}, true
-	case CodeWODPartScored:
-		return definition{http.StatusUnprocessableEntity, "WOD part already scored"}, true
 	case CodeScoresNotAllowed:
 		return definition{http.StatusUnprocessableEntity, "Scores not allowed"}, true
 	case CodeWODPartUnavailable:
 		return definition{http.StatusUnprocessableEntity, "WOD part unavailable"}, true
 	case CodeWODOtherWeek:
 		return definition{http.StatusUnprocessableEntity, "WOD of another week"}, true
-	case CodeWODDayTaken:
-		return definition{http.StatusConflict, "A WOD already on this day"}, true
-	case CodeScoreAlreadyEntered:
-		return definition{http.StatusConflict, "Score already entered"}, true
 	case CodeWODAlreadyEntered:
 		return definition{http.StatusUnprocessableEntity, "WOD already entered on another activity"}, true
 	case CodeFieldNotEditable:
@@ -232,10 +239,11 @@ func New(code Code, cause error) *Error {
 	def, ok := definitionOf(code)
 	if !ok {
 		internal, _ := definitionOf(CodeInternal)
-		return &Error{
-			Code: CodeInternal, Status: internal.status, Message: internal.message,
-			cause: fmt.Errorf("unknown error code %q: %w", code, cause),
+		unknown := fmt.Errorf("unknown error code %q", code)
+		if cause != nil {
+			unknown = fmt.Errorf("%w: %w", unknown, cause)
 		}
+		return &Error{Code: CodeInternal, Status: internal.status, Message: internal.message, cause: unknown}
 	}
 	return &Error{Code: code, Status: def.status, Message: def.message, cause: cause}
 }
@@ -248,6 +256,10 @@ const FieldsParam = "fields"
 // ChallengesParam is the parameter of last_creator listing the challenges,
 // comma-separated ids.
 const ChallengesParam = "challenges"
+
+// WODsParam is the parameter of wod_part_unavailable and wod_other_week
+// listing the WODs refused, comma-separated ids as the client sent them.
+const WODsParam = "wods"
 
 // InvalidFields returns validation_failed with fields in params.fields (no
 // parameter when fields is empty). Fields are names of the contract, never

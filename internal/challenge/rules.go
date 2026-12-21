@@ -30,9 +30,6 @@ const (
 	// crossFitSport is the reference sport of a CrossFit challenge (README
 	// §2.1).
 	crossFitSport = scoring.CrossFitSport
-	// withheldReferenceSport is refused as reference sport until its own
-	// challenge ships (README §2.1, decision of 2026-11-30).
-	withheldReferenceSport = crossFitSport
 	// distanceRequired and distanceNone are the distance modes a reference
 	// sport may have (README §2.1).
 	distanceRequired = "required"
@@ -92,6 +89,74 @@ type Draft struct {
 	// ReferenceSport is the sport the elimination is run in; nil for run
 	// (an empty code is refused).
 	ReferenceSport *string
+	// WODs are those of a CrossFit challenge, created with it (README §2.1,
+	// Q-AA), checked by the module wod.
+	WODs []WODDraft
+}
+
+// WODDraft is a WOD as its creator describes it, the fields of wod.Draft
+// (module wod), which converts it: declared here, as the module wod reads
+// the challenges.
+type WODDraft struct {
+	Day                  string
+	Title                *string
+	CoachNote            *string
+	Format               string
+	Variant              *string
+	DurationSeconds      *int
+	TimeCapSeconds       *int
+	MaxUnit              *string
+	Parts                []WODPart
+	StartIntervalSeconds *int
+}
+
+// WODPart is a part of a WOD, its exercises in order (README §2.5, Q-AB),
+// in the shape wods.parts stores too (module wod).
+type WODPart struct {
+	Exercises []WODExercise `json:"exercises"`
+	// Rounds are its sets, nil for 1; RepsScheme the reps of each set,
+	// nil when they do not change (Q-AF).
+	Rounds     *int  `json:"rounds,omitempty"`
+	RepsScheme []int `json:"reps_scheme,omitempty"`
+}
+
+// WODExercise is an exercise of a WOD: Code, one of the base catalogue, or
+// Name, that of an exercise a user created, one of the two (Q-AC); its unit,
+// its quantity, its load, its height (Q-AD) and its scaled version (Q-AE),
+// each nil without one. The WOD keeps a copy, never a link.
+type WODExercise struct {
+	Code     *string            `json:"code,omitempty"`
+	Name     *string            `json:"name,omitempty"`
+	Unit     string             `json:"unit"`
+	Quantity *WODQuantity       `json:"quantity,omitempty"`
+	Load     *WODMeasure        `json:"load,omitempty"`
+	Height   *WODMeasure        `json:"height,omitempty"`
+	Scaled   *WODScaledExercise `json:"scaled,omitempty"`
+}
+
+// WODScaledExercise is the scaled version of an exercise (Q-AE): only what
+// changes, nil for what stays that of the exercise.
+type WODScaledExercise struct {
+	Code     *string      `json:"code,omitempty"`
+	Name     *string      `json:"name,omitempty"`
+	Quantity *WODQuantity `json:"quantity,omitempty"`
+	Load     *WODMeasure  `json:"load,omitempty"`
+	Height   *WODMeasure  `json:"height,omitempty"`
+}
+
+// WODMeasure is a load or a height of an exercise for the men and the women,
+// in Unit (Q-AD), Women nil when they do as the men.
+type WODMeasure struct {
+	Men   float64  `json:"men"`
+	Women *float64 `json:"women,omitempty"`
+	Unit  string   `json:"unit"`
+}
+
+// WODQuantity is the quantity of an exercise for the men and the women,
+// Women nil when they do as the men.
+type WODQuantity struct {
+	Men   int  `json:"men"`
+	Women *int `json:"women,omitempty"`
 }
 
 // eliminationFirstWeekMinMeters is the minimum of week 1 of the elimination
@@ -141,7 +206,8 @@ type Window struct {
 // (from platform/clock), with referenceMode the distance mode of the
 // reference sport (empty when the catalogue has no such sport): required or
 // none. Without distance, the categories and criteria that need one are
-// refused (README §2.1).
+// refused (README §2.1); in CrossFit, every chosen category
+// (crossFitChoices).
 // It returns the window of the challenge: from the first instant of the
 // first local day (midnight, or the end of the skipped hour where a time
 // change skips midnight: scoring.StartOfDay), for a whole number of weeks
@@ -184,13 +250,17 @@ func validate(draft Draft, now time.Time, referenceMode string, pastAllowed bool
 	}
 	if referenceMode != distanceRequired && referenceMode != distanceNone {
 		fields = append(fields, "reference_sport")
-	} else if draft.reference() == withheldReferenceSport {
-		fields = append(fields, "reference_sport")
+	}
+	if len(draft.WODs) > 0 && draft.reference() != crossFitSport {
+		fields = append(fields, "wods")
 	}
 	noDistance := referenceMode == distanceNone
-	if noDistance {
+	switch {
+	case noDistance && draft.reference() == crossFitSport:
+		fields = append(fields, crossFitChoices(draft)...)
+	case noDistance:
 		fields = append(fields, withoutDistance(draft)...)
-	} else if draft.Elimination != nil && draft.Weeks == 1 && draft.FirstWeekMinMeters == 0 {
+	case draft.Elimination != nil && draft.Weeks == 1 && draft.FirstWeekMinMeters == 0:
 		// Week 1 is not judged and there is no week s+1 to compare week s
 		// with: no one could be eliminated.
 		fields = append(fields, "categories.elimination")
@@ -304,6 +374,43 @@ func withoutDistance(draft Draft) []string {
 		return slices.Contains(distanceCriteria, c)
 	}) {
 		fields = append(fields, "categories.points.criteria")
+	}
+	return fields
+}
+
+// crossFitChoices returns the fields of the categories chosen in draft, all
+// refused in a CrossFit challenge: it has the WOD only (README §2.1,
+// SC-API-274, Q-U).
+func crossFitChoices(draft Draft) []string {
+	var fields []string
+	// In any order: validate sorts the fields.
+	for field, chosen := range map[string]bool{
+		"categories.cumulative_distance": draft.Distance, "categories.cumulative_elevation": draft.Elevation,
+		"categories.elimination": draft.Elimination != nil, "categories.points": draft.Points != nil,
+	} {
+		if chosen {
+			fields = append(fields, field)
+		}
+	}
+	return fields
+}
+
+// crossFitLocks returns the fields of changes to c an admin may not make
+// (README §2.12, SC-API-275): a challenge does not enter CrossFit nor leave
+// it (reference_sport), and a CrossFit one keeps its categories: none is
+// chosen (categories), and its time zone (timezone). A value that changes
+// nothing passes.
+func crossFitLocks(c Challenge, changes SettingsChanges) []string {
+	var fields []string
+	crossFit := c.ReferenceSport == crossFitSport
+	if cc := changes.Categories; crossFit && cc != nil && *cc != (CategoryChoice{}) {
+		fields = append(fields, "categories")
+	}
+	if r := changes.ReferenceSport; r != nil && (*r == crossFitSport) != crossFit {
+		fields = append(fields, "reference_sport")
+	}
+	if tz := changes.Timezone; crossFit && tz != nil && *tz != c.Timezone {
+		fields = append(fields, "timezone")
 	}
 	return fields
 }

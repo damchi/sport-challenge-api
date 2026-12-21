@@ -43,7 +43,7 @@ func TestAdminChangesRunOnASingleConnection(t *testing.T) {
 		t.Fatal(err)
 	}
 	clk := clock.NewFake(recordNow)
-	svc := wire(gdb, clk, logger, deletedAtAuth0{}, 24*time.Hour, buildinfo.Get())
+	svc := wire(gdb, clk, logger, deletedAtAuth0{}, 24*time.Hour, buildinfo.Get(), testSubjectKey)
 
 	var alice, bob, id string
 	if err := setup.QueryRow(t.Context(), "INSERT INTO users (auth_subject, first_name, last_name, pseudo, division) VALUES ('alice', 'Test', 'User', 'alice', 'women') RETURNING id").Scan(&alice); err != nil {
@@ -54,11 +54,11 @@ func TestAdminChangesRunOnASingleConnection(t *testing.T) {
 	}
 	start := toronto(t, 2026, 6, 1, 0)
 	if err := setup.QueryRow(t.Context(), `INSERT INTO challenges (title, visibility, timezone, starts_at, ends_at, created_by)
-		VALUES ('Spring', 'public', 'America/Toronto', $1, $2, $3) RETURNING id`, start, start.AddDate(0, 0, 14), alice).Scan(&id); err != nil {
+		VALUES ('Spring', 'public', 'America/Toronto', $1, $2, $3) RETURNING id`, start, weeksAfter(t, start, 2), alice).Scan(&id); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := setup.Exec(t.Context(), `INSERT INTO categories (challenge_id, type, position, params) VALUES ($1, 'cumulative_time', 1, '{}'),
-		($1, 'cumulative_distance', 2, '{"factors": {"run": 1}}')`, id); err != nil {
+		($1, 'cumulative_distance', 2, '{}')`, id); err != nil {
 		t.Fatal(err)
 	}
 	// Alice created it: an ongoing challenge always keeps a creator.
@@ -70,7 +70,7 @@ func TestAdminChangesRunOnASingleConnection(t *testing.T) {
 	}
 
 	handlers := testHandlers()
-	handlers.adminHandler = admin.NewHandler(svc.admin, svc.challengeCorrections, svc.memberCorrections, svc.activityCorrections, svc.accountCorrections)
+	handlers.adminHandler = admin.NewHandler(svc.admin, svc.challengeCorrections, svc.memberCorrections, svc.activityCorrections, svc.accountCorrections, svc.wodCorrections)
 	opts := routerOptions{allowedOrigins: []string{webOrigin}, ipLimiter: testLimiter(1000), userLimiter: testLimiter(1000)}
 	r := newTestRouterWith(t, opts, handlers, adminVerifier{}, func(context.Context, auth.Claims, string) (string, error) {
 		return alice, nil

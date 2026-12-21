@@ -36,7 +36,10 @@ type fakeRepository struct {
 	membership     Membership
 	categoriesRead bool
 	updated        *TextChanges
-	abandonedAt    time.Time
+	// lockedMembership, when set, is the membership read under the lock of
+	// a write, changed since the one Get serves.
+	lockedMembership *Membership
+	abandonedAt      time.Time
 	// target is the membership of the user to exclude or make a creator.
 	target       Membership
 	creatorAdded bool
@@ -117,6 +120,15 @@ func (f *fakeRepository) RemoveCreator(_ context.Context, _, _ string, _ time.Ti
 	}
 	f.creatorRemoved = !noop
 	return nil
+}
+
+// SetDivision serves the failures only: what it writes is tested on the
+// database (TestAdminSetsTheDivisionOfAParticipation).
+func (f *fakeRepository) SetDivision(context.Context, string, string, string, time.Time, func(Challenge, Membership, *string) error) error {
+	if f.err != nil {
+		return f.err
+	}
+	return fmt.Errorf("set division: %w", errChallengeNotFound)
 }
 
 func (f *fakeRepository) Counts(_ context.Context, q ListQuery) (Counts, error) {
@@ -207,6 +219,10 @@ func (f *fakeRepository) ParticipantMemberships(context.Context, string) (map[st
 	return f.members, f.membersErr
 }
 
+func (f *fakeRepository) LockWithMembership(ctx context.Context, id, actorID string, now time.Time) (Challenge, Membership, error) {
+	return f.Get(ctx, id, actorID, now)
+}
+
 func (f *fakeRepository) Get(_ context.Context, _, actorID string, now time.Time) (Challenge, Membership, error) {
 	f.invitationsAt = now
 	if f.err != nil {
@@ -221,9 +237,20 @@ func (f *fakeRepository) Get(_ context.Context, _, actorID string, now time.Time
 	return *f.challenge, f.membership, nil
 }
 
-func (f *fakeRepository) UpdateText(_ context.Context, _ string, changes TextChanges) error {
+func (f *fakeRepository) UpdateText(_ context.Context, _, _ string, _ time.Time, decide func(Challenge, Membership) (TextChanges, error)) error {
 	if f.err != nil {
 		return f.err
+	}
+	if f.challenge == nil {
+		return fmt.Errorf("update challenge: %w", errChallengeNotFound)
+	}
+	membership := f.membership
+	if f.lockedMembership != nil {
+		membership = *f.lockedMembership
+	}
+	changes, err := decide(*f.challenge, membership)
+	if err != nil {
+		return fmt.Errorf("update challenge: %w", err)
 	}
 	f.updated = &changes
 	if changes.Title != nil {
@@ -369,12 +396,15 @@ func (f *fakeRepository) List(_ context.Context, q ListQuery) ([]Summary, error)
 	return out, nil
 }
 
-func (f *fakeRepository) Create(_ context.Context, c Challenge, joinedAt time.Time) (Challenge, error) {
+func (f *fakeRepository) Create(ctx context.Context, c Challenge, joinedAt time.Time, with func(context.Context, Challenge) error) (Challenge, error) {
 	if f.err != nil {
 		return Challenge{}, f.err
 	}
 	// As the database sets them: the id, and the elimination ranking rule.
 	c.ID, c.EliminationProgressRanking = "11111111-1111-1111-1111-111111111111", true
+	if err := with(ctx, c); err != nil {
+		return Challenge{}, err
+	}
 	f.created, f.joinedAt = &c, joinedAt
 	return c, nil
 }
@@ -598,6 +628,50 @@ func TestServiceCreateWithAReferenceSport(t *testing.T) {
 			}
 			if p := c.Categories[2].Params; p.Sport != reference {
 				t.Errorf("elimination in %s, want %s", p.Sport, reference)
+			}
+		})
+	}
+}
+
+// createdWODs records the WODs created with a challenge, refused with err.
+type createdWODs struct {
+	fakeWODs
+	challengeID string
+	wods        []WODDraft
+	err         error
+}
+
+func (c *createdWODs) CreateWithChallenge(_ context.Context, created Challenge, wods []WODDraft) error {
+	c.challengeID, c.wods = created.ID, wods
+	return c.err
+}
+
+// TestServiceCreateWithWODs: the WODs of a CrossFit challenge are created
+// with it, in its transaction (README §2.1, Q-AA); a refused one fails the
+// whole creation; none given, the module wod is not called.
+func TestServiceCreateWithWODs(t *testing.T) {
+	wods := []WODDraft{{Day: "2026-03-05", Format: "for_time"}, {Day: "2026-03-04", Format: "for_time"}}
+	refused := apperr.InvalidFields(nil, "wods.1.day")
+	for _, tt := range []struct {
+		name    string
+		wods    []WODDraft
+		refusal error
+		want    []WODDraft // those passed to the module wod
+	}{
+		{"with its wods", wods, nil, wods},
+		{"a wod refused", wods, refused, wods},
+		{"without wods", nil, nil, nil},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			repo := &fakeRepository{}
+			created := &createdWODs{err: tt.refusal}
+			svc := NewService(repo, fakeProfiles{complete: true}, fakeCatalogue{}, fakeStandings{}, clock.NewFake(now)).WithWODs(created)
+			c, err := svc.Create(t.Context(), actor, noDistance("crossfit", func(d *Draft) { d.WODs = tt.wods }))
+			if !errors.Is(err, tt.refusal) || (err == nil) != (repo.created != nil) {
+				t.Fatalf("Create() = %+v, %v, stored %v, want %v", c, err, repo.created, tt.refusal)
+			}
+			if !reflect.DeepEqual(created.wods, tt.want) || tt.want != nil && created.challengeID != "11111111-1111-1111-1111-111111111111" {
+				t.Errorf("wods created %+v for %q, want %+v for the new challenge", created.wods, created.challengeID, tt.want)
 			}
 		})
 	}
@@ -1102,6 +1176,18 @@ func TestServiceUpdateText(t *testing.T) {
 	}
 }
 
+// TestServiceUpdateTextRoleChangedUnderTheLock: a creator removed between
+// the request and the write is judged on the role read under the lock.
+func TestServiceUpdateTextRoleChangedUnderTheLock(t *testing.T) {
+	removed := Membership{Participant: ParticipantActive}
+	repo := &fakeRepository{challenge: stored(VisibilityPublic), membership: Membership{Creator: true, Participant: ParticipantActive}, lockedMembership: &removed}
+	title := "New title"
+	_, err := NewService(repo, fakeProfiles{}, fakeCatalogue{}, fakeStandings{}, clock.NewFake(now)).UpdateText(t.Context(), actor, "x", nil, TextChanges{Title: &title})
+	if !errors.Is(err, apperr.New(apperr.CodeForbidden, nil)) || repo.updated != nil {
+		t.Fatalf("error = %v, written %+v: want forbidden and nothing written", err, repo.updated)
+	}
+}
+
 func TestServiceUpdateTextMissing(t *testing.T) {
 	title := "New title"
 	_, err := NewService(&fakeRepository{}, fakeProfiles{}, fakeCatalogue{}, fakeStandings{}, clock.NewFake(now)).
@@ -1147,7 +1233,9 @@ type failingUpdate struct {
 	err error
 }
 
-func (f *failingUpdate) UpdateText(context.Context, string, TextChanges) error { return f.err }
+func (f *failingUpdate) UpdateText(context.Context, string, string, time.Time, func(Challenge, Membership) (TextChanges, error)) error {
+	return f.err
+}
 
 func TestServiceJoin(t *testing.T) {
 	deadline := time.Date(2026, 3, 9, 4, 0, 0, 0, time.UTC) // end of week 1 of stored()
@@ -1817,6 +1905,8 @@ func TestServiceListBestResult(t *testing.T) {
 		finished("not frozen", &active),
 		finished("abandoned", &abandoned),
 		finished("creator only", nil),
+		// A CrossFit challenge has none (README §2.3): its results not asked.
+		{ID: "crossfit", ReferenceSport: crossFitSport, Timezone: "America/Toronto", MyStatus: &active, StartsAt: now.Add(-28 * day), EndsAt: now.Add(-day)},
 		{ID: "ongoing", MyStatus: &active, StartsAt: now.Add(-day), EndsAt: now.Add(13 * day)},
 	}
 	cats := []Category{{Type: CategoryCumulativeTime, Position: 1}, {Type: CategoryCumulativeDistance, Position: 2}, {Type: CategoryPoints, Position: 4}}
@@ -1836,6 +1926,7 @@ func TestServiceListBestResult(t *testing.T) {
 		"unranked": {{Type: CategoryCumulativeTime, RankedCount: 8}},
 		// Would be served if asked: an abandoned participant is not.
 		"abandoned": {{Type: CategoryCumulativeTime, Rank: 1, RankedCount: 8}},
+		"crossfit":  {{Type: CategoryWOD, Division: scoring.RankingScratch, Rank: 1, RankedCount: 8}},
 	}}
 
 	page, err := NewService(repo, fakeProfiles{}, fakeCatalogue{}, standings, clock.NewFake(now)).List(t.Context(), actor, ScopeMine, "", 20, nil)
@@ -1901,6 +1992,24 @@ func TestServiceListCountsAndWeekCount(t *testing.T) {
 			}
 			if got := []int{page.Items[0].WeekCount, page.Items[1].WeekCount}; !slices.Equal(got, []int{4, 1}) {
 				t.Fatalf("week counts %v, want [4 1]", got)
+			}
+		})
+	}
+}
+
+func TestLockWithMembership(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		repo *fakeRepository
+		want apperr.Code
+	}{
+		{"an account deleted", &fakeRepository{err: fmt.Errorf("lock: %w", errAccountDeleted)}, apperr.CodeAccountDeleted},
+		{"a missing challenge", &fakeRepository{}, apperr.CodeChallengeNotFound},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			svc := NewService(tt.repo, fakeProfiles{complete: true}, fakeCatalogue{}, fakeStandings{}, clock.NewFake(now))
+			if _, _, err := svc.LockWithMembership(t.Context(), actor, "challenge"); !errors.Is(err, apperr.New(tt.want, nil)) {
+				t.Errorf("LockWithMembership() = %v, want %s", err, tt.want)
 			}
 		})
 	}

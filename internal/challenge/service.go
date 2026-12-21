@@ -16,15 +16,18 @@ import (
 
 // repository is what the service needs from the storage.
 type repository interface {
-	Create(ctx context.Context, c Challenge, joinedAt time.Time) (Challenge, error)
+	Create(ctx context.Context, c Challenge, joinedAt time.Time, with func(ctx context.Context, created Challenge) error) (Challenge, error)
 	List(ctx context.Context, q ListQuery) ([]Summary, error)
 	Counts(ctx context.Context, q ListQuery) (Counts, error)
-	// Get, Join, Abandon, Exclude, AddCreator and Delete judge the
-	// invitations at now (Membership.Invited).
+	// Get, LockWithMembership, UpdateText, Join, Abandon, Exclude,
+	// AddCreator and Delete judge the invitations at now (Membership.Invited).
 	Get(ctx context.Context, id, actorID string, now time.Time) (Challenge, Membership, error)
+	LockWithMembership(ctx context.Context, id, actorID string, now time.Time) (Challenge, Membership, error)
 	Categories(ctx context.Context, id string) ([]Category, error)
 	CategoriesOf(ctx context.Context, ids []string) (map[string][]Category, error)
-	UpdateText(ctx context.Context, id string, changes TextChanges) error
+	// UpdateText writes the texts decide returns, under the lock of
+	// challenge id.
+	UpdateText(ctx context.Context, id, actorID string, now time.Time, decide func(Challenge, Membership) (TextChanges, error)) error
 	// UpdateSettings writes the challenge decide returns, columns and
 	// categories, under the lock of challenge id.
 	UpdateSettings(ctx context.Context, id, actorID string, now time.Time, decide func(c Challenge, cats []Category, creators int) (Challenge, error)) error
@@ -36,11 +39,12 @@ type repository interface {
 	// Restore serves the admin restore of a deleted challenge, in the
 	// transaction ctx carries.
 	Restore(ctx context.Context, id string, decide func(c Challenge, creators int) error) (time.Time, error)
-	// LockAccount, Reinstate and RemoveCreator serve the admin changes of
+	// The next four serve the admin changes of
 	// the members, in the transaction ctx carries.
 	LockAccount(ctx context.Context, id string) error
 	Reinstate(ctx context.Context, id, userID string, now time.Time, decide func(Challenge, Membership) (bool, error)) error
 	RemoveCreator(ctx context.Context, id, userID string, now time.Time, decide func(c Challenge, m Membership, otherCreators int) (bool, error)) error
+	SetDivision(ctx context.Context, id, userID, division string, now time.Time, decide func(found Challenge, target Membership, current *string) error) error
 	Participants(ctx context.Context, id string, limit int, after *ParticipantPosition) ([]Participant, error)
 	ParticipantMemberships(ctx context.Context, id string) (map[string]Membership, error)
 	LastCreatorChallenges(ctx context.Context, userID string, now time.Time) ([]string, error)
@@ -74,6 +78,15 @@ type Standings interface {
 	Results(ctx context.Context, actorID string, challenges []Challenge) (map[string][]Ranking, error)
 }
 
+// WODs gives the local days (YYYY-MM-DD) of the WODs of a challenge and the
+// sessions that carry their scores, read in the transaction ctx carries, and
+// creates the WODs of a challenge being created, in it (module wod).
+type WODs interface {
+	Days(ctx context.Context, challengeID string) ([]string, error)
+	Sessions(ctx context.Context, challengeID string) ([]WODSession, error)
+	CreateWithChallenge(ctx context.Context, c Challenge, wods []WODDraft) error
+}
+
 // Service holds the use cases of the challenges.
 type Service struct {
 	repo      repository
@@ -81,6 +94,7 @@ type Service struct {
 	catalogue Catalogue
 	standings Standings
 	clock     clock.Clock
+	wods      WODs // set by WithWODs
 }
 
 // NewService returns a Service.
@@ -88,10 +102,21 @@ func NewService(repo repository, profiles Profiles, catalogue Catalogue, standin
 	return &Service{repo: repo, profiles: profiles, catalogue: catalogue, standings: standings, clock: c}
 }
 
+// WithWODs returns a copy of s that reads the WODs of the challenges, which
+// AdminUpdate needs for a CrossFit one, and creates those given with one.
+// Not a parameter of NewService: the module wod reads the challenges, so its
+// service is built from s.
+func (s *Service) WithWODs(wods WODs) *Service {
+	withWODs := *s
+	withWODs.wods = wods
+	return &withWODs
+}
+
 // Create creates the challenge described by draft, with actorID as its
-// creator and first participant. The actor needs a complete profile (422
-// profile_incomplete). The elimination is run in the reference sport; the
-// minimum session of the points is stored in seconds.
+// creator and first participant, and its WODs, all or none (README §2.1,
+// Q-AA). The actor needs a complete profile (422 profile_incomplete). The
+// elimination is run in the reference sport; the minimum session of the
+// points is stored in seconds.
 func (s *Service) Create(ctx context.Context, actorID string, draft Draft) (Challenge, error) {
 	complete, err := s.profiles.ProfileComplete(ctx, actorID)
 	if err != nil {
@@ -127,7 +152,12 @@ func (s *Service) Create(ctx context.Context, actorID string, draft Draft) (Chal
 		CreatedBy:                     actorID,
 		Categories:                    categoriesOf(draft),
 		EliminationFirstWeekMinMeters: draft.FirstWeekMinMeters,
-	}, now)
+	}, now, func(ctx context.Context, created Challenge) error {
+		if len(draft.WODs) == 0 {
+			return nil
+		}
+		return s.wods.CreateWithChallenge(ctx, created, draft.WODs)
+	})
 	if errors.Is(err, errAccountDeleted) {
 		return Challenge{}, apperr.New(apperr.CodeAccountDeleted, nil)
 	}
@@ -140,7 +170,13 @@ func (s *Service) Create(ctx context.Context, actorID string, draft Draft) (Chal
 // categoriesOf builds the categories of draft, in position order: the
 // cumulative time always, then those chosen. The elimination is run in the
 // reference sport; the minimum session of the points is stored in seconds.
+// A CrossFit challenge has the WOD only, without settings (README §2.1, Q-U).
 func categoriesOf(draft Draft) []Category {
+	if draft.reference() == crossFitSport {
+		return []Category{
+			{Type: CategoryWOD, Position: positionWOD, Params: Params{}},
+		}
+	}
 	categories := []Category{{Type: CategoryCumulativeTime, Position: positionTime, Params: Params{}}}
 	if draft.Distance {
 		categories = append(categories, Category{Type: CategoryCumulativeDistance, Position: positionDistance, Params: Params{}})
@@ -226,8 +262,8 @@ func (s *Service) List(ctx context.Context, actorID, scope, status string, limit
 
 // addRankings sets, on the challenges of items where actorID is an active
 // participant, MyWeek on the ongoing ones, at now, the instant of their
-// status, and BestResult on the finished ones: the categories, the standings
-// and the results each read once for all of them.
+// status, and BestResult on the finished ones but CrossFit ones (README §2.3):
+// the categories, the standings and the results each read once for all.
 func (s *Service) addRankings(ctx context.Context, actorID string, items []Summary, now time.Time) error {
 	var running, finished []Challenge
 	var ids []string
@@ -244,6 +280,9 @@ func (s *Service) addRankings(ctx context.Context, actorID string, items []Summa
 		case StatusOngoing:
 			running = append(running, c)
 		case StatusFinished:
+			if it.ReferenceSport == crossFitSport {
+				continue
+			}
 			finished = append(finished, c)
 		default:
 			continue
@@ -378,34 +417,29 @@ func (s *Service) Get(ctx context.Context, actor auth.Actor, id string) (Detail,
 // only fields its creators may edit, at any time. Checks, in this order: the
 // challenge must be visible (404, like the detail), the actor a creator
 // (403), no frozen field sent (422 field_not_editable on frozen, the names
-// of the contract's fields), the texts valid (400). It returns the
-// challenge after the change, as the actor sees it.
+// of the contract's fields), the texts valid (400). The role is read under
+// the lock of the challenge, in the transaction that writes: a creator
+// removed meanwhile writes nothing. It returns the challenge after the
+// change, as the actor sees it.
 func (s *Service) UpdateText(ctx context.Context, actorID, id string, frozen []string, changes TextChanges) (Detail, error) {
-	c, m, err := s.repo.Get(ctx, id, actorID, s.clock.Now())
+	err := s.repo.UpdateText(ctx, id, actorID, s.clock.Now(), func(c Challenge, m Membership) (TextChanges, error) {
+		role := RoleOf(m)
+		if err := RequireView(role, c.Visibility); err != nil {
+			return TextChanges{}, err
+		}
+		if err := RequireEdit(role); err != nil {
+			return TextChanges{}, err
+		}
+		if len(frozen) > 0 {
+			e := apperr.New(apperr.CodeFieldNotEditable, nil)
+			sorted := slices.Sorted(slices.Values(frozen))
+			e.Params = map[string]string{apperr.FieldsParam: strings.Join(sorted, ",")}
+			return TextChanges{}, e
+		}
+		return ValidateText(changes)
+	})
 	if err != nil {
-		return Detail{}, fmt.Errorf("update challenge: %w", challengeErr(err))
-	}
-	role := RoleOf(m)
-	if err := RequireView(role, c.Visibility); err != nil {
-		return Detail{}, err
-	}
-	if err := RequireEdit(role); err != nil {
-		return Detail{}, err
-	}
-	if len(frozen) > 0 {
-		e := apperr.New(apperr.CodeFieldNotEditable, nil)
-		sorted := slices.Sorted(slices.Values(frozen))
-		e.Params = map[string]string{apperr.FieldsParam: strings.Join(sorted, ",")}
-		return Detail{}, e
-	}
-	changes, err = ValidateText(changes)
-	if err != nil {
-		return Detail{}, err
-	}
-	err = s.repo.UpdateText(ctx, id, changes)
-	if err != nil {
-		// Deleted meanwhile: gone for everyone.
-		return Detail{}, fmt.Errorf("update challenge: %w", challengeErr(err))
+		return Detail{}, challengeErr(err)
 	}
 	return s.Get(ctx, auth.Actor{ID: actorID}, id)
 }
@@ -556,6 +590,21 @@ func (s *Service) WithMembership(ctx context.Context, actorID, id string) (Chall
 	return c, m, nil
 }
 
+// LockWithMembership is WithMembership in the transaction ctx carries, the
+// account of actorID then the challenge locked until it ends: the removal of
+// that creator or the deletion of the challenge waits for it, or is seen. An
+// account deleted meanwhile answers account_deleted.
+func (s *Service) LockWithMembership(ctx context.Context, actorID, id string) (Challenge, Membership, error) {
+	found, membership, err := s.repo.LockWithMembership(ctx, id, actorID, s.clock.Now())
+	if errors.Is(err, errAccountDeleted) {
+		return Challenge{}, Membership{}, apperr.New(apperr.CodeAccountDeleted, nil)
+	}
+	if err != nil {
+		return Challenge{}, Membership{}, fmt.Errorf("lock challenge with membership: %w", challengeErr(err))
+	}
+	return found, membership, nil
+}
+
 // ActivitiesScope returns challenge id with the membership of userID in it,
 // for actor to list the activities of userID there, once the rule
 // (ActivitiesRefusal) allows it. A missing or deleted challenge answers 404
@@ -612,7 +661,7 @@ func (s *Service) userChallenge(ctx context.Context, c Challenge) (UserChallenge
 	if err != nil {
 		return UserChallenge{}, err
 	}
-	out := UserChallenge{ID: c.ID, Title: c.Title, Timezone: c.Timezone, StartsAt: c.StartsAt, EndsAt: c.EndsAt}
+	out := UserChallenge{ID: c.ID, Title: c.Title, Timezone: c.Timezone, ReferenceSport: c.ReferenceSport, StartsAt: c.StartsAt, EndsAt: c.EndsAt}
 	for _, cat := range cats {
 		if cat.Type == CategoryCumulativeDistance {
 			out.CumulativeDistance = true

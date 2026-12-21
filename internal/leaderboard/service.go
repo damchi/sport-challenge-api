@@ -26,12 +26,14 @@ type repository interface {
 	// participant and week for its weekly sport (abandoned participants
 	// included), per participant and sport for the others; with a points
 	// category, per participant, week and sport for every sport, abandoned
-	// participants included; with an attendance category, each with its
-	// count of sessions.
+	// participants included.
 	ActivitiesOf(ctx context.Context, scopes []Scope) (map[string][]scoring.Activity, error)
-	// WODsOf gives, in one query, the WODs of each challenge with their
-	// parts and the scores that count.
+	// WODsOf gives the WODs of each challenge with the way each counts and
+	// its results that count.
 	WODsOf(ctx context.Context, scopes []Scope) (map[string][]scoring.Workout, error)
+	// TypedWOD gives WOD wodID of the challenge with its day in the time zone
+	// of window w, or false when the challenge has no such WOD.
+	TypedWOD(ctx context.Context, challengeID, wodID string, w scoring.Window) (TypedWOD, bool, error)
 	// Snapshots gives the frozen results of the challenge by category type,
 	// and when they were frozen; none until the worker has finalized it.
 	Snapshots(ctx context.Context, challengeID string) (map[string]json.RawMessage, time.Time, error)
@@ -67,11 +69,14 @@ type Service struct {
 	atRisk time.Duration
 	// rankings keeps the rankings computed by this instance a short while.
 	rankings *rankings
+	// zones keeps the time zones of the challenges once loaded, for this
+	// service (the API builds one).
+	zones *clock.Zones
 }
 
 // NewService returns a Service.
 func NewService(challenges Challenges, profiles Profiles, repo repository, c clock.Clock, atRisk time.Duration) *Service {
-	return &Service{challenges: challenges, profiles: profiles, repo: repo, clock: c, atRisk: atRisk, rankings: newRankings()}
+	return &Service{challenges: challenges, profiles: profiles, repo: repo, clock: c, atRisk: atRisk, rankings: newRankings(), zones: clock.NewZones()}
 }
 
 // Get returns the ranking of every category of challenge id, in position
@@ -336,7 +341,7 @@ func rankedCount(entries []scoring.Entry) int {
 // prepare returns the window of challenge c at now and the scorer of each of
 // its categories.
 func (s *Service) prepare(c Challenge, now time.Time) (scoring.Window, []scoring.Scorer, error) {
-	loc, err := time.LoadLocation(c.Timezone)
+	loc, err := s.zones.Load(c.Timezone)
 	if err != nil {
 		return scoring.Window{}, nil, fmt.Errorf("challenge time zone %q: %w", c.Timezone, err)
 	}
@@ -363,8 +368,6 @@ func (s *Service) scorerOf(cat Category) (scoring.Scorer, error) {
 		return scoring.Points{Criteria: cat.Criteria, Podium: cat.Podium}, nil
 	case CategoryElevation:
 		return scoring.Elevation{}, nil
-	case CategoryAttendance:
-		return scoring.Attendance{}, nil
 	case CategoryWOD:
 		// Ranked from its WODs, not from the activities (compute).
 		return nil, nil
@@ -373,21 +376,14 @@ func (s *Service) scorerOf(cat Category) (scoring.Scorer, error) {
 	}
 }
 
-// frozenRanking is the ranking of a category as the worker stored it.
+// frozenRanking is the ranking of a category as the worker stored it; the
+// WOD category has its three rankings instead, men, women then scratch.
 type frozenRanking struct {
-	Entries []struct {
-		UserID         string `json:"user_id"`
-		Rank           int    `json:"rank"`
-		Value          int    `json:"value"`
-		Abandoned      bool   `json:"abandoned"`
-		EliminatedWeek int    `json:"eliminated_week"`
-		// ProgressMeters is the final total progress of a survivor of the
-		// elimination; nil without it, and in results frozen before it.
-		ProgressMeters *int `json:"progress_meters"`
-		// Weeks is the breakdown of the points category; nil in the other
-		// categories, and in results frozen before it was stored.
-		Weeks *[]frozenWeek `json:"weeks"`
-	} `json:"entries"`
+	Entries  []frozenEntry `json:"entries"`
+	Rankings []struct {
+		Division string        `json:"division"`
+		Entries  []frozenEntry `json:"entries"`
+	} `json:"rankings"`
 	// WeekPodiums is the podium of each week of the category, in a challenge
 	// with an overall ranking; nil in results frozen before them (SC-API-690).
 	WeekPodiums *[]struct {
@@ -396,6 +392,42 @@ type frozenRanking struct {
 		Rank   int    `json:"rank"`
 		Value  int    `json:"value"`
 	} `json:"week_podiums"`
+}
+
+type frozenEntry struct {
+	UserID         string `json:"user_id"`
+	Rank           int    `json:"rank"`
+	Value          int    `json:"value"`
+	Abandoned      bool   `json:"abandoned"`
+	EliminatedWeek int    `json:"eliminated_week"`
+	// ProgressMeters is the final total progress of a survivor of the
+	// elimination; nil without it, and in results frozen before it.
+	ProgressMeters *int `json:"progress_meters"`
+	// Weeks is the breakdown of the points category; nil in the other
+	// categories, and in results frozen before it was stored.
+	Weeks *[]frozenWeek `json:"weeks"`
+	// WODWeeks is the detail of a line of the WOD, by week and WOD.
+	WODWeeks []struct {
+		Week   int         `json:"week"`
+		Points int         `json:"points"`
+		WODs   []frozenWOD `json:"wods"`
+	} `json:"wod_weeks"`
+}
+
+// frozenWOD is the line of a participant in a WOD, in the frozen detail of a
+// week; Result is nil without a result, which has no rank.
+type frozenWOD struct {
+	WODID  string `json:"wod_id"`
+	Rank   int    `json:"rank"`
+	Points int    `json:"points"`
+	Result *struct {
+		Rx          bool    `json:"rx"`
+		TimeSeconds int     `json:"time_seconds"`
+		Rounds      int     `json:"rounds"`
+		Reps        int     `json:"reps"`
+		MaxValue    float64 `json:"max_value"`
+		SetTimes    []*int  `json:"set_times"`
+	} `json:"result"`
 }
 
 // frozenWeek is a week of the frozen breakdown of the points category.
@@ -415,18 +447,50 @@ type frozenWeek struct {
 // are read now, and an account deleted since is left out: the participants
 // after it move up in the categories, not in the weekly podiums.
 func (s *Service) frozen(ctx context.Context, c Challenge, w scoring.Window, scorers []scoring.Scorer) (Leaderboard, bool, error) {
-	payloads, createdAt, err := s.repo.Snapshots(ctx, c.ID)
+	f, ok, err := s.loadFrozen(ctx, c)
+	if err != nil || !ok {
+		return Leaderboard{}, false, err
+	}
+	board := Leaderboard{ComputedAt: f.at, Categories: make([]CategoryRanking, 0, len(c.Categories)+2)}
+	for i, cat := range c.Categories {
+		for _, r := range split(cat.Type, f.rankings[i]) {
+			entries := thaw(cat.Type, r.Entries, f.deleted)
+			board.Categories = append(board.Categories, CategoryRanking{Type: cat.Type, Division: r.Division, RankedCount: rankedCount(entries), Entries: named(entries, f.names)})
+		}
+	}
+	weeks, err := s.frozenWeeks(ctx, c, w, scorers, f.rankings, f.deleted)
 	if err != nil {
 		return Leaderboard{}, false, err
 	}
+	board.Overall = overallOf(board.Categories, weeks, true)
+	return board, true, nil
+}
+
+// thawed is what the frozen results of a challenge are served from: the
+// rankings of its categories, in their order, frozen at at, the accounts
+// deleted since, and the names of the others.
+type thawed struct {
+	rankings []frozenRanking
+	at       time.Time
+	deleted  map[string]bool
+	names    map[string]Name
+}
+
+// loadFrozen reads the frozen results of challenge c, and reports false
+// when they are not all there yet.
+func (s *Service) loadFrozen(ctx context.Context, c Challenge) (thawed, bool, error) {
+	payloads, createdAt, err := s.repo.Snapshots(ctx, c.ID)
+	if err != nil {
+		return thawed{}, false, err
+	}
 	rankings, ok, err := decodeFrozen(c.Categories, payloads)
 	if err != nil || !ok {
-		return Leaderboard{}, false, err
+		return thawed{}, false, err
 	}
 	ids := frozenUsers(nil, rankings)
 	deleted, err := s.repo.DeletedAccounts(ctx, ids)
 	if err != nil {
-		return Leaderboard{}, false, err
+		return thawed{}, false, err
 	}
 	// The names of the deleted accounts are not even asked for.
 	kept := make([]string, 0, len(ids))
@@ -437,24 +501,18 @@ func (s *Service) frozen(ctx context.Context, c Challenge, w scoring.Window, sco
 	}
 	names, err := s.profiles.Names(ctx, kept)
 	if err != nil {
-		return Leaderboard{}, false, fmt.Errorf("read names: %w", err)
+		return thawed{}, false, fmt.Errorf("read names: %w", err)
 	}
+	return thawed{rankings: rankings, at: createdAt, deleted: deleted, names: names}, true, nil
+}
 
-	board := Leaderboard{ComputedAt: createdAt, Categories: make([]CategoryRanking, len(c.Categories))}
-	for i, cat := range c.Categories {
-		entries := thaw(cat.Type, rankings[i], deleted)
-		ranked := make([]Ranked, len(entries))
-		for j, e := range entries {
-			ranked[j] = Ranked{Entry: e, Name: names[e.UserID]}
-		}
-		board.Categories[i] = CategoryRanking{Type: cat.Type, RankedCount: rankedCount(entries), Entries: ranked}
+// wod is the frozen WOD of categories, its three rankings in order; none
+// without a WOD category.
+func (f thawed) wod(categories []Category) []frozenDivision {
+	if i := slices.IndexFunc(categories, func(cat Category) bool { return cat.Type == CategoryWOD }); i >= 0 {
+		return split(CategoryWOD, f.rankings[i])
 	}
-	weeks, err := s.frozenWeeks(ctx, c, w, scorers, rankings, deleted)
-	if err != nil {
-		return Leaderboard{}, false, err
-	}
-	board.Overall = overallOf(board.Categories, weeks, true)
-	return board, true, nil
+	return nil
 }
 
 // frozenWeeks is the rankings of the weeks of the categories of a frozen
@@ -511,7 +569,8 @@ func (s *Service) computedWeeks(ctx context.Context, id string, w scoring.Window
 // challenge is over, deleted accounts left out and the participants after
 // them moving up. A line where actorID is not in the frozen ranking has a
 // zero entry (no rank). A challenge whose results are not all frozen yet is
-// left out. However many, the challenges are read in two queries.
+// left out, and so is a CrossFit one, which has no best result (README
+// §2.3). However many, the challenges are read in two queries.
 func (s *Service) Results(ctx context.Context, actorID string, challenges []Challenge) (map[string][]Place, error) {
 	out := make(map[string][]Place, len(challenges))
 	if len(challenges) == 0 {
@@ -532,7 +591,7 @@ func (s *Service) Results(ctx context.Context, actorID string, challenges []Chal
 		if err != nil {
 			return nil, err
 		}
-		if ok {
+		if ok && !slices.ContainsFunc(c.Categories, func(cat Category) bool { return cat.Type == CategoryWOD }) {
 			frozenOf[c.ID] = rankings
 			users = frozenUsers(users, rankings)
 		}
@@ -551,7 +610,7 @@ func (s *Service) Results(ctx context.Context, actorID string, challenges []Chal
 		}
 		places := make([]Place, len(c.Categories))
 		for i, cat := range c.Categories {
-			places[i] = placeOf(cat.Type, thaw(cat.Type, rankings[i], deleted), actorID)
+			places[i] = placeOf(cat.Type, thaw(cat.Type, rankings[i].Entries, deleted), actorID)
 		}
 		out[c.ID] = places
 	}
@@ -574,6 +633,10 @@ func decodeFrozen(categories []Category, payloads map[string]json.RawMessage) ([
 		if err := json.Unmarshal(payload, &rankings[i]); err != nil {
 			return nil, false, fmt.Errorf("decode snapshot of category %s: %w", cat.Type, err)
 		}
+		// A WOD frozen without its rankings is computed rather than lost.
+		if cat.Type == CategoryWOD && len(rankings[i].Rankings) == 0 {
+			return nil, false, nil
+		}
 	}
 	return rankings, true, nil
 }
@@ -586,23 +649,50 @@ func frozenUsers(ids []string, rankings []frozenRanking) []string {
 		seen[id] = true
 	}
 	for _, r := range rankings {
-		for _, e := range r.Entries {
-			if !seen[e.UserID] {
-				seen[e.UserID] = true
-				ids = append(ids, e.UserID)
+		lists := [][]frozenEntry{r.Entries}
+		for _, d := range r.Rankings {
+			lists = append(lists, d.Entries)
+		}
+		for _, entries := range lists {
+			for _, e := range entries {
+				if !seen[e.UserID] {
+					seen[e.UserID] = true
+					ids = append(ids, e.UserID)
+				}
 			}
 		}
 	}
 	return ids
 }
 
-// thaw returns the entries of the frozen ranking r of a category of type
+// frozenDivision is a frozen ranking of a category: its only one, without
+// division, or one of the three of the WOD.
+type frozenDivision struct {
+	Division string
+	Entries  []frozenEntry
+}
+
+// split gives the frozen rankings of a category of type categoryType, in
+// order.
+func split(categoryType string, r frozenRanking) []frozenDivision {
+	if categoryType != CategoryWOD {
+		return []frozenDivision{{Entries: r.Entries}}
+	}
+	out := make([]frozenDivision, len(r.Rankings))
+	for i, d := range r.Rankings {
+		out[i] = frozenDivision{Division: d.Division, Entries: d.Entries}
+	}
+	return out
+}
+
+// thaw returns the frozen entries of a ranking of a category of type
 // categoryType without the deleted accounts: the ranks are given again, in
-// the frozen order, and equal ones still share a rank (1, 1, 3).
-func thaw(categoryType string, r frozenRanking, deleted map[string]bool) []scoring.Entry {
-	entries := make([]scoring.Entry, 0, len(r.Entries))
+// the frozen order, and equal ones still share a rank (1, 1, 3); the values
+// stay as frozen.
+func thaw(categoryType string, frozen []frozenEntry, deleted map[string]bool) []scoring.Entry {
+	entries := make([]scoring.Entry, 0, len(frozen))
 	var frozenRank, rank int
-	for _, e := range r.Entries {
+	for _, e := range frozen {
 		if deleted[e.UserID] {
 			continue
 		}
@@ -630,9 +720,8 @@ func thaw(categoryType string, r frozenRanking, deleted map[string]bool) []scori
 // for in window w: the sport of its elimination category summed per week,
 // the groups of its points category, and the elevation gains of its
 // cumulative elevation category or of the weekly elevation criterion of its
-// points category, and the sessions of its attendance category; none
-// without such a category. Every sport is summed per week for a challenge
-// with an overall ranking, whose weekly podiums need it.
+// points category; none without such a category. Every sport is summed per
+// week for a challenge with an overall ranking, whose weekly podiums need it.
 func scopeOf(id string, categories []Category, w scoring.Window) Scope {
 	sc := Scope{ChallengeID: id, Window: w}
 	categoryTypes := make([]string, len(categories))
@@ -648,8 +737,6 @@ func scopeOf(id string, categories []Category, w scoring.Window) Scope {
 			}
 		case CategoryElevation:
 			sc.Elevation = true
-		case CategoryAttendance:
-			sc.Attendance = true
 		}
 	}
 	sc.EveryWeek = scoring.HasOverall(categoryTypes)

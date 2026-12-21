@@ -25,7 +25,8 @@ type repository interface {
 	Lock(ctx context.Context, id string) (User, error)
 	SetBlockedAt(ctx context.Context, id string, at *time.Time) error
 	PendingAuth0Deletions(ctx context.Context) ([]PendingDeletion, error)
-	RemovePendingAuth0Deletion(ctx context.Context, subject string) error
+	RemovePendingAuth0Deletion(ctx context.Context, subject string, at time.Time) error
+	PurgeDeletedSubjects(ctx context.Context, before time.Time) (int64, error)
 	RecordAuth0DeletionFailure(ctx context.Context, subject, code string, blocked bool) error
 }
 
@@ -35,9 +36,9 @@ type DeletionLock interface {
 	LockForDeletion(ctx context.Context, userID string) error
 }
 
-// Eraser deletes the rows of a user kept by another module (challenge,
-// activity, invitation), in the transaction of the account deletion that
-// ctx carries.
+// Eraser deletes the rows of a user kept by another module (admin journal,
+// challenge, activity, invitation, exercise), in the transaction of the
+// account deletion that ctx carries.
 type Eraser interface {
 	EraseUser(ctx context.Context, userID string) error
 }
@@ -258,9 +259,23 @@ func (s *Service) deleteIdentity(ctx context.Context, subject string) {
 	// the worker replays a deletion already done, which is harmless.
 	removeCtx, cancel := context.WithTimeout(ctx, pendingRemovalTimeout)
 	defer cancel()
-	if err := s.repo.RemovePendingAuth0Deletion(removeCtx, subject); err != nil {
+	if err := s.repo.RemovePendingAuth0Deletion(removeCtx, subject, s.clock.Now()); err != nil {
 		s.logger.WarnContext(ctx, "auth0 deletion done, pending record not removed", slog.String("error", err.Error()))
 	}
+}
+
+// subjectRetention is how long the fingerprint of a deleted subject is kept
+// after the end of its identity at Auth0 (README §6): the default lifetime of
+// an Auth0 access token (24 hours; ours is 15 minutes, docs/auth0-setup.md),
+// plus the leeway of the API, rounded up.
+const subjectRetention = 25 * time.Hour
+
+// PurgeDeletedSubjects removes the fingerprints of deleted subjects older than
+// subjectRetention and returns how many: run again, it removes nothing more.
+// A subject still pending deletion at Auth0 stays refused without its
+// fingerprint (GetOrCreateBySubject).
+func (s *Service) PurgeDeletedSubjects(ctx context.Context) (int64, error) {
+	return s.repo.PurgeDeletedSubjects(ctx, s.clock.Now().Add(-subjectRetention))
 }
 
 // RetryResult counts what a run of RetryAuth0Deletions did, for the log.
@@ -326,7 +341,7 @@ func (s *Service) RetryAuth0Deletions(ctx context.Context) (RetryResult, error) 
 		}
 		// Removed only after the deletion: a crash in between replays it,
 		// which is harmless.
-		if err := s.repo.RemovePendingAuth0Deletion(ctx, p.Subject); err != nil {
+		if err := s.repo.RemovePendingAuth0Deletion(ctx, p.Subject, s.clock.Now()); err != nil {
 			result.Failed++
 			errs = append(errs, err)
 			continue

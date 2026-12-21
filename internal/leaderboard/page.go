@@ -23,8 +23,8 @@ const podiumRanks = 3
 // categories when none is asked for, and alone with CategoryOverall. A
 // category not in the challenge (the overall ranking of a CrossFit challenge
 // too), a division outside the WOD category, a week without a category or
-// with the overall ranking, or a cursor of another
-// category, division or week, answers 400 validation_failed; a cursor given
+// with the overall ranking, or a cursor of another category, division or
+// week, or of a WOD (WODPage), answers 400 validation_failed; a cursor given
 // in a ranking that has changed since answers 400 cursor_invalid.
 func (s *Service) Page(ctx context.Context, actor auth.Actor, id string, req PageRequest) (Page, error) {
 	// The contract bounds the limit; the page never relies on it alone.
@@ -67,7 +67,7 @@ func (s *Service) Page(ctx context.Context, actor auth.Actor, id string, req Pag
 			return Page{}, apperr.InvalidFields(nil, "division")
 		}
 	}
-	if req.After != nil && (req.After.Category != req.Category || req.After.Division != req.Division || req.After.Week != req.Week) {
+	if req.After != nil && (req.After.Category != req.Category || req.After.Division != req.Division || req.After.WOD != "" || req.After.Week != req.Week) {
 		return Page{}, apperr.InvalidFields(nil, "cursor")
 	}
 	page := Page{ComputedAt: board.ComputedAt, Week: week, Categories: make([]CategoryPage, len(categories))}
@@ -90,7 +90,7 @@ func (s *Service) Page(ctx context.Context, actor auth.Actor, id string, req Pag
 }
 
 // paginate cuts the ranking of a category for userID: without limit, every
-// line; with it, the podium (ranks 1 to podiumRanks, above 0), then limit lines after
+// line; with it, the podium (onPodium), then limit lines after
 // it from after (nil for the first page), and the position of the next page
 // when lines are left. The ranking orders the ranked lines first, the
 // abandoned ones last, so the lines after the podium keep that order.
@@ -106,13 +106,20 @@ func paginate(cat CategoryRanking, userID string, limit int, after *Position) (C
 		out.Entries = cat.Entries
 		return out, nil
 	}
-	podium := 0
-	for podium < len(cat.Entries) && cat.Entries[podium].Rank > 0 && cat.Entries[podium].Rank <= podiumRanks && cat.Entries[podium].Value > 0 {
-		podium++
-	}
+	// Every line onPodium, in the order of the ranking, whatever comes before
+	// it (a survivor at 0 ranked by progress, an eliminated one): the medals
+	// of the overall ranking take the same lines. The others follow, in the
+	// same order, paginated.
 	// Never nil with a limit: an empty podium is not a missing one.
-	out.Podium = append(make([]Ranked, 0, podium), cat.Entries[:podium]...)
-	rest := cat.Entries[podium:]
+	out.Podium = make([]Ranked, 0, podiumRanks)
+	rest := make([]Ranked, 0, len(cat.Entries))
+	for _, line := range cat.Entries {
+		if onPodium(line) {
+			out.Podium = append(out.Podium, line)
+		} else {
+			rest = append(rest, line)
+		}
+	}
 	version := versionOf(cat)
 	from := 0
 	if after != nil {
@@ -132,16 +139,23 @@ func paginate(cat CategoryRanking, userID string, limit int, after *Position) (C
 	return out, nil
 }
 
+// onPodium tells whether line takes a place on the podium: ranks 1 to
+// podiumRanks, a value above 0, never eliminated (README §2.6).
+func onPodium(line Ranked) bool {
+	return line.Rank > 0 && line.Rank <= podiumRanks && line.Value > 0 && !line.Eliminated()
+}
+
 // versionOf is the state of the ranking of a category: who is on each line,
-// with which rank, value and abandonment, and in the overall ranking with
-// which medals, from which categories. Any change of one (an activity
-// entered, a week locked, someone leaving) changes it; the provisional points
-// and the elimination progress, which move no line, do not.
+// with which rank, value, abandonment and elimination (which takes a line
+// off the podium, onPodium), and in the overall ranking with which medals,
+// from which categories. Any change of one (an activity entered, a week
+// locked, someone leaving or eliminated) changes it; the provisional points
+// and the elimination progress that moves no line do not.
 func versionOf(cat CategoryRanking) string {
 	h := sha256.New()
 	for _, e := range cat.Entries {
 		// A hash never fails to write.
-		_, _ = fmt.Fprintf(h, "%s:%d:%d:%t;", e.UserID, e.Rank, e.Value, e.Abandoned)
+		_, _ = fmt.Fprintf(h, "%s:%d:%d:%t:%t;", e.UserID, e.Rank, e.Value, e.Abandoned, e.Eliminated())
 		if e.Medals != nil {
 			_, _ = fmt.Fprintf(h, "%d:%d:%d;", e.Medals.Gold, e.Medals.Silver, e.Medals.Bronze)
 			for _, medal := range e.Medals.Won {

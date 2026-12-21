@@ -48,6 +48,18 @@ func (unimplemented) GetSports(context.Context, api.GetSportsRequestObject) (api
 	return nil, errNotImplemented
 }
 
+func (unimplemented) GetExercises(context.Context, api.GetExercisesRequestObject) (api.GetExercisesResponseObject, error) {
+	return nil, errNotImplemented
+}
+
+func (unimplemented) ListMyExercises(context.Context, api.ListMyExercisesRequestObject) (api.ListMyExercisesResponseObject, error) {
+	return nil, errNotImplemented
+}
+
+func (unimplemented) CreateMyExercise(context.Context, api.CreateMyExerciseRequestObject) (api.CreateMyExerciseResponseObject, error) {
+	return nil, errNotImplemented
+}
+
 func (unimplemented) CreateChallenge(context.Context, api.CreateChallengeRequestObject) (api.CreateChallengeResponseObject, error) {
 	return nil, errNotImplemented
 }
@@ -108,6 +120,10 @@ func (unimplemented) ListMyActivities(context.Context, api.ListMyActivitiesReque
 	return nil, errNotImplemented
 }
 
+func (unimplemented) GetMyActivityLock(context.Context, api.GetMyActivityLockRequestObject) (api.GetMyActivityLockResponseObject, error) {
+	return nil, errNotImplemented
+}
+
 func (unimplemented) GetMyActivitySummary(context.Context, api.GetMyActivitySummaryRequestObject) (api.GetMyActivitySummaryResponseObject, error) {
 	return nil, errNotImplemented
 }
@@ -128,6 +144,10 @@ func (unimplemented) GetLeaderboard(context.Context, api.GetLeaderboardRequestOb
 	return nil, errNotImplemented
 }
 
+func (unimplemented) GetWodLeaderboard(context.Context, api.GetWodLeaderboardRequestObject) (api.GetWodLeaderboardResponseObject, error) {
+	return nil, errNotImplemented
+}
+
 func (unimplemented) GetParticipantPoints(context.Context, api.GetParticipantPointsRequestObject) (api.GetParticipantPointsResponseObject, error) {
 	return nil, errNotImplemented
 }
@@ -141,6 +161,10 @@ func (unimplemented) CreateInvitation(context.Context, api.CreateInvitationReque
 }
 
 func (unimplemented) OpenInvitation(context.Context, api.OpenInvitationRequestObject) (api.OpenInvitationResponseObject, error) {
+	return nil, errNotImplemented
+}
+
+func (unimplemented) UpdateWod(context.Context, api.UpdateWodRequestObject) (api.UpdateWodResponseObject, error) {
 	return nil, errNotImplemented
 }
 
@@ -188,6 +212,10 @@ func (unimplemented) ReinstateAdminParticipant(context.Context, api.ReinstateAdm
 	return nil, errNotImplemented
 }
 
+func (unimplemented) SetAdminParticipantDivision(context.Context, api.SetAdminParticipantDivisionRequestObject) (api.SetAdminParticipantDivisionResponseObject, error) {
+	return nil, errNotImplemented
+}
+
 func (unimplemented) AddAdminCreator(context.Context, api.AddAdminCreatorRequestObject) (api.AddAdminCreatorResponseObject, error) {
 	return nil, errNotImplemented
 }
@@ -209,6 +237,18 @@ func (unimplemented) DeleteAdminChallenge(context.Context, api.DeleteAdminChalle
 }
 
 func (unimplemented) RestoreAdminChallenge(context.Context, api.RestoreAdminChallengeRequestObject) (api.RestoreAdminChallengeResponseObject, error) {
+	return nil, errNotImplemented
+}
+
+func (unimplemented) CreateAdminWod(context.Context, api.CreateAdminWodRequestObject) (api.CreateAdminWodResponseObject, error) {
+	return nil, errNotImplemented
+}
+
+func (unimplemented) UpdateAdminWod(context.Context, api.UpdateAdminWodRequestObject) (api.UpdateAdminWodResponseObject, error) {
+	return nil, errNotImplemented
+}
+
+func (unimplemented) DeleteAdminWod(context.Context, api.DeleteAdminWodRequestObject) (api.DeleteAdminWodResponseObject, error) {
 	return nil, errNotImplemented
 }
 
