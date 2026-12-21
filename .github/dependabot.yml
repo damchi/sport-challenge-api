@@ -1,26 +1,42 @@
 # Weekly update proposals for the Go modules, the GitHub Actions (pinned by
 # commit), the base images of deploy/Dockerfile and the image of the local
 # PostgreSQL (deploy/docker-compose.yml). Dependabot opens its pull requests
-# against the default branch. The service images of the workflows are not
-# updated by Dependabot: their digest follows that of docker-compose.yml.
+# against the default branch, one per ecosystem: each merge into main is a
+# deployment. The service images of the workflows are not updated by
+# Dependabot: their digest follows that of docker-compose.yml.
 version: 2
 updates:
   - package-ecosystem: gomod
     directory: /
     schedule:
       interval: weekly
+    groups:
+      gomod:
+        patterns: ["*"]
 
   - package-ecosystem: github-actions
     directories: [/, /.github/actions/*] # the workflows and the composite actions
     schedule:
       interval: weekly
+    groups:
+      github-actions:
+        patterns: ["*"]
 
   - package-ecosystem: docker
     directory: /deploy
     schedule:
       interval: weekly
+    groups:
+      docker:
+        patterns: ["*"]
 
   - package-ecosystem: docker-compose
     directory: /deploy
     schedule:
       interval: weekly
+    # Production runs PostgreSQL 16: the local database and the CI stay on the
+    # same major version.
+    ignore:
+      - dependency-name: postgres
+        update-types:
+          - version-update:semver-major
