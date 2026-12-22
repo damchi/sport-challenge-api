@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"math"
 	"time"
 
 	"github.com/damchi/sport-challenge-api/internal/activity"
@@ -11,6 +12,7 @@ import (
 	"github.com/damchi/sport-challenge-api/internal/invitation"
 	"github.com/damchi/sport-challenge-api/internal/leaderboard"
 	"github.com/damchi/sport-challenge-api/internal/platform/auth"
+	"github.com/damchi/sport-challenge-api/internal/scoring"
 	"github.com/damchi/sport-challenge-api/internal/sport"
 	"github.com/damchi/sport-challenge-api/internal/user"
 	"github.com/damchi/sport-challenge-api/internal/wod"
@@ -53,18 +55,45 @@ type memberships interface {
 	Memberships(ctx context.Context, userID string) ([]challenge.UserChallenge, error)
 }
 
+// sportList is what the activity adapters read from module sport: the
+// distance factors of the catalogue.
+type sportList interface {
+	List(ctx context.Context) ([]sport.Sport, error)
+}
+
+// distanceFactors returns the distance factor of each sport of the
+// catalogue, in hundredths (scoring.FactorScale).
+func distanceFactors(ctx context.Context, sports sportList) (map[string]int, error) {
+	list, err := sports.List(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("read the distance factors: %w", err)
+	}
+	factors := make(map[string]int, len(list))
+	for _, sp := range list {
+		factors[sp.Code] = int(math.Round(sp.DistanceFactor * scoring.FactorScale))
+	}
+	return factors, nil
+}
+
 // participations gives module activity the challenges of a user, as
 // activity.Participations (toParticipation).
-type participations struct{ challenges memberships }
+type participations struct {
+	challenges memberships
+	sports     sportList
+}
 
 func (p participations) Participations(ctx context.Context, userID string) ([]activity.Participation, error) {
 	ms, err := p.challenges.Memberships(ctx, userID)
 	if err != nil {
 		return nil, err
 	}
+	catalogue, err := distanceFactors(ctx, p.sports)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]activity.Participation, 0, len(ms))
 	for _, m := range ms {
-		part, err := toParticipation(m)
+		part, err := toParticipation(m, catalogue)
 		if err != nil {
 			return nil, err
 		}
@@ -82,14 +111,21 @@ type scopes interface {
 // activityScopes gives module activity the challenge where an actor reads
 // the activities of a participant, as activity.Challenges: module challenge
 // applies the rights matrix.
-type activityScopes struct{ challenges scopes }
+type activityScopes struct {
+	challenges scopes
+	sports     sportList
+}
 
 func (a activityScopes) ActivitiesScope(ctx context.Context, actor auth.Actor, challengeID, userID string) (activity.Participation, error) {
 	m, err := a.challenges.ActivitiesScope(ctx, actor, challengeID, userID)
 	if err != nil {
 		return activity.Participation{}, err
 	}
-	return toParticipation(m)
+	catalogue, err := distanceFactors(ctx, a.sports)
+	if err != nil {
+		return activity.Participation{}, err
+	}
+	return toParticipation(m, catalogue)
 }
 
 func (a activityScopes) AllActivitiesScope(ctx context.Context, actor auth.Actor, challengeID string) (activity.Participation, map[string]activity.Participation, error) {
@@ -97,7 +133,11 @@ func (a activityScopes) AllActivitiesScope(ctx context.Context, actor auth.Actor
 	if err != nil {
 		return activity.Participation{}, nil, err
 	}
-	out, err := toParticipation(c)
+	catalogue, err := distanceFactors(ctx, a.sports)
+	if err != nil {
+		return activity.Participation{}, nil, err
+	}
+	out, err := toParticipation(c, catalogue)
 	if err != nil {
 		return activity.Participation{}, nil, err
 	}
@@ -122,7 +162,7 @@ func withMembership(p activity.Participation, m challenge.Membership) activity.P
 
 // toParticipation turns a challenge of a user into an activity.Participation,
 // the membership of the user applied by withMembership.
-func toParticipation(m challenge.UserChallenge) (activity.Participation, error) {
+func toParticipation(m challenge.UserChallenge, catalogue map[string]int) (activity.Participation, error) {
 	// Validated at creation: an unknown time zone is broken data.
 	loc, err := time.LoadLocation(m.Timezone)
 	if err != nil {
@@ -136,6 +176,7 @@ func toParticipation(m challenge.UserChallenge) (activity.Participation, error) 
 		Location:           loc,
 		ReferenceSport:     m.ReferenceSport,
 		CumulativeDistance: m.CumulativeDistance,
+		DistanceFactors:    scoring.DistanceFactors(catalogue, m.ReferenceSport),
 	}, m.Membership), nil
 }
 

@@ -74,7 +74,7 @@ func wire(gdb *gorm.DB, clk clock.Clock, logger *slog.Logger, identities user.Id
 	s.challenges = challenge.NewService(challenge.NewRepository(gdb), challengeProfiles{s.users}, s.sports, standings, clk)
 	s.wods = wod.NewService(s.challenges, wod.NewRepository(gdb), clk)
 	s.challenges = s.challenges.WithWODs(s.wods)
-	s.activities = activity.NewService(activity.NewRepository(gdb), activityProfiles{s.users}, activityCatalogue{s.sports}, participations{s.challenges}, activityScopes{s.challenges}, activityWODs{s.wods}, clk)
+	s.activities = activity.NewService(activity.NewRepository(gdb), activityProfiles{s.users}, activityCatalogue{s.sports}, participations{s.challenges, s.sports}, activityScopes{s.challenges, s.sports}, activityWODs{s.wods}, clk)
 	s.leaderboards = leaderboard.NewService(leaderboardChallenges{s.challenges}, leaderboardProfiles{s.users}, leaderboard.NewRepository(gdb), clk, atRiskThreshold)
 	s.invitations = invitation.NewService(invitationChallenges{s.challenges}, invitation.NewRepository(gdb), clk)
 	// The admin changes judge a challenge again with the code of the worker

@@ -43,6 +43,9 @@ type Participation struct {
 	// CumulativeDistance is true when the challenge has the cumulative
 	// distance category.
 	CumulativeDistance bool
+	// DistanceFactors are the distance factors of the challenge by sport, in
+	// hundredths (scoring.DistanceFactors): a sport missing counts 1.
+	DistanceFactors map[string]int
 	// Active is true when the author is an active participant: read from the
 	// participation status, never the role (a creator who abandoned no
 	// longer competes).
@@ -55,8 +58,9 @@ type Participation struct {
 }
 
 // Contribution is what an activity brings to a challenge where it counts:
-// its duration to the cumulative time, and its real distance to the
-// cumulative distance, whatever its sport (README §2.4), nil when it brings
+// its duration to the cumulative time, and its distance to the cumulative
+// distance, weighed by the factor of its sport in the challenge and rounded
+// to the meter as the leaderboard does (README §2.4), nil when it brings
 // none.
 type Contribution struct {
 	ChallengeID     string
@@ -77,8 +81,13 @@ func Contributions(a Activity, challenges []Participation) []Contribution {
 			continue
 		}
 		var distance *int
-		if c.CumulativeDistance {
-			distance = a.DistanceMeters
+		if c.CumulativeDistance && a.DistanceMeters != nil {
+			factor, found := c.DistanceFactors[a.SportCode]
+			if !found {
+				factor = scoring.FactorScale
+			}
+			weighed := scoring.WeighMeters(*a.DistanceMeters, factor)
+			distance = &weighed
 		}
 		out = append(out, Contribution{
 			ChallengeID:     c.ChallengeID,

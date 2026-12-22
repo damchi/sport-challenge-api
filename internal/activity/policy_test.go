@@ -202,14 +202,16 @@ func TestContributions(t *testing.T) {
 	}
 }
 
-// TestContributionsRealDistance checks what an activity brings to each
-// challenge: its duration, and its real distance whatever its sport (1 km
-// counts 1 km, README §2.4); none in a challenge without the cumulative
-// distance.
-func TestContributionsRealDistance(t *testing.T) {
+// TestContributionsWeighedDistance checks what an activity brings to each
+// challenge: its duration, and its distance weighed by the factor of its
+// sport in the challenge, rounded to the meter (README §2.4); none in a
+// challenge without the cumulative distance.
+func TestContributionsWeighedDistance(t *testing.T) {
 	// Both from Monday 2026-06-01: an activity on Tuesday counts in both.
+	// The run challenge weighs the ride (0.3), the ride challenge nothing.
 	run := participation(t, [3]int{2026, 6, 1}, 3)
 	run.ChallengeID, run.Title, run.CumulativeDistance = "run", "Défi 100 km", true
+	run.DistanceFactors = map[string]int{"ride": 30, "run": 100}
 	bike := participation(t, [3]int{2026, 6, 1}, 3)
 	bike.ChallengeID, bike.Title, bike.CumulativeDistance = "bike", "Vélo d'été", true
 	timeOnly := participation(t, [3]int{2026, 6, 1}, 3)
@@ -223,9 +225,19 @@ func TestContributionsRealDistance(t *testing.T) {
 		distance *int
 		want     []Contribution
 	}{
-		{name: "ride: its real distance in both", sport: "ride", distance: metersOf(20001), want: []Contribution{
-			{ChallengeID: "run", ChallengeTitle: "Défi 100 km", DistanceMeters: metersOf(20001), DurationSeconds: 3600},
-			{ChallengeID: "bike", ChallengeTitle: "Vélo d'été", DistanceMeters: metersOf(20001), DurationSeconds: 3600},
+		{name: "ride: 15 km of 50 km in a run challenge, 50 km in a ride challenge", sport: "ride", distance: metersOf(50000), want: []Contribution{
+			{ChallengeID: "run", ChallengeTitle: "Défi 100 km", DistanceMeters: metersOf(15000), DurationSeconds: 3600},
+			{ChallengeID: "bike", ChallengeTitle: "Vélo d'été", DistanceMeters: metersOf(50000), DurationSeconds: 3600},
+			{ChallengeID: "time", ChallengeTitle: "Temps seul", DurationSeconds: 3600},
+		}},
+		{name: "ride: rounded to the meter, half up", sport: "ride", distance: metersOf(20005), want: []Contribution{
+			{ChallengeID: "run", ChallengeTitle: "Défi 100 km", DistanceMeters: metersOf(6002), DurationSeconds: 3600},
+			{ChallengeID: "bike", ChallengeTitle: "Vélo d'été", DistanceMeters: metersOf(20005), DurationSeconds: 3600},
+			{ChallengeID: "time", ChallengeTitle: "Temps seul", DurationSeconds: 3600},
+		}},
+		{name: "run: 10 km everywhere", sport: "run", distance: metersOf(10000), want: []Contribution{
+			{ChallengeID: "run", ChallengeTitle: "Défi 100 km", DistanceMeters: metersOf(10000), DurationSeconds: 3600},
+			{ChallengeID: "bike", ChallengeTitle: "Vélo d'été", DistanceMeters: metersOf(10000), DurationSeconds: 3600},
 			{ChallengeID: "time", ChallengeTitle: "Temps seul", DurationSeconds: 3600},
 		}},
 		{name: "sport added to the catalogue after the creation", sport: "paragliding", distance: metersOf(5000), want: []Contribution{
@@ -241,8 +253,8 @@ func TestContributionsRealDistance(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			a := Activity{SportCode: tt.sport, StartedAt: at, DurationSeconds: 3600, DistanceMeters: tt.distance}
-			got := Contributions(a, []Participation{run, bike, timeOnly})
+			activity := Activity{SportCode: tt.sport, StartedAt: at, DurationSeconds: 3600, DistanceMeters: tt.distance}
+			got := Contributions(activity, []Participation{run, bike, timeOnly})
 			if !reflect.DeepEqual(got, tt.want) {
 				t.Fatalf("Contributions = %+v, want %+v", got, tt.want)
 			}

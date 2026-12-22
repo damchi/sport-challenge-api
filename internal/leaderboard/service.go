@@ -218,9 +218,9 @@ func named(entries []scoring.Entry, names map[string]Name) []Ranked {
 // participant, is left out. The WOD category gives the actor's line in
 // their division then at the scratch, at the scratch alone without a
 // division. The challenges are the caller's list of the actor's own;
-// however many, they are read in two queries, after the distance factors of
-// the catalogue, and one more for the WODs when a CrossFit challenge is among
-// them.
+// however many, they are read in three queries (participants, distance
+// factors of the catalogue, totals of the activities), and one more for the
+// WODs when a CrossFit challenge is among them.
 func (s *Service) Standings(ctx context.Context, actorID string, challenges []Challenge, now time.Time) (map[string]Standing, error) {
 	type running struct {
 		c       Challenge
