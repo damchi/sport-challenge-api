@@ -275,7 +275,7 @@ func toLeaderboardChallenge(c challenge.Challenge) leaderboard.Challenge {
 			Criteria: cat.Params.Criteria, Podium: cat.Params.Podium, MinSessionSeconds: cat.Params.MinSessionSeconds,
 		}
 	}
-	return leaderboard.Challenge{ID: c.ID, Timezone: c.Timezone, StartsAt: c.StartsAt, EndsAt: c.EndsAt, Categories: categories}
+	return leaderboard.Challenge{ID: c.ID, Timezone: c.Timezone, StartsAt: c.StartsAt, EndsAt: c.EndsAt, ReferenceSport: c.ReferenceSport, Categories: categories}
 }
 
 // challengeStandings gives module challenge the standings and the frozen

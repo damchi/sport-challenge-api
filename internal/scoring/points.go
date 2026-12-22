@@ -24,8 +24,9 @@ const RunSport = "run"
 // points of the scale.
 //
 // Criteria and Podium are the frozen settings of the category: at least one
-// criterion, no duplicate; a podium of 5 or 10. The longest distance is the
-// real one, whatever the sport, as Distance. The minimum duration of a
+// criterion, no duplicate; a podium of 5 or 10. The longest distance is in
+// equivalent meters, whatever the sport, as Distance; the fastest run in
+// real distance. The minimum duration of a
 // session is applied by the repository, which counts the Sessions of each
 // group.
 //

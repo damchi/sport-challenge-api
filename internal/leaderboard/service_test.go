@@ -480,29 +480,32 @@ func TestElevationChallenge(t *testing.T) {
 
 func TestScopeOf(t *testing.T) {
 	c := twoWeeks(t)
-	if got := scopeOf("c1", c.Categories, scoring.Window{}); got.ChallengeID != "c1" || got.WeeklySport != "run" || got.Points != nil || got.Elevation {
+	if got := scopeOf(Challenge{ID: "c1", ReferenceSport: "ride", Categories: c.Categories}, scoring.Window{}); got.ReferenceSport != "ride" {
+		t.Fatalf("scope %+v, want the reference sport of the challenge, for its distance factors", got)
+	}
+	if got := scopeOf(Challenge{ID: "c1", Categories: c.Categories}, scoring.Window{}); got.ChallengeID != "c1" || got.WeeklySport != "run" || got.Points != nil || got.Elevation {
 		t.Fatalf("with an elimination category: %+v, want run per week and no points", got)
 	}
 	c.Categories = []Category{{Type: CategoryCumulativeTime}, {Type: CategoryCumulativeDistance}}
-	if got := scopeOf("c1", c.Categories, scoring.Window{}); got.WeeklySport != "" || got.Points != nil || !got.EveryWeek {
+	if got := scopeOf(Challenge{ID: "c1", Categories: c.Categories}, scoring.Window{}); got.WeeklySport != "" || got.Points != nil || !got.EveryWeek {
 		t.Fatalf("without an elimination nor a points category: %+v, want neither, every sport per week for the overall ranking", got)
 	}
 	crossFit := []Category{{Type: CategoryWOD}}
-	if got := scopeOf("c1", crossFit, scoring.Window{}); got.EveryWeek {
+	if got := scopeOf(Challenge{ID: "c1", Categories: crossFit}, scoring.Window{}); got.EveryWeek {
 		t.Fatalf("CrossFit challenge: %+v, want no sport per week: no overall ranking", got)
 	}
 	c.Categories = append(c.Categories, Category{Type: CategoryPoints, Criteria: []string{scoring.CriterionSessionCount}, Podium: 5, MinSessionSeconds: 1200})
-	if got := scopeOf("c1", c.Categories, scoring.Window{}); got.WeeklySport != "" || got.Points == nil || got.Points.MinSessionSeconds != 1200 {
+	if got := scopeOf(Challenge{ID: "c1", Categories: c.Categories}, scoring.Window{}); got.WeeklySport != "" || got.Points == nil || got.Points.MinSessionSeconds != 1200 {
 		t.Fatalf("with a points category: %+v, want its groups at 1200 s", got)
 	}
-	if got := scopeOf("c1", c.Categories, scoring.Window{}); got.Elevation {
+	if got := scopeOf(Challenge{ID: "c1", Categories: c.Categories}, scoring.Window{}); got.Elevation {
 		t.Fatalf("with points without the weekly elevation: %+v, want no elevation gains", got)
 	}
-	if got := scopeOf("c1", append(c.Categories, Category{Type: CategoryElevation}), scoring.Window{}); !got.Elevation {
+	if got := scopeOf(Challenge{ID: "c1", Categories: append(c.Categories, Category{Type: CategoryElevation})}, scoring.Window{}); !got.Elevation {
 		t.Fatalf("with a cumulative elevation category: %+v, want its elevation gains", got)
 	}
 	weekly := []Category{{Type: CategoryCumulativeTime}, {Type: CategoryPoints, Criteria: []string{scoring.CriterionWeeklyElevation}, Podium: 5, MinSessionSeconds: 1200}}
-	if got := scopeOf("c1", weekly, scoring.Window{}); !got.Elevation || got.Points == nil {
+	if got := scopeOf(Challenge{ID: "c1", Categories: weekly}, scoring.Window{}); !got.Elevation || got.Points == nil {
 		t.Fatalf("with the weekly elevation criterion: %+v, want the points groups with their elevation gains", got)
 	}
 }

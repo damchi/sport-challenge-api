@@ -237,6 +237,7 @@ func (r *Repository) readChallenges(ctx context.Context, where string, args map[
 		Timezone          string
 		StartsAt          time.Time
 		EndsAt            time.Time
+		ReferenceSport    string
 		CategoryID        string
 		Type              string
 		Sport             string
@@ -249,7 +250,7 @@ func (r *Repository) readChallenges(ctx context.Context, where string, args map[
 		MinSessionSeconds int
 	}
 	err := db.Conn(ctx, r.db).Raw(
-		`SELECT c.id, c.timezone, c.starts_at, c.ends_at, cat.id AS category_id, cat.type,
+		`SELECT c.id, c.timezone, c.starts_at, c.ends_at, c.reference_sport, cat.id AS category_id, cat.type,
 			COALESCE(cat.params->>'sport', '') AS sport,
 			COALESCE((cat.params->>'step_meters')::int, 0) AS step_meters,
 			c.elimination_first_week_min_meters AS first_week_min, c.elimination_progress_ranking AS progress_ranking, c.created_at,
@@ -268,7 +269,7 @@ func (r *Repository) readChallenges(ctx context.Context, where string, args map[
 	var out []ChallengeWithCategories
 	for _, row := range rows {
 		if len(out) == 0 || out[len(out)-1].ID != row.ID {
-			out = append(out, ChallengeWithCategories{ID: row.ID, Timezone: row.Timezone, StartsAt: row.StartsAt.UTC(), EndsAt: row.EndsAt.UTC()})
+			out = append(out, ChallengeWithCategories{ID: row.ID, Timezone: row.Timezone, StartsAt: row.StartsAt.UTC(), EndsAt: row.EndsAt.UTC(), ReferenceSport: row.ReferenceSport})
 		}
 		cat := Category{
 			ID: row.CategoryID, Type: row.Type, Sport: row.Sport, StepMeters: row.StepMeters, FirstWeekMinMeters: row.FirstWeekMin,

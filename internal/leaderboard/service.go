@@ -21,7 +21,8 @@ import (
 type repository interface {
 	// ParticipantsOf gives the participants of each challenge, in one query.
 	ParticipantsOf(ctx context.Context, challengeIDs []string) (map[string][]scoring.Participant, error)
-	// ActivitiesOf gives, in one query, the totals of the activities of the
+	// ActivitiesOf gives, in one query once the distance factors of the
+	// catalogue are read, the totals of the activities of the
 	// active participants of each challenge started in its window: per
 	// participant and week for its weekly sport (abandoned participants
 	// included), per participant and sport for the others; with a points
@@ -148,7 +149,7 @@ func (s *Service) compute(ctx context.Context, c Challenge, w scoring.Window, sc
 		return computed{}, err
 	}
 	participants := byChallenge[c.ID]
-	scope := scopeOf(c.ID, c.Categories, w)
+	scope := scopeOf(c, w)
 	activitiesOf, err := s.repo.ActivitiesOf(ctx, []Scope{scope})
 	if err != nil {
 		return computed{}, err
@@ -217,8 +218,9 @@ func named(entries []scoring.Entry, names map[string]Name) []Ranked {
 // participant, is left out. The WOD category gives the actor's line in
 // their division then at the scratch, at the scratch alone without a
 // division. The challenges are the caller's list of the actor's own;
-// however many, they are read in two queries, and a third for the WODs when
-// a CrossFit challenge is among them.
+// however many, they are read in two queries, after the distance factors of
+// the catalogue, and one more for the WODs when a CrossFit challenge is among
+// them.
 func (s *Service) Standings(ctx context.Context, actorID string, challenges []Challenge, now time.Time) (map[string]Standing, error) {
 	type running struct {
 		c       Challenge
@@ -253,7 +255,7 @@ func (s *Service) Standings(ctx context.Context, actorID string, challenges []Ch
 		if isActive(participants[r.c.ID], actorID) {
 			kept = append(kept, r)
 			// The standings have no overall ranking: no need of every week.
-			sc := scopeOf(r.c.ID, r.c.Categories, r.w)
+			sc := scopeOf(r.c, r.w)
 			sc.EveryWeek = false
 			scopes = append(scopes, sc)
 		}
@@ -524,7 +526,7 @@ func (f thawed) wod(categories []Category) []frozenDivision {
 // longer read and the others moving up in them (README §2.6, decision of
 // 2026-12-13).
 func (s *Service) frozenWeeks(ctx context.Context, c Challenge, w scoring.Window, scorers []scoring.Scorer, rankings []frozenRanking, deleted map[string]bool) ([][][]scoring.Entry, error) {
-	scope := scopeOf(c.ID, c.Categories, w)
+	scope := scopeOf(c, w)
 	if !scope.EveryWeek {
 		return nil, nil
 	}
@@ -716,16 +718,17 @@ func thaw(categoryType string, frozen []frozenEntry, deleted map[string]bool) []
 	return entries
 }
 
-// scopeOf is what the activities of challenge id, with categories, are read
-// for in window w: the sport of its elimination category summed per week,
-// the groups of its points category, and the elevation gains of its
+// scopeOf is what the activities of challenge c are read for in window w,
+// with the distance factors of its reference sport: the sport of its
+// elimination category summed per week, the groups of its points category,
+// and the elevation gains of its
 // cumulative elevation category or of the weekly elevation criterion of its
 // points category; none without such a category. Every sport is summed per
 // week for a challenge with an overall ranking, whose weekly podiums need it.
-func scopeOf(id string, categories []Category, w scoring.Window) Scope {
-	sc := Scope{ChallengeID: id, Window: w}
-	categoryTypes := make([]string, len(categories))
-	for index, cat := range categories {
+func scopeOf(c Challenge, w scoring.Window) Scope {
+	sc := Scope{ChallengeID: c.ID, Window: w, ReferenceSport: c.ReferenceSport}
+	categoryTypes := make([]string, len(c.Categories))
+	for index, cat := range c.Categories {
 		categoryTypes[index] = cat.Type
 		switch cat.Type {
 		case CategoryElimination:

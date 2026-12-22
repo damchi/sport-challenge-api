@@ -78,6 +78,7 @@ const (
 
 // Activities gives the participants of a challenge and, in one query, the
 // totals of the activities of its active participants started in the window,
+// their distances weighed by the factors of referenceSport (README §2.4),
 // per participant and week for weeklySport (abandoned participants included,
 // judged in the weeks locked before they left), per participant and sport
 // for the others; with minSessionSeconds > 0, the groups of a points category whose
@@ -88,7 +89,7 @@ const (
 // overall ranking (module leaderboard, which ranks from the same data).
 type Activities interface {
 	Participants(ctx context.Context, challengeID string) ([]scoring.Participant, error)
-	Activities(ctx context.Context, challengeID string, w scoring.Window, weeklySport string, minSessionSeconds int, elevation, everyWeek bool) ([]scoring.Activity, error)
+	Activities(ctx context.Context, challengeID string, w scoring.Window, referenceSport, weeklySport string, minSessionSeconds int, elevation, everyWeek bool) ([]scoring.Activity, error)
 	// Workouts gives the WODs of a challenge, by day, with the scores that
 	// count.
 	Workouts(ctx context.Context, challengeID string, w scoring.Window) ([]scoring.Workout, error)
@@ -214,7 +215,10 @@ func (s *Service) closeChallenge(ctx context.Context, c Challenge, now time.Time
 	if err != nil {
 		return 0, 0, err
 	}
-	activities, err := s.data.Activities(ctx, c.ID, w, c.Sport, 0, false, false)
+	// The elimination is run in the reference sport (challenge rules), never
+	// weighed (scoring.DistanceFactors); the factors are read as the
+	// leaderboard reads them, so both judge the same distances.
+	activities, err := s.data.Activities(ctx, c.ID, w, c.ReferenceSport, c.Sport, 0, false, false)
 	if err != nil {
 		return 0, 0, err
 	}
@@ -258,7 +262,7 @@ func closableOf(c ChallengeWithCategories) (Challenge, bool) {
 	for _, cat := range c.Categories {
 		if cat.Type == categoryElimination {
 			return Challenge{
-				ID: c.ID, Timezone: c.Timezone, StartsAt: c.StartsAt, EndsAt: c.EndsAt,
+				ID: c.ID, Timezone: c.Timezone, StartsAt: c.StartsAt, EndsAt: c.EndsAt, ReferenceSport: c.ReferenceSport,
 				CategoryID: cat.ID, Sport: cat.Sport, StepMeters: cat.StepMeters, FirstWeekMinMeters: cat.FirstWeekMinMeters,
 				CreatedAt: cat.ChallengeCreatedAt,
 			}, true
@@ -431,7 +435,7 @@ func (s *Service) freeze(ctx context.Context, c ChallengeWithCategories, w scori
 		return false, err
 	}
 	overall := hasOverall(c.Categories)
-	activities, err := s.data.Activities(ctx, c.ID, w, eliminationSport(c.Categories), minSessionSeconds(c.Categories), hasElevation(c.Categories), overall)
+	activities, err := s.data.Activities(ctx, c.ID, w, c.ReferenceSport, eliminationSport(c.Categories), minSessionSeconds(c.Categories), hasElevation(c.Categories), overall)
 	if err != nil {
 		return false, err
 	}

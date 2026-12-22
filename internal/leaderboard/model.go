@@ -23,11 +23,14 @@ const CategoryOverall = "overall"
 // Challenge is a challenge as the leaderboard needs it: its window and its
 // categories, with the settings frozen at creation.
 type Challenge struct {
-	ID         string
-	Timezone   string
-	StartsAt   time.Time
-	EndsAt     time.Time
-	Categories []Category
+	ID       string
+	Timezone string
+	StartsAt time.Time
+	EndsAt   time.Time
+	// ReferenceSport decides the distance factors of the challenge
+	// (scoring.DistanceFactors).
+	ReferenceSport string
+	Categories     []Category
 	// ReadsActivities tells the reader may see the activities of the
 	// participants (rule challenge.ReadsActivities): the values behind the
 	// points of a breakdown are shown to them alone.

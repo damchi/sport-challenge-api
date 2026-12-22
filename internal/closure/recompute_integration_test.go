@@ -178,8 +178,9 @@ func TestRecomputeGivesTheResultOfTheWorker(t *testing.T) {
 			if q := want.Eliminations[0]; q.User != f.quitter || q.Week != 2 {
 				t.Fatalf("eliminations %+v, want the quitter eliminated in week 2 first", want.Eliminations)
 			}
-			// b ran 20 km and rode 30 km: 50 km, the factors still stored
-			// ignored (README §2.4).
+			// b ran 20 km and rode 30 km: 29 km, the ride at the factor of
+			// the catalogue, those still stored in the category ignored
+			// (README §2.4).
 			if tt.last == 4 {
 				frozenOfB := -1
 				for _, entry := range want.Payloads["cumulative_distance"].Entries {
@@ -187,8 +188,8 @@ func TestRecomputeGivesTheResultOfTheWorker(t *testing.T) {
 						frozenOfB = entry.Value
 					}
 				}
-				if frozenOfB != 50000 {
-					t.Fatalf("frozen distance of b = %d m, want 50000", frozenOfB)
+				if frozenOfB != 29000 {
+					t.Fatalf("frozen distance of b = %d m, want 29000", frozenOfB)
 				}
 			}
 			f.tamper()
@@ -313,13 +314,13 @@ type pausedData struct {
 	first   bool
 }
 
-func (p *pausedData) Activities(ctx context.Context, challengeID string, w scoring.Window, weeklySport string, minSessionSeconds int, elevation, everyWeek bool) ([]scoring.Activity, error) {
+func (p *pausedData) Activities(ctx context.Context, challengeID string, w scoring.Window, referenceSport, weeklySport string, minSessionSeconds int, elevation, everyWeek bool) ([]scoring.Activity, error) {
 	if !p.first {
 		p.first = true
 		close(p.paused)
 		<-p.release
 	}
-	return p.data.Activities(ctx, challengeID, w, weeklySport, minSessionSeconds, elevation, everyWeek)
+	return p.data.Activities(ctx, challengeID, w, referenceSport, weeklySport, minSessionSeconds, elevation, everyWeek)
 }
 
 func (p *pausedData) Workouts(ctx context.Context, challengeID string, w scoring.Window) ([]scoring.Workout, error) {

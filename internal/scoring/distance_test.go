@@ -8,8 +8,9 @@ import (
 
 func meters(m int) *int { return &m }
 
-// TestDistanceScore: every km counts one km, whatever the sport (README
-// §2.4).
+// TestDistanceScore: the scorer sums the meters it is given, whatever the
+// sport: they arrive weighed by the factor of their sport (README §2.4,
+// DistanceFactors, WeighMeters).
 func TestDistanceScore(t *testing.T) {
 	w := window(t, "America/Toronto", [3]int{2026, 3, 2}, 2)
 	in := w.Start.Add(time.Hour)
@@ -25,10 +26,10 @@ func TestDistanceScore(t *testing.T) {
 		want         []Entry
 	}{
 		{name: "run", participants: alone, activities: one("run", meters(5000)), want: []Entry{{UserID: "a", Rank: 1, Value: 5000}}},
-		{name: "ride: real distance", participants: alone, activities: one("ride", meters(20000)), want: []Entry{{UserID: "a", Rank: 1, Value: 20000}}},
-		{name: "rowing: real distance", participants: alone, activities: one("rowing", meters(8000)), want: []Entry{{UserID: "a", Rank: 1, Value: 8000}}},
+		{name: "ride: the meters given", participants: alone, activities: one("ride", meters(20000)), want: []Entry{{UserID: "a", Rank: 1, Value: 20000}}},
+		{name: "rowing: the meters given", participants: alone, activities: one("rowing", meters(8000)), want: []Entry{{UserID: "a", Rank: 1, Value: 8000}}},
 		{
-			name:         "ride 30 km and run 10 km: 40 km",
+			name:         "ride and run meters summed",
 			participants: alone,
 			activities:   []Activity{act("a", "ride", in, meters(30000)), act("a", "run", in, meters(10000))},
 			want:         []Entry{{UserID: "a", Rank: 1, Value: 40000}},
