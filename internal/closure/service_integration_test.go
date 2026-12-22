@@ -1334,11 +1334,6 @@ func TestClosableChallengesCountLocalWeeks(t *testing.T) {
 	}
 }
 
-// TestCloseWeeksJudgesTheEliminationOnTheRealDistance: README §2.3 and §2.4.
-// The elimination is judged on the real distance of its sport: a ride
-// challenge keeps its rides whole (1999 m under the 2000 m of the double),
-// and a run challenge does not count a long ride at 0.3 for its runners.
-
 // TestCloseWeeksJudgesTheEliminationOnTheRealDistance: close-weeks judges
 // the elimination on the real distance of the reference sport, a ride
 // challenge without factor, a run challenge ignoring the rides (README §2.4).
