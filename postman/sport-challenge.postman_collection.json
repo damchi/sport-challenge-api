@@ -76,7 +76,8 @@
           "request": {"method": "GET", "url": "{{baseUrl}}/api/v1/sports"},
           "event": [{"listen": "test", "script": {"exec": [
             "pm.test('200, the catalogue, cached privately', () => { pm.response.to.have.status(200); pm.expect(pm.response.headers.get('Cache-Control')).to.include('private'); });",
-            "pm.test('CrossFit listed, without exercises', () => { const s = pm.response.json().sports.find(x => x.code === 'crossfit'); pm.expect(s, 'crossfit').to.be.an('object'); pm.expect(s).to.not.have.property('exercises'); });"
+            "pm.test('CrossFit listed, without exercises', () => { const s = pm.response.json().sports.find(x => x.code === 'crossfit'); pm.expect(s, 'crossfit').to.be.an('object'); pm.expect(s).to.not.have.property('exercises'); });",
+            "pm.test('a distance factor on every sport: 0.3 for the ride, 1 for the run', () => { const sports = pm.response.json().sports; sports.forEach(sport => pm.expect(sport.distance_factor, sport.code).to.be.a('number')); const factors = Object.fromEntries(sports.map(sport => [sport.code, sport.distance_factor])); pm.expect(factors.ride).to.eql(0.3); pm.expect(factors.run).to.eql(1); });"
           ]}}]
         }
       ]
