@@ -5181,7 +5181,7 @@ components:
             $ref: "#/components/schemas/Sport"
     Sport:
       type: object
-      required: [code, distance_mode, elevation_allowed]
+      required: [code, distance_mode, distance_factor, elevation_allowed]
       additionalProperties: false
       properties:
         code:
@@ -5192,6 +5192,21 @@ components:
           type: string
           enum: [required, none, optional]
           description: Whether an activity of this sport has a distance; `optional` for `other` and `hyrox`.
+        distance_factor:
+          type: number
+          format: double
+          minimum: 0
+          exclusiveMinimum: true
+          maximum: 1
+          example: 0.3
+          description: |
+            What 1 km of this sport counts in the cumulative distance and in
+            the `longest_distance` criterion of the points category: 0.3 for
+            `ride`, 1 for every other sport. Fixed in the catalogue, never
+            chosen by a creator nor an admin. Not applied in a challenge
+            whose reference sport has a factor other than 1 (every sport
+            counts 1 there); the elimination and the fastest run always count
+            the real distance.
         elevation_allowed:
           type: boolean
           description: |
