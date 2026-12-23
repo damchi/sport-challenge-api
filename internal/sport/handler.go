@@ -29,10 +29,11 @@ func (h *Handler) GetSports(ctx context.Context, _ api.GetSportsRequestObject) (
 	list := api.SportList{Sports: make([]api.Sport, 0, len(sports))}
 	for _, s := range sports {
 		list.Sports = append(list.Sports, api.Sport{
-			Code:             s.Code,
-			DistanceMode:     api.SportDistanceMode(s.DistanceMode),
-			DistanceFactor:   s.DistanceFactor,
-			ElevationAllowed: s.ElevationAllowed,
+			Code:                s.Code,
+			DistanceMode:        api.SportDistanceMode(s.DistanceMode),
+			DistanceFactor:      s.DistanceFactor,
+			ElevationAllowed:    s.ElevationAllowed,
+			MaxPaceSecondsPerKm: s.MaxPaceSecondsPerKm,
 		})
 	}
 	return api.GetSports200JSONResponse{

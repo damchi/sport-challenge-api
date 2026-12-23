@@ -68,6 +68,7 @@ Les règles produit sont **uniquement** dans le README : lis la section concern�
 | Participation : inscription, abandon, exclusion, suppression de compte | §2.2 |
 | Catégories et podiums : temps, distance, élimination, Points, D+ cumulé | §2.3 |
 | Distance : ratio du vélo (0,3), fixe dans le catalogue | §2.4 |
+| Marche : temps retenu à 4 km/h au plus, fixe dans le catalogue | §2.4 bis |
 | Activités : saisie, fenêtres, verrouillage des semaines | §2.5 |
 | Classement, égalités | §2.6 |
 | Badges (V1.1 : ne rien développer en V1) | §2.7 |
