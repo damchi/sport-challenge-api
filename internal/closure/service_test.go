@@ -67,7 +67,7 @@ func (f *fakeRepo) Challenge(_ context.Context, id string) (ChallengeWithCategor
 	for _, c := range f.challenges {
 		if c.ID == id {
 			return ChallengeWithCategories{
-				ID: c.ID, Timezone: c.Timezone, StartsAt: c.StartsAt, EndsAt: c.EndsAt,
+				ID: c.ID, Timezone: c.Timezone, StartsAt: c.StartsAt, EndsAt: c.EndsAt, ReferenceSport: c.ReferenceSport,
 				Categories: []Category{{
 					ID: c.CategoryID, Type: categoryElimination, Sport: c.Sport, StepMeters: c.StepMeters,
 					FirstWeekMinMeters: c.FirstWeekMinMeters, ChallengeCreatedAt: c.CreatedAt,
@@ -159,7 +159,9 @@ type fakeData struct {
 	loads        int
 	// weekly is the sport the activities were asked to sum per week, and
 	// minSession the minimum session of the points groups asked for, and
-	// elevation whether the elevation gains were.
+	// elevation whether the elevation gains were; reference the reference
+	// sport their distance factors were asked for.
+	reference  string
 	weekly     string
 	minSession int
 	elevation  bool
@@ -171,9 +173,9 @@ func (f *fakeData) Participants(context.Context, string) ([]scoring.Participant,
 	return f.participants, nil
 }
 
-func (f *fakeData) Activities(_ context.Context, _ string, _ scoring.Window, weeklySport string, minSessionSeconds int, elevation, everyWeek bool) ([]scoring.Activity, error) {
+func (f *fakeData) Activities(_ context.Context, _ string, _ scoring.Window, referenceSport, weeklySport string, minSessionSeconds int, elevation, everyWeek bool) ([]scoring.Activity, error) {
 	f.loads++
-	f.weekly, f.minSession, f.elevation, f.everyWeek = weeklySport, minSessionSeconds, elevation, everyWeek
+	f.reference, f.weekly, f.minSession, f.elevation, f.everyWeek = referenceSport, weeklySport, minSessionSeconds, elevation, everyWeek
 	return f.activities, nil
 }
 
@@ -191,7 +193,7 @@ func TestCloseWeeks(t *testing.T) {
 	}
 	start := time.Date(2026, 3, 2, 0, 0, 0, 0, loc)
 	c := Challenge{
-		ID: "c1", Timezone: "America/Toronto", StartsAt: start.UTC(), EndsAt: start.AddDate(0, 0, 28).UTC(),
+		ID: "c1", Timezone: "America/Toronto", StartsAt: start.UTC(), EndsAt: start.AddDate(0, 0, 28).UTC(), ReferenceSport: "run",
 		CategoryID: "cat3", Sport: "run", StepMeters: 2000, FirstWeekMinMeters: 1000,
 	}
 	w := scoring.Window{Start: c.StartsAt, End: c.EndsAt, Location: loc}
@@ -288,8 +290,8 @@ func TestCloseWeeks(t *testing.T) {
 		if at := repo.closedAt["c1/2"]; !at.Equal(locked(2)) {
 			t.Fatalf("closed at %v, want the instant of the clock", at)
 		}
-		if data.weekly != "run" || data.everyWeek {
-			t.Fatalf("weekly sport = %q, want run, the sport of the elimination category", data.weekly)
+		if data.weekly != "run" || data.everyWeek || data.reference != "run" {
+			t.Fatalf("weekly sport = %q, reference sport %q, want run, the sport of the elimination category", data.weekly, data.reference)
 		}
 	})
 
@@ -461,7 +463,7 @@ func TestFinalizeChallenges(t *testing.T) {
 	// frozen then.
 	lock := time.Date(2026, 3, 30, 7, 0, 0, 0, loc).UTC()
 	c := ChallengeWithCategories{
-		ID: "c1", Timezone: "America/Toronto", StartsAt: start.UTC(), EndsAt: end,
+		ID: "c1", Timezone: "America/Toronto", StartsAt: start.UTC(), EndsAt: end, ReferenceSport: "run",
 		Categories: []Category{
 			{ID: "cat1", Type: categoryCumulativeTime},
 			{ID: "cat2", Type: categoryCumulativeDistance},
@@ -555,8 +557,8 @@ func TestFinalizeChallenges(t *testing.T) {
 		if _, err := svc.FinalizeChallenges(t.Context()); err != nil {
 			t.Fatal(err)
 		}
-		if data.weekly != "run" || !data.everyWeek {
-			t.Fatalf("weekly sport = %q, every week %v, want run and every sport per week, for the overall ranking", data.weekly, data.everyWeek)
+		if data.weekly != "run" || !data.everyWeek || data.reference != "run" {
+			t.Fatalf("weekly sport = %q, every week %v, reference sport %q, want run and every sport per week, for the overall ranking, the factors of run", data.weekly, data.everyWeek, data.reference)
 		}
 		if want := (LastWeek{Number: 4, CategoryID: "cat3"}); !reflect.DeepEqual(repo.last, want) {
 			t.Fatalf("last week = %+v, want %+v", repo.last, want)

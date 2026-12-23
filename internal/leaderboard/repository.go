@@ -84,14 +84,17 @@ func (r *Repository) ParticipantsOf(ctx context.Context, challengeIDs []string) 
 // activities of the abandoned participants read too: for the weekly podiums
 // of the overall ranking (scoring.HasOverall, scoring.WeekRankings); UserID
 // reads those of that participant alone, empty those of every one.
+// ReferenceSport is the reference sport of the challenge: it decides the
+// distance factors it applies (scoring.DistanceFactors).
 type Scope struct {
-	ChallengeID string
-	Window      scoring.Window
-	WeeklySport string
-	Points      *PointsRead
-	Elevation   bool
-	EveryWeek   bool
-	UserID      string
+	ChallengeID    string
+	Window         scoring.Window
+	ReferenceSport string
+	WeeklySport    string
+	Points         *PointsRead
+	Elevation      bool
+	EveryWeek      bool
+	UserID         string
 }
 
 // PointsRead is what the points category needs read: every activity grouped
@@ -101,14 +104,15 @@ type PointsRead struct {
 	MinSessionSeconds int
 }
 
-// Activities is ActivitiesOf for challenge challengeID alone, in window w
-// with weeklySport summed per week, the groups of a points category whose
-// minimum session is minSessionSeconds (0 without such a category), the
+// Activities is ActivitiesOf for challenge challengeID alone, of reference
+// sport referenceSport, in window w with weeklySport summed per week, the
+// groups of a points category whose minimum session is minSessionSeconds
+// (0 without such a category), the
 // elevation gains summed when elevation (the cumulative elevation category,
 // or the weekly elevation criterion of the points category), and every sport
 // summed per week when everyWeek (Scope.EveryWeek).
-func (r *Repository) Activities(ctx context.Context, challengeID string, w scoring.Window, weeklySport string, minSessionSeconds int, elevation, everyWeek bool) ([]scoring.Activity, error) {
-	sc := Scope{ChallengeID: challengeID, Window: w, WeeklySport: weeklySport, Elevation: elevation, EveryWeek: everyWeek}
+func (r *Repository) Activities(ctx context.Context, challengeID string, w scoring.Window, referenceSport, weeklySport string, minSessionSeconds int, elevation, everyWeek bool) ([]scoring.Activity, error) {
+	sc := Scope{ChallengeID: challengeID, Window: w, ReferenceSport: referenceSport, WeeklySport: weeklySport, Elevation: elevation, EveryWeek: everyWeek}
 	if minSessionSeconds > 0 {
 		sc.Points = &PointsRead{MinSessionSeconds: minSessionSeconds}
 	}
@@ -130,18 +134,28 @@ type scopeRow struct {
 	MinSeconds  int         `json:"min_seconds"`
 	EveryWeek   bool        `json:"every_week"`
 	UserID      string      `json:"user_id,omitempty"`
+	// Factors are the distance factors of the challenge, in hundredths, by
+	// sport code (scoring.DistanceFactors); a sport missing counts 100.
+	Factors map[string]int `json:"factors"`
 	// Elevation is not sent to the database: it only says, once read,
 	// whether the totals of the challenge carry their elevation gains.
 	Elevation bool `json:"-"`
 }
 
+// weighedMeters is the distance of an activity weighed by the factor of its
+// sport in the challenge, rounded to the meter per activity, half up: the
+// arithmetic of scoring.WeighMeters (README §2.4), in bigint so that the
+// product cannot overflow. Null without distance.
+const weighedMeters = `(a.distance_meters::bigint * COALESCE((w.factors->>a.sport_code)::int, 100) + 50) / 100`
+
 // pointsColumns are the columns ActivitiesOf adds for the points category:
 // the longest session of a group by duration and by distance, and its run of
-// the lowest pace with a distance (null without one), compared in numeric,
-// never in float, ID breaking ties so that both columns read the same
-// session.
+// the lowest pace with a distance (null without one). The longest distance is
+// weighed (weighedMeters), the run read in real distance. Paces are compared
+// in numeric, never in float, ID breaking ties so that both columns read the
+// same session.
 const pointsColumns = `,
-			MAX(a.duration_seconds) AS longest_seconds, MAX(a.distance_meters) AS longest_meters,
+			MAX(a.duration_seconds) AS longest_seconds, MAX(` + weighedMeters + `) AS longest_meters,
 			(ARRAY_AGG(a.duration_seconds ORDER BY a.duration_seconds::numeric / a.distance_meters, a.id)
 				FILTER (WHERE a.sport_code = @run AND a.distance_meters > 0))[1] AS fastest_seconds,
 			(ARRAY_AGG(a.distance_meters ORDER BY a.duration_seconds::numeric / a.distance_meters, a.id)
@@ -159,7 +173,8 @@ const sessionsColumn = `,
 const elevationColumn = `,
 			SUM(a.elevation_gain_meters) AS elevation_meters`
 
-// ActivitiesOf returns, in one query, the totals of the activities not
+// ActivitiesOf returns, in one query once the distance factors of the
+// catalogue are read, the totals of the activities not
 // deleted of the active participants of each challenge, started in its
 // window (those of an abandoned participant no longer count but in the
 // weeks locked before they left, those of a deleted account never), never
@@ -208,6 +223,10 @@ func (r *Repository) ActivitiesOf(ctx context.Context, scopes []Scope) (map[stri
 	if len(scopes) == 0 {
 		return out, nil
 	}
+	catalogue, err := r.distanceFactors(ctx)
+	if err != nil {
+		return nil, err
+	}
 	rowsIn := make([]scopeRow, len(scopes))
 	byID := make(map[string]scopeRow, len(scopes))
 	// The columns of the points and elevation categories are
@@ -219,7 +238,10 @@ func (r *Repository) ActivitiesOf(ctx context.Context, scopes []Scope) (map[stri
 		for n := range starts {
 			starts[n], _ = sc.Window.WeekBounds(n + 1)
 		}
-		rowsIn[i] = scopeRow{ChallengeID: sc.ChallengeID, From: sc.Window.Start, To: sc.Window.End, Starts: starts, Weekly: sc.WeeklySport, EveryWeek: sc.EveryWeek, UserID: sc.UserID}
+		rowsIn[i] = scopeRow{
+			ChallengeID: sc.ChallengeID, From: sc.Window.Start, To: sc.Window.End, Starts: starts, Weekly: sc.WeeklySport, EveryWeek: sc.EveryWeek, UserID: sc.UserID,
+			Factors: scoring.DistanceFactors(catalogue, sc.ReferenceSport),
+		}
 		if sc.Points != nil {
 			rowsIn[i].Points, rowsIn[i].MinSeconds = true, sc.Points.MinSessionSeconds
 			groupColumns, sessionsColumns = pointsColumns, sessionsColumn
@@ -257,10 +279,10 @@ func (r *Repository) ActivitiesOf(ctx context.Context, scopes []Scope) (map[stri
 	err = db.Conn(ctx, r.db).Raw(
 		`SELECT w.challenge_id, a.user_id, a.sport_code,
 			CASE WHEN w.points OR w.every_week OR a.sport_code = w.weekly THEN width_bucket(a.started_at, w.starts) ELSE 0 END AS week,
-			SUM(a.duration_seconds) AS duration_seconds, SUM(a.distance_meters) AS distance_meters`+groupColumns+sessionsColumns+elevationColumns+`
+			SUM(a.duration_seconds) AS duration_seconds, SUM(`+weighedMeters+`)::bigint AS distance_meters`+groupColumns+sessionsColumns+elevationColumns+`
 		FROM jsonb_to_recordset(CAST(@windows AS jsonb))
 			AS w(challenge_id uuid, from_at timestamptz, to_at timestamptz, starts timestamptz[], weekly text,
-				points boolean, min_seconds integer, every_week boolean, user_id uuid)
+				points boolean, min_seconds integer, every_week boolean, user_id uuid, factors jsonb)
 		JOIN participants p ON p.challenge_id = w.challenge_id AND (w.user_id IS NULL OR p.user_id = w.user_id)
 		JOIN users u ON u.id = p.user_id AND u.anonymized_at IS NULL
 		JOIN activities a ON a.user_id = p.user_id
@@ -300,6 +322,23 @@ func (r *Repository) ActivitiesOf(ctx context.Context, scopes []Scope) (map[stri
 		out[row.ChallengeID] = append(out[row.ChallengeID], a)
 	}
 	return out, nil
+}
+
+// distanceFactors returns the distance factor of each sport of the
+// catalogue, in hundredths, by sport code (README §2.4).
+func (r *Repository) distanceFactors(ctx context.Context) (map[string]int, error) {
+	var rows []struct {
+		Code   string
+		Factor int
+	}
+	if err := db.Conn(ctx, r.db).Raw(`SELECT code, (distance_factor * 100)::int AS factor FROM sports`).Scan(&rows).Error; err != nil {
+		return nil, fmt.Errorf("read distance factors: %w", err)
+	}
+	factors := make(map[string]int, len(rows))
+	for _, row := range rows {
+		factors[row.Code] = row.Factor
+	}
+	return factors, nil
 }
 
 // Workouts is WODsOf for challenge challengeID alone, in window w.

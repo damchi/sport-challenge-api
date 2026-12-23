@@ -1,8 +1,10 @@
 package scoring
 
-// Distance is the cumulative distance category: the real distance of every
-// activity that has one, whatever its sport, in meters (1 km counts 1 km,
-// README §2.4). An activity without distance does not count.
+// Distance is the cumulative distance category: the distance of every
+// activity that has one, whatever its sport, in equivalent meters: each
+// activity weighed by the factor of its sport in the challenge and rounded
+// (DistanceFactors, WeighMeters, README §2.4) before it reaches the scorer.
+// An activity without distance does not count.
 type Distance struct{}
 
 var _ Scorer = Distance{}

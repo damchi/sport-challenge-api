@@ -753,8 +753,8 @@ type deletedAfterReading struct {
 	done bool
 }
 
-func (d *deletedAfterReading) Activities(ctx context.Context, challengeID string, w scoring.Window, weeklySport string, minSessionSeconds int, elevation, everyWeek bool) ([]scoring.Activity, error) {
-	out, err := d.Repository.Activities(ctx, challengeID, w, weeklySport, minSessionSeconds, elevation, everyWeek)
+func (d *deletedAfterReading) Activities(ctx context.Context, challengeID string, w scoring.Window, referenceSport, weeklySport string, minSessionSeconds int, elevation, everyWeek bool) ([]scoring.Activity, error) {
+	out, err := d.Repository.Activities(ctx, challengeID, w, referenceSport, weeklySport, minSessionSeconds, elevation, everyWeek)
 	if !d.done {
 		d.done = true
 		d.s.exec(`DELETE FROM activities WHERE user_id = $1`, d.user)
@@ -1331,5 +1331,60 @@ func TestClosableChallengesCountLocalWeeks(t *testing.T) {
 	slices.Sort(want)
 	if !slices.Equal(ids, want) {
 		t.Fatalf("listed %v, want %v", ids, want)
+	}
+}
+
+// TestCloseWeeksJudgesTheEliminationOnTheRealDistance: close-weeks judges
+// the elimination on the real distance of the reference sport, a ride
+// challenge without factor, a run challenge ignoring the rides (README §2.4).
+func TestCloseWeeksJudgesTheEliminationOnTheRealDistance(t *testing.T) {
+	loc, err := time.LoadLocation("America/Toronto")
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := time.Date(2026, 3, 2, 0, 0, 0, 0, loc)
+	locked2 := time.Date(2026, 3, 16, 7, 0, 0, 0, loc).UTC()
+	inWeek := func(week int) time.Time { return start.AddDate(0, 0, 7*(week-1)).Add(time.Hour) }
+	for _, tt := range []struct {
+		name      string
+		reference string
+		sport     string
+		ride      int // a ride of week 2, in meters
+	}{
+		{"elimination: a ride challenge judges its rides at their real distance", "ride", "ride", 1999},
+		{"elimination: a run challenge ignores a long ride", "run", "run", 30000},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			pool := testdb.New(t)
+			gdb, err := db.NewGorm(pool, slog.New(slog.NewJSONHandler(io.Discard, nil)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			seeder := seed{t: t, pool: pool}
+			athlete := seeder.user("a")
+			var id string
+			seeder.scan(&id, `INSERT INTO challenges (title, visibility, timezone, starts_at, ends_at, created_by, reference_sport)
+				VALUES ('Spring', 'public', 'America/Toronto', $1, $2, $3, $4) RETURNING id`, start, start.AddDate(0, 0, 28), athlete, tt.reference)
+			seeder.exec(`INSERT INTO categories (challenge_id, type, position) VALUES ($1, 'cumulative_time', 1)`, id)
+			seeder.exec(`INSERT INTO categories (challenge_id, type, position, params) VALUES ($1, 'elimination', 2, jsonb_build_object('sport', $2::text, 'step_meters', 2000))`, id, tt.sport)
+			seeder.exec(`INSERT INTO participants (challenge_id, user_id, joined_at) VALUES ($1, $2, $3)`, id, athlete, start)
+			activity := func(sport string, at time.Time, meters int) {
+				seeder.exec(`INSERT INTO activities (user_id, sport_code, started_at, duration_seconds, distance_meters) VALUES ($1, $2, $3, 1800, $4)`, athlete, sport, at, meters)
+			}
+			// Week 1 misses 1000 m, week 2 misses its double (2000 m) by 1 m.
+			activity(tt.sport, inWeek(1), 500)
+			activity(tt.sport, inWeek(2), 1999)
+			if tt.sport != "ride" {
+				activity("ride", inWeek(2).Add(time.Hour), tt.ride)
+			}
+			service := NewService(NewRepository(gdb), leaderboard.NewRepository(gdb), clock.NewFake(locked2.Add(time.Hour)), slog.New(slog.NewJSONHandler(io.Discard, nil)))
+			if _, err := service.CloseWeeks(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			want := []recordedElimination{{User: athlete, Week: 2, Run: 1999, Min: 2000}}
+			if got := seeder.eliminations(id); !reflect.DeepEqual(got, want) {
+				t.Fatalf("eliminations = %+v, want %+v", got, want)
+			}
+		})
 	}
 }

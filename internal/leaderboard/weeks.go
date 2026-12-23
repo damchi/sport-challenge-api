@@ -69,7 +69,7 @@ func (s *Service) Weeks(ctx context.Context, actor auth.Actor, id string) (Weeks
 		}
 		return out, nil
 	}
-	activitiesOf, err := s.repo.ActivitiesOf(ctx, []Scope{scopeOf(id, c.Categories, w)})
+	activitiesOf, err := s.repo.ActivitiesOf(ctx, []Scope{scopeOf(c, w)})
 	if err != nil {
 		return Weeks{}, err
 	}

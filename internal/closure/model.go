@@ -15,6 +15,9 @@ type Challenge struct {
 	Timezone string
 	StartsAt time.Time
 	EndsAt   time.Time
+	// ReferenceSport decides the distance factors of the challenge
+	// (scoring.DistanceFactors).
+	ReferenceSport string
 	// CategoryID is the elimination category, the one weeks are judged in.
 	CategoryID string
 	Sport      string
@@ -53,11 +56,14 @@ type Result struct {
 // it under the lock of the weeks (Repository.Challenge): to close weeks, to
 // freeze results and to recompute.
 type ChallengeWithCategories struct {
-	ID         string
-	Timezone   string
-	StartsAt   time.Time
-	EndsAt     time.Time
-	Categories []Category
+	ID       string
+	Timezone string
+	StartsAt time.Time
+	EndsAt   time.Time
+	// ReferenceSport decides the distance factors of the challenge
+	// (scoring.DistanceFactors).
+	ReferenceSport string
+	Categories     []Category
 }
 
 // Category is a category of a challenge, in position order.
