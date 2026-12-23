@@ -1388,3 +1388,59 @@ func TestCloseWeeksJudgesTheEliminationOnTheRealDistance(t *testing.T) {
 		})
 	}
 }
+
+// TestFinalizeCapsTheWalkingTime: README §2.4 bis. The frozen cumulative
+// time counts a walk at most its distance at 4 km/h in a run challenge, as
+// the reading does, and its real duration in a walk challenge.
+func TestFinalizeCapsTheWalkingTime(t *testing.T) {
+	loc, err := time.LoadLocation("America/Toronto")
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := time.Date(2026, 3, 2, 0, 0, 0, 0, loc)
+	// The only week locks at 7 am on the day after the end.
+	lock := time.Date(2026, 3, 9, 7, 0, 0, 0, loc).UTC()
+	for _, tt := range []struct {
+		name      string
+		reference string
+		walk      int // seconds the 4 h walk of 9 km counts
+	}{
+		{"run challenge: the walk capped", "run", 8100},
+		{"walk challenge: the real duration", "walk", 14400},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			pool := testdb.New(t)
+			gdb, err := db.NewGorm(pool, slog.New(slog.NewJSONHandler(io.Discard, nil)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			seeder := seed{t: t, pool: pool}
+			walker, runner := seeder.user("walker"), seeder.user("runner")
+			var id string
+			seeder.scan(&id, `INSERT INTO challenges (title, visibility, timezone, starts_at, ends_at, created_by, reference_sport)
+				VALUES ('Spring', 'public', 'America/Toronto', $1, $2, $3, $4) RETURNING id`, start, start.AddDate(0, 0, 7), walker, tt.reference)
+			seeder.exec(`INSERT INTO categories (challenge_id, type, position) VALUES ($1, 'cumulative_time', 1)`, id)
+			seeder.exec(`INSERT INTO participants (challenge_id, user_id, joined_at) VALUES ($1, $2, $4), ($1, $3, $4)`, id, walker, runner, start)
+			seeder.exec(`INSERT INTO activities (user_id, sport_code, started_at, duration_seconds, distance_meters) VALUES ($1, 'walk', $2, 14400, 9000)`, walker, start.Add(time.Hour))
+			seeder.run(runner, start.Add(time.Hour), 5000)
+			service := NewService(NewRepository(gdb), leaderboard.NewRepository(gdb), clock.NewFake(lock), slog.New(slog.NewJSONHandler(io.Discard, nil)))
+			if _, err := service.FinalizeChallenges(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			snaps := seeder.snapshots(id)
+			podiums := []payloadPodium{{1, walker, 1, tt.walk}, {1, runner, 2, 1800}}
+			want := payload{Entries: []payloadEntry{{UserID: walker, Rank: 1, Value: tt.walk}, {UserID: runner, Rank: 2, Value: 1800}}, WeekPodiums: &podiums}
+			if len(snaps) != 1 || !reflect.DeepEqual(snaps[0].Payload, want) {
+				t.Fatalf("snapshots %+v, want %+v", snaps, want)
+			}
+			// Frozen: another walk and another run leave the snapshot as it is.
+			seeder.exec(`INSERT INTO activities (user_id, sport_code, started_at, duration_seconds, distance_meters) VALUES ($1, 'walk', $2, 14400, 9000)`, runner, start.Add(2*time.Hour))
+			if _, err := service.FinalizeChallenges(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			if again := seeder.snapshots(id); !reflect.DeepEqual(again, snaps) {
+				t.Fatalf("second run: snapshots %+v, want them unchanged %+v", again, snaps)
+			}
+		})
+	}
+}

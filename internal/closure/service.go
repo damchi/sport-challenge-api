@@ -78,7 +78,8 @@ const (
 
 // Activities gives the participants of a challenge and, in one query, the
 // totals of the activities of its active participants started in the window,
-// their distances weighed by the factors of referenceSport (README §2.4),
+// their distances weighed by the factors of referenceSport (README §2.4) and
+// their durations capped by its pace caps (README §2.4 bis),
 // per participant and week for weeklySport (abandoned participants included,
 // judged in the weeks locked before they left), per participant and sport
 // for the others; with minSessionSeconds > 0, the groups of a points category whose
