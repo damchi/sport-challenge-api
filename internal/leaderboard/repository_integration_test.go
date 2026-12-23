@@ -265,7 +265,7 @@ func TestActivitiesGiveTheRankingsOfTheRawActivities(t *testing.T) {
 			s.activity(u, "run", to.Add(-time.Second), 1200, km(2000*(i+1)), false)        // last instant of the week
 			s.activity(u, "ride", from.Add(30*time.Hour), 3600, km(20000+i*n), false)      // another sport
 			s.activity(u, scoring.CrossFitSport, from.Add(50*time.Hour), 2700, nil, false) // no distance
-			// A walk capped at 4 km/h but u4's, under 20 min once capped for u1.
+			// A walk capped at 4 km/h for u1 to u3 (u1's under 20 min once capped), not for u4.
 			s.activity(u, "walk", from.Add(60*time.Hour), 2400+60*i, km(1200+600*i), false)
 			// Optional distance left empty (a sport typed by hand needs its label).
 			s.exec(`INSERT INTO activities (user_id, sport_code, sport_label, started_at, duration_seconds) VALUES ($1, 'other', 'Padel', $2, 600)`, u, from.Add(70*time.Hour))
