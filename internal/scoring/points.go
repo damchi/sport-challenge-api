@@ -26,9 +26,9 @@ const RunSport = "run"
 // Criteria and Podium are the frozen settings of the category: at least one
 // criterion, no duplicate; a podium of 5 or 10. The longest distance is in
 // equivalent meters, whatever the sport, as Distance; the fastest run in
-// real distance. The minimum duration of a
-// session is applied by the repository, which counts the Sessions of each
-// group.
+// real distance. The longest duration and the minimum duration of a session
+// are in seconds retained (CapSeconds, README §2.4 bis); the repository
+// applies the minimum, counting the Sessions of each group.
 //
 // The scorer reads groups of sessions (Activity.LongestSeconds,
 // LongestMeters, Sessions, ElevationMeters, the sum of their elevation

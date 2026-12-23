@@ -636,6 +636,7 @@ sport-challenge-api/
 │   │   ├── window.go                semaines découpées dans le fuseau du challenge
 │   │   ├── distance.go              distance cumulée (km équivalents, pondérés avant le scorer)
 │   │   ├── factors.go               ratios de distance d'un défi et pondération d'une activité (§2.4)
+│   │   ├── pace_caps.go             allures plafond d'un défi et temps retenu d'une activité (§2.4 bis)
 │   │   ├── duration.go              catégorie durée
 │   │   ├── elimination.go           catégorie à élimination
 │   │   ├── elevation.go             D+ cumulé (mètres réels)
