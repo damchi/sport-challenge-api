@@ -46,6 +46,9 @@ type Participation struct {
 	// DistanceFactors are the distance factors of the challenge by sport, in
 	// hundredths (scoring.DistanceFactors): a sport missing counts 1.
 	DistanceFactors map[string]int
+	// PaceCaps are the pace caps of the challenge by sport, in seconds per
+	// km (scoring.PaceCaps): a sport missing is not capped.
+	PaceCaps map[string]int
 	// Active is true when the author is an active participant: read from the
 	// participation status, never the role (a creator who abandoned no
 	// longer competes).
@@ -57,11 +60,12 @@ type Participation struct {
 	AbandonedAt *time.Time
 }
 
-// Contribution is what an activity brings to a challenge where it counts:
-// its duration to the cumulative time, and its distance to the cumulative
-// distance, weighed by the factor of its sport in the challenge and rounded
-// to the meter as the leaderboard does (README §2.4), nil when it brings
-// none.
+// Contribution is what an activity brings to a challenge where it counts, as
+// the leaderboard counts it. Its duration to the cumulative time: capped by
+// the pace cap of its sport in the challenge, rounded to the second (README
+// §2.4 bis). Its distance to the cumulative distance: weighed by the factor
+// of its sport in the challenge, rounded to the meter (README §2.4), nil when
+// it brings none.
 type Contribution struct {
 	ChallengeID     string
 	ChallengeTitle  string
@@ -89,11 +93,15 @@ func Contributions(a Activity, challenges []Participation) []Contribution {
 			weighed := scoring.WeighMeters(*a.DistanceMeters, factor)
 			distance = &weighed
 		}
+		duration := a.DurationSeconds
+		if pace, capped := c.PaceCaps[a.SportCode]; capped {
+			duration = scoring.CapSeconds(duration, a.DistanceMeters, pace)
+		}
 		out = append(out, Contribution{
 			ChallengeID:     c.ChallengeID,
 			ChallengeTitle:  c.Title,
 			DistanceMeters:  distance,
-			DurationSeconds: a.DurationSeconds,
+			DurationSeconds: duration,
 		})
 	}
 	return out

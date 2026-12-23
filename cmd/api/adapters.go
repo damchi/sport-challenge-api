@@ -56,23 +56,28 @@ type memberships interface {
 }
 
 // sportList is what the activity adapters read from module sport: the
-// distance factors of the catalogue.
+// distance factors and the pace caps of the catalogue.
 type sportList interface {
 	List(ctx context.Context) ([]sport.Sport, error)
 }
 
-// distanceFactors returns the distance factor of each sport of the
-// catalogue, in hundredths (scoring.FactorScale).
-func distanceFactors(ctx context.Context, sports sportList) (map[string]int, error) {
+// sportRules returns, by sport code, the distance factor of each sport of
+// the catalogue, in hundredths (scoring.FactorScale), and the pace cap of
+// those that have one, in seconds per km: a sport without a cap is missing,
+// as scoring.PaceCaps reads it.
+func sportRules(ctx context.Context, sports sportList) (factors, caps map[string]int, err error) {
 	list, err := sports.List(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("read the distance factors: %w", err)
+		return nil, nil, fmt.Errorf("read the sports catalogue: %w", err)
 	}
-	factors := make(map[string]int, len(list))
+	factors, caps = make(map[string]int, len(list)), make(map[string]int)
 	for _, sp := range list {
 		factors[sp.Code] = int(math.Round(sp.DistanceFactor * scoring.FactorScale))
+		if sp.MaxPaceSecondsPerKm != nil {
+			caps[sp.Code] = *sp.MaxPaceSecondsPerKm
+		}
 	}
-	return factors, nil
+	return factors, caps, nil
 }
 
 // participations gives module activity the challenges of a user, as
@@ -87,13 +92,13 @@ func (p participations) Participations(ctx context.Context, userID string) ([]ac
 	if err != nil {
 		return nil, err
 	}
-	catalogue, err := distanceFactors(ctx, p.sports)
+	factors, caps, err := sportRules(ctx, p.sports)
 	if err != nil {
 		return nil, err
 	}
 	out := make([]activity.Participation, 0, len(ms))
 	for _, m := range ms {
-		part, err := toParticipation(m, catalogue)
+		part, err := toParticipation(m, factors, caps)
 		if err != nil {
 			return nil, err
 		}
@@ -121,11 +126,11 @@ func (a activityScopes) ActivitiesScope(ctx context.Context, actor auth.Actor, c
 	if err != nil {
 		return activity.Participation{}, err
 	}
-	catalogue, err := distanceFactors(ctx, a.sports)
+	factors, caps, err := sportRules(ctx, a.sports)
 	if err != nil {
 		return activity.Participation{}, err
 	}
-	return toParticipation(m, catalogue)
+	return toParticipation(m, factors, caps)
 }
 
 func (a activityScopes) AllActivitiesScope(ctx context.Context, actor auth.Actor, challengeID string) (activity.Participation, map[string]activity.Participation, error) {
@@ -133,11 +138,11 @@ func (a activityScopes) AllActivitiesScope(ctx context.Context, actor auth.Actor
 	if err != nil {
 		return activity.Participation{}, nil, err
 	}
-	catalogue, err := distanceFactors(ctx, a.sports)
+	factors, caps, err := sportRules(ctx, a.sports)
 	if err != nil {
 		return activity.Participation{}, nil, err
 	}
-	out, err := toParticipation(c, catalogue)
+	out, err := toParticipation(c, factors, caps)
 	if err != nil {
 		return activity.Participation{}, nil, err
 	}
@@ -161,8 +166,9 @@ func withMembership(p activity.Participation, m challenge.Membership) activity.P
 }
 
 // toParticipation turns a challenge of a user into an activity.Participation,
-// the membership of the user applied by withMembership.
-func toParticipation(m challenge.UserChallenge, catalogue map[string]int) (activity.Participation, error) {
+// the membership of the user applied by withMembership, factors and caps
+// those of the catalogue (sportRules).
+func toParticipation(m challenge.UserChallenge, factors, caps map[string]int) (activity.Participation, error) {
 	// Validated at creation: an unknown time zone is broken data.
 	loc, err := time.LoadLocation(m.Timezone)
 	if err != nil {
@@ -176,7 +182,8 @@ func toParticipation(m challenge.UserChallenge, catalogue map[string]int) (activ
 		Location:           loc,
 		ReferenceSport:     m.ReferenceSport,
 		CumulativeDistance: m.CumulativeDistance,
-		DistanceFactors:    scoring.DistanceFactors(catalogue, m.ReferenceSport),
+		DistanceFactors:    scoring.DistanceFactors(factors, m.ReferenceSport),
+		PaceCaps:           scoring.PaceCaps(caps, m.ReferenceSport),
 	}, m.Membership), nil
 }
 
