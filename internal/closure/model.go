@@ -15,8 +15,8 @@ type Challenge struct {
 	Timezone string
 	StartsAt time.Time
 	EndsAt   time.Time
-	// ReferenceSport decides the distance factors of the challenge
-	// (scoring.DistanceFactors).
+	// ReferenceSport decides the distance factors and the pace caps of the
+	// challenge (scoring.DistanceFactors, scoring.PaceCaps).
 	ReferenceSport string
 	// CategoryID is the elimination category, the one weeks are judged in.
 	CategoryID string
@@ -60,8 +60,8 @@ type ChallengeWithCategories struct {
 	Timezone string
 	StartsAt time.Time
 	EndsAt   time.Time
-	// ReferenceSport decides the distance factors of the challenge
-	// (scoring.DistanceFactors).
+	// ReferenceSport decides the distance factors and the pace caps of the
+	// challenge (scoring.DistanceFactors, scoring.PaceCaps).
 	ReferenceSport string
 	Categories     []Category
 }

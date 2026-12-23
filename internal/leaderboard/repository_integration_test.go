@@ -128,7 +128,8 @@ func TestGetFromTheDatabase(t *testing.T) {
 		Entries []scoring.Entry
 	}{
 		{Type: CategoryCumulativeTime, Entries: []scoring.Entry{
-			{UserID: walker, Rank: 1, Value: 11400}, {UserID: runner, Rank: 2, Value: 9000}, {UserID: quitter, Abandoned: true},
+			// The 2 h walk of 4 km counts 1 h at 4 km/h (README §2.4 bis).
+			{UserID: runner, Rank: 1, Value: 9000}, {UserID: walker, Rank: 2, Value: 7800}, {UserID: quitter, Abandoned: true},
 		}},
 		{Type: CategoryCumulativeDistance, Entries: []scoring.Entry{
 			// 22 km run, and the 20 km ride at 0.3 (README §2.4).
@@ -264,6 +265,8 @@ func TestActivitiesGiveTheRankingsOfTheRawActivities(t *testing.T) {
 			s.activity(u, "run", to.Add(-time.Second), 1200, km(2000*(i+1)), false)        // last instant of the week
 			s.activity(u, "ride", from.Add(30*time.Hour), 3600, km(20000+i*n), false)      // another sport
 			s.activity(u, scoring.CrossFitSport, from.Add(50*time.Hour), 2700, nil, false) // no distance
+			// A walk capped at 4 km/h but u4's, under 20 min once capped for u1.
+			s.activity(u, "walk", from.Add(60*time.Hour), 2400+60*i, km(1200+600*i), false)
 			// Optional distance left empty (a sport typed by hand needs its label).
 			s.exec(`INSERT INTO activities (user_id, sport_code, sport_label, started_at, duration_seconds) VALUES ($1, 'other', 'Padel', $2, 600)`, u, from.Add(70*time.Hour))
 			s.activity(u, "run", from.Add(90*time.Hour), 900, km(7000), i == 2) // deleted for u3
@@ -287,9 +290,11 @@ func TestActivitiesGiveTheRankingsOfTheRawActivities(t *testing.T) {
 	// the abandoned participant included (the scorers do not count them but
 	// in the weeks the points category keeps); each is its own group of
 	// sessions, its distance weighed by the factor of its sport in a run
-	// challenge, rounded per activity (README §2.4), the run real.
+	// challenge, rounded per activity (README §2.4), the run real, and its
+	// duration capped by the pace cap of its sport (README §2.4 bis).
 	const minSession = 1200
 	rideFactor := scoring.DistanceFactors(map[string]int{"run": scoring.FactorScale, "ride": 30}, "run")["ride"]
+	walkPace := scoring.PaceCaps(map[string]int{"walk": 900}, "run")["walk"]
 	rows, err := pool.Query(t.Context(), `SELECT a.user_id, a.sport_code, a.started_at, a.duration_seconds, a.distance_meters, a.elevation_gain_meters
 		FROM participants p JOIN activities a ON a.user_id = p.user_id
 		WHERE p.challenge_id = $1 AND a.deleted_at IS NULL AND a.started_at >= $2 AND a.started_at < $3`,
@@ -305,6 +310,9 @@ func TestActivitiesGiveTheRankingsOfTheRawActivities(t *testing.T) {
 		}
 		a.StartedAt = a.StartedAt.UTC()
 		a.FastestSeconds, a.FastestMeters = a.DurationSeconds, a.DistanceMeters
+		if a.SportCode == "walk" {
+			a.DurationSeconds = scoring.CapSeconds(a.DurationSeconds, a.DistanceMeters, walkPace)
+		}
 		if a.SportCode == "ride" && a.DistanceMeters != nil {
 			weighed := scoring.WeighMeters(*a.DistanceMeters, rideFactor)
 			a.DistanceMeters = &weighed
@@ -1458,11 +1466,6 @@ func TestATransactionNeverReadsTheCache(t *testing.T) {
 	}
 }
 
-// TestActivitiesOfRanksTheLongestSessionOnTheWeighedDistance: README §2.4.
-// A 30 km ride weighs 9 km in a run challenge and loses the longest distance
-// to a 10 km run; in a ride challenge it stays 30 km and wins. The fastest
-// run keeps its real distance.
-
 // TestActivitiesOfRanksTheLongestSessionOnTheWeighedDistance: the longest
 // session by distance is weighed in a run challenge, real in a ride
 // challenge, and the fastest run keeps its real distance (README §2.4).
@@ -1518,5 +1521,86 @@ func TestActivitiesOfRanksTheLongestSessionOnTheWeighedDistance(t *testing.T) {
 		if activity.SportCode == "run" && (activity.FastestMeters == nil || *activity.FastestMeters != 10000) {
 			t.Fatalf("fastest run %+v, want its real 10000 m", activity)
 		}
+	}
+}
+
+// TestActivitiesOfCapsTheWalkingTime: README §2.4 bis. In a run challenge a
+// walk counts at most its distance at 4 km/h, capped and rounded per
+// activity, in the totals, the longest session and the count of sessions;
+// a hike and a walk challenge count the real duration, and the distance
+// stays real.
+func TestActivitiesOfCapsTheWalkingTime(t *testing.T) {
+	pool := testdb.New(t)
+	gdb, err := db.NewGorm(pool, slog.New(slog.NewJSONHandler(io.Discard, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	seeder := seed{t: t, pool: pool}
+	walker, hiker := seeder.user("walker"), seeder.user("hiker")
+	loc := toronto(t)
+	start := time.Date(2026, 6, 1, 0, 0, 0, 0, loc)
+	end := start.AddDate(0, 0, 7)
+	var runPoints, walkPoints, runTotals string
+	for _, id := range []*string{&runPoints, &walkPoints, &runTotals} {
+		if err := pool.QueryRow(t.Context(), `INSERT INTO challenges (title, visibility, timezone, starts_at, ends_at, created_by)
+			VALUES ('C', 'public', 'America/Toronto', $1, $2, $3) RETURNING id`, start, end, walker).Scan(id); err != nil {
+			t.Fatal(err)
+		}
+		seeder.exec("INSERT INTO participants (challenge_id, user_id, joined_at) VALUES ($1, $2, $4), ($1, $3, $4)", *id, walker, hiker, start)
+	}
+	metersOf := func(meters int) *int { return &meters }
+	at := start.Add(time.Hour)
+	seeder.activity(walker, "walk", at, 14400, metersOf(9000), false)                   // 8 100 s retained
+	seeder.activity(walker, "walk", at.Add(time.Hour), 3600, metersOf(5000), false)     // under the cap: 3 600 s
+	seeder.activity(walker, "walk", at.Add(2*time.Hour), 14400, metersOf(10005), false) // 9 004.5 s: 9 005 s
+	seeder.activity(walker, "walk", at.Add(3*time.Hour), 1500, metersOf(1000), false)   // 900 s, under 20 min
+	seeder.activity(walker, "walk", at.Add(4*time.Hour), 600, nil, false)               // without distance: its 600 s
+	seeder.activity(hiker, "hike", at, 14400, metersOf(9000), false)
+	seeder.activity(hiker, "run", at.Add(time.Hour), 3600, metersOf(1000), false) // the fastest run: its real duration
+	window := scoring.Window{Start: start.UTC(), End: end.UTC(), Location: loc, Now: end.UTC()}
+	points := &PointsRead{MinSessionSeconds: 1200}
+	got, err := NewRepository(gdb).ActivitiesOf(t.Context(), []Scope{
+		{ChallengeID: runPoints, Window: window, ReferenceSport: "run", Points: points},
+		{ChallengeID: walkPoints, Window: window, ReferenceSport: "walk", Points: points},
+		{ChallengeID: runTotals, Window: window, ReferenceSport: "run"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	type totals struct{ duration, distance, longest, sessions int }
+	for _, tt := range []struct {
+		name      string
+		challenge string
+		walk      totals
+	}{
+		{"run challenge: the walk capped", runPoints, totals{22205, 25005, 9005, 3}},
+		{"walk challenge: the real duration", walkPoints, totals{34500, 25005, 14400, 4}},
+		{"totals alone: the walk capped", runTotals, totals{22205, 25005, 0, 0}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			var walk, hike *scoring.Activity
+			for index, activity := range got[tt.challenge] {
+				switch activity.SportCode {
+				case "walk":
+					walk = &got[tt.challenge][index]
+				case "hike":
+					hike = &got[tt.challenge][index]
+				}
+			}
+			if walk == nil || hike == nil {
+				t.Fatalf("activities %+v, want a walk and a hike", got[tt.challenge])
+			}
+			if read := (totals{walk.DurationSeconds, *walk.DistanceMeters, walk.LongestSeconds, walk.Sessions}); read != tt.walk {
+				t.Fatalf("walk %+v, want %+v", read, tt.walk)
+			}
+			if hike.DurationSeconds != 14400 {
+				t.Fatalf("hike %d s, want its real 14400 s", hike.DurationSeconds)
+			}
+			for _, activity := range got[tt.challenge] {
+				if activity.SportCode == "run" && tt.walk.sessions > 0 && activity.FastestSeconds != 3600 {
+					t.Fatalf("fastest run %d s, want its real 3600 s", activity.FastestSeconds)
+				}
+			}
+		})
 	}
 }

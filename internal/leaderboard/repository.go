@@ -85,7 +85,8 @@ func (r *Repository) ParticipantsOf(ctx context.Context, challengeIDs []string) 
 // of the overall ranking (scoring.HasOverall, scoring.WeekRankings); UserID
 // reads those of that participant alone, empty those of every one.
 // ReferenceSport is the reference sport of the challenge: it decides the
-// distance factors it applies (scoring.DistanceFactors).
+// distance factors and the pace caps it applies (scoring.DistanceFactors,
+// scoring.PaceCaps).
 type Scope struct {
 	ChallengeID    string
 	Window         scoring.Window
@@ -137,6 +138,9 @@ type scopeRow struct {
 	// Factors are the distance factors of the challenge, in hundredths, by
 	// sport code (scoring.DistanceFactors); a sport missing counts 100.
 	Factors map[string]int `json:"factors"`
+	// Caps are the pace caps of the challenge, in seconds per km, by sport
+	// code (scoring.PaceCaps); a sport missing is not capped.
+	Caps map[string]int `json:"caps"`
 	// Elevation is not sent to the database: it only says, once read,
 	// whether the totals of the challenge carry their elevation gains.
 	Elevation bool `json:"-"`
@@ -148,23 +152,32 @@ type scopeRow struct {
 // product cannot overflow. Null without distance.
 const weighedMeters = `(a.distance_meters::bigint * COALESCE((w.factors->>a.sport_code)::int, 100) + 50) / 100`
 
+// retainedSeconds is the duration of an activity capped by the pace cap of
+// its sport in the challenge, at most its distance at that pace, rounded to
+// the second per activity, half up: the arithmetic of scoring.CapSeconds
+// (README §2.4 bis). LEAST ignores a null, so an activity without a cap or
+// without distance keeps its duration.
+const retainedSeconds = `LEAST(a.duration_seconds, (a.distance_meters::bigint * (w.caps->>a.sport_code)::int + 500) / 1000)`
+
 // pointsColumns are the columns ActivitiesOf adds for the points category:
 // the longest session of a group by duration and by distance, and its run of
-// the lowest pace with a distance (null without one). The longest distance is
-// weighed (weighedMeters), the run read in real distance. Paces are compared
-// in numeric, never in float, ID breaking ties so that both columns read the
-// same session.
+// the lowest pace with a distance (null without one). The longest duration is
+// retained (retainedSeconds) and the longest distance weighed (weighedMeters),
+// the run read in real duration and distance. Paces are compared in numeric,
+// never in float, ID breaking ties so that both columns read the same
+// session.
 const pointsColumns = `,
-			MAX(a.duration_seconds) AS longest_seconds, MAX(` + weighedMeters + `) AS longest_meters,
+			MAX(` + retainedSeconds + `) AS longest_seconds, MAX(` + weighedMeters + `) AS longest_meters,
 			(ARRAY_AGG(a.duration_seconds ORDER BY a.duration_seconds::numeric / a.distance_meters, a.id)
 				FILTER (WHERE a.sport_code = @run AND a.distance_meters > 0))[1] AS fastest_seconds,
 			(ARRAY_AGG(a.distance_meters ORDER BY a.duration_seconds::numeric / a.distance_meters, a.id)
 				FILTER (WHERE a.sport_code = @run AND a.distance_meters > 0))[1] AS fastest_meters`
 
 // sessionsColumn is the column ActivitiesOf adds for the points category:
-// how many sessions of a group last at least its minimum.
+// how many sessions of a group last at least its minimum, in retained
+// duration (retainedSeconds).
 const sessionsColumn = `,
-			COUNT(*) FILTER (WHERE a.duration_seconds >= w.min_seconds) AS sessions`
+			COUNT(*) FILTER (WHERE ` + retainedSeconds + ` >= w.min_seconds) AS sessions`
 
 // elevationColumn is the column ActivitiesOf adds for the cumulative
 // elevation category and the weekly elevation criterion of the points
@@ -173,8 +186,8 @@ const sessionsColumn = `,
 const elevationColumn = `,
 			SUM(a.elevation_gain_meters) AS elevation_meters`
 
-// ActivitiesOf returns, in one query once the distance factors of the
-// catalogue are read, the totals of the activities not
+// ActivitiesOf returns, in one query once the distance factors and the pace
+// caps of the catalogue are read, the totals of the activities not
 // deleted of the active participants of each challenge, started in its
 // window (those of an abandoned participant no longer count but in the
 // weeks locked before they left, those of a deleted account never), never
@@ -223,7 +236,7 @@ func (r *Repository) ActivitiesOf(ctx context.Context, scopes []Scope) (map[stri
 	if len(scopes) == 0 {
 		return out, nil
 	}
-	catalogue, err := r.distanceFactors(ctx)
+	factors, caps, err := r.catalogue(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -240,7 +253,7 @@ func (r *Repository) ActivitiesOf(ctx context.Context, scopes []Scope) (map[stri
 		}
 		rowsIn[i] = scopeRow{
 			ChallengeID: sc.ChallengeID, From: sc.Window.Start, To: sc.Window.End, Starts: starts, Weekly: sc.WeeklySport, EveryWeek: sc.EveryWeek, UserID: sc.UserID,
-			Factors: scoring.DistanceFactors(catalogue, sc.ReferenceSport),
+			Factors: scoring.DistanceFactors(factors, sc.ReferenceSport), Caps: scoring.PaceCaps(caps, sc.ReferenceSport),
 		}
 		if sc.Points != nil {
 			rowsIn[i].Points, rowsIn[i].MinSeconds = true, sc.Points.MinSessionSeconds
@@ -279,10 +292,10 @@ func (r *Repository) ActivitiesOf(ctx context.Context, scopes []Scope) (map[stri
 	err = db.Conn(ctx, r.db).Raw(
 		`SELECT w.challenge_id, a.user_id, a.sport_code,
 			CASE WHEN w.points OR w.every_week OR a.sport_code = w.weekly THEN width_bucket(a.started_at, w.starts) ELSE 0 END AS week,
-			SUM(a.duration_seconds) AS duration_seconds, SUM(`+weighedMeters+`)::bigint AS distance_meters`+groupColumns+sessionsColumns+elevationColumns+`
+			SUM(`+retainedSeconds+`)::bigint AS duration_seconds, SUM(`+weighedMeters+`)::bigint AS distance_meters`+groupColumns+sessionsColumns+elevationColumns+`
 		FROM jsonb_to_recordset(CAST(@windows AS jsonb))
 			AS w(challenge_id uuid, from_at timestamptz, to_at timestamptz, starts timestamptz[], weekly text,
-				points boolean, min_seconds integer, every_week boolean, user_id uuid, factors jsonb)
+				points boolean, min_seconds integer, every_week boolean, user_id uuid, factors jsonb, caps jsonb)
 		JOIN participants p ON p.challenge_id = w.challenge_id AND (w.user_id IS NULL OR p.user_id = w.user_id)
 		JOIN users u ON u.id = p.user_id AND u.anonymized_at IS NULL
 		JOIN activities a ON a.user_id = p.user_id
@@ -324,21 +337,27 @@ func (r *Repository) ActivitiesOf(ctx context.Context, scopes []Scope) (map[stri
 	return out, nil
 }
 
-// distanceFactors returns the distance factor of each sport of the
-// catalogue, in hundredths, by sport code (README §2.4).
-func (r *Repository) distanceFactors(ctx context.Context) (map[string]int, error) {
+// catalogue returns, by sport code, the distance factor of each sport of the
+// catalogue, in hundredths (README §2.4), and the pace cap of those that
+// have one, in seconds per km (README §2.4 bis): a sport without a cap is
+// missing, never 0, as scoring.PaceCaps reads it.
+func (r *Repository) catalogue(ctx context.Context) (factors, caps map[string]int, err error) {
 	var rows []struct {
 		Code   string
 		Factor int
+		Pace   *int
 	}
-	if err := db.Conn(ctx, r.db).Raw(`SELECT code, (distance_factor * 100)::int AS factor FROM sports`).Scan(&rows).Error; err != nil {
-		return nil, fmt.Errorf("read distance factors: %w", err)
+	if err = db.Conn(ctx, r.db).Raw(`SELECT code, (distance_factor * 100)::int AS factor, max_pace_seconds_per_km AS pace FROM sports`).Scan(&rows).Error; err != nil {
+		return nil, nil, fmt.Errorf("read sports catalogue: %w", err)
 	}
-	factors := make(map[string]int, len(rows))
+	factors, caps = make(map[string]int, len(rows)), make(map[string]int)
 	for _, row := range rows {
 		factors[row.Code] = row.Factor
+		if row.Pace != nil {
+			caps[row.Code] = *row.Pace
+		}
 	}
-	return factors, nil
+	return factors, caps, nil
 }
 
 // Workouts is WODsOf for challenge challengeID alone, in window w.

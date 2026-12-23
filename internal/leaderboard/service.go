@@ -21,8 +21,8 @@ import (
 type repository interface {
 	// ParticipantsOf gives the participants of each challenge, in one query.
 	ParticipantsOf(ctx context.Context, challengeIDs []string) (map[string][]scoring.Participant, error)
-	// ActivitiesOf gives, in one query once the distance factors of the
-	// catalogue are read, the totals of the activities of the
+	// ActivitiesOf gives, in one query once the distance factors and the
+	// pace caps of the catalogue are read, the totals of the activities of the
 	// active participants of each challenge started in its window: per
 	// participant and week for its weekly sport (abandoned participants
 	// included), per participant and sport for the others; with a points
@@ -219,8 +219,8 @@ func named(entries []scoring.Entry, names map[string]Name) []Ranked {
 // their division then at the scratch, at the scratch alone without a
 // division. The challenges are the caller's list of the actor's own;
 // however many, they are read in three queries (participants, distance
-// factors of the catalogue, totals of the activities), and one more for the
-// WODs when a CrossFit challenge is among them.
+// factors and pace caps of the catalogue, totals of the activities), and one
+// more for the WODs when a CrossFit challenge is among them.
 func (s *Service) Standings(ctx context.Context, actorID string, challenges []Challenge, now time.Time) (map[string]Standing, error) {
 	type running struct {
 		c       Challenge
@@ -719,8 +719,8 @@ func thaw(categoryType string, frozen []frozenEntry, deleted map[string]bool) []
 }
 
 // scopeOf is what the activities of challenge c are read for in window w,
-// with the distance factors of its reference sport: the sport of its
-// elimination category summed per week, the groups of its points category,
+// with the distance factors and the pace caps of its reference sport: the
+// sport of its elimination category summed per week, the groups of its points category,
 // and the elevation gains of its
 // cumulative elevation category or of the weekly elevation criterion of its
 // points category; none without such a category. Every sport is summed per

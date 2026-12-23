@@ -5773,7 +5773,12 @@ components:
       additionalProperties: false
       description: |
         The optional categories the creator chooses, each present to be
-        part of the challenge; the cumulative time is always there. Absent,
+        part of the challenge; the cumulative time is always there: the
+        retained duration of every activity, a sport with a
+        `max_pace_seconds_per_km` (walk) counting at most its distance at
+        that pace, rounded to the second per activity, except in a challenge
+        whose reference sport has a pace cap itself, where every activity
+        counts its real duration. Absent,
         the challenge has the cumulative time only. Frozen at creation. A
         CrossFit challenge (`reference_sport` `crossfit`) has the WOD
         instead, and takes none of these (absent or empty).
@@ -5827,10 +5832,11 @@ components:
           maxItems: 5
           uniqueItems: true
           description: |
-            The longest session by duration (every sport), the longest
+            The longest session by retained duration (every sport, capped as
+            the cumulative time in `CategoriesCreate`), the longest
             session by distance (every sport with a distance, weighed as in
             `CumulativeDistanceCreate`), the number of sessions of at least
-            `min_session_minutes`, the
+            `min_session_minutes` of retained duration, the
             elevation gain of the week (every sport that takes one, in real
             meters), the fastest run (the lowest pace of a single `run`
             session with a distance, in seconds per km, the lowest winning).
@@ -5847,7 +5853,7 @@ components:
           minimum: 1
           maximum: 180
           default: 20
-          description: Minimum duration of a session counted by `session_count`, in minutes.
+          description: Minimum retained duration of a session counted by `session_count`, in minutes (capped as the cumulative time in `CategoriesCreate`).
     Challenge:
       type: object
       required: [id, title, description, visibility, members_can_invite, timezone, reference_sport, starts_at, ends_at, elimination_first_week_minimum_meters, elimination_ranking, categories]
@@ -5948,7 +5954,7 @@ components:
           type: integer
           minimum: 60
           maximum: 10800
-          description: Points category only, minimum duration of a session counted by `session_count`, in seconds.
+          description: Points category only, minimum retained duration of a session counted by `session_count`, in seconds (capped as the cumulative time in `CategoriesCreate`).
     ChallengePage:
       type: object
       required: [items, next_cursor, counts]
@@ -6250,8 +6256,9 @@ components:
             of the `division` for the `men` and `women` rankings; those ranked
             in it for a week of any category or a WOD); with
             `limit`, a page of the lines after the podium. Ranked ones first,
-            best first; abandoned ones last. `value` is in seconds for
-            `cumulative_time`, in equivalent meters for `cumulative_distance`
+            best first; abandoned ones last. `value` is in retained seconds for
+            `cumulative_time` (capped as in `CategoriesCreate`), in
+            equivalent meters for `cumulative_distance`
             (weighed as in `CumulativeDistanceCreate`), in meters for
             `elimination` and `cumulative_elevation`, in points acquired for
             `points` and `wod` (for a week of either or a WOD, its points,
@@ -6382,7 +6389,8 @@ components:
           type: integer
           minimum: 0
           description: |
-            Seconds (`cumulative_time`), equivalent meters
+            Retained seconds (`cumulative_time`, capped as in
+            `CategoriesCreate`), equivalent meters
             (`cumulative_distance`, weighed as in `CumulativeDistanceCreate`),
             meters of elevation gain (`cumulative_elevation`), or meters in
             the reference sport (`elimination`) of the week; 0 without
@@ -6487,7 +6495,8 @@ components:
           minimum: 0
           nullable: true
           description: |
-            Seconds (`longest_duration`), equivalent meters
+            Retained seconds (`longest_duration`, capped as the cumulative
+            time in `CategoriesCreate`), equivalent meters
             (`longest_distance`, weighed as in `CumulativeDistanceCreate`),
             sessions (`session_count`), meters of
             elevation gain (`weekly_elevation`) or seconds per km
