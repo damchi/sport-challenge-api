@@ -25,6 +25,7 @@ import (
 	"github.com/damchi/sport-challenge-api/internal/platform/clock"
 	"github.com/damchi/sport-challenge-api/internal/platform/db"
 	"github.com/damchi/sport-challenge-api/internal/platform/db/testdb"
+	"github.com/damchi/sport-challenge-api/internal/scoring"
 )
 
 // recordNow is a Thursday: week 2 of a challenge started on Monday
@@ -167,33 +168,42 @@ func challengeIDs(contributions []activity.Contribution) []string {
 }
 
 // TestActivityContributions: a ride counting in several challenges brings
-// each its real distance, whatever the factors still frozen in them (README
-// §2.4), and its duration; a challenge without a distance category gets the duration only;
-// a deleted challenge never appears. The challenge listing shows that
-// challenge alone.
+// each its distance weighed by the factor of the catalogue, 0.3 in a run
+// challenge, none in a ride challenge, whatever the factors still frozen in
+// the categories (README §2.4), and its duration; a challenge without a
+// distance category gets the duration only; a deleted challenge never
+// appears. The challenge listing shows that challenge alone. The
+// contributions add up to the total of the leaderboard.
 func TestActivityContributions(t *testing.T) {
 	r := newRecording(t)
 	first := r.challenge([3]int{2026, 6, 1}, 3, "active", false)
-	r.distanceCategory(first, "Défi 100 km", `{"run": 1, "ride": 0.3}`)
+	// Factors frozen at creation, ignored: the catalogue weighs the ride.
+	r.distanceCategory(first, "Défi 100 km", `{"ride": 1}`)
 	second := r.challenge([3]int{2026, 6, 8}, 2, "active", false)
 	// No factors at all: the distance counts all the same.
 	r.distanceCategory(second, "Vélo d'été", "")
+	if _, err := r.pool.Exec(t.Context(), "UPDATE challenges SET reference_sport = 'ride' WHERE id = $1", second); err != nil {
+		t.Fatal(err)
+	}
 	deleted := r.challenge([3]int{2026, 6, 1}, 3, "active", true)
 	r.distanceCategory(deleted, "Supprimé", `{"ride": 1}`)
 	// Without a distance category (the fixtures of the lock tests have
 	// none either): the duration only. From Tuesday: listed second.
 	bare := r.challenge([3]int{2026, 6, 2}, 2, "active", false)
 
-	d := 20001
-	rec, err := r.activities.Record(t.Context(), r.user, nil, activity.Draft{SportCode: "ride", StartedAt: toronto(t, 2026, 6, 10, 7), DurationSeconds: 3600, DistanceMeters: &d})
+	ridden := 20005
+	rec, err := r.activities.Record(t.Context(), r.user, nil, activity.Draft{SportCode: "ride", StartedAt: toronto(t, 2026, 6, 10, 7), DurationSeconds: 3600, DistanceMeters: &ridden})
 	if err != nil {
 		t.Fatal(err)
 	}
-	m := func(v int) *int { return &v }
+	if *rec.DistanceMeters != 20005 {
+		t.Fatalf("activity distance = %d, want its real 20005 m", *rec.DistanceMeters)
+	}
+	metersOf := func(meters int) *int { return &meters }
 	want := []activity.Contribution{
-		{ChallengeID: first, ChallengeTitle: "Défi 100 km", DistanceMeters: m(20001), DurationSeconds: 3600},
+		{ChallengeID: first, ChallengeTitle: "Défi 100 km", DistanceMeters: metersOf(6002), DurationSeconds: 3600},
 		{ChallengeID: bare, ChallengeTitle: "Spring", DurationSeconds: 3600},
-		{ChallengeID: second, ChallengeTitle: "Vélo d'été", DistanceMeters: m(20001), DurationSeconds: 3600},
+		{ChallengeID: second, ChallengeTitle: "Vélo d'été", DistanceMeters: metersOf(20005), DurationSeconds: 3600},
 	}
 	if !reflect.DeepEqual(rec.Contributions, want) {
 		t.Fatalf("Record() contributions %+v, want %+v", rec.Contributions, want)
@@ -206,6 +216,32 @@ func TestActivityContributions(t *testing.T) {
 	page, err := r.activities.OfParticipant(t.Context(), auth.Actor{ID: r.user}, first, r.user, 20, nil)
 	if err != nil || len(page.Items) != 1 || !reflect.DeepEqual(page.Items[0].Contributions, want[:1]) {
 		t.Fatalf("OfParticipant() = %+v, %v, want contributions %+v", page, err, want[:1])
+	}
+
+	// The same ride again: the contributions to the run challenge add up to
+	// its leaderboard total, rounded per activity (12004 m, not the 12003 m
+	// of the rounded total).
+	distance := 20005
+	again, err := r.activities.Record(t.Context(), r.user, nil, activity.Draft{SportCode: "ride", StartedAt: toronto(t, 2026, 6, 11, 7), DurationSeconds: 3600, DistanceMeters: &distance})
+	if err != nil || *again.Contributions[0].DistanceMeters != 6002 {
+		t.Fatalf("Record() = %+v, %v, want 6002 m in the run challenge", again.Contributions, err)
+	}
+	loc, err := time.LoadLocation("America/Toronto")
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := toronto(t, 2026, 6, 1, 0)
+	window := scoring.Window{Start: start, End: weeksAfter(t, start, 3), Location: loc, Now: recordNow}
+	totals, err := leaderboard.NewRepository(r.gdb).ActivitiesOf(t.Context(), []leaderboard.Scope{{ChallengeID: first, Window: window, ReferenceSport: "run"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	leaderboardMeters := 0
+	for _, total := range totals[first] {
+		leaderboardMeters += *total.DistanceMeters
+	}
+	if contributed := *want[0].DistanceMeters + *again.Contributions[0].DistanceMeters; leaderboardMeters != contributed || contributed != 12004 {
+		t.Fatalf("leaderboard total = %d m, want the %d m of the contributions", leaderboardMeters, contributed)
 	}
 }
 

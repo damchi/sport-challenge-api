@@ -7341,10 +7341,13 @@ components:
           type: integer
           nullable: true
           description: |
-            The distance brought to the cumulative distance category: the
-            real distance of the activity, whatever its sport. Null when the
-            challenge has no cumulative distance category or the activity no
-            distance.
+            The distance brought to the cumulative distance category, in
+            equivalent meters: the distance of the activity weighed by the
+            `distance_factor` of its sport and rounded to the meter, as the
+            leaderboard counts it (a 50 km ride brings 15 km to a run
+            challenge), its real distance in a challenge whose reference
+            sport has a factor other than 1. Null when the challenge has no
+            cumulative distance category or the activity no distance.
         duration_seconds:
           type: integer
           description: The duration brought to the cumulative time category.
