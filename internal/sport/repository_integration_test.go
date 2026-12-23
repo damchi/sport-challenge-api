@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"reflect"
 	"slices"
 	"testing"
 
@@ -60,6 +61,15 @@ func TestListReturnsTheReferenceData(t *testing.T) {
 		if sport.DistanceFactor != wantFactor {
 			t.Errorf("%s distance factor = %v, want %v", sport.Code, sport.DistanceFactor, wantFactor)
 		}
+		// Walk counts at most 4 km/h (900 s/km), no other sport is capped
+		// (SC-API-788).
+		var wantPace *int
+		if sport.Code == "walk" {
+			wantPace = new(900)
+		}
+		if !reflect.DeepEqual(sport.MaxPaceSecondsPerKm, wantPace) {
+			t.Errorf("%s pace cap = %v, want %v", sport.Code, sport.MaxPaceSecondsPerKm, wantPace)
+		}
 	}
 	if !slices.IsSorted(codes) {
 		t.Fatalf("codes %v, want them sorted", codes)
@@ -89,6 +99,8 @@ func TestGetSportsServesTheCatalogue(t *testing.T) {
 		"paragliding": {"distance_mode": "required", "elevation_allowed": false},
 		"ride":        {"distance_factor": 0.3}, // SC-API-783
 		"run":         {"distance_factor": 1.0},
+		"walk":        {"max_pace_seconds_per_km": 900.0}, // SC-API-788
+		"hike":        {"max_pace_seconds_per_km": nil},
 	}
 	for _, s := range body.Sports {
 		code, _ := s["code"].(string)

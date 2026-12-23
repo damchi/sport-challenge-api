@@ -69,6 +69,7 @@ func TestGetSports(t *testing.T) {
 	rec := getSports(t, fakeRepository{sports: []Sport{
 		{Code: "other", DistanceMode: "optional", ElevationAllowed: true, DistanceFactor: 1},
 		{Code: "ride", DistanceMode: "required", ElevationAllowed: true, DistanceFactor: 0.3},
+		{Code: "walk", DistanceMode: "required", ElevationAllowed: true, DistanceFactor: 1, MaxPaceSecondsPerKm: new(900)},
 		{Code: "yoga", DistanceMode: "none", DistanceFactor: 1},
 	}})
 
@@ -85,9 +86,10 @@ func TestGetSports(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []map[string]any{
-		{"code": "other", "distance_mode": "optional", "elevation_allowed": true, "distance_factor": 1.0},
-		{"code": "ride", "distance_mode": "required", "elevation_allowed": true, "distance_factor": 0.3},
-		{"code": "yoga", "distance_mode": "none", "elevation_allowed": false, "distance_factor": 1.0},
+		{"code": "other", "distance_mode": "optional", "elevation_allowed": true, "distance_factor": 1.0, "max_pace_seconds_per_km": nil},
+		{"code": "ride", "distance_mode": "required", "elevation_allowed": true, "distance_factor": 0.3, "max_pace_seconds_per_km": nil},
+		{"code": "walk", "distance_mode": "required", "elevation_allowed": true, "distance_factor": 1.0, "max_pace_seconds_per_km": 900.0},
+		{"code": "yoga", "distance_mode": "none", "elevation_allowed": false, "distance_factor": 1.0, "max_pace_seconds_per_km": nil},
 	}
 	if len(body.Sports) != len(want) {
 		t.Fatalf("sports = %v, want %v", body.Sports, want)

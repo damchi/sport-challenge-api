@@ -5181,7 +5181,7 @@ components:
             $ref: "#/components/schemas/Sport"
     Sport:
       type: object
-      required: [code, distance_mode, distance_factor, elevation_allowed]
+      required: [code, distance_mode, distance_factor, elevation_allowed, max_pace_seconds_per_km]
       additionalProperties: false
       properties:
         code:
@@ -5207,6 +5207,21 @@ components:
             whose reference sport has a factor other than 1 (every sport
             counts 1 there); the elimination and the fastest run always count
             the real distance.
+        max_pace_seconds_per_km:
+          type: integer
+          nullable: true
+          minimum: 1
+          example: 900
+          description: |
+            The pace cap of the time of this sport, in seconds per km: 900
+            (4 km/h) for `walk`, null for every other sport. In the
+            cumulative time and the time criteria of the points category
+            (`longest_duration`, the minimum session of `session_count`), an
+            activity of the sport counts at most its distance at this pace,
+            rounded to the second per activity. Fixed in the catalogue, never
+            chosen by a creator nor an admin. Not applied in a challenge
+            whose reference sport has a cap. An activity keeps its real
+            duration.
         elevation_allowed:
           type: boolean
           description: |
