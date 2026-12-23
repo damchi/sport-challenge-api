@@ -7374,7 +7374,14 @@ components:
             cumulative distance category or the activity no distance.
         duration_seconds:
           type: integer
-          description: The duration brought to the cumulative time category.
+          description: |
+            The duration brought to the cumulative time category, in retained
+            seconds: at most the distance of the activity at the
+            `max_pace_seconds_per_km` of its sport, rounded to the second, as
+            the leaderboard counts it (a 4 h walk of 9 km brings 2 h 15 to a
+            run challenge), its real duration for a sport without a cap, an
+            activity without distance or in a challenge whose reference sport
+            has a cap itself. The activity keeps its real `duration_seconds`.
     ActivityPage:
       type: object
       required: [items, next_cursor]

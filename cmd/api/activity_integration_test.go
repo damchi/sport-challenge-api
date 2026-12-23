@@ -245,6 +245,71 @@ func TestActivityContributions(t *testing.T) {
 	}
 }
 
+// TestWalkContributions: a slow walk brings a run challenge at most its
+// distance at 4 km/h, rounded per activity, and a walk challenge its real
+// duration; the activity keeps its real duration, and the contributions add
+// up to the cumulative time of the leaderboard (README §2.4 bis).
+func TestWalkContributions(t *testing.T) {
+	r := newRecording(t)
+	run := r.challenge([3]int{2026, 6, 1}, 3, "active", false)
+	walk := r.challenge([3]int{2026, 6, 1}, 3, "active", false)
+	if _, err := r.pool.Exec(t.Context(), "UPDATE challenges SET reference_sport = 'walk' WHERE id = $1", walk); err != nil {
+		t.Fatal(err)
+	}
+	contributed := map[string]int{}
+	for index, tt := range []struct {
+		seconds, meters, inRun int
+	}{
+		{14400, 10005, 9005}, // 9 004.5 s rounded up
+		{3600, 5000, 3600},   // at 5 km/h: its real duration
+	} {
+		meters := tt.meters
+		rec, err := r.activities.Record(t.Context(), r.user, nil, activity.Draft{SportCode: "walk", StartedAt: toronto(t, 2026, 6, 10+index, 7), DurationSeconds: tt.seconds, DistanceMeters: &meters})
+		if err != nil {
+			t.Fatal(err)
+		}
+		byChallenge := map[string]int{}
+		for _, contribution := range rec.Contributions {
+			byChallenge[contribution.ChallengeID] = contribution.DurationSeconds
+		}
+		if rec.DurationSeconds != tt.seconds || byChallenge[run] != tt.inRun || byChallenge[walk] != tt.seconds {
+			t.Fatalf("Record() = %d s, contributions %v, want %d s, %d s to the run challenge and %d s to the walk challenge", rec.DurationSeconds, byChallenge, tt.seconds, tt.inRun, tt.seconds)
+		}
+		contributed[run] += byChallenge[run]
+		contributed[walk] += byChallenge[walk]
+	}
+	mine, err := r.activities.Mine(t.Context(), r.user, activity.Filter{}, 20, nil)
+	if err != nil || len(mine.Items) != 2 || mine.Items[0].DurationSeconds+mine.Items[1].DurationSeconds != 18000 {
+		t.Fatalf("Mine() = %+v, %v, want the real 18000 s", mine, err)
+	}
+	page, err := r.activities.OfParticipant(t.Context(), auth.Actor{ID: r.user}, run, r.user, 20, nil)
+	if err != nil || len(page.Items) != 2 || page.Items[0].Contributions[0].DurationSeconds+page.Items[1].Contributions[0].DurationSeconds != 12605 {
+		t.Fatalf("OfParticipant() = %+v, %v, want the 12605 s retained", page, err)
+	}
+	loc, err := time.LoadLocation("America/Toronto")
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := toronto(t, 2026, 6, 1, 0)
+	window := scoring.Window{Start: start, End: weeksAfter(t, start, 3), Location: loc, Now: recordNow}
+	totals, err := leaderboard.NewRepository(r.gdb).ActivitiesOf(t.Context(), []leaderboard.Scope{
+		{ChallengeID: run, Window: window, ReferenceSport: "run"},
+		{ChallengeID: walk, Window: window, ReferenceSport: "walk"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for challengeID, want := range map[string]int{run: 12605, walk: 18000} {
+		leaderboardSeconds := 0
+		for _, total := range totals[challengeID] {
+			leaderboardSeconds += total.DurationSeconds
+		}
+		if leaderboardSeconds != contributed[challengeID] || leaderboardSeconds != want {
+			t.Fatalf("leaderboard total = %d s, want the %d s of the contributions (%d s)", leaderboardSeconds, contributed[challengeID], want)
+		}
+	}
+}
+
 func TestRecordWeekLocked(t *testing.T) {
 	r := newRecording(t)
 	r.challenge([3]int{2026, 6, 1}, 3, "active", false)

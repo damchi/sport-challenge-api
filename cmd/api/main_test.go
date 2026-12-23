@@ -689,8 +689,9 @@ func TestParticipationsUnknownZoneAndFailure(t *testing.T) {
 	}
 }
 
-// sportsCatalogue is a sportList of the distance factors of the catalogue.
-var sportsCatalogue = fixedSports{{Code: "ride", DistanceFactor: 0.3}, {Code: "run", DistanceFactor: 1}}
+// sportsCatalogue is a sportList of the distance factors and the pace caps
+// of the catalogue.
+var sportsCatalogue = fixedSports{{Code: "ride", DistanceFactor: 0.3}, {Code: "run", DistanceFactor: 1}, {Code: "walk", DistanceFactor: 1, MaxPaceSecondsPerKm: new(900)}}
 
 // fixedSports is a sportList of fixed sports.
 type fixedSports []sport.Sport
@@ -703,7 +704,8 @@ type failingSports struct{ err error }
 func (f failingSports) List(context.Context) ([]sport.Sport, error) { return nil, f.err }
 
 // TestParticipationsCarryTheDistanceFactors: a run challenge weighs the ride
-// (0.3, in hundredths), a ride challenge nothing (README §2.4).
+// (0.3, in hundredths) and caps the walk (900 s/km), a ride challenge weighs
+// nothing and a walk challenge caps nothing (README §2.4, §2.4 bis).
 func TestParticipationsCarryTheDistanceFactors(t *testing.T) {
 	start := time.Date(2026, 6, 1, 4, 0, 0, 0, time.UTC)
 	active := challenge.Membership{Participant: challenge.ParticipantActive}
@@ -711,14 +713,18 @@ func TestParticipationsCarryTheDistanceFactors(t *testing.T) {
 		return []challenge.UserChallenge{
 			{ID: "run", Timezone: "America/Toronto", StartsAt: start, EndsAt: start.AddDate(0, 0, 21), ReferenceSport: "run", Membership: active},
 			{ID: "ride", Timezone: "America/Toronto", StartsAt: start, EndsAt: start.AddDate(0, 0, 21), ReferenceSport: "ride", Membership: active},
+			{ID: "walk", Timezone: "America/Toronto", StartsAt: start, EndsAt: start.AddDate(0, 0, 21), ReferenceSport: "walk", Membership: active},
 		}, nil
 	}), sportsCatalogue}
 	got, err := p.Participations(t.Context(), "u1")
-	if err != nil || len(got) != 2 {
+	if err != nil || len(got) != 3 {
 		t.Fatalf("Participations() = %+v, %v", got, err)
 	}
-	if want := map[string]int{"ride": 30, "run": 100}; !maps.Equal(got[0].DistanceFactors, want) || got[1].DistanceFactors != nil {
+	if want := map[string]int{"ride": 30, "run": 100, "walk": 100}; !maps.Equal(got[0].DistanceFactors, want) || got[1].DistanceFactors != nil {
 		t.Fatalf("distance factors = %v and %v, want %v and none", got[0].DistanceFactors, got[1].DistanceFactors, want)
+	}
+	if want := map[string]int{"walk": 900}; !maps.Equal(got[0].PaceCaps, want) || !maps.Equal(got[1].PaceCaps, want) || got[2].PaceCaps != nil {
+		t.Fatalf("pace caps = %v, %v and %v, want %v, %v and none", got[0].PaceCaps, got[1].PaceCaps, got[2].PaceCaps, want, want)
 	}
 }
 
@@ -754,7 +760,7 @@ func TestAllActivitiesScopeSharesTheChallenge(t *testing.T) {
 	for id, m := range members {
 		got := byUser[id]
 		// One time.LoadLocation: every member shares the location of the challenge.
-		if got.Location != out.Location || got.ChallengeID != "c1" || !got.StartsAt.Equal(start) || got.AbandonedAt != m.AbandonedAt || !maps.Equal(got.DistanceFactors, map[string]int{"ride": 30, "run": 100}) {
+		if got.Location != out.Location || got.ChallengeID != "c1" || !got.StartsAt.Equal(start) || got.AbandonedAt != m.AbandonedAt || !maps.Equal(got.DistanceFactors, map[string]int{"ride": 30, "run": 100, "walk": 100}) || !maps.Equal(got.PaceCaps, map[string]int{"walk": 900}) {
 			t.Errorf("member %s = %+v, want the challenge of %+v abandoned at %v", id, got, out, m.AbandonedAt)
 		}
 	}

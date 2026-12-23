@@ -262,6 +262,51 @@ func TestContributionsWeighedDistance(t *testing.T) {
 	}
 }
 
+// TestContributionsRetainedDuration checks the duration an activity brings
+// to each challenge: a walk at most its distance at the pace cap of the
+// challenge, rounded to the second, its real duration in a walk challenge
+// and for the other sports (README §2.4 bis).
+func TestContributionsRetainedDuration(t *testing.T) {
+	run := participation(t, [3]int{2026, 6, 1}, 3)
+	run.ChallengeID, run.Title = "run", "Défi course"
+	run.PaceCaps = map[string]int{"walk": 900}
+	walk := participation(t, [3]int{2026, 6, 1}, 3)
+	walk.ChallengeID, walk.Title = "walk", "Défi marche"
+	at := toronto(t, 2026, 6, 2, 10)
+	metersOf := func(value int) *int { return &value }
+
+	tests := []struct {
+		name          string
+		sport         string
+		seconds       int
+		distance      *int
+		inRun, inWalk int
+	}{
+		{name: "slow walk: 4 h for 9 km brings 2 h 15 to a run challenge, 4 h to a walk challenge", sport: "walk", seconds: 14400, distance: metersOf(9000), inRun: 8100, inWalk: 14400},
+		{name: "slow walk: 4 h for 11 km brings 2 h 45 to a run challenge", sport: "walk", seconds: 14400, distance: metersOf(11000), inRun: 9900, inWalk: 14400},
+		{name: "walk at exactly 4 km/h: its real duration", sport: "walk", seconds: 8100, distance: metersOf(9000), inRun: 8100, inWalk: 8100},
+		{name: "slow other sport with a distance: its real duration", sport: "other", seconds: 14400, distance: metersOf(9000), inRun: 14400, inWalk: 14400},
+		{name: "walk: rounded to the second, half up", sport: "walk", seconds: 14400, distance: metersOf(10005), inRun: 9005, inWalk: 14400},
+		{name: "walk at 5 km/h: its real duration", sport: "walk", seconds: 3600, distance: metersOf(5000), inRun: 3600, inWalk: 3600},
+		{name: "walk without distance: its real duration", sport: "walk", seconds: 3600, inRun: 3600, inWalk: 3600},
+		{name: "slow hike: its real duration", sport: "hike", seconds: 14400, distance: metersOf(9000), inRun: 14400, inWalk: 14400},
+		{name: "slow run: its real duration", sport: "run", seconds: 14400, distance: metersOf(9000), inRun: 14400, inWalk: 14400},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			recorded := Activity{SportCode: tt.sport, StartedAt: at, DurationSeconds: tt.seconds, DistanceMeters: tt.distance}
+			got := Contributions(recorded, []Participation{run, walk})
+			want := []Contribution{
+				{ChallengeID: "run", ChallengeTitle: "Défi course", DurationSeconds: tt.inRun},
+				{ChallengeID: "walk", ChallengeTitle: "Défi marche", DurationSeconds: tt.inWalk},
+			}
+			if !reflect.DeepEqual(got, want) {
+				t.Fatalf("Contributions = %+v, want %+v", got, want)
+			}
+		})
+	}
+}
+
 // challengeIDs are the challenges of contributions, nil for none.
 func challengeIDs(contributions []Contribution) []string {
 	var ids []string
