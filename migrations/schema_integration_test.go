@@ -3,6 +3,7 @@
 package migrations
 
 import (
+	"cmp"
 	"errors"
 	"os"
 	"path/filepath"
@@ -1536,5 +1537,111 @@ func TestEliminationProgressRanking(t *testing.T) {
 		if got != progress {
 			t.Errorf("progress ranking of the challenge %q = %t, want %t", title, got, progress)
 		}
+	}
+}
+
+// TestRefreezeRideFactorResults applies 000063: the results frozen in an
+// ended challenge whose reference sport has no factor, with a cumulative
+// distance or the longest distance criterion of the Points and a ride of a
+// participant in its window, are cleared; every other stays, and so do the
+// closed weeks (README §2.4, SC-API-793).
+func TestRefreezeRideFactorResults(t *testing.T) {
+	pool := upTo(t, "000063_refreeze_ride_factor_results.up.sql")
+	cases := []struct {
+		title     string
+		reference string
+		category  string
+		params    string
+		window    string
+		deleted   bool
+		abandoned bool
+		cleared   bool
+	}{
+		{title: "run challenge with a cumulative distance", reference: "run", category: "cumulative_distance", params: "{}", cleared: true},
+		{title: "run challenge with the longest distance of the Points", reference: "run", category: "points", params: `{"criteria": ["longest_duration", "longest_distance"], "podium": 5}`, cleared: true},
+		{title: "the ride of a participant who left", reference: "run", category: "cumulative_distance", params: "{}", abandoned: true, cleared: true},
+		{title: "points without the longest distance", reference: "run", category: "points", params: `{"criteria": ["longest_duration"], "podium": 5}`},
+		{title: "ride challenge", reference: "ride", category: "cumulative_distance", params: "{}"},
+		{title: "time only", reference: "run", category: "cumulative_time", params: "{}"},
+		{title: "the ride outside the window", reference: "run", category: "cumulative_distance", params: "{}", window: "'2026-11-01 05:00Z', '2026-11-15 05:00Z'"},
+		{title: "deleted challenge", reference: "run", category: "cumulative_distance", params: "{}", deleted: true},
+	}
+	// The fixture user rides 30 km on 2026-12-02, and a deleted ride on
+	// 2026-12-03; the other user only the deleted one.
+	data := `INSERT INTO users (id, auth_subject) VALUES ('` + userID + `', 'schema|1'), ('` + otherUserID + `', 'schema|2');
+		INSERT INTO activities (user_id, sport_code, started_at, duration_seconds, distance_meters) VALUES ('` + userID + `', 'ride', '2026-12-02Z', 3600, 30000);
+		INSERT INTO activities (user_id, sport_code, started_at, duration_seconds, distance_meters, deleted_at) VALUES ('` + otherUserID + `', 'ride', '2026-12-03Z', 3600, 30000, '2026-12-04Z');`
+	for _, tt := range cases {
+		window := cmp.Or(tt.window, "'2026-12-01 05:00Z', '2026-12-15 05:00Z'")
+		deletedAt := "NULL"
+		if tt.deleted {
+			deletedAt = "'2026-12-16Z'"
+		}
+		status, abandonedAt := "active", "NULL"
+		if tt.abandoned {
+			status, abandonedAt = "abandoned", "'2026-12-10Z'"
+		}
+		data += `WITH c AS (INSERT INTO challenges (title, visibility, timezone, starts_at, ends_at, created_by, reference_sport, deleted_at)
+				VALUES ('` + tt.title + `', 'public', 'America/Montreal', ` + window + `, '` + userID + `', '` + tt.reference + `', ` + deletedAt + `) RETURNING id),
+			cat AS (INSERT INTO categories (challenge_id, type, position, params) SELECT id, '` + tt.category + `', 1, '` + tt.params + `' FROM c RETURNING id, challenge_id, type),
+			p AS (INSERT INTO participants (challenge_id, user_id, joined_at, status, abandoned_at) SELECT id, '` + userID + `', '2026-11-01Z', '` + status + `', ` + abandonedAt + ` FROM c),
+			w AS (INSERT INTO week_closure SELECT id, 1, '2026-12-08 12:00Z' FROM c)
+			INSERT INTO result_snapshot (category_id, challenge_id, category_type, payload, created_at) SELECT id, challenge_id, type, '{"entries": []}', '2026-12-15 12:00Z' FROM cat;`
+	}
+	// A run challenge of the other user, whose only ride is deleted: the ride
+	// of the fixture user, not a participant, does not count either.
+	data += `WITH c AS (INSERT INTO challenges (title, visibility, timezone, starts_at, ends_at, created_by)
+			VALUES ('deleted ride', 'public', 'America/Montreal', '2026-12-01 05:00Z', '2026-12-15 05:00Z', '` + userID + `') RETURNING id),
+		cat AS (INSERT INTO categories (challenge_id, type, position) SELECT id, 'cumulative_distance', 1 FROM c RETURNING id, challenge_id, type),
+		p AS (INSERT INTO participants (challenge_id, user_id, joined_at) SELECT id, '` + otherUserID + `', '2026-11-01Z' FROM c)
+		INSERT INTO result_snapshot (category_id, challenge_id, category_type, payload, created_at) SELECT id, challenge_id, type, '{"entries": []}', '2026-12-15 12:00Z' FROM cat;`
+	// A run challenge of three categories, with an elimination recorded:
+	// every snapshot goes, so that finalize-challenges freezes it again, and
+	// the elimination stays.
+	data += `WITH c AS (INSERT INTO challenges (title, visibility, timezone, starts_at, ends_at, created_by)
+			VALUES ('three categories', 'public', 'America/Montreal', '2026-12-01 05:00Z', '2026-12-15 05:00Z', '` + userID + `') RETURNING id),
+		cat AS (INSERT INTO categories (challenge_id, type, position) SELECT id, kind, position FROM c,
+			(VALUES ('cumulative_time', 1), ('cumulative_distance', 2), ('elimination', 3)) AS kinds (kind, position) RETURNING id, challenge_id, type),
+		p AS (INSERT INTO participants (challenge_id, user_id, joined_at) SELECT id, '` + userID + `', '2026-11-01Z' FROM c),
+		w AS (INSERT INTO week_closure SELECT id, 1, '2026-12-08 12:00Z' FROM c)
+		INSERT INTO result_snapshot (category_id, challenge_id, category_type, payload, created_at) SELECT id, challenge_id, type, '{"entries": []}', '2026-12-15 12:00Z' FROM cat;
+		INSERT INTO elimination (challenge_id, category_id, user_id, week_number, distance_meters, required_meters)
+			SELECT cat.challenge_id, cat.id, '` + userID + `', 2, 500, 2000 FROM categories cat JOIN challenges c ON c.id = cat.challenge_id WHERE c.title = 'three categories' AND cat.type = 'elimination';`
+	if _, err := pool.Exec(t.Context(), data); err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range []string{"000063_refreeze_ride_factor_results.up.sql", "000063_refreeze_ride_factor_results.down.sql"} {
+		sql, err := Files.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := pool.Exec(t.Context(), string(sql)); err != nil {
+			t.Fatalf("%s: %v", file, err)
+		}
+	}
+	counts := func(title string) (frozen, closed int) {
+		if err := pool.QueryRow(t.Context(), `SELECT
+				(SELECT count(*) FROM result_snapshot rs WHERE rs.challenge_id = c.id),
+				(SELECT count(*) FROM week_closure wc WHERE wc.challenge_id = c.id)
+			FROM challenges c WHERE c.title = $1`, title).Scan(&frozen, &closed); err != nil {
+			t.Fatal(err)
+		}
+		return frozen, closed
+	}
+	for _, tt := range cases {
+		frozen, closed := counts(tt.title)
+		if (frozen == 0) != tt.cleared || closed != 1 {
+			t.Errorf("%s: %d frozen results and %d closed weeks, want them cleared %t and the week kept", tt.title, frozen, closed, tt.cleared)
+		}
+	}
+	if frozen, _ := counts("deleted ride"); frozen != 1 {
+		t.Errorf("deleted ride: %d frozen results, want 1 kept", frozen)
+	}
+	var eliminations int
+	if err := pool.QueryRow(t.Context(), `SELECT count(*) FROM elimination`).Scan(&eliminations); err != nil {
+		t.Fatal(err)
+	}
+	if frozen, closed := counts("three categories"); frozen != 0 || closed != 1 || eliminations != 1 {
+		t.Errorf("three categories: %d frozen results, %d closed weeks, %d eliminations, want none, 1 and 1", frozen, closed, eliminations)
 	}
 }

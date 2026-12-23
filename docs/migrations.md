@@ -29,6 +29,10 @@ Le job utilise la même image que l'API et le worker, avec la commande `migrate`
    `--wait` rend un code de sortie non nul si la migration échoue : **le pipeline s'arrête là et le déploiement n'a pas lieu**. L'échec est visible dans l'exécution du pipeline (et, avec le ticket d'observabilité, dans une alerte).
 2. Seulement si le job a réussi : déployer l'API et le worker.
 
+### Refigeage des résultats avec le ratio du vélo (`000063`)
+
+`000063_refreeze_ride_factor_results` efface les résultats figés des défis terminés que le ratio du vélo change (README §2.4) ; `finalize-challenges` les refige à son passage suivant. Elle ne se déploie **qu'une fois le code de SC-API-785 en production** : le job de migration passe avant le déploiement, et un passage du worker de l'ancienne version entre les deux refigerait les résultats sans le ratio. Entre la migration et ce passage (une heure au plus), le classement de ces défis est calculé à la lecture, déjà avec le ratio. Sa descente ne fait rien : les résultats effacés ne reviennent pas, mais le worker les refige depuis les activités.
+
 ### Livraison de `crossfit`
 
 L'ancien code tourne encore pendant le job de migration et jusqu'à la bascule du trafic : une migration livrée avec du code ne retire rien que l'ancien code lit, et ne rend obligatoire rien qu'il laisse vide. La livraison de `crossfit` se fait donc en deux déploiements :
