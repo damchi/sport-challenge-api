@@ -5,7 +5,7 @@ description: Règles de classement, catégories, fuseau horaire, semaines, élim
 
 # Règles de classement et de temps
 
-Les règles viennent **uniquement** du `README.md` : §2.3 (catégories, élimination, Points, D+ cumulé), §2.4 (distance réelle, 1 km = 1 km), §2.5 (fenêtre, semaines, verrouillage), §2.6 (classement, égalités). Lis la section concernée avant d'écrire : ce skill dit **où** et **comment** les coder, pas ce qu'elles sont.
+Les règles viennent **uniquement** du `README.md` : §2.3 (catégories, élimination, Points, D+ cumulé), §2.4 (ratio du vélo, fixe dans le catalogue), §2.5 (fenêtre, semaines, verrouillage), §2.6 (classement, égalités). Lis la section concernée avant d'écrire : ce skill dit **où** et **comment** les coder, pas ce qu'elles sont.
 
 Le package `internal/scoring` est du **Go pur** (bibliothèque standard seulement) : il ne connaît ni la base, ni Gin, ni GORM. Une catégorie par fichier (`duration.go`, `distance.go`, `elimination.go`, `points.go`, `elevation.go`, `wod.go`), le classement général dans `overall.go`, les égalités dans `ranks.go`, la fenêtre et les semaines dans `window.go`, les types partagés dans `types.go`.
 

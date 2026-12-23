@@ -171,6 +171,12 @@ func TestConstraints(t *testing.T) {
 		{name: "elevation gain for a sport without distance", sql: `INSERT INTO sports (code, distance_mode, elevation_allowed) VALUES ('dance', 'none', true)`, constraint: "sports_elevation_allowed_by_mode"},
 		{name: "every distance mode", sql: `INSERT INTO sports (code, distance_mode) VALUES ('canoe', 'required'), ('kayak', 'optional'), ('dance', 'none')`},
 
+		// sports.distance_factor (000062)
+		{name: "distance factors", sql: `INSERT INTO sports (code, distance_mode, distance_factor) VALUES ('canoe', 'required', 0.3), ('kayak', 'required', 1)`},
+		{name: "zero distance factor", sql: `INSERT INTO sports (code, distance_mode, distance_factor) VALUES ('canoe', 'required', 0)`, constraint: "sports_distance_factor_check"},
+		{name: "negative distance factor", sql: `INSERT INTO sports (code, distance_mode, distance_factor) VALUES ('canoe', 'required', -0.3)`, constraint: "sports_distance_factor_check"},
+		{name: "distance factor above 1", sql: `INSERT INTO sports (code, distance_mode, distance_factor) VALUES ('canoe', 'required', 1.5)`, constraint: "sports_distance_factor_check"},
+
 		// challenges (000004)
 		{name: "valid challenge", sql: `INSERT INTO challenges (title, visibility, timezone, starts_at, ends_at, created_by) VALUES ('T', 'private', 'UTC', '2026-12-01Z', '2026-12-15Z', '` + userID + `')`},
 		{name: "other visibility", sql: `INSERT INTO challenges (title, visibility, timezone, starts_at, ends_at, created_by) VALUES ('T', 'friends', 'UTC', '2026-12-01Z', '2026-12-15Z', '` + userID + `')`, constraint: "challenges_visibility_check"},

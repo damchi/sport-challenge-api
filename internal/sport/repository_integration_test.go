@@ -52,6 +52,14 @@ func TestListReturnsTheReferenceData(t *testing.T) {
 		if sport.DistanceMode != expected.mode || sport.ElevationAllowed != expected.elevation {
 			t.Errorf("%s = %s %v, want %s %v", sport.Code, sport.DistanceMode, sport.ElevationAllowed, expected.mode, expected.elevation)
 		}
+		// Ride counts 0.3 km per km, every other sport 1 (SC-API-783).
+		wantFactor := 1.0
+		if sport.Code == "ride" {
+			wantFactor = 0.3
+		}
+		if sport.DistanceFactor != wantFactor {
+			t.Errorf("%s distance factor = %v, want %v", sport.Code, sport.DistanceFactor, wantFactor)
+		}
 	}
 	if !slices.IsSorted(codes) {
 		t.Fatalf("codes %v, want them sorted", codes)
@@ -79,6 +87,8 @@ func TestGetSportsServesTheCatalogue(t *testing.T) {
 		"crossfit":    {"distance_mode": "none", "elevation_allowed": false},
 		"hyrox":       {"distance_mode": "optional", "elevation_allowed": false},
 		"paragliding": {"distance_mode": "required", "elevation_allowed": false},
+		"ride":        {"distance_factor": 0.3}, // SC-API-783
+		"run":         {"distance_factor": 1.0},
 	}
 	for _, s := range body.Sports {
 		code, _ := s["code"].(string)

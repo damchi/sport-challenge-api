@@ -67,9 +67,9 @@ func getSports(t *testing.T, repo repository) *httptest.ResponseRecorder {
 
 func TestGetSports(t *testing.T) {
 	rec := getSports(t, fakeRepository{sports: []Sport{
-		{Code: "other", DistanceMode: "optional", ElevationAllowed: true},
-		{Code: "ride", DistanceMode: "required", ElevationAllowed: true},
-		{Code: "yoga", DistanceMode: "none"},
+		{Code: "other", DistanceMode: "optional", ElevationAllowed: true, DistanceFactor: 1},
+		{Code: "ride", DistanceMode: "required", ElevationAllowed: true, DistanceFactor: 0.3},
+		{Code: "yoga", DistanceMode: "none", DistanceFactor: 1},
 	}})
 
 	if rec.Code != http.StatusOK {
@@ -85,15 +85,15 @@ func TestGetSports(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []map[string]any{
-		{"code": "other", "distance_mode": "optional", "elevation_allowed": true},
-		{"code": "ride", "distance_mode": "required", "elevation_allowed": true},
-		{"code": "yoga", "distance_mode": "none", "elevation_allowed": false},
+		{"code": "other", "distance_mode": "optional", "elevation_allowed": true, "distance_factor": 1.0},
+		{"code": "ride", "distance_mode": "required", "elevation_allowed": true, "distance_factor": 0.3},
+		{"code": "yoga", "distance_mode": "none", "elevation_allowed": false, "distance_factor": 1.0},
 	}
 	if len(body.Sports) != len(want) {
 		t.Fatalf("sports = %v, want %v", body.Sports, want)
 	}
 	for i, w := range want {
-		// No other field: the catalogue has nothing else to tell (README §2.4).
+		// No other field: the catalogue has nothing else to tell.
 		if len(body.Sports[i]) != len(w) {
 			t.Fatalf("sports[%d] = %v, want %v", i, body.Sports[i], w)
 		}
