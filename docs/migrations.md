@@ -33,6 +33,10 @@ Le job utilise la même image que l'API et le worker, avec la commande `migrate`
 
 `000063_refreeze_ride_factor_results` efface les résultats figés des défis terminés que le ratio du vélo change (README §2.4) ; `finalize-challenges` les refige à son passage suivant. Elle ne se déploie **qu'une fois le code de SC-API-785 en production** : le job de migration passe avant le déploiement, et un passage du worker de l'ancienne version entre les deux refigerait les résultats sans le ratio. Entre la migration et ce passage (une heure au plus), le classement de ces défis est calculé à la lecture, déjà avec le ratio. Sa descente ne fait rien : les résultats effacés ne reviennent pas, mais le worker les refige depuis les activités.
 
+### Refigeage des résultats avec le plafond de la marche (`000065`)
+
+`000065_refreeze_walk_pace_results` efface les résultats figés des défis terminés que le plafond de la marche change (README §2.4 bis) : une marche d'un participant dans la fenêtre plus lente que 4 km/h, dans un défi sans allure plafond sur son sport de référence qui a un temps cumulé ou un critère de temps des Points. `finalize-challenges` les refige à son passage suivant. Comme `000063`, elle ne se déploie **qu'une fois le code de SC-API-790 en production**, pour la même raison : un passage du worker de l'ancienne version refigerait les résultats sans le plafond. Sa descente ne fait rien.
+
 ### Livraison de `crossfit`
 
 L'ancien code tourne encore pendant le job de migration et jusqu'à la bascule du trafic : une migration livrée avec du code ne retire rien que l'ancien code lit, et ne rend obligatoire rien qu'il laisse vide. La livraison de `crossfit` se fait donc en deux déploiements :
