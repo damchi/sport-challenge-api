@@ -238,8 +238,9 @@ func TestListAdminUserActivities(t *testing.T) {
 		Format: "amrap", DurationSeconds: ptr(900), Scoring: "rounds_reps", Rx: ptr(false), Rounds: &rounds,
 	}}
 	places := &fakePlaces{byID: map[string]activity.Recorded{inviteID: {Contributions: timeOnly, Locked: true, Results: results}}}
-	rec, got := serve(t, NewService(repo, places, clock.NewFake(listAt), buildinfo.Info{}), adminToken, userPath+"/activities?limit=3")
-	if rec.Code != http.StatusOK || repo.id != annID || repo.activityQuery.Limit != 4 {
+	rec, got := serve(t, NewService(repo, places, clock.NewFake(listAt), buildinfo.Info{}), adminToken, userPath+"/activities?limit=3&from=2026-11-23T00:00:00Z&to=2026-11-30T00:00:00Z")
+	from, to := time.Date(2026, 11, 23, 0, 0, 0, 0, time.UTC), time.Date(2026, 11, 30, 0, 0, 0, 0, time.UTC)
+	if q := repo.activityQuery; rec.Code != http.StatusOK || repo.id != annID || q.Limit != 4 || q.From == nil || !q.From.Equal(from) || q.To == nil || !q.To.Equal(to) {
 		t.Fatalf("status = %d (asked %q, %+v), body %s", rec.Code, repo.id, repo.activityQuery, rec.Body.String())
 	}
 	sameJSON(t, got, map[string]any{

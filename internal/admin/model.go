@@ -345,8 +345,11 @@ type UserChallengePage struct {
 	Next  *Position
 }
 
-// ActivityQuery selects a page of the activities of an account.
+// ActivityQuery selects a page of the activities of an account, those
+// started in [From, To), a nil bound being open.
 type ActivityQuery struct {
+	From  *time.Time
+	To    *time.Time
 	Limit int
 	After *ActivityPosition
 }

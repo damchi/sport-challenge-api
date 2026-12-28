@@ -3274,10 +3274,21 @@ paths:
       description: |
         Admin only (404 `not_found` otherwise). The activities of the
         account, deleted ones excluded, the most recent session first
-        (`started_at`). A deleted account has none left.
+        (`started_at`). `from` and `to` keep those started in `[from, to)`;
+        `to` must come after `from`. A deleted account has none left.
       tags: [admin]
       parameters:
         - $ref: "#/components/parameters/AdminUserId"
+        - name: from
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          schema:
+            type: string
+            format: date-time
         - $ref: "#/components/parameters/Limit"
         - $ref: "#/components/parameters/Cursor"
       responses:
