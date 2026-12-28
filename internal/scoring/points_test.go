@@ -88,13 +88,14 @@ func TestPointsScore(t *testing.T) {
 			},
 		},
 		{
-			name:         "longest session in real distance, whatever the sport",
+			name:         "longest session in distance, on the meters given, whatever the sport",
 			points:       only(CriterionLongestDistance),
 			now:          final,
 			participants: users("a", "b", "c", "d"),
 			activities: []Activity{
 				session("a", "run", weekStart(1), 3600, meters(10000)),
-				// 40 km of riding count 40 km; the shorter ride does not add up.
+				// The meters come already weighed by the factor of their sport
+				// (README §2.4); the shorter ride does not add up.
 				session("b", "ride", weekStart(1), 7200, meters(40000)),
 				session("b", "ride", weekStart(1), 3600, meters(20000)),
 				// A sport added to the catalogue after the creation counts.
@@ -110,7 +111,7 @@ func TestPointsScore(t *testing.T) {
 			},
 		},
 		{
-			name:         "longest session in real distance: same distance in two sports ties, one meter less does not",
+			name:         "longest session in distance: same meters given in two sports ties, one meter less does not",
 			points:       only(CriterionLongestDistance),
 			now:          final,
 			participants: users("a", "b", "c"),
@@ -387,7 +388,7 @@ func TestPointsScore(t *testing.T) {
 			now:          final,
 			participants: users("a", "b"),
 			activities: []Activity{
-				// a: longest 90 min (ride), farthest 20 km (ride), 3 sessions.
+				// a: longest 90 min (ride), farthest 20 km (ride, already weighed), 3 sessions.
 				{UserID: "a", SportCode: "run", StartedAt: weekStart(1), LongestSeconds: 3000, LongestMeters: meters(9000), Sessions: 1},
 				{UserID: "a", SportCode: "ride", StartedAt: weekStart(1), LongestSeconds: 5400, LongestMeters: meters(20000), Sessions: 2},
 				// b: 80 min, 8 km, 2 sessions in a single sport.
