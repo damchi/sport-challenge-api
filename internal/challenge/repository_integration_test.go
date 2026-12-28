@@ -132,6 +132,11 @@ func TestCreateStoresEverything(t *testing.T) {
 	if n := count(t, pool, "SELECT count(*) FROM participants WHERE challenge_id = $1 AND user_id = $2 AND status = 'active' AND joined_at = $3", c.ID, userID, now); n != 1 {
 		t.Fatalf("%d active participations joined at the clock's now, want 1", n)
 	}
+	// The creator is there at the start: created at the instant they joined,
+	// not at that of the database.
+	if n := count(t, pool, "SELECT count(*) FROM challenges WHERE id = $1 AND created_at = $2", c.ID, now); n != 1 || !c.CreatedAt.Equal(now) {
+		t.Fatalf("challenge created at %s, want the clock's now, %s", c.CreatedAt, now)
+	}
 
 	var distance, sport string
 	var step float64

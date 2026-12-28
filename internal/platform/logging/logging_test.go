@@ -112,6 +112,23 @@ func TestNewReportsErrorsToErrorReporting(t *testing.T) {
 	}
 }
 
+func TestNewAddsTheRequestIDOfTheContext(t *testing.T) {
+	for _, level := range []slog.Level{slog.LevelWarn, slog.LevelError} {
+		var out bytes.Buffer
+		logger := New(&out, slog.LevelDebug, "api")
+		ctx := WithRequestID(t.Context(), "r1")
+		logger.Log(ctx, level, "boom")
+		logger.Log(ctx, level, "boom", "request_id", "r1")
+		logger.Log(t.Context(), level, "boom")
+		lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+		for index, want := range []int{1, 1, 0} {
+			if got := strings.Count(lines[index], `"request_id":"r1"`); got != want {
+				t.Errorf("%s: %d request_id, want %d: %s", level, got, want, lines[index])
+			}
+		}
+	}
+}
+
 func TestNewKeepsTheErrorReportingFieldsAtTheRootInsideAGroup(t *testing.T) {
 	var out bytes.Buffer
 	New(&out, slog.LevelDebug, "api").WithGroup("g").Error("boom", "k", "v")

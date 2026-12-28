@@ -12,6 +12,7 @@ import (
 	"github.com/damchi/sport-challenge-api/internal/invitation"
 	"github.com/damchi/sport-challenge-api/internal/leaderboard"
 	"github.com/damchi/sport-challenge-api/internal/platform/auth"
+	"github.com/damchi/sport-challenge-api/internal/platform/clock"
 	"github.com/damchi/sport-challenge-api/internal/scoring"
 	"github.com/damchi/sport-challenge-api/internal/sport"
 	"github.com/damchi/sport-challenge-api/internal/user"
@@ -85,6 +86,7 @@ func sportRules(ctx context.Context, sports sportList) (factors, caps map[string
 type participations struct {
 	challenges memberships
 	sports     sportList
+	zones      *clock.Zones
 }
 
 func (p participations) Participations(ctx context.Context, userID string) ([]activity.Participation, error) {
@@ -98,7 +100,7 @@ func (p participations) Participations(ctx context.Context, userID string) ([]ac
 	}
 	out := make([]activity.Participation, 0, len(ms))
 	for _, m := range ms {
-		part, err := toParticipation(m, factors, caps)
+		part, err := toParticipation(m, factors, caps, p.zones)
 		if err != nil {
 			return nil, err
 		}
@@ -119,6 +121,7 @@ type scopes interface {
 type activityScopes struct {
 	challenges scopes
 	sports     sportList
+	zones      *clock.Zones
 }
 
 func (a activityScopes) ActivitiesScope(ctx context.Context, actor auth.Actor, challengeID, userID string) (activity.Participation, error) {
@@ -130,7 +133,7 @@ func (a activityScopes) ActivitiesScope(ctx context.Context, actor auth.Actor, c
 	if err != nil {
 		return activity.Participation{}, err
 	}
-	return toParticipation(m, factors, caps)
+	return toParticipation(m, factors, caps, a.zones)
 }
 
 func (a activityScopes) AllActivitiesScope(ctx context.Context, actor auth.Actor, challengeID string) (activity.Participation, map[string]activity.Participation, error) {
@@ -142,7 +145,7 @@ func (a activityScopes) AllActivitiesScope(ctx context.Context, actor auth.Actor
 	if err != nil {
 		return activity.Participation{}, nil, err
 	}
-	out, err := toParticipation(c, factors, caps)
+	out, err := toParticipation(c, factors, caps, a.zones)
 	if err != nil {
 		return activity.Participation{}, nil, err
 	}
@@ -167,10 +170,10 @@ func withMembership(p activity.Participation, m challenge.Membership) activity.P
 
 // toParticipation turns a challenge of a user into an activity.Participation,
 // the membership of the user applied by withMembership, factors and caps
-// those of the catalogue (sportRules).
-func toParticipation(m challenge.UserChallenge, factors, caps map[string]int) (activity.Participation, error) {
+// those of the catalogue (sportRules), its time zone loaded once by zones.
+func toParticipation(m challenge.UserChallenge, factors, caps map[string]int, zones *clock.Zones) (activity.Participation, error) {
 	// Validated at creation: an unknown time zone is broken data.
-	loc, err := time.LoadLocation(m.Timezone)
+	loc, err := zones.Load(m.Timezone)
 	if err != nil {
 		return activity.Participation{}, fmt.Errorf("time zone of challenge %s: %w", m.ID, err)
 	}

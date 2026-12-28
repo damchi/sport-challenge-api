@@ -57,6 +57,15 @@ jobs:
           go-version-file: go.mod
           cache: true
 
+      # Dependabot updates the image of deploy/docker-compose.yml only: the
+      # service images of this workflow must follow it.
+      - name: PostgreSQL images are the same
+        run: |
+          images=$(grep -hoE 'image: postgres:[^[:space:]]+@sha256:[0-9a-f]+' deploy/docker-compose.yml .github/workflows/ci.yml)
+          echo "$images"
+          test "$(echo "$images" | wc -l)" -eq 4
+          test "$(echo "$images" | sort -u | wc -l)" -eq 1
+
       # Pinned tools are installed into bin/ by the Makefile; their versions live there.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -130,7 +139,7 @@ jobs:
     timeout-minutes: 10
     services:
       postgres:
-        image: postgres:16-alpine@sha256:38fc304aa5b136f221507ef048367b45c83eb46f171b72bb944de128966a79d6
+        image: postgres:16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
         # Pulled with the Docker Hub account by the runner, before any step;
         # with empty secrets (a fork) it skips the login and pulls anonymously.
         credentials:
@@ -193,7 +202,7 @@ jobs:
     timeout-minutes: 15
     services:
       postgres:
-        image: postgres:16-alpine@sha256:38fc304aa5b136f221507ef048367b45c83eb46f171b72bb944de128966a79d6
+        image: postgres:16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
         # Pulled with the Docker Hub account by the runner, before any step;
         # with empty secrets (a fork) it skips the login and pulls anonymously.
         credentials:
@@ -235,7 +244,7 @@ jobs:
     # The API starts against a database (its /health is read below).
     services:
       postgres:
-        image: postgres:16-alpine@sha256:38fc304aa5b136f221507ef048367b45c83eb46f171b72bb944de128966a79d6
+        image: postgres:16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93
         # Pulled with the Docker Hub account by the runner, before any step;
         # with empty secrets (a fork) it skips the login and pulls anonymously.
         credentials:

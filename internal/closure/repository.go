@@ -167,30 +167,35 @@ func lockAccounts(tx *gorm.DB, eliminated []scoring.Eliminated) error {
 	return nil
 }
 
+// insertEliminationsQuery inserts @eliminated, a JSON array of
+// scoring.Eliminated, hence its column names.
+const insertEliminationsQuery = `INSERT INTO elimination (challenge_id, category_id, user_id, week_number, distance_meters, required_meters)
+SELECT @challenge, @category, e."UserID", e."Week", e."DistanceMeters", e."MinimumMeters"
+FROM jsonb_to_recordset(CAST(@eliminated AS jsonb))
+	AS e ("UserID" uuid, "Week" int, "DistanceMeters" int, "MinimumMeters" int)
+WHERE EXISTS (SELECT 1 FROM participants WHERE challenge_id = @challenge AND user_id = e."UserID")
+ON CONFLICT (category_id, user_id) DO NOTHING`
+
 // insertEliminations records the eliminations of a week in category
-// categoryID, and returns how many rows it wrote. A participant is
-// eliminated once: an existing row is the earlier judgement. A participation
-// erased since the judgement (an account deleted before its user was
-// locked) gets none.
+// categoryID, in one query, and returns how many rows it wrote. A participant
+// is eliminated once: an existing row is the earlier judgement. A
+// participation erased since the judgement (an account deleted before its
+// user was locked) gets none.
 func insertEliminations(tx *gorm.DB, challengeID, categoryID string, eliminated []scoring.Eliminated) (int, error) {
-	inserted := 0
-	for _, e := range eliminated {
-		res := tx.Exec(
-			`INSERT INTO elimination (challenge_id, category_id, user_id, week_number, distance_meters, required_meters)
-			SELECT @challenge, @category, @user, @week, @distance, @minimum
-			WHERE EXISTS (SELECT 1 FROM participants WHERE challenge_id = @challenge AND user_id = @user)
-			ON CONFLICT (category_id, user_id) DO NOTHING`,
-			map[string]any{
-				"challenge": challengeID, "category": categoryID, "user": e.UserID,
-				"week": e.Week, "distance": e.DistanceMeters, "minimum": e.MinimumMeters,
-			},
-		)
-		if res.Error != nil {
-			return inserted, fmt.Errorf("insert elimination: %w", res.Error)
-		}
-		inserted += int(res.RowsAffected)
+	if len(eliminated) == 0 {
+		return 0, nil
 	}
-	return inserted, nil
+	rows, err := json.Marshal(eliminated)
+	if err != nil {
+		return 0, fmt.Errorf("encode eliminations: %w", err)
+	}
+	res := tx.Exec(insertEliminationsQuery, map[string]any{
+		"challenge": challengeID, "category": categoryID, "eliminated": string(rows),
+	})
+	if res.Error != nil {
+		return 0, fmt.Errorf("insert eliminations: %w", res.Error)
+	}
+	return int(res.RowsAffected), nil
 }
 
 // EndedChallenges lists the ids of the challenges not deleted, with a

@@ -4,6 +4,8 @@ import (
 	"crypto/rand"
 
 	"github.com/gin-gonic/gin"
+
+	"github.com/damchi/sport-challenge-api/internal/platform/logging"
 )
 
 // RequestIDHeader carries the request identifier in both directions.
@@ -15,7 +17,8 @@ const (
 )
 
 // RequestIDMiddleware reuses a valid incoming X-Request-ID, generates one
-// otherwise, stores it in the context and returns it in the response.
+// otherwise, stores it in the Gin context and in that of the request, for the
+// logs (logging.WithRequestID), and returns it in the response.
 func RequestIDMiddleware() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		id := c.GetHeader(RequestIDHeader)
@@ -23,6 +26,7 @@ func RequestIDMiddleware() gin.HandlerFunc {
 			id = rand.Text()
 		}
 		c.Set(requestIDKey, id)
+		c.Request = c.Request.WithContext(logging.WithRequestID(c.Request.Context(), id))
 		c.Header(RequestIDHeader, id)
 		c.Next()
 	}

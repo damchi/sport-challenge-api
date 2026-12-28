@@ -7,6 +7,8 @@ import (
 	"net/http/httptest"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -195,6 +197,70 @@ func TestDeleteUserHonoursTheContext(t *testing.T) {
 	defer cancel()
 	if err := newManagement(srv.URL, testClientID, testClientSecret, clock.Real{}).DeleteUser(ctx, "email|1"); err == nil {
 		t.Fatal("DeleteUser() error = nil, want the deadline")
+	}
+}
+
+// TestDeleteUserWaitsForTheTokenWithinItsContext: Auth0 does not answer the
+// token of a first call, without a deadline; the calls made meanwhile give up
+// at theirs instead of waiting for it.
+func TestDeleteUserWaitsForTheTokenWithinItsContext(t *testing.T) {
+	asked, block := make(chan struct{}, 1), make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		asked <- struct{}{}
+		<-block
+	}))
+	t.Cleanup(srv.Close)
+	m := newManagement(srv.URL, testClientID, testClientSecret, clock.Real{})
+	var calls sync.WaitGroup
+	calls.Go(func() { _ = m.DeleteUser(t.Context(), "email|1") })
+	defer calls.Wait()
+	defer close(block)
+	<-asked
+
+	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	defer cancel()
+	failures := make(chan error, 3)
+	for range cap(failures) {
+		calls.Go(func() { failures <- m.DeleteUser(ctx, "email|2") })
+	}
+	giveUp := time.After(5 * time.Second)
+	for range cap(failures) {
+		select {
+		case err := <-failures:
+			if !errors.Is(err, context.DeadlineExceeded) {
+				t.Errorf("DeleteUser() = %v, want the deadline", err)
+			}
+		case <-giveUp:
+			t.Fatal("a call waits for the token beyond its deadline")
+		}
+	}
+}
+
+// TestDeleteUserSharesTheTokenAskedFor: deletions made at the same time ask
+// for one token.
+func TestDeleteUserSharesTheTokenAskedFor(t *testing.T) {
+	var tokens atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/oauth/token" {
+			tokens.Add(1)
+			_, _ = w.Write([]byte(`{"access_token":"token","expires_in":3600}`))
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	t.Cleanup(srv.Close)
+	m := newManagement(srv.URL, testClientID, testClientSecret, clock.Real{})
+	var calls sync.WaitGroup
+	for range 5 {
+		calls.Go(func() {
+			if err := m.DeleteUser(t.Context(), "email|1"); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	calls.Wait()
+	if got := tokens.Load(); got != 1 {
+		t.Fatalf("%d tokens for 5 deletions at the same time, want 1", got)
 	}
 }
 
