@@ -7381,7 +7381,9 @@ components:
             the leaderboard counts it (a 4 h walk of 9 km brings 2 h 15 to a
             run challenge), its real duration for a sport without a cap, an
             activity without distance or in a challenge whose reference sport
-            has a cap itself. The activity keeps its real `duration_seconds`.
+            has a cap itself. The activity keeps its real `duration_seconds`. In
+            a CrossFit challenge, which has no such category, the duration of
+            the session, for information: it counts in no ranking.
     ActivityPage:
       type: object
       required: [items, next_cursor]

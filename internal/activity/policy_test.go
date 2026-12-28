@@ -434,6 +434,10 @@ func TestCrossFitChallenge(t *testing.T) {
 	if got := Contributions(run, []Participation{crossFit, running}); len(got) != 1 || got[0].ChallengeID != "running" || got[0].DurationSeconds != 1800 {
 		t.Fatalf("Contributions(run) = %+v, want the running challenge only", got)
 	}
+	// The duration of a session is given for information (SC-API-831).
+	if got := Contributions(session, []Participation{crossFit}); len(got) != 1 || got[0].DurationSeconds != 3600 || got[0].DistanceMeters != nil {
+		t.Fatalf("Contributions(session) = %+v, want its duration alone", got)
+	}
 }
 
 func TestAdminRefusal(t *testing.T) {
