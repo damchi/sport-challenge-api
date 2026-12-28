@@ -15,7 +15,7 @@ Tu relis les changements qui touchent à la clôture des semaines. Tu ne modifie
 
 ## Points à vérifier
 
-- **Idempotence** : relancer une tâche (`close-weeks`, `finalize-challenges`, `retry-auth0-deletions`) une fois le travail fait ne change rien, et une tâche interrompue au milieu reprend sans doublon ni trou (contraintes d'unicité, `ON CONFLICT`, semaines déjà closes sautées).
+- **Idempotence** : relancer une tâche (`close-weeks`, `finalize-challenges`, `retry-auth0-deletions`, `purge-deleted-subjects`) une fois le travail fait ne change rien, et une tâche interrompue au milieu reprend sans doublon ni trou (contraintes d'unicité, `ON CONFLICT`, semaines déjà closes sautées).
 - **Semaines jugées** : seules les semaines verrouillées sont jugées, d'après `Window.WeekLocksAt` et `Window.LockedWeeks` ; jamais de durée fixe (`7*24*time.Hour`), jamais de `time.Now()` : l'instant vient de `platform/clock`.
 - **Instant lu au bon moment** : l'horloge est lue avant `db.AwaitWeekWrites` pour le worker, sous `db.LockWeeks` pour le recalcul, afin qu'une semaine verrouillée à cet instant ait toutes ses activités. Le jugement d'une semaine ne dépend pas du moment où le worker tourne ; le gel des résultats, lui, fige l'état au moment où il est écrit (exceptions au README §2.2 et §2.6).
 - **Horloge commune** : les écritures d'activité et le worker lisent chacun l'horloge de leur processus (`platform/clock`) ; l'hypothèse d'horloges alignées est écrite dans l'ADR 0001 (SC-API-642). Une lecture de l'heure de la base d'un seul côté la casserait ; ne pas exiger pour autant le passage à `now()` de PostgreSQL sans dérive observée (décision du 2026-12-12).

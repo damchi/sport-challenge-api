@@ -42,6 +42,7 @@ Du plus rapide au plus lourd :
    gcloud run jobs update sc-worker-close-weeks --image=northamerica-northeast1-docker.pkg.dev/sport-challenge-prod/sport-challenge/api:<sha court précédent> --project=sport-challenge-prod --region=northamerica-northeast1
    gcloud run jobs update sc-worker-finalize-challenges --image=northamerica-northeast1-docker.pkg.dev/sport-challenge-prod/sport-challenge/api:<sha court précédent> --project=sport-challenge-prod --region=northamerica-northeast1
    gcloud run jobs update sc-worker-retry-auth0-deletions --image=northamerica-northeast1-docker.pkg.dev/sport-challenge-prod/sport-challenge/api:<sha court précédent> --project=sport-challenge-prod --region=northamerica-northeast1
+   gcloud run jobs update sc-worker-purge-deleted-subjects --image=northamerica-northeast1-docker.pkg.dev/sport-challenge-prod/sport-challenge/api:<sha court précédent> --project=sport-challenge-prod --region=northamerica-northeast1
    ```
 2. **Redéployer une version précise** par le workflow (API et worker ensemble, trafic sur la dernière révision) : Actions > `Deploy` > *Run workflow*, avec un tag (`v0.1.4`) ou un SHA de `main`. L'image existante est redéployée sans reconstruction **et sans migrations**, après approbation. Les jobs du worker reprennent aussi cette image.
 3. **Corriger en avant** : une nouvelle pull request, le chemin normal dès que l'urgence est passée.
