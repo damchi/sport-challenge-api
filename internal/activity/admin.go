@@ -45,9 +45,9 @@ type AdminChange struct {
 // The caller records the change and recomputes the challenges touched in
 // the same transaction.
 
-// ErrRecordedBefore is what the Write of AdminRecord gives when its
-// idempotency key gave an activity recorded before: nothing is written, the
-// caller writes no journal line and recomputes nothing.
+// ErrRecordedBefore is what AdminRecord gives when its idempotency key gave
+// an activity recorded before: nothing is written, the caller writes no
+// journal line and recomputes nothing.
 var ErrRecordedBefore = errors.New("activity recorded before with this idempotency key")
 
 // AdminRecord prepares the recording of draft for userID, whose profile
@@ -55,8 +55,9 @@ var ErrRecordedBefore = errors.New("activity recorded before with this idempoten
 // answers 404 user_not_found. The source is manual, as an entry by the
 // account: the journal tells them apart. idempotencyKey, if any, is that of
 // the account, as for Record: an activity of userID recorded before with it
-// makes Write give ErrRecordedBefore, or 404 activity_not_found once
-// deleted, whatever draft is. The WOD results of draft are recorded with it.
+// gives ErrRecordedBefore, or 404 activity_not_found once deleted, whatever
+// draft is, before any challenge is ranked. The WOD results of draft are
+// recorded with it.
 func (s *Service) AdminRecord(ctx context.Context, actor auth.Actor, userID string, idempotencyKey *string, draft Draft) (AdminWrite, error) {
 	draft, err := s.adminDraft(ctx, actor, draft)
 	if err != nil {
@@ -71,6 +72,15 @@ func (s *Service) AdminRecord(ctx context.Context, actor auth.Actor, userID stri
 	}
 	if !complete {
 		return AdminWrite{}, apperr.New(apperr.CodeProfileIncomplete, nil)
+	}
+	if idempotencyKey != nil {
+		_, recorded, err := s.repo.ByKey(ctx, userID, *idempotencyKey)
+		if err != nil {
+			return AdminWrite{}, storageError(err)
+		}
+		if recorded {
+			return AdminWrite{}, ErrRecordedBefore
+		}
 	}
 	ps, err := s.participations.Participations(ctx, userID)
 	if err != nil {
@@ -88,6 +98,8 @@ func (s *Service) AdminRecord(ctx context.Context, actor auth.Actor, userID stri
 			if err != nil {
 				return AdminChange{}, storageError(err)
 			}
+			// Not while the caller holds the week lock, which every other
+			// recording waits for: a guard for the journal.
 			if !created {
 				return AdminChange{}, ErrRecordedBefore
 			}
