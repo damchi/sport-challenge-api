@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"sync/atomic"
 	"time"
 
 	"gorm.io/gorm"
@@ -19,6 +20,15 @@ import (
 // rank what the change wrote before it commits.
 type Repository struct {
 	db *gorm.DB
+	// sports is the catalogue, kept from its first successful read
+	// (catalogue): only a migration changes it.
+	sports atomic.Pointer[sportsCatalogue]
+}
+
+// sportsCatalogue holds, by sport code, the distance factors in hundredths
+// and the pace caps in seconds per km. It is never written once kept.
+type sportsCatalogue struct {
+	factors, caps map[string]int
 }
 
 // NewRepository returns a Repository.
@@ -340,8 +350,13 @@ func (r *Repository) ActivitiesOf(ctx context.Context, scopes []Scope) (map[stri
 // catalogue returns, by sport code, the distance factor of each sport of the
 // catalogue, in hundredths (README §2.4), and the pace cap of those that
 // have one, in seconds per km (README §2.4 bis): a sport without a cap is
-// missing, never 0, as scoring.PaceCaps reads it.
+// missing, never 0, as scoring.PaceCaps reads it. The database is read once
+// for the life of the Repository: a migration that changes them needs new
+// instances (docs/migrations.md). An error is not kept.
 func (r *Repository) catalogue(ctx context.Context) (factors, caps map[string]int, err error) {
+	if kept := r.sports.Load(); kept != nil {
+		return kept.factors, kept.caps, nil
+	}
 	var rows []struct {
 		Code   string
 		Factor int
@@ -357,6 +372,7 @@ func (r *Repository) catalogue(ctx context.Context) (factors, caps map[string]in
 			caps[row.Code] = *row.Pace
 		}
 	}
+	r.sports.Store(&sportsCatalogue{factors: factors, caps: caps})
 	return factors, caps, nil
 }
 

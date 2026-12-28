@@ -638,6 +638,30 @@ func BenchmarkActivities5000CrossFit(b *testing.B) {
 	})
 }
 
+// TestCatalogueIsReadOnce: a first read that fails is tried again, a
+// successful one is kept.
+func TestCatalogueIsReadOnce(t *testing.T) {
+	pool := testdb.New(t)
+	gdb, err := db.NewGorm(pool, slog.New(slog.NewJSONHandler(io.Discard, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo := NewRepository(gdb)
+	cancelled, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, _, err := repo.catalogue(cancelled); err == nil {
+		t.Fatal("catalogue read with a cancelled context")
+	}
+	factors, caps, err := repo.catalogue(t.Context())
+	if err != nil || factors["ride"] != 30 || caps["walk"] != 900 {
+		t.Fatalf("ride %d, walk %d, %v after a failed read; want 30, 900", factors["ride"], caps["walk"], err)
+	}
+	seed{t, pool}.exec("UPDATE sports SET distance_factor = 0.5 WHERE code = 'ride'")
+	if factors, _, err = repo.catalogue(t.Context()); err != nil || factors["ride"] != 30 {
+		t.Fatalf("ride %d, %v on the second read, want the 30 kept", factors["ride"], err)
+	}
+}
+
 // TestActivitiesOfKeepsEachChallengeInItsWindow checks that one query over
 // challenges with their own windows, weeks, time zones and participants
 // gives each the totals it gets alone.
