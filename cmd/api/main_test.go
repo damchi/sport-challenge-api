@@ -169,13 +169,33 @@ func errorCodeOf(t *testing.T, rec *httptest.ResponseRecorder) string {
 // pathParam matches the ":name" and "*name" segments of a Gin route.
 var pathParam = regexp.MustCompile(`(/)[:*][^/]+`)
 
+// publicOperations are the operations the contract serves without a token
+// ("security: []"), as "METHOD /path".
+func publicOperations(t *testing.T) map[string]bool {
+	t.Helper()
+	spec, err := api.GetSpec()
+	if err != nil {
+		t.Fatal(err)
+	}
+	public := make(map[string]bool)
+	for path, item := range spec.Paths.Map() {
+		for method, operation := range item.Operations() {
+			if operation.Security != nil && len(*operation.Security) == 0 {
+				public[method+" "+path] = true
+			}
+		}
+	}
+	if len(public) == 0 {
+		t.Fatal("no public operation in the contract")
+	}
+	return public
+}
+
 // TestEveryRouteIsProtectedByDefault walks the registered routes: each one
-// outside the public list must answer 401 unauthenticated without a token. A
-// route registered after newRouter, as any future handler, is covered too:
-// until the contract has a protected operation, that test route is the one
-// that keeps the guard from passing on public routes only.
+// not public in the contract must answer 401 unauthenticated without a token. A
+// route registered after newRouter, absent from the contract, is covered too.
 func TestEveryRouteIsProtectedByDefault(t *testing.T) {
-	public := map[string]bool{"GET /health": true, "GET /ready": true}
+	public := publicOperations(t)
 	r := newTestRouter(t, rejectingVerifier{t}, func(context.Context, auth.Claims, string) (string, error) {
 		t.Error("user resolved for a request without a token")
 		return "", nil
