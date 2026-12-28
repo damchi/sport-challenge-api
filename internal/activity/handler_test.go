@@ -542,6 +542,30 @@ func TestActivityOverlap(t *testing.T) {
 	}
 }
 
+// TestGetActivity: an activity read alone is the one the list gives, in a
+// locked week with a WOD result.
+func TestGetActivity(t *testing.T) {
+	joined := challengeOf(t, "8a0c2f4e-1b3d-4e5f-9a7b-6c8d0e2f4a6b")
+	locked := storedRun(t)
+	locked.StartedAt = toronto(t, 2026, 6, 3, 7)
+	repo := &fakeRepository{
+		stored: map[string]Activity{activityID: locked}, listing: []Activity{locked},
+		results: []WODResult{{ActivityID: activityID, ChallengeID: joined.ChallengeID, WODID: activityID, Day: locked.StartedAt, Format: "amrap", Rx: ptr(true), Rounds: ptr(7)}},
+	}
+	svc := NewService(repo, fakeProfiles{}, catalogue, fakeParticipations{t: t, challenges: []Participation{joined}}, fakeChallenges{}, &recordedResults{}, clock.NewFake(recordNow))
+
+	_, page := serve(t, svc, http.MethodGet, "/api/v1/me/activities", "", nil)
+	items, _ := page["items"].([]any)
+	rec, got := serve(t, svc, http.MethodGet, activityTarget, "", nil)
+	if rec.Code != http.StatusOK || len(items) != 1 || !reflect.DeepEqual(any(got), items[0]) {
+		t.Fatalf("got %d %v, want 200 and the activity of the list %v", rec.Code, got, items)
+	}
+	results, _ := got["wod_results"].([]any)
+	if got["locked"] != true || len(contributionIDs(got)) != 1 || len(results) != 1 || got["pace_seconds_per_km"] != 300.0 {
+		t.Fatalf("got %v, want it locked, with its contribution, result and pace", got)
+	}
+}
+
 func TestChangeActivityRefusals(t *testing.T) {
 	someoneElse := storedRun(t)
 	someoneElse.UserID = "7c6b5a49-3827-4165-9f0e-d1c2b3a4f5e6"
@@ -565,6 +589,10 @@ func TestChangeActivityRefusals(t *testing.T) {
 		{name: "update without duration", method: http.MethodPatch, body: `{"sport_code":"run","started_at":"2026-06-10T11:00:00Z","distance_meters":5000}`, status: http.StatusBadRequest, code: "validation_failed"},
 		{name: "update with a source", method: http.MethodPatch, body: `{"sport_code":"run","started_at":"2026-06-10T11:00:00Z","duration_seconds":1500,"distance_meters":5000,"source":"strava"}`, status: http.StatusBadRequest, code: "validation_failed"},
 		{name: "update with a malformed id", method: http.MethodPatch, target: "/api/v1/activities/not-a-uuid", body: runBody, status: http.StatusBadRequest, code: "validation_failed"},
+		{name: "read without token", method: http.MethodGet, headers: map[string]string{"Authorization": ""}, status: http.StatusUnauthorized, code: "unauthenticated"},
+		{name: "read of someone else", method: http.MethodGet, stored: &someoneElse, status: http.StatusNotFound, code: "activity_not_found"},
+		{name: "read of a missing activity", method: http.MethodGet, status: http.StatusNotFound, code: "activity_not_found"},
+		{name: "read with a malformed id", method: http.MethodGet, target: "/api/v1/activities/not-a-uuid", status: http.StatusBadRequest, code: "validation_failed"},
 		{name: "delete without token", method: http.MethodDelete, headers: map[string]string{"Authorization": ""}, status: http.StatusUnauthorized, code: "unauthenticated"},
 		{name: "delete of someone else", method: http.MethodDelete, stored: &someoneElse, status: http.StatusNotFound, code: "activity_not_found"},
 		{name: "delete of a missing activity", method: http.MethodDelete, status: http.StatusNotFound, code: "activity_not_found"},

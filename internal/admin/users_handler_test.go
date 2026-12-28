@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -39,6 +40,8 @@ func TestAdminUserRoutesWithoutThePermission(t *testing.T) {
 		{http.MethodGet, userPath, ""},
 		{http.MethodGet, userPath + "/challenges", ""},
 		{http.MethodGet, userPath + "/activities", ""},
+		{http.MethodGet, activityPath, ""},
+		{http.MethodGet, "/api/v1/admin/activities/not-a-uuid", ""},
 	} {
 		t.Run(r.method+" "+r.target+" "+r.body, func(t *testing.T) {
 			repo := &fakeRepo{}
@@ -212,6 +215,41 @@ func TestListAdminUserChallenges(t *testing.T) {
 	})
 }
 
+// activityPath reads activity inviteID.
+const activityPath = "/api/v1/admin/activities/" + inviteID
+
+// TestGetAdminActivity: an activity read alone is the one the list of its
+// account gives.
+func TestGetAdminActivity(t *testing.T) {
+	repo := &fakeRepo{activities: []ActivityRow{{
+		ID: inviteID, UserID: annID, SportCode: "run", StartedAt: listAt, DurationSeconds: 1800, DistanceMeters: ptr(5000), Source: "manual", CreatedAt: listAt,
+		AdminChange: &ActivityChange{Action: ActivityUpdated, At: listAt, AdminID: bobID},
+	}}}
+	places := &fakePlaces{byID: map[string]activity.Recorded{inviteID: {
+		Contributions: []activity.Contribution{{ChallengeID: challengeID, DurationSeconds: 1800}}, Locked: true,
+	}}}
+	svc := NewService(repo, places, clock.NewFake(listAt), buildinfo.Info{})
+
+	_, page := serve(t, svc, adminToken, userPath+"/activities")
+	items, _ := page["items"].([]any)
+	places.user = ""
+	rec, got := serve(t, svc, adminToken, activityPath)
+	if rec.Code != http.StatusOK || len(items) != 1 || !reflect.DeepEqual(any(got), items[0]) {
+		t.Fatalf("got %d %v, want 200 and the activity of the list %v", rec.Code, got, items)
+	}
+	if repo.id != inviteID || places.user != annID {
+		t.Errorf("asked activity %q, placed for %q, want %q and its author %q", repo.id, places.user, inviteID, annID)
+	}
+}
+
+func TestGetAdminActivityMissing(t *testing.T) {
+	rec, body := serve(t, newChallengeService(&fakeRepo{activitiesErr: errActivityNotFound}), adminToken, activityPath)
+	refusal, _ := body["error"].(map[string]any)
+	if rec.Code != http.StatusNotFound || refusal["code"] != "activity_not_found" {
+		t.Fatalf("got %d %v, want 404 activity_not_found", rec.Code, body)
+	}
+}
+
 func TestListAdminUserActivities(t *testing.T) {
 	started := listAt.Add(-3 * time.Hour)
 	repo := &fakeRepo{activities: []ActivityRow{
@@ -238,8 +276,9 @@ func TestListAdminUserActivities(t *testing.T) {
 		Format: "amrap", DurationSeconds: ptr(900), Scoring: "rounds_reps", Rx: ptr(false), Rounds: &rounds,
 	}}
 	places := &fakePlaces{byID: map[string]activity.Recorded{inviteID: {Contributions: timeOnly, Locked: true, Results: results}}}
-	rec, got := serve(t, NewService(repo, places, clock.NewFake(listAt), buildinfo.Info{}), adminToken, userPath+"/activities?limit=3")
-	if rec.Code != http.StatusOK || repo.id != annID || repo.activityQuery.Limit != 4 {
+	rec, got := serve(t, NewService(repo, places, clock.NewFake(listAt), buildinfo.Info{}), adminToken, userPath+"/activities?limit=3&from=2026-11-23T00:00:00Z&to=2026-11-30T00:00:00Z")
+	from, to := time.Date(2026, 11, 23, 0, 0, 0, 0, time.UTC), time.Date(2026, 11, 30, 0, 0, 0, 0, time.UTC)
+	if q := repo.activityQuery; rec.Code != http.StatusOK || repo.id != annID || q.Limit != 4 || q.From == nil || !q.From.Equal(from) || q.To == nil || !q.To.Equal(to) {
 		t.Fatalf("status = %d (asked %q, %+v), body %s", rec.Code, repo.id, repo.activityQuery, rec.Body.String())
 	}
 	sameJSON(t, got, map[string]any{

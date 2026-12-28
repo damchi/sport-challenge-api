@@ -192,6 +192,12 @@ func (s *Service) AdminPlaces(ctx context.Context, actor auth.Actor, userID stri
 	if len(as) == 0 {
 		return nil, nil
 	}
+	return s.placed(ctx, userID, as)
+}
+
+// placed is AdminPlaces for as, at least one activity of userID, once the
+// actor may read them.
+func (s *Service) placed(ctx context.Context, userID string, as []Activity) ([]Recorded, error) {
 	ps, err := s.participations.Participations(ctx, userID)
 	if err != nil {
 		return nil, fmt.Errorf("read participations: %w", err)

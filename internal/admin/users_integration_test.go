@@ -365,12 +365,36 @@ func TestRepositoryListUserActivities(t *testing.T) {
 	first := got[0]
 	first.StartedAt, first.CreatedAt = first.StartedAt.UTC(), first.CreatedAt.UTC()
 	want := ActivityRow{
-		ID: first.ID, SportCode: "run", StartedAt: session(1), DurationSeconds: 1800, DistanceMeters: ptr(5000),
+		ID: first.ID, UserID: ann, SportCode: "run", StartedAt: session(1), DurationSeconds: 1800, DistanceMeters: ptr(5000),
 		ElevationGainMeters: ptr(40), Source: "manual", CreatedAt: recorded.Add(time.Minute),
 	}
 	if !reflect.DeepEqual(first, want) {
 		t.Fatalf("first = %+v, want %+v", first, want)
 	}
+
+	t.Run("in a period", func(t *testing.T) {
+		older, newer := session(3), session(1)
+		for _, tt := range []struct {
+			name  string
+			query ActivityQuery
+			want  []string
+		}{
+			{"from included, to excluded", ActivityQuery{From: &older, To: &newer, Limit: 10}, []string{got[1].ID, got[2].ID}},
+			{"from alone", ActivityQuery{From: &newer, Limit: 10}, []string{got[0].ID}},
+			{"to alone", ActivityQuery{To: &newer, Limit: 10}, []string{got[1].ID, got[2].ID}},
+			{"first page", ActivityQuery{From: &older, To: &newer, Limit: 1}, []string{got[1].ID}},
+			{"second page", ActivityQuery{From: &older, To: &newer, Limit: 10, After: &ActivityPosition{StartedAt: got[1].StartedAt, ID: got[1].ID}}, []string{got[2].ID}},
+		} {
+			rows, err := r.ListUserActivities(t.Context(), ann, tt.query)
+			var ids []string
+			for _, row := range rows {
+				ids = append(ids, row.ID)
+			}
+			if err != nil || !slices.Equal(ids, tt.want) {
+				t.Errorf("%s: ListUserActivities() = %v, %v, want %v", tt.name, ids, err, tt.want)
+			}
+		}
+	})
 
 	t.Run("the last change of an admin", func(t *testing.T) {
 		dan := insertUser(t, pool, "email|dan", recorded, false)
@@ -411,6 +435,25 @@ func TestRepositoryListUserActivities(t *testing.T) {
 			}
 			if !reflect.DeepEqual(a.AdminChange, want[i]) {
 				t.Fatalf("activity %d: admin change %+v, want %+v", i, a.AdminChange, want[i])
+			}
+			alone, err := r.Activity(t.Context(), a.ID)
+			if c := alone.AdminChange; c != nil {
+				c.At = c.At.UTC()
+			}
+			if err != nil || !reflect.DeepEqual(alone, a) {
+				t.Fatalf("Activity() = %+v, %v, want the one of the list %+v", alone, err, a)
+			}
+		}
+	})
+
+	t.Run("one deleted or missing", func(t *testing.T) {
+		var deleted string
+		if err := pool.QueryRow(t.Context(), `SELECT id FROM activities WHERE deleted_at IS NOT NULL`).Scan(&deleted); err != nil {
+			t.Fatal(err)
+		}
+		for _, id := range []string{deleted, "0b9d4a5e-6a43-4c8e-9d1f-7a2b3c4d5e6f"} {
+			if _, err := r.Activity(t.Context(), id); !errors.Is(err, errActivityNotFound) {
+				t.Errorf("Activity(%s) error = %v, want errActivityNotFound", id, err)
 			}
 		}
 	})

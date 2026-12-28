@@ -318,6 +318,9 @@ func (r *Repository) ListUsers(ctx context.Context, q UserQuery) ([]UserRow, err
 // errUserNotFound means no account with this id, deleted or not.
 var errUserNotFound = errors.New("user not found")
 
+// errActivityNotFound means no activity has this id, or a deleted one.
+var errActivityNotFound = errors.New("activity not found")
+
 // User reads account id, deleted or not, in the transaction ctx carries if
 // any (db.InTx); errUserNotFound when there is none.
 func (r *Repository) User(ctx context.Context, id string) (UserRow, error) {
@@ -384,35 +387,63 @@ func (r *Repository) ListUserChallenges(ctx context.Context, id string, q PageQu
 	return out, nil
 }
 
-// ListUserActivities returns at most q.Limit activities of account id,
-// deleted ones excluded, the most recent session first; the key
+// ListUserActivities returns at most q.Limit activities of account id
+// started in [q.From, q.To), deleted ones excluded, the most recent session
+// first; the key
 // (started_at, id) makes the order total, on the index
-// activities_user_started_at_idx. Each one carries the last journal line
-// of an admin that added or changed it (activity.create, activity.update),
-// read in the same query on admin_actions_target_idx.
-// errUserNotFound when there is no such account.
+// activities_user_started_at_idx. errUserNotFound when there is no such
+// account.
 func (r *Repository) ListUserActivities(ctx context.Context, id string, q ActivityQuery) ([]ActivityRow, error) {
 	var query strings.Builder
-	query.WriteString(`SELECT a.id, a.sport_code, a.sport_label, a.started_at, a.duration_seconds, a.distance_meters,
-		a.elevation_gain_meters, a.source, a.created_at,
-		c.action AS change_action, c.created_at AS changed_at, c.admin_id AS changed_by
-		FROM activities a
-		LEFT JOIN LATERAL (
-			SELECT action, created_at, admin_id FROM admin_actions
-			WHERE target_id = a.id AND target_type = @target AND action IN (@created, @updated)
-			ORDER BY created_at DESC, id DESC LIMIT 1
-		) c ON true
-		WHERE a.user_id = @id AND a.deleted_at IS NULL`)
-	args := map[string]any{
-		"id": id, "limit": q.Limit,
-		"target": TargetActivity, "created": ActionActivityCreate, "updated": ActionActivityUpdate,
-	}
+	query.WriteString("a.user_id = @id")
+	args := map[string]any{"id": id, "limit": q.Limit}
 	if q.After != nil {
 		query.WriteString(" AND (a.started_at, a.id) < (@after_started, @after_id)")
 		args["after_started"], args["after_id"] = q.After.StartedAt, q.After.ID
 	}
+	if q.From != nil {
+		query.WriteString(" AND a.started_at >= @from")
+		args["from"] = *q.From
+	}
+	if q.To != nil {
+		query.WriteString(" AND a.started_at < @to")
+		args["to"] = *q.To
+	}
 	query.WriteString(" ORDER BY a.started_at DESC, a.id DESC LIMIT @limit")
 
+	var out []ActivityRow
+	err := r.ofUser(ctx, id, func(tx *gorm.DB) error {
+		var err error
+		out, err = readActivities(tx, query.String(), args)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// Activity returns activity id, of any account, as ListUserActivities;
+// errActivityNotFound when there is none or a deleted one.
+func (r *Repository) Activity(ctx context.Context, id string) (ActivityRow, error) {
+	found, err := readActivities(r.db.WithContext(ctx), "a.id = @id", map[string]any{"id": id})
+	if err != nil {
+		return ActivityRow{}, err
+	}
+	if len(found) == 0 {
+		return ActivityRow{}, errActivityNotFound
+	}
+	return found[0], nil
+}
+
+// readActivities returns the activities that filter keeps, deleted ones
+// excluded; filter is constant SQL, never client input: a condition on
+// activities a, then an order and a limit if any, with its values in args.
+// Each one carries the last journal line of an admin that added or changed
+// it (activity.create, activity.update), read in the same query on
+// admin_actions_target_idx.
+func readActivities(tx *gorm.DB, filter string, args map[string]any) ([]ActivityRow, error) {
+	args["target"], args["created"], args["updated"] = TargetActivity, ActionActivityCreate, ActionActivityUpdate
 	// ActivityRow.AdminChange is not a column (gorm:"-"): it is built from
 	// the three columns of the journal line below.
 	var rows []struct {
@@ -421,14 +452,18 @@ func (r *Repository) ListUserActivities(ctx context.Context, id string, q Activi
 		ChangedAt    *time.Time
 		ChangedBy    *string
 	}
-	err := r.ofUser(ctx, id, func(tx *gorm.DB) error {
-		if err := tx.Raw(query.String(), args).Scan(&rows).Error; err != nil {
-			return fmt.Errorf("list user activities: %w", err)
-		}
-		return nil
-	})
+	err := tx.Raw(`SELECT a.id, a.user_id, a.sport_code, a.sport_label, a.started_at, a.duration_seconds, a.distance_meters,
+		a.elevation_gain_meters, a.source, a.created_at,
+		c.action AS change_action, c.created_at AS changed_at, c.admin_id AS changed_by
+		FROM activities a
+		LEFT JOIN LATERAL (
+			SELECT action, created_at, admin_id FROM admin_actions
+			WHERE target_id = a.id AND target_type = @target AND action IN (@created, @updated)
+			ORDER BY created_at DESC, id DESC LIMIT 1
+		) c ON true
+		WHERE a.deleted_at IS NULL AND `+filter, args).Scan(&rows).Error
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("read activities: %w", err)
 	}
 	out := make([]ActivityRow, len(rows))
 	for i, row := range rows {
@@ -443,7 +478,7 @@ func (r *Repository) ListUserActivities(ctx context.Context, id string, q Activi
 		case ActionActivityUpdate:
 			action = ActivityUpdated
 		default:
-			return nil, fmt.Errorf("list user activities: unexpected admin action %q", *row.ChangeAction)
+			return nil, fmt.Errorf("read activities: unexpected admin action %q", *row.ChangeAction)
 		}
 		out[i].AdminChange = &ActivityChange{Action: action, At: *row.ChangedAt, AdminID: *row.ChangedBy}
 	}

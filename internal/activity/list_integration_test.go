@@ -3,6 +3,7 @@
 package activity
 
 import (
+	"errors"
 	"reflect"
 	"slices"
 	"testing"
@@ -62,6 +63,20 @@ func TestListFiltersAndOrders(t *testing.T) {
 	all, err := repo.List(t.Context(), ListQuery{UserIDs: []string{f.user}, Limit: 10})
 	if err != nil || len(all) != 4 {
 		t.Fatalf("List() without a period = %v, %v, want the 4 not deleted", ids(all), err)
+	}
+}
+
+func TestGetLeavesOutDeleted(t *testing.T) {
+	f := setupRecord(t)
+	start := toronto(t, 2026, 6, 3, 7)
+	kept, deleted := f.insert(f.user, start, false), f.insert(f.user, start, true)
+	repo := NewRepository(f.gdb)
+
+	if got, err := repo.Get(t.Context(), kept); err != nil || got.ID != kept || got.UserID != f.user {
+		t.Fatalf("Get() = %+v, %v, want %s of its author", got, err, kept)
+	}
+	if _, err := repo.Get(t.Context(), deleted); !errors.Is(err, errActivityNotFound) {
+		t.Fatalf("Get() of a deleted activity: error = %v, want errActivityNotFound", err)
 	}
 }
 

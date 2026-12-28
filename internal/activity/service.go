@@ -26,7 +26,7 @@ type repository interface {
 	Weeks(ctx context.Context, q WeekQuery) ([]WeekTotals, error)
 	EraseUser(ctx context.Context, userID string) error
 	// ByKey, Get and LockAccount serve the admin changes, in the transaction
-	// of ctx.
+	// of ctx; Get also serves the read of one activity.
 	ByKey(ctx context.Context, userID, key string) (Activity, bool, error)
 	Get(ctx context.Context, id string) (Activity, error)
 	LockAccount(ctx context.Context, userID string) error
@@ -267,6 +267,23 @@ func (s *Service) Delete(ctx context.Context, actorID, id string) error {
 		return storageError(err)
 	}
 	return nil
+}
+
+// Get returns activity id of actorID, as Mine lists it. The activity of
+// someone else, a deleted or a missing one gives 404 activity_not_found.
+func (s *Service) Get(ctx context.Context, actorID, id string) (Recorded, error) {
+	found, err := s.repo.Get(ctx, id)
+	if err != nil {
+		return Recorded{}, storageError(err)
+	}
+	if !CanChange(actorID, found.UserID) {
+		return Recorded{}, apperr.New(apperr.CodeActivityNotFound, nil)
+	}
+	placed, err := s.placed(ctx, actorID, []Activity{found})
+	if err != nil {
+		return Recorded{}, err
+	}
+	return placed[0], nil
 }
 
 // Filter keeps the activities started in [From, To), a nil bound being

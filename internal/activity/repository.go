@@ -173,7 +173,7 @@ func (r *Repository) EraseUser(ctx context.Context, userID string) error {
 }
 
 // Get returns activity id, deleted ones left out (errActivityNotFound), in
-// the transaction of ctx, of any author (admin).
+// the transaction of ctx if any, of any author: the service checks it.
 func (r *Repository) Get(ctx context.Context, id string) (Activity, error) {
 	var rows []Activity
 	err := db.Conn(ctx, r.db).Raw(`SELECT id, user_id, sport_code, sport_label, started_at, duration_seconds, distance_meters, elevation_gain_meters, source, idempotency_key

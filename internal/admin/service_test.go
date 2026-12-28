@@ -77,6 +77,15 @@ func (f *fakeRepo) ListUserActivities(_ context.Context, id string, q ActivityQu
 	return f.activities, f.activitiesErr
 }
 
+func (f *fakeRepo) Activity(_ context.Context, id string) (ActivityRow, error) {
+	f.calls++
+	f.id = id
+	if f.activitiesErr != nil {
+		return ActivityRow{}, f.activitiesErr
+	}
+	return f.activities[0], nil
+}
+
 func (f *fakeRepo) ListChallenges(_ context.Context, q ChallengeQuery) ([]ChallengeRow, error) {
 	f.calls++
 	f.query = q

@@ -1945,6 +1945,32 @@ paths:
         schema:
           type: string
           format: uuid
+    get:
+      operationId: getActivity
+      summary: Read an activity
+      description: |
+        Author only, as for the update (404 `activity_not_found`): the
+        activity as `GET /me/activities` lists it, `wod_results` included.
+      tags: [activities]
+      responses:
+        "200":
+          description: The activity, with the challenges where it counts now.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Activity"
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AccountBlocked"
+        "404":
+          $ref: "#/components/responses/ActivityNotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
     patch:
       operationId: updateActivity
       summary: Replace an activity
@@ -3277,10 +3303,21 @@ paths:
       description: |
         Admin only (404 `not_found` otherwise). The activities of the
         account, deleted ones excluded, the most recent session first
-        (`started_at`). A deleted account has none left.
+        (`started_at`). `from` and `to` keep those started in `[from, to)`;
+        `to` must come after `from`. A deleted account has none left.
       tags: [admin]
       parameters:
         - $ref: "#/components/parameters/AdminUserId"
+        - name: from
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          schema:
+            type: string
+            format: date-time
         - $ref: "#/components/parameters/Limit"
         - $ref: "#/components/parameters/Cursor"
       responses:
@@ -3399,6 +3436,34 @@ paths:
         schema:
           type: string
           format: uuid
+    get:
+      operationId: getAdminActivity
+      summary: Read the activity of any account, for an admin
+      description: |
+        Admin only (404 `not_found` otherwise). The activity as
+        `GET /admin/users/{userId}/activities` lists it, `admin_change`
+        included. A missing or deleted activity, or that of a deleted
+        account, answers 404 `activity_not_found`.
+      tags: [admin]
+      responses:
+        "200":
+          description: The activity, with the challenges where it counts now.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminActivity"
+        "400":
+          $ref: "#/components/responses/ValidationFailed"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/AccountBlocked"
+        "404":
+          $ref: "#/components/responses/AdminActivityNotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/InternalError"
     patch:
       operationId: updateAdminActivity
       summary: Replace the activity of any account, for an admin
@@ -7280,7 +7345,7 @@ components:
         wod_results:
           type: array
           description: |
-            In the lists only, absent from the answers of the creation and of
+            In the reads only, absent from the answers of the creation and of
             the change: the results of typed WODs the activity carries,
             possibly none, those of a deleted challenge left out.
           items:
