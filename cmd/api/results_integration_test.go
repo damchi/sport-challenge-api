@@ -59,8 +59,8 @@ func (r recording) recordTogether(first, second func() error) []error {
 // forTime adds a For Time WOD on day to the challenge, and returns its id.
 func (r recording) forTime(challengeID, day string) (wodID string) {
 	r.t.Helper()
-	if err := r.pool.QueryRow(r.t.Context(), `INSERT INTO wods (challenge_id, day, format, created_by)
-		SELECT id, $2, 'for_time', created_by FROM challenges WHERE id = $1 RETURNING id`, challengeID, day).Scan(&wodID); err != nil {
+	if err := r.pool.QueryRow(r.t.Context(), `INSERT INTO wods (challenge_id, day, format, created_by, parts)
+		SELECT id, $2, 'for_time', created_by, '[]' FROM challenges WHERE id = $1 RETURNING id`, challengeID, day).Scan(&wodID); err != nil {
 		r.t.Fatal(err)
 	}
 	return wodID

@@ -214,13 +214,6 @@ func TestPartsStorage(t *testing.T) {
 	if err := read.Scan(stored); err != nil || !reflect.DeepEqual(read, parts) {
 		t.Fatalf("read %+v, %v, want %+v", read, err, parts)
 	}
-	// None: NULL, read back as none.
-	if stored, err := Parts(nil).Value(); stored != nil || err != nil {
-		t.Fatalf("no parts stored as %v, %v, want NULL", stored, err)
-	}
-	if err := read.Scan(nil); err != nil || read != nil {
-		t.Fatalf("NULL read as %+v, %v, want none", read, err)
-	}
 	if err := read.Scan(42); err == nil {
 		t.Fatal("a number read as parts")
 	}

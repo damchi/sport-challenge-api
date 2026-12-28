@@ -90,11 +90,19 @@ func recipientRow(user string) string {
 // wodRow is the insertion of a For Time of the fixture challenge, with SQL
 // expressions for its id, challenge, day, title and author.
 func wodRow(id, challenge, day, title, author string) string {
-	return `INSERT INTO wods (id, challenge_id, day, title, created_by, format) VALUES (` + id + `, '` + challenge + `', '` + day + `', ` + title + `, '` + author + `', 'for_time');`
+	return `INSERT INTO wods (id, challenge_id, day, title, created_by, format, parts) VALUES (` + id + `, '` + challenge + `', '` + day + `', ` + title + `, '` + author + `', 'for_time', '[]');`
 }
 
 // wod is the For Time wodID of the fixture challenge, on its first day.
-const wod = `INSERT INTO wods (id, challenge_id, day, created_by, format) VALUES ('` + wodID + `', '` + challengeID + `', '2026-12-01', '` + userID + `', 'for_time');`
+const wod = `INSERT INTO wods (id, challenge_id, day, created_by, format, parts) VALUES ('` + wodID + `', '` + challengeID + `', '2026-12-01', '` + userID + `', 'for_time', '[]');`
+
+// oldWODRow is wodRow on a schema before the parts (000057).
+func oldWODRow(id, challenge, day, title, author string) string {
+	return `INSERT INTO wods (id, challenge_id, day, title, created_by, format) VALUES (` + id + `, '` + challenge + `', '` + day + `', ` + title + `, '` + author + `', 'for_time');`
+}
+
+// oldWOD is wod on a schema before the parts (000057).
+const oldWOD = `INSERT INTO wods (id, challenge_id, day, created_by, format) VALUES ('` + wodID + `', '` + challengeID + `', '2026-12-01', '` + userID + `', 'for_time');`
 
 // partRow is the insertion of a part of the WOD wodID, with SQL expressions
 // for its position and description.
@@ -114,9 +122,11 @@ func modeRow(scoreType, fixedDuration, repsCounted, timeCap, targetReps string) 
 	return `INSERT INTO wod_parts (wod_id, position, description, score_type, fixed_duration_seconds, reps_counted, time_cap_seconds, target_reps) VALUES ('` + wodID + `', 1, 'Squats', ` + scoreType + `, ` + fixedDuration + `, ` + repsCounted + `, ` + timeCap + `, ` + targetReps + `);`
 }
 
-// resultFixture is the WOD wodID and the crossfit activity activityID of the
-// fixture user.
-const resultFixture = wod + `
+// resultFixture is the WOD wodID and the activity of activityFixture.
+const resultFixture = wod + activityFixture
+
+// activityFixture is the crossfit activity activityID of the fixture user.
+const activityFixture = `
 INSERT INTO activities (id, user_id, sport_code, started_at, duration_seconds) VALUES ('` + activityID + `', '` + userID + `', 'crossfit', '2026-12-02Z', 3600);`
 
 // resultRow is the insertion of a result of the user for the WOD on the
@@ -286,7 +296,7 @@ func TestConstraints(t *testing.T) {
 		{name: "wod coach note of 501 characters", sql: wod + `UPDATE wods SET coach_note = repeat('a', 501)`, constraint: "wods_coach_note_check"},
 
 		// exercises and start interval (000057), max in inches (000058)
-		{name: "wod with and without parts", sql: wod + `UPDATE wods SET parts = '[{"exercises": [{"code": "thruster", "quantity": 21}]}]'; UPDATE wods SET parts = '[]'; UPDATE wods SET parts = NULL`},
+		{name: "wod with parts", sql: wod + `UPDATE wods SET parts = '[{"exercises": [{"code": "thruster", "quantity": 21}]}]'; UPDATE wods SET parts = '[]'`},
 		{name: "wod parts not an array", sql: wod + `UPDATE wods SET parts = '{"exercises": []}'`, constraint: "wods_parts_check"},
 		{name: "wod parts of JSON null", sql: wod + `UPDATE wods SET parts = 'null'`, constraint: "wods_parts_check"},
 		{name: "start intervals of 10 s and 1 h, for time and max", sql: wod + `UPDATE wods SET start_interval_seconds = 10; UPDATE wods SET start_interval_seconds = 3600; UPDATE wods SET format = 'max', max_unit = 'kg'`},
@@ -508,6 +518,7 @@ func TestNotNull(t *testing.T) {
 	}{
 		{name: "participation without a join date", sql: `INSERT INTO participants (challenge_id, user_id) VALUES ('` + challengeID + `', '` + userID + `')`, column: "joined_at"},
 		{name: "wod without a format", sql: wod + `UPDATE wods SET format = NULL`, column: "format"},
+		{name: "wod without parts", sql: wod + `UPDATE wods SET parts = NULL`, column: "parts"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -787,9 +798,9 @@ func TestAddWODFormatsDownKeepsData(t *testing.T) {
 		data string
 		err  string // in the error of the rollback
 	}{
-		{name: "typed wod", data: wod + typed("'tabata'", "'total'", "NULL", "NULL"), err: "a WOD has a format"},
-		{name: "result with rounds", data: resultFixture + untyped + resultRow(activityID, userID, wodID, "NULL") + `UPDATE wod_results SET rounds = 5;`, err: "rounds or reps"},
-		{name: "result with reps", data: resultFixture + untyped + resultRow(activityID, userID, wodID, "NULL") + `UPDATE wod_results SET reps = 25;`, err: "rounds or reps"},
+		{name: "typed wod", data: oldWOD + typed("'tabata'", "'total'", "NULL", "NULL"), err: "a WOD has a format"},
+		{name: "result with rounds", data: oldWOD + activityFixture + untyped + resultRow(activityID, userID, wodID, "NULL") + `UPDATE wod_results SET rounds = 5;`, err: "rounds or reps"},
+		{name: "result with reps", data: oldWOD + activityFixture + untyped + resultRow(activityID, userID, wodID, "NULL") + `UPDATE wod_results SET reps = 25;`, err: "rounds or reps"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -820,7 +831,7 @@ func TestAddWODFormatsDownKeepsData(t *testing.T) {
 // 000048, once a WOD has no description: refused, the WOD kept without one.
 func TestWODDescriptionOptionalDown(t *testing.T) {
 	pool := upTo(t, "000048_require_wod_description.up.sql")
-	if _, err := pool.Exec(t.Context(), fixture+wodRow("DEFAULT", challengeID, "2026-12-01", "NULL", userID)); err != nil {
+	if _, err := pool.Exec(t.Context(), fixture+oldWODRow("DEFAULT", challengeID, "2026-12-01", "NULL", userID)); err != nil {
 		t.Fatal(err)
 	}
 	sql, err := os.ReadFile("000041_make_wod_description_optional.down.sql")
@@ -840,7 +851,7 @@ func TestWODDescriptionOptionalDown(t *testing.T) {
 // description: refused, the WOD kept without one.
 func TestRequireWODDescriptionRefusesData(t *testing.T) {
 	pool := upTo(t, "000048_require_wod_description.up.sql")
-	if _, err := pool.Exec(t.Context(), fixture+wodRow("DEFAULT", challengeID, "2026-12-01", "NULL", userID)); err != nil {
+	if _, err := pool.Exec(t.Context(), fixture+oldWODRow("DEFAULT", challengeID, "2026-12-01", "NULL", userID)); err != nil {
 		t.Fatal(err)
 	}
 	sql, err := os.ReadFile("000048_require_wod_description.up.sql")
@@ -860,7 +871,7 @@ func TestRequireWODDescriptionRefusesData(t *testing.T) {
 // refused, the WOD kept without one.
 func TestRequireWODFormatRefusesData(t *testing.T) {
 	pool := upTo(t, "000043_require_wod_format.up.sql")
-	if _, err := pool.Exec(t.Context(), fixture+wod+`UPDATE wods SET format = NULL;`); err != nil {
+	if _, err := pool.Exec(t.Context(), fixture+oldWOD+`UPDATE wods SET format = NULL;`); err != nil {
 		t.Fatal(err)
 	}
 	sql, err := os.ReadFile("000043_require_wod_format.up.sql")
@@ -903,8 +914,8 @@ func TestSeveralWODsADayDown(t *testing.T) {
 func TestMoveWODPartsIntoWODs(t *testing.T) {
 	pool := upTo(t, "000046_move_wod_parts_into_wods.up.sql")
 	const other = "00000000-0000-0000-0000-0000000000d2"
-	data := fixture + wod + `UPDATE wods SET description = 'For time';` + labeledPart("1", "'A'", "'metcon'", "'Go'") +
-		wodRow("'"+other+"'", challengeID, "2026-12-02", "NULL", userID) +
+	data := fixture + oldWOD + `UPDATE wods SET description = 'For time';` + labeledPart("1", "'A'", "'metcon'", "'Go'") +
+		oldWODRow("'"+other+"'", challengeID, "2026-12-02", "NULL", userID) +
 		`INSERT INTO wod_parts (wod_id, position, description) VALUES ('` + other + `', 1, 'Row');`
 	if _, err := pool.Exec(t.Context(), data); err != nil {
 		t.Fatal(err)
@@ -956,7 +967,7 @@ func TestMoveWODPartsIntoWODs(t *testing.T) {
 // refused, the WOD kept without a kind.
 func TestMoveWODPartsIntoWODsRefusesData(t *testing.T) {
 	pool := upTo(t, "000046_move_wod_parts_into_wods.up.sql")
-	if _, err := pool.Exec(t.Context(), fixture+wod+partRow("1", "'Run'")+partRow("2", "'Row'")); err != nil {
+	if _, err := pool.Exec(t.Context(), fixture+oldWOD+partRow("1", "'Run'")+partRow("2", "'Row'")); err != nil {
 		t.Fatal(err)
 	}
 	sql, err := os.ReadFile("000046_move_wod_parts_into_wods.up.sql")
@@ -1087,14 +1098,18 @@ func TestDropWODTitleOrDescriptionDown(t *testing.T) {
 func TestAddWODExercisesDown(t *testing.T) {
 	for name, change := range map[string]string{
 		"parts":          `UPDATE wods SET parts = '[]'`,
-		"start interval": `UPDATE wods SET start_interval_seconds = 60`,
+		"start interval": `UPDATE wods SET parts = NULL, start_interval_seconds = 60`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			pool := testdb.New(t)
-			if _, err := pool.Exec(t.Context(), fixture+wod+change); err != nil {
+			// 000066 and 000058 first, as migrate down does.
+			optionalParts, err := os.ReadFile("000066_require_wod_parts.down.sql")
+			if err != nil {
 				t.Fatal(err)
 			}
-			// 000058 first, as migrate down does.
+			if _, err := pool.Exec(t.Context(), string(optionalParts)+fixture+wod+change); err != nil {
+				t.Fatal(err)
+			}
 			if err := rollBackMaxInInches(t, pool); err != nil {
 				t.Fatal(err)
 			}

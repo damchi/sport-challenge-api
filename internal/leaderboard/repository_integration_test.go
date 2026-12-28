@@ -590,8 +590,8 @@ func BenchmarkActivities5000CrossFit(b *testing.B) {
 	}{
 		{`INSERT INTO participants (challenge_id, user_id, joined_at, division)
 			SELECT $1::uuid, id, $2::timestamptz, CASE WHEN row_number() OVER (ORDER BY id) % 2 = 0 THEN 'men' ELSE 'women' END FROM users`, []any{challengeID, start}},
-		{`INSERT INTO wods (challenge_id, day, created_by, format)
-			SELECT id, '2026-03-02'::date + week * 7 + day, created_by, 'for_time' FROM challenges, generate_series(0, 11) week, generate_series(0, 4) day`, nil},
+		{`INSERT INTO wods (challenge_id, day, created_by, format, parts)
+			SELECT id, '2026-03-02'::date + week * 7 + day, created_by, 'for_time', '[]' FROM challenges, generate_series(0, 11) week, generate_series(0, 4) day`, nil},
 		{`INSERT INTO activities (user_id, sport_code, started_at, duration_seconds)
 			SELECT u.id, 'crossfit', (w.day + time '07:00') AT TIME ZONE 'America/Toronto', 3600 FROM users u, wods w`, nil},
 		// The values differ between users and WODs, some of them equal.
@@ -1042,8 +1042,8 @@ func TestWODsOfReadsTheResultsThatCount(t *testing.T) {
 	s.exec("INSERT INTO participants (challenge_id, user_id, joined_at, division) VALUES ($1, $2, $3, 'men'), ($1, $4, $3, NULL)", other, man, start, stranger)
 	// An AMRAP and an EMOM have a duration, an EMOM and a Tabata a variant.
 	addWOD := func(challengeID string, day int, format, variant string) (wod string) {
-		if err := pool.QueryRow(t.Context(), `INSERT INTO wods (challenge_id, day, created_by, format, variant, duration_seconds)
-			VALUES ($1, $2, $3, $4::text, NULLIF($5, ''), CASE WHEN $4::text IN ('amrap', 'emom') THEN 600 END) RETURNING id`,
+		if err := pool.QueryRow(t.Context(), `INSERT INTO wods (challenge_id, day, created_by, format, variant, duration_seconds, parts)
+			VALUES ($1, $2, $3, $4::text, NULLIF($5, ''), CASE WHEN $4::text IN ('amrap', 'emom') THEN 600 END, '[]') RETURNING id`,
 			challengeID, time.Date(2026, 6, day, 0, 0, 0, 0, time.UTC), man, format, variant).Scan(&wod); err != nil {
 			t.Fatal(err)
 		}
@@ -1141,8 +1141,8 @@ func TestTypedWOD(t *testing.T) {
 	}
 	typed := func(challengeID string, day int, format string, variant *string, duration *int) string {
 		var wod string
-		if err := pool.QueryRow(t.Context(), `INSERT INTO wods (challenge_id, day, created_by, format, variant, duration_seconds)
-			VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
+		if err := pool.QueryRow(t.Context(), `INSERT INTO wods (challenge_id, day, created_by, format, variant, duration_seconds, parts)
+			VALUES ($1, $2, $3, $4, $5, $6, '[]') RETURNING id`,
 			challengeID, time.Date(2026, 6, day, 0, 0, 0, 0, time.UTC), creator, format, variant, duration).Scan(&wod); err != nil {
 			t.Fatal(err)
 		}
@@ -1154,12 +1154,12 @@ func TestTypedWOD(t *testing.T) {
 	elsewhere := typed(other, 2, "for_time", nil, nil)
 	var maxWOD, intervals string
 	kilograms, everyThreeMinutes := "kg", 180
-	if err := pool.QueryRow(t.Context(), `INSERT INTO wods (challenge_id, day, created_by, format, max_unit)
-		VALUES ($1, '2026-06-05', $2, 'max', $3) RETURNING id`, crossfit, creator, kilograms).Scan(&maxWOD); err != nil {
+	if err := pool.QueryRow(t.Context(), `INSERT INTO wods (challenge_id, day, created_by, format, max_unit, parts)
+		VALUES ($1, '2026-06-05', $2, 'max', $3, '[]') RETURNING id`, crossfit, creator, kilograms).Scan(&maxWOD); err != nil {
 		t.Fatal(err)
 	}
-	if err := pool.QueryRow(t.Context(), `INSERT INTO wods (challenge_id, day, created_by, format, start_interval_seconds)
-		VALUES ($1, '2026-06-06', $2, 'for_time', $3) RETURNING id`, crossfit, creator, everyThreeMinutes).Scan(&intervals); err != nil {
+	if err := pool.QueryRow(t.Context(), `INSERT INTO wods (challenge_id, day, created_by, format, start_interval_seconds, parts)
+		VALUES ($1, '2026-06-06', $2, 'for_time', $3, '[]') RETURNING id`, crossfit, creator, everyThreeMinutes).Scan(&intervals); err != nil {
 		t.Fatal(err)
 	}
 

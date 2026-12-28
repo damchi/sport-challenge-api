@@ -39,24 +39,18 @@ const (
 	maxStartInterval    = 60 * 60
 )
 
-// Parts are the parts of a WOD as wods.parts stores them: NULL for none.
+// Parts are the parts of a WOD as wods.parts stores them.
 type Parts []Part
 
-// Value stores parts as a JSON array, NULL for none.
+// Value stores parts as a JSON array.
 func (parts Parts) Value() (driver.Value, error) {
-	if len(parts) == 0 {
-		return nil, nil
-	}
 	return json.Marshal([]Part(parts))
 }
 
-// Scan reads parts from a JSON array; nil for NULL.
+// Scan reads parts from a JSON array.
 func (parts *Parts) Scan(src any) error {
 	var data []byte
 	switch value := src.(type) {
-	case nil:
-		*parts = nil
-		return nil
 	case []byte:
 		data = value
 	case string:
