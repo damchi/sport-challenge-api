@@ -41,7 +41,7 @@ func TestGormLogsQueriesWithoutValues(t *testing.T) {
 
 // TestGormLogsOnlyUnexpectedFailuresAsErrors: a duplicate and a client that
 // left write nothing; a real failure is an ERROR with the identifier of its
-// request and the place of the query.
+// request and the place of the query; a slow query is a WARNING.
 func TestGormLogsOnlyUnexpectedFailuresAsErrors(t *testing.T) {
 	var logs bytes.Buffer
 	gdb, err := db.NewGorm(testdb.New(t), logging.New(&logs, slog.LevelInfo, "api"))
@@ -72,5 +72,12 @@ func TestGormLogsOnlyUnexpectedFailuresAsErrors(t *testing.T) {
 		if !strings.Contains(logs.String(), want) {
 			t.Errorf("no %s in %s", want, logs.String())
 		}
+	}
+	logs.Reset()
+	if err := gdb.WithContext(ctx).Exec("SELECT pg_sleep(0.3)").Error; err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(logs.String(), `"severity":"WARNING"`) {
+		t.Errorf("slow query without a warning: %q", logs.String())
 	}
 }
