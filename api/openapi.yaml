@@ -5306,7 +5306,7 @@ components:
         name:
           type: string
           maxLength: 60
-          description: 2 to 60 characters once cleaned, 2 of them visible, no hidden character; at most 60 as sent too. Unique for the user, regardless of case.
+          description: 2 to 60 characters once cleaned, 2 of them visible, no hidden character; at most 60 as sent too. Its accents are composed (Unicode NFC). Unique for the user, regardless of case.
           example: Sled push
         unit:
           $ref: "#/components/schemas/ExerciseUnit"
@@ -5416,7 +5416,7 @@ components:
         name:
           type: string
           maxLength: 60
-          description: Kept as written, cleaned, never translated; 2 to 60 characters once cleaned, 2 of them visible, no hidden character.
+          description: Kept as written, cleaned (its accents composed too, Unicode NFC), never translated; 2 to 60 characters once cleaned, 2 of them visible, no hidden character.
           example: Sled push
         unit:
           description: Unit of its quantity, one the catalogue allows for a `code`.
