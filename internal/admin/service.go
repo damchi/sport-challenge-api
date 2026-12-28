@@ -28,6 +28,7 @@ type repository interface {
 	User(ctx context.Context, id string) (UserRow, error)
 	ListUserChallenges(ctx context.Context, id string, q PageQuery) ([]UserChallengeRow, error)
 	ListUserActivities(ctx context.Context, id string, q ActivityQuery) ([]ActivityRow, error)
+	Activity(ctx context.Context, id string) (ActivityRow, error)
 	ListActions(ctx context.Context, q ActionQuery) ([]Action, error)
 }
 
@@ -354,26 +355,58 @@ func (s *Service) UserActivities(ctx context.Context, actor auth.Actor, id strin
 	if err != nil {
 		return ActivityPage{}, userError("list user activities", err)
 	}
-	items, last, more := cut(rows, limit)
-	as := make([]activity.Activity, len(items))
-	for i, r := range items {
-		as[i] = activity.Activity{
-			ID: r.ID, UserID: id, SportCode: r.SportCode, SportLabel: r.SportLabel, StartedAt: r.StartedAt,
-			DurationSeconds: r.DurationSeconds, DistanceMeters: r.DistanceMeters, ElevationGainMeters: r.ElevationGainMeters, Source: r.Source,
-		}
-	}
-	places, err := s.places.AdminPlaces(ctx, actor, id, as)
+	kept, last, more := cut(rows, limit)
+	items, err := s.placed(ctx, actor, id, kept)
 	if err != nil {
-		return ActivityPage{}, fmt.Errorf("read where activities count: %w", err)
+		return ActivityPage{}, err
 	}
-	page := ActivityPage{Items: make([]UserActivity, len(items))}
-	for i, r := range items {
-		page.Items[i] = UserActivity{ActivityRow: r, Contributions: places[i].Contributions, Locked: places[i].Locked, Results: places[i].Results}
-	}
+	page := ActivityPage{Items: items}
 	if more {
 		page.Next = &ActivityPosition{StartedAt: last.StartedAt, ID: last.ID}
 	}
 	return page, nil
+}
+
+// Activity returns activity id, of any account, as UserActivities lists it.
+// Admin only (RequireAdmin), checked before anything is read; 404
+// activity_not_found when it is missing or deleted.
+func (s *Service) Activity(ctx context.Context, actor auth.Actor, id string) (UserActivity, error) {
+	if err := RequireAdmin(actor); err != nil {
+		return UserActivity{}, err
+	}
+	row, err := s.repo.Activity(ctx, id)
+	if errors.Is(err, errActivityNotFound) {
+		return UserActivity{}, apperr.New(apperr.CodeActivityNotFound, err)
+	}
+	if err != nil {
+		return UserActivity{}, fmt.Errorf("read activity: %w", err)
+	}
+	items, err := s.placed(ctx, actor, row.UserID, []ActivityRow{row})
+	if err != nil {
+		return UserActivity{}, err
+	}
+	return items[0], nil
+}
+
+// placed returns rows, activities of account userID, each with where it
+// counts and whether it is locked (ActivityPlaces).
+func (s *Service) placed(ctx context.Context, actor auth.Actor, userID string, rows []ActivityRow) ([]UserActivity, error) {
+	as := make([]activity.Activity, len(rows))
+	for i, r := range rows {
+		as[i] = activity.Activity{
+			ID: r.ID, UserID: userID, SportCode: r.SportCode, SportLabel: r.SportLabel, StartedAt: r.StartedAt,
+			DurationSeconds: r.DurationSeconds, DistanceMeters: r.DistanceMeters, ElevationGainMeters: r.ElevationGainMeters, Source: r.Source,
+		}
+	}
+	places, err := s.places.AdminPlaces(ctx, actor, userID, as)
+	if err != nil {
+		return nil, fmt.Errorf("read where activities count: %w", err)
+	}
+	out := make([]UserActivity, len(rows))
+	for i, r := range rows {
+		out[i] = UserActivity{ActivityRow: r, Contributions: places[i].Contributions, Locked: places[i].Locked, Results: places[i].Results}
+	}
+	return out, nil
 }
 
 // userError gives errUserNotFound its 404 user_not_found, and wraps any

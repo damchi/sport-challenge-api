@@ -10,9 +10,9 @@ import (
 	"github.com/damchi/sport-challenge-api/internal/scoring"
 )
 
-// CanChange reports whether actorID may modify or delete an activity of
-// authorID: its author only (README §5.7). Creating needs no such check: an
-// activity is always recorded for the actor.
+// CanChange reports whether actorID may read, modify or delete an activity
+// of authorID: its author only (README §5.7). Creating needs no such check:
+// an activity is always recorded for the actor.
 func CanChange(actorID, authorID string) bool {
 	return actorID != "" && actorID == authorID
 }

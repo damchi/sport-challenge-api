@@ -78,6 +78,10 @@ func TestUserReadsAreHiddenFromANonAdmin(t *testing.T) {
 			_, err := s.UserActivities(t.Context(), nonAdmin, someUUID, ActivityQuery{Limit: 20}, "")
 			return err
 		},
+		"activity": func(s *Service) error {
+			_, err := s.Activity(t.Context(), nonAdmin, someUUID)
+			return err
+		},
 		"activities with a bad cursor": func(s *Service) error {
 			_, err := s.UserActivities(t.Context(), nonAdmin, someUUID, ActivityQuery{Limit: 20}, "!!")
 			return err
@@ -283,6 +287,10 @@ func TestUserReadsStorageFailure(t *testing.T) {
 		},
 		"activities": func() error {
 			_, err := s.UserActivities(t.Context(), adminActor, someUUID, ActivityQuery{Limit: 20}, "")
+			return err
+		},
+		"activity": func() error {
+			_, err := s.Activity(t.Context(), adminActor, someUUID)
 			return err
 		},
 	} {

@@ -108,6 +108,10 @@ func (unimplemented) CreateActivity(context.Context, api.CreateActivityRequestOb
 	return nil, errNotImplemented
 }
 
+func (unimplemented) GetActivity(context.Context, api.GetActivityRequestObject) (api.GetActivityResponseObject, error) {
+	return nil, errNotImplemented
+}
+
 func (unimplemented) UpdateActivity(context.Context, api.UpdateActivityRequestObject) (api.UpdateActivityResponseObject, error) {
 	return nil, errNotImplemented
 }
@@ -225,6 +229,10 @@ func (unimplemented) RemoveAdminCreator(context.Context, api.RemoveAdminCreatorR
 }
 
 func (unimplemented) CreateAdminActivity(context.Context, api.CreateAdminActivityRequestObject) (api.CreateAdminActivityResponseObject, error) {
+	return nil, errNotImplemented
+}
+
+func (unimplemented) GetAdminActivity(context.Context, api.GetAdminActivityRequestObject) (api.GetAdminActivityResponseObject, error) {
 	return nil, errNotImplemented
 }
 
