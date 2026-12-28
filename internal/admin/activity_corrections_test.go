@@ -132,20 +132,20 @@ func TestActivityCorrectionsCountingNowhere(t *testing.T) {
 }
 
 // TestActivityCorrectionsRecordedBefore: a key that gave an activity
-// recorded before writes nothing, no journal line, judges no challenge
-// again and previews none, a dry run included.
+// recorded before writes nothing, no journal line, ranks no challenge and
+// previews none, a dry run included.
 func TestActivityCorrectionsRecordedBefore(t *testing.T) {
 	for _, dryRun := range []bool{false, true} {
 		log := &correctionLog{}
 		corrections, journal := newCorrections(log)
-		fake := &fakeActivities{log: log, touched: []string{challengeID}, writeErr: activity.ErrRecordedBefore}
+		fake := &fakeActivities{log: log, err: activity.ErrRecordedBefore}
 		s := NewActivityCorrections(corrections, fake)
 		key := "k1"
 		previews, err := s.Record(t.Context(), admin, bobID, &key, activity.Draft{}, "Saisie oubliée", dryRun)
 		if err != nil {
 			t.Fatal(err)
 		}
-		want := []string{"lock", "record " + bobID, "lock participants " + challengeID, "rank " + challengeID, "weeks " + challengeID, "state " + challengeID, "write"}
+		want := []string{"lock", "record " + bobID}
 		if !reflect.DeepEqual(log.steps, want) || previews == nil || len(previews) != 0 || len(journal.records) != 0 {
 			t.Fatalf("dry run %v: steps %v, previews %#v, journal %+v; want %v, an empty list, no line", dryRun, log.steps, previews, journal.records, want)
 		}

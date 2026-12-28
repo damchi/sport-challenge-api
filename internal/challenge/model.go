@@ -52,8 +52,10 @@ type Challenge struct {
 	EliminationFirstWeekMinMeters int
 	CreatedBy                     string
 	DeletedAt                     *time.Time
-	CreatedAt                     time.Time `gorm:"->"`
-	UpdatedAt                     time.Time `gorm:"->"`
+	// CreatedAt is the instant the creator joined too, never changed since: a
+	// clock ahead of the database would make them a late arrival (README §2.3).
+	CreatedAt time.Time `gorm:"<-:create"`
+	UpdatedAt time.Time `gorm:"->"`
 	// EliminationProgressRanking ranks the survivors of the elimination by
 	// total progress, false by cumulative distance (a challenge finished
 	// before it, README §2.3): set by the database, never written since.

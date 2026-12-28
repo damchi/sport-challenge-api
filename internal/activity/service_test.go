@@ -61,6 +61,13 @@ func (f *fakeRepository) Get(_ context.Context, id string) (Activity, error) {
 	return current, nil
 }
 
+func (f *fakeRepository) ByKey(context.Context, string, string) (Activity, bool, error) {
+	if f.existing == nil {
+		return Activity{}, false, f.err
+	}
+	return *f.existing, true, nil
+}
+
 func (f *fakeRepository) LockAccount(_ context.Context, id string) error {
 	f.locked = append(f.locked, id)
 	return f.lockErr

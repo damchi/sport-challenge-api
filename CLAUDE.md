@@ -43,10 +43,10 @@ Structure **cible** : chaque dossier est créé par le premier ticket qui y met 
 ```
 cmd/api, cmd/worker, cmd/migrate
 internal/
-  platform/   config, db, httpx, auth, storage, clock, apperr, textx
+  platform/   config, db, httpx, auth, storage (V1.1), clock, apperr, textx, logging, buildinfo
   api         code generated from api/openapi.yaml (make generate)
   health      GET /health, GET /ready
-  user, challenge, invitation, sport, activity, scoring,
+  user, challenge, invitation, sport, exercise, activity, scoring,
   leaderboard, closure, workerrun, admin, wod, badge (V1.1), integration (V2+), notification (V3)
 migrations/   api/openapi.yaml   deploy/   .github/workflows/
 ```

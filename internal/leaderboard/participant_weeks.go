@@ -18,10 +18,11 @@ import (
 // sum to its value. Once the results of the challenge are frozen, they are
 // computed alike, every week locked, at the instant of the freeze: the
 // value of a participant depends on nobody else, and an admin correction
-// freezes them again (README §2.12). A category other than time, distance,
-// elevation and elimination is invalid; a challenge without the category, a
-// user who never joined it or whose account was deleted, answer 404
-// not_found.
+// freezes them again (README §2.12). A rule changed since the freeze may
+// give another total than the frozen value (README §2.6). A category other
+// than time, distance, elevation and elimination is invalid; a challenge
+// without the category, a user who never joined it or whose account was
+// deleted, answer 404 not_found.
 func (s *Service) ParticipantWeeks(ctx context.Context, actor auth.Actor, id, userID, categoryType string) (ParticipantWeeks, error) {
 	switch categoryType {
 	case CategoryCumulativeTime, CategoryCumulativeDistance, CategoryElevation, CategoryElimination:

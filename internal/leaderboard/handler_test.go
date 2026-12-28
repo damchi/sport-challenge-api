@@ -1238,7 +1238,11 @@ func TestGetParticipantWeeks(t *testing.T) {
 		frozenAt := svc.clock.Now().Add(48 * time.Hour)
 		svc.clock = clock.NewFake(frozenAt.Add(time.Hour))
 		repo := svc.repo.(*fakeRepo)
-		repo.snapshots, repo.frozenAt = map[string]json.RawMessage{CategoryCumulativeDistance: json.RawMessage(`{"entries":[]}`)}, frozenAt
+		// Frozen under a former rule, at another value than that of today,
+		// which the weeks give (SC-API-803).
+		repo.snapshots, repo.frozenAt = map[string]json.RawMessage{
+			CategoryCumulativeDistance: json.RawMessage(`{"entries":[{"user_id":"` + ann + `","rank":1,"value":28000,"abandoned":false}]}`),
+		}, frozenAt
 		_, body := weeksOf(svc, ann, "cumulative_distance")
 		weeks := body["weeks"].([]any)
 		if body["frozen"] != true || body["computed_at"] != frozenAt.UTC().Format(time.RFC3339) || weeks[1].(map[string]any)["locked"] != true || body["total"] != float64(9000) {
