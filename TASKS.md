@@ -109,7 +109,7 @@ Tickets déplacés ou réduits : 012 (seulement CORS), 022 (limitation de débit
 
 Le frontend démarre en **web uniquement** (le mobile viendra en V2) et la V1 repose sur la saisie manuelle.
 
-**Décision D10 ✅** : les badges et l'upload d'avatar sont **reportés à une V1.1** pour sortir la V1 plus vite. Au lancement, les avatars sont des **initiales par défaut**.
+**Décision D11 ✅** : les badges et l'upload d'avatar sont **reportés à une V1.1** pour sortir la V1 plus vite. Au lancement, les avatars sont des **initiales par défaut**.
 
 | Reporté en V1.1 | Effet |
 |---|---|
