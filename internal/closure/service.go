@@ -122,7 +122,7 @@ func NewService(repo repository, data Activities, c clock.Clock, logger *slog.Lo
 // that a recompute (Recompute) runs before or after, never in between; one
 // with no locked week to close, as listed, opens none (nothingToClose). A
 // challenge in error records nothing and does not stop the others; the
-// errors are joined.
+// errors are joined. Once ctx is cancelled, the rest is left to the next run.
 func (s *Service) CloseWeeks(ctx context.Context) (Result, error) {
 	now, err := s.now(ctx)
 	if err != nil {
@@ -138,6 +138,11 @@ func (s *Service) CloseWeeks(ctx context.Context) (Result, error) {
 	// earlier instant locks no more weeks, and the writes that checked
 	// against it were awaited (s.now).
 	for _, candidate := range listed {
+		// Stopped (SIGTERM): the next run takes the rest, not failed.
+		if err := ctx.Err(); err != nil {
+			errs = append(errs, err)
+			break
+		}
 		if nothingToClose(candidate, now) {
 			continue
 		}
@@ -165,6 +170,11 @@ func (s *Service) CloseWeeks(ctx context.Context) (Result, error) {
 			result.Challenges++
 		}
 		if err != nil {
+			// Stopped during the challenge: an interruption, not its failure.
+			if ctx.Err() != nil {
+				errs = append(errs, fmt.Errorf("challenge %s: %w", id, err))
+				break
+			}
 			s.logger.Error("close weeks", slog.String("challenge_id", id), slog.String("error", err.Error()))
 			errs = append(errs, fmt.Errorf("challenge %s: %w", id, err))
 		}
@@ -367,7 +377,7 @@ func openWeeks(locked int, closed []int) []int {
 // activities of a locked week no longer change. Challenges deleted get no
 // snapshot. Each challenge is read again and frozen in a transaction holding
 // the week lock shared, as in CloseWeeks. A challenge in error does not stop
-// the others; the errors are joined.
+// the others, a cancelled ctx does; the errors are joined.
 func (s *Service) FinalizeChallenges(ctx context.Context) (FinalizeResult, error) {
 	now, err := s.now(ctx)
 	if err != nil {
@@ -380,6 +390,11 @@ func (s *Service) FinalizeChallenges(ctx context.Context) (FinalizeResult, error
 	var result FinalizeResult
 	var errs []error
 	for _, id := range ids {
+		// Stopped (SIGTERM), as in CloseWeeks.
+		if err := ctx.Err(); err != nil {
+			errs = append(errs, err)
+			break
+		}
 		var done bool
 		err := s.repo.WithWeeksShared(ctx, func(ctx context.Context) error {
 			c, ok, err := s.reread(ctx, id)
@@ -396,6 +411,11 @@ func (s *Service) FinalizeChallenges(ctx context.Context) (FinalizeResult, error
 			result.Challenges++
 		}
 		if err != nil {
+			// Stopped during the challenge: an interruption, not its failure.
+			if ctx.Err() != nil {
+				errs = append(errs, fmt.Errorf("challenge %s: %w", id, err))
+				break
+			}
 			s.logger.Error("finalize challenge", slog.String("challenge_id", id), slog.String("error", err.Error()))
 			errs = append(errs, fmt.Errorf("challenge %s: %w", id, err))
 		}

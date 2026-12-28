@@ -77,7 +77,7 @@ func (e Elimination) Score(w Window, participants []Participant, activities []Ac
 	towards := make(map[string]fraction, len(participants))
 	for _, participant := range participants {
 		user, distances := participant.UserID, weekly[participant.UserID]
-		judgement := e.judge(distances, judged, e.firstWeekMinimum(w, participant), e.arrivalWeek(w, participant))
+		judgement := e.judge(distances, judged, e.firstWeekMinimum(w, participant), e.baseWeek(w, participant))
 		last, tier := weeks, survivorTier
 		switch {
 		case judgement.eliminatedWeek > 0:
@@ -93,7 +93,7 @@ func (e Elimination) Score(w Window, participants []Participant, activities []Ac
 			values[user] += d
 		}
 		if e.ProgressRanking && judgement.eliminatedWeek == 0 {
-			score := progressScore(distances, judgement, baseWeek(w, participant), lastCounted)
+			score := progressScore(distances, judgement, e.baseWeek(w, participant), lastCounted)
 			scores[user] = score
 			if lastCounted > 0 {
 				progress[user].ProgressMeters = &score
@@ -109,12 +109,6 @@ func (e Elimination) Score(w Window, participants []Participant, activities []Ac
 		}
 	}
 	return entries
-}
-
-// baseWeek is the week a participant's progress starts from: week 1, or the
-// week they joined in when later.
-func baseWeek(w Window, participant Participant) int {
-	return max(1, w.WeekOf(participant.JoinedAt))
 }
 
 // progressScore is the total progress over the base week up to week last:
@@ -191,7 +185,7 @@ func (e Elimination) Eliminations(w Window, participants []Participant, activiti
 			upTo = lockedWhenLeft(locks, p.AbandonedAt, judged)
 		}
 		distances := weekly[p.UserID]
-		judgement := e.judge(distances, upTo, e.firstWeekMinimum(w, p), e.arrivalWeek(w, p))
+		judgement := e.judge(distances, upTo, e.firstWeekMinimum(w, p), e.baseWeek(w, p))
 		if n := judgement.eliminatedWeek; n > 0 {
 			out = append(out, Eliminated{
 				UserID: p.UserID, Week: n, DistanceMeters: distances[n], MinimumMeters: judgement.minimums[n],
@@ -262,11 +256,11 @@ func (e Elimination) firstWeekMinimum(w Window, participant Participant) int {
 	return e.FirstWeekMinMeters
 }
 
-// arrivalWeek is the week participant is judged from: the one they joined in
-// for a late one, week 1 otherwise.
-func (e Elimination) arrivalWeek(w Window, participant Participant) int {
+// baseWeek is the week participant is judged from and their progress starts
+// from: the one they joined in for a late one, week 1 otherwise.
+func (e Elimination) baseWeek(w Window, participant Participant) int {
 	if e.late(w, participant) {
-		return baseWeek(w, participant)
+		return max(1, w.WeekOf(participant.JoinedAt))
 	}
 	return 1
 }

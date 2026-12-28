@@ -1075,19 +1075,16 @@ func TestAdminUpdate(t *testing.T) {
 	svc.clock.(*clock.FakeClock).Set(time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC))
 	admin := auth.Actor{ID: users["outsider"], Admin: true}
 	for _, tt := range []struct {
-		name, sql, challenge, day string
-		actor                     auth.Actor
-		timeCap                   *int
-		want                      apperr.Code
+		name, challenge, day string
+		actor                auth.Actor
+		timeCap              *int
+		want                 apperr.Code
 	}{
-		{"not an admin", "", ids[0], "2026-03-04", auth.Actor{ID: users["creator"]}, ptr(600), apperr.CodeNotFound},
-		{"another challenge", "", ids[1], "2026-03-04", admin, ptr(600), apperr.CodeWODNotFound},
-		{"a day with a WOD (Q-M)", "", ids[0], "2026-03-06", admin, ptr(600), ""},
-		{"the cap and the day", "", ids[0], "2026-03-05", admin, ptr(300), ""},
+		{"not an admin", ids[0], "2026-03-04", auth.Actor{ID: users["creator"]}, ptr(600), apperr.CodeNotFound},
+		{"another challenge", ids[1], "2026-03-04", admin, ptr(600), apperr.CodeWODNotFound},
+		{"a day with a WOD (Q-M)", ids[0], "2026-03-06", admin, ptr(600), ""},
+		{"the cap and the day", ids[0], "2026-03-05", admin, ptr(300), ""},
 	} {
-		if _, err := pool.Exec(t.Context(), tt.sql); err != nil {
-			t.Fatal(err)
-		}
 		draft := valid()
 		draft.Day = tt.day
 		draft.TimeCapSeconds = tt.timeCap

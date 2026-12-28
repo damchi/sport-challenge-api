@@ -2,7 +2,6 @@
   "ticket_prefix": "SC-API",
   "project": "Olympish",
   "auto_pr": true,
-  "epic_branches": ["crossfit"],
   "checks": [
     { "run": "make fmt && make lint && make test" },
     { "run": "make test-integration", "when": "le ticket touche au SQL, à un repository ou aux migrations" },
@@ -12,7 +11,7 @@
   "reviews": [
     { "agent": "backend-review:go-reviewer", "paths": ["**/*.go"] },
     { "agent": "backend-review:migration-reviewer", "paths": ["migrations/**"] },
-    { "agent": "backend-review:security-reviewer", "paths": ["internal/*/handler.go", "internal/*/policy.go", "internal/*/admin.go", "internal/admin/**", "internal/challenge/members.go", "internal/challenge/settings.go", "internal/challenge/restore.go", "internal/platform/auth/**", "api/openapi.yaml"] },
+    { "agent": "backend-review:security-reviewer", "paths": ["internal/*/handler.go", "internal/*/policy.go", "internal/*/service.go", "internal/*/admin.go", "internal/admin/**", "internal/challenge/members.go", "internal/challenge/settings.go", "internal/challenge/restore.go", "internal/platform/auth/**", "internal/platform/httpx/**", "cmd/api/router.go", "api/openapi.yaml"] },
     { "agent": "backend-review:openapi-contract-reviewer", "paths": ["api/openapi.yaml"] },
     { "agent": "backend-review:sql-query-reviewer", "paths": ["internal/*/repository.go"] },
     { "agent": "dev-workflow:spec-guardian", "paths": ["internal/scoring/**", "internal/*/rules.go", "internal/*/service.go", "internal/*/admin.go", "internal/admin/**", "internal/challenge/members.go", "internal/challenge/settings.go", "internal/challenge/restore.go"] },

@@ -20,23 +20,7 @@ func TestEliminationScore(t *testing.T) {
 			DurationSeconds: 1800, DistanceMeters: meters(distance),
 		}
 	}
-	// runs is one run per week, none for 0.
-	runs := func(user string, distances ...int) []Activity {
-		var as []Activity
-		for i, d := range distances {
-			if d > 0 {
-				as = append(as, act(user, "run", i+1, d))
-			}
-		}
-		return as
-	}
-	users := func(ids ...string) []Participant {
-		ps := make([]Participant, len(ids))
-		for i, id := range ids {
-			ps[i] = Participant{UserID: id}
-		}
-		return ps
-	}
+	runs := func(user string, distances ...int) []Activity { return weeklyRuns(w, user, distances...) }
 
 	tests := []struct {
 		name string
@@ -70,7 +54,7 @@ func TestEliminationScore(t *testing.T) {
 			want:       []Entry{{UserID: "a", Rank: 1, Value: 41000}, {UserID: "c", Rank: 2, Value: 26999}},
 		},
 		{
-			name:         "no elimination in week 1",
+			name:         "no elimination in week 1 without a first-week minimum",
 			now:          locked(1),
 			participants: users("a", "b"),
 			activities:   runs("b", 3000),
@@ -111,7 +95,7 @@ func TestEliminationScore(t *testing.T) {
 			want: []Entry{{UserID: "a", Rank: 1, Value: 12000}, {UserID: "b", Rank: 2}},
 		},
 		{
-			name:         "survivors with different bases: the most km win",
+			name:         "without the progress ranking: the most km win, whatever the base",
 			now:          locked(4),
 			participants: users("a", "b"),
 			activities:   slices.Concat(runs("a", 5000, 7000, 9000, 11000), runs("b", 10000, 12000, 14000, 16000)),
@@ -235,11 +219,11 @@ func TestEliminationScore(t *testing.T) {
 			want: []Entry{{UserID: "a", Rank: 1, Value: 12000}},
 		},
 		{
-			name:         "no activity at all is eliminated once its double week 3 is judged",
-			now:          locked(3),
+			name:         "never ran: behind the survivors",
+			now:          locked(2),
 			participants: users("a", "b"),
-			activities:   runs("b", 1000, 3000, 5000),
-			want:         []Entry{{UserID: "b", Rank: 1, Value: 9000}, {UserID: "a", Rank: 2}},
+			activities:   runs("b", 1000, 3000),
+			want:         []Entry{{UserID: "b", Rank: 1, Value: 4000}, {UserID: "a", Rank: 2}},
 		},
 	}
 	for _, tt := range tests {
@@ -292,7 +276,7 @@ func TestEliminationProgress(t *testing.T) {
 		want *Progress
 	}{
 		{
-			name: "week 1: no minimum, no status",
+			name: "week 1 without a first-week minimum: no minimum, no status",
 			got:  progress(weekEnd(1).Add(-time.Hour), a, run("a", 1, 3000))["a"],
 			want: &Progress{DistanceMeters: 3000, WeekEndsAt: weekEnd(1)},
 		},
@@ -379,30 +363,10 @@ func TestEliminations(t *testing.T) {
 	const step = 2000
 	weekStart := func(n int) time.Time { s, _ := w.WeekBounds(n); return s }
 	locked := w.WeekLocksAt
-	// sessions is one activity of sport per week, none for 0.
-	sessions := func(sport, user string, distances ...int) []Activity {
-		var as []Activity
-		for i, d := range distances {
-			if d > 0 {
-				as = append(as, Activity{
-					UserID: user, SportCode: sport, StartedAt: weekStart(i + 1).Add(time.Hour),
-					DurationSeconds: 1800, DistanceMeters: meters(d),
-				})
-			}
-		}
-		return as
-	}
-	runs := func(user string, distances ...int) []Activity { return sessions("run", user, distances...) }
-	rides := func(user string, distances ...int) []Activity { return sessions("ride", user, distances...) }
+	runs := func(user string, distances ...int) []Activity { return weeklyRuns(w, user, distances...) }
+	rides := func(user string, distances ...int) []Activity { return weeklySessions(w, "ride", user, distances...) }
 	abandonedAt := func(id string, at time.Time) Participant {
 		return Participant{UserID: id, Abandoned: true, AbandonedAt: &at}
-	}
-	users := func(ids ...string) []Participant {
-		ps := make([]Participant, len(ids))
-		for i, id := range ids {
-			ps[i] = Participant{UserID: id}
-		}
-		return ps
 	}
 
 	tests := []struct {
@@ -448,6 +412,13 @@ func TestEliminations(t *testing.T) {
 			activities:   runs("a", 5000),
 		},
 		{
+			// README §2.3, SC-API-736: never having run, no double.
+			name:         "never ran: eliminated in week 2, the first judged",
+			now:          locked(3),
+			participants: users("a"),
+			want:         []Eliminated{{UserID: "a", Week: 2, DistanceMeters: 0, MinimumMeters: 2000}},
+		},
+		{
 			name:         "a double missed after a week at 0 km eliminates in the double week",
 			now:          locked(3),
 			participants: users("a"),
@@ -461,7 +432,7 @@ func TestEliminations(t *testing.T) {
 			activities:   runs("a", 5000),
 		},
 		{
-			name:         "no elimination in week 1",
+			name:         "no elimination in week 1 without a first-week minimum",
 			now:          locked(1),
 			participants: users("a"),
 		},
@@ -492,7 +463,7 @@ func TestEliminations(t *testing.T) {
 			},
 		},
 		{
-			name:         "an abandoned participant is not eliminated",
+			name:         "abandoned with no instant: judged in no week",
 			now:          locked(2),
 			participants: []Participant{{UserID: "a", Abandoned: true}, {UserID: "b"}},
 			activities:   runs("b", 5000, 7000),

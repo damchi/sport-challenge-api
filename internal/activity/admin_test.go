@@ -130,10 +130,6 @@ func TestAdminRecordIdempotencyKey(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			w, err := adminService(t, tt.repo, true, challengeOf(t, "c1")).AdminRecord(t.Context(), admin, author, &key, run(toronto(t, 2026, 6, 10, 7)))
-			if err != nil {
-				t.Fatal(err)
-			}
-			_, err = w.Write(t.Context())
 			if !tt.recorded {
 				checkError(t, err, tt.code, tt.wantErr)
 				if tt.repo.recorded != nil {
@@ -142,6 +138,9 @@ func TestAdminRecordIdempotencyKey(t *testing.T) {
 				return
 			}
 			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := w.Write(t.Context()); err != nil {
 				t.Fatal(err)
 			}
 			if r := tt.repo.recorded; r == nil || r.IdempotencyKey == nil || *r.IdempotencyKey != key || r.UserID != author {

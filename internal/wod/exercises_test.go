@@ -180,16 +180,16 @@ func TestValidateParts(t *testing.T) {
 	}
 }
 
-// TestValidatePartsCleansNames: the name of a created exercise is cleaned
-// in the copy returned, the parts given unchanged.
+// TestValidatePartsCleansNames: the name of a created exercise is cleaned,
+// its accents composed, in the copy returned, the parts given unchanged.
 func TestValidatePartsCleansNames(t *testing.T) {
-	name := "  Sled   push "
+	name := " Traîneau   le\u0301ger "
 	parts := []Part{{Exercises: []Exercise{{Name: &name, Unit: "meters", Quantity: &Quantity{Men: 20}}}}}
 	cleaned, fields := validateParts(FormatForTime, parts)
-	if len(fields) > 0 || *cleaned[0].Exercises[0].Name != "Sled push" {
+	if len(fields) > 0 || *cleaned[0].Exercises[0].Name != "Traîneau l\u00e9ger" {
 		t.Fatalf("got %+v, %v, want the name cleaned", cleaned, fields)
 	}
-	if *parts[0].Exercises[0].Name != "  Sled   push " {
+	if *parts[0].Exercises[0].Name != " Traîneau   le\u0301ger " {
 		t.Fatalf("the parts given changed: %q", *parts[0].Exercises[0].Name)
 	}
 }

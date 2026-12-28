@@ -164,6 +164,17 @@ func TestConstraints(t *testing.T) {
 		{name: "divisions", sql: `UPDATE users SET division = 'men' WHERE id = '` + userID + `'; UPDATE users SET division = 'women' WHERE id = '` + userID + `'`},
 		{name: "other division", sql: `UPDATE users SET division = 'mixed' WHERE id = '` + userID + `'`, constraint: "users_division_check"},
 
+		// users texts (000002, 000010)
+		{name: "users texts at their bounds", sql: `UPDATE users SET language = 'fr', first_name = 'a', last_name = repeat('a', 50), email = 'a@b' WHERE id = '` + userID + `'`},
+		{name: "users texts at their other bounds", sql: `UPDATE users SET language = 'en', first_name = repeat('a', 50), last_name = 'a', email = repeat('a', 254) WHERE id = '` + userID + `'`},
+		{name: "unknown language", sql: `UPDATE users SET language = 'de' WHERE id = '` + userID + `'`, constraint: "users_language_check"},
+		{name: "empty first name", sql: `UPDATE users SET first_name = '' WHERE id = '` + userID + `'`, constraint: "users_first_name_check"},
+		{name: "first name of 51 characters", sql: `UPDATE users SET first_name = repeat('a', 51) WHERE id = '` + userID + `'`, constraint: "users_first_name_check"},
+		{name: "empty last name", sql: `UPDATE users SET last_name = '' WHERE id = '` + userID + `'`, constraint: "users_last_name_check"},
+		{name: "last name of 51 characters", sql: `UPDATE users SET last_name = repeat('a', 51) WHERE id = '` + userID + `'`, constraint: "users_last_name_check"},
+		{name: "email of 2 characters", sql: `UPDATE users SET email = 'a@' WHERE id = '` + userID + `'`, constraint: "users_email_check"},
+		{name: "email of 255 characters", sql: `UPDATE users SET email = repeat('a', 255) WHERE id = '` + userID + `'`, constraint: "users_email_check"},
+
 		// participants division (000028)
 		{name: "participation divisions", sql: `INSERT INTO participants VALUES ('` + challengeID + `', '` + userID + `', 'active', '2026-12-02Z', NULL, 'men'); UPDATE participants SET division = 'women'; UPDATE participants SET division = NULL`},
 		{name: "other participation division", sql: `INSERT INTO participants VALUES ('` + challengeID + `', '` + userID + `', 'active', '2026-12-02Z', NULL, 'mixed')`, constraint: "participants_division_check"},
@@ -354,6 +365,7 @@ func TestConstraints(t *testing.T) {
 		// worker_runs.task (000016, 000052)
 		{name: "run of the purge task", sql: `INSERT INTO worker_runs (task, started_at) VALUES ('purge-deleted-subjects', '2026-12-14Z')`},
 		{name: "run of an unknown task", sql: `INSERT INTO worker_runs (task, started_at) VALUES ('sync', '2026-12-14Z')`, constraint: "worker_runs_task_check"},
+		{name: "run of an unknown outcome", sql: `INSERT INTO worker_runs (task, started_at, ended_at, outcome) VALUES ('close-weeks', '2026-12-14Z', '2026-12-14Z', 'skipped')`, constraint: "worker_runs_outcome_check"},
 
 		// pending_auth0_deletions.fingerprint (000051)
 		{name: "pending deletion with its fingerprint", sql: `INSERT INTO pending_auth0_deletions (auth_subject, fingerprint) VALUES ('email|1', sha256('email|1'::bytea))`},
