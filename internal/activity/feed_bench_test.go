@@ -39,7 +39,11 @@ func BenchmarkFeed5000(b *testing.B) {
 		b.Fatal(err)
 	}
 	repo := NewRepository(gdb)
-	middle := &Position{StartedAt: start.AddDate(0, 0, 42), ID: ids[0]}
+	middle := &Position{}
+	if err := pool.QueryRow(b.Context(), `SELECT started_at, id::text FROM activities ORDER BY started_at DESC, id DESC OFFSET 150000 LIMIT 1`).
+		Scan(&middle.StartedAt, &middle.ID); err != nil {
+		b.Fatal(err)
+	}
 	for _, bench := range []struct {
 		name  string
 		query ListQuery
