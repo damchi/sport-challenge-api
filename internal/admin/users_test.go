@@ -58,6 +58,10 @@ func TestUserReadsAreHiddenFromANonAdmin(t *testing.T) {
 			_, err := s.Users(t.Context(), nonAdmin, UserQuery{Limit: 20}, "")
 			return err
 		},
+		"list with a bad search": func(s *Service) error {
+			_, err := s.Users(t.Context(), nonAdmin, UserQuery{Search: "\x00", Limit: 20}, "")
+			return err
+		},
 		"list with a bad cursor": func(s *Service) error {
 			_, err := s.Users(t.Context(), nonAdmin, UserQuery{Limit: 20}, "!!")
 			return err
@@ -306,5 +310,27 @@ func TestBadCursors(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// TestSearchPostgreSQLRefuses: it takes neither NUL nor invalid UTF-8 (%FF in
+// the URL of the challenges) in a text, so both searches answer 400 validation_failed on q before anything is read.
+func TestSearchPostgreSQLRefuses(t *testing.T) {
+	for name, search := range map[string]string{"alone": "\x00", "in a text": "an\x00n", "invalid UTF-8": "\xff"} {
+		t.Run(name, func(t *testing.T) {
+			repo := &fakeRepo{}
+			s := newChallengeService(repo)
+			_, usersErr := s.Users(t.Context(), adminActor, UserQuery{Search: search, Limit: 20}, "")
+			_, challengesErr := s.Challenges(t.Context(), adminActor, ChallengeQuery{Search: search, Limit: 20}, "")
+			for _, err := range []error{usersErr, challengesErr} {
+				var appErr *apperr.Error
+				if !errors.As(err, &appErr) || appErr.Code != apperr.CodeValidationFailed || appErr.Params[apperr.FieldsParam] != "q" {
+					t.Errorf("got %v, want validation_failed on q", err)
+				}
+			}
+			if repo.calls != 0 {
+				t.Errorf("repository called %d times with a bad search", repo.calls)
+			}
+		})
 	}
 }
