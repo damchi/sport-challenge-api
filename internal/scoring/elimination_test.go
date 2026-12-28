@@ -20,23 +20,7 @@ func TestEliminationScore(t *testing.T) {
 			DurationSeconds: 1800, DistanceMeters: meters(distance),
 		}
 	}
-	// runs is one run per week, none for 0.
-	runs := func(user string, distances ...int) []Activity {
-		var as []Activity
-		for i, d := range distances {
-			if d > 0 {
-				as = append(as, act(user, "run", i+1, d))
-			}
-		}
-		return as
-	}
-	users := func(ids ...string) []Participant {
-		ps := make([]Participant, len(ids))
-		for i, id := range ids {
-			ps[i] = Participant{UserID: id}
-		}
-		return ps
-	}
+	runs := func(user string, distances ...int) []Activity { return weeklyRuns(w, user, distances...) }
 
 	tests := []struct {
 		name string
@@ -379,30 +363,10 @@ func TestEliminations(t *testing.T) {
 	const step = 2000
 	weekStart := func(n int) time.Time { s, _ := w.WeekBounds(n); return s }
 	locked := w.WeekLocksAt
-	// sessions is one activity of sport per week, none for 0.
-	sessions := func(sport, user string, distances ...int) []Activity {
-		var as []Activity
-		for i, d := range distances {
-			if d > 0 {
-				as = append(as, Activity{
-					UserID: user, SportCode: sport, StartedAt: weekStart(i + 1).Add(time.Hour),
-					DurationSeconds: 1800, DistanceMeters: meters(d),
-				})
-			}
-		}
-		return as
-	}
-	runs := func(user string, distances ...int) []Activity { return sessions("run", user, distances...) }
-	rides := func(user string, distances ...int) []Activity { return sessions("ride", user, distances...) }
+	runs := func(user string, distances ...int) []Activity { return weeklyRuns(w, user, distances...) }
+	rides := func(user string, distances ...int) []Activity { return weeklySessions(w, "ride", user, distances...) }
 	abandonedAt := func(id string, at time.Time) Participant {
 		return Participant{UserID: id, Abandoned: true, AbandonedAt: &at}
-	}
-	users := func(ids ...string) []Participant {
-		ps := make([]Participant, len(ids))
-		for i, id := range ids {
-			ps[i] = Participant{UserID: id}
-		}
-		return ps
 	}
 
 	tests := []struct {
