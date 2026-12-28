@@ -1216,23 +1216,39 @@ func TestCloseWeekCountsTheEliminationsWritten(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := seed{t: t, pool: pool}
-	creator, kept, gone := s.user("creator"), s.user("kept"), s.user("gone")
+	creator, kept, other, gone := s.user("creator"), s.user("kept"), s.user("other"), s.user("gone")
 	start := time.Date(2026, 5, 4, 4, 0, 0, 0, time.UTC)
 	challengeID, categoryID := s.challenge(creator, start, false)
 	// gone has no participation any more: their account was erased after
 	// the judgement.
-	s.exec(`INSERT INTO participants (challenge_id, user_id, joined_at) VALUES ($1, $2, $3)`, challengeID, kept, start)
+	s.exec(`INSERT INTO participants (challenge_id, user_id, joined_at) VALUES ($1, $2, $4), ($1, $3, $4)`, challengeID, kept, other, start)
 	c := Challenge{ID: challengeID, CategoryID: categoryID}
-	eliminated := []scoring.Eliminated{{UserID: kept, Week: 1, DistanceMeters: 1, MinimumMeters: 2}, {UserID: gone, Week: 1, DistanceMeters: 1, MinimumMeters: 2}}
+	eliminated := []scoring.Eliminated{{UserID: kept, Week: 1, DistanceMeters: 1, MinimumMeters: 2}, {UserID: other, Week: 1, DistanceMeters: 3, MinimumMeters: 4}, {UserID: gone, Week: 1, DistanceMeters: 1, MinimumMeters: 2}}
 	repo := NewRepository(gdb)
 
 	recorded, written, err := repo.CloseWeek(t.Context(), c, 1, start.AddDate(0, 0, 8), eliminated)
-	if err != nil || !recorded || written != 1 {
-		t.Fatalf("CloseWeek() = %v, %d, %v, want recorded with 1 elimination written", recorded, written, err)
+	if err != nil || !recorded || written != 2 {
+		t.Fatalf("CloseWeek() = %v, %d, %v, want recorded with 2 eliminations written", recorded, written, err)
+	}
+	for _, want := range eliminated[:2] {
+		var got scoring.Eliminated
+		if err := pool.QueryRow(t.Context(), `SELECT user_id, week_number, distance_meters, required_meters FROM elimination
+			WHERE category_id = $1 AND user_id = $2`, categoryID, want.UserID).Scan(&got.UserID, &got.Week, &got.DistanceMeters, &got.MinimumMeters); err != nil || got != want {
+			t.Fatalf("elimination %+v, %v, want %+v", got, err, want)
+		}
 	}
 	recorded, written, err = repo.CloseWeek(t.Context(), c, 1, start.AddDate(0, 0, 9), eliminated)
 	if err != nil || recorded || written != 0 {
 		t.Fatalf("CloseWeek() again = %v, %d, %v, want nothing recorded nor written", recorded, written, err)
+	}
+	// Another week finds the same participants eliminated already.
+	recorded, written, err = repo.CloseWeek(t.Context(), c, 2, start.AddDate(0, 0, 15), eliminated)
+	if err != nil || !recorded || written != 0 {
+		t.Fatalf("CloseWeek() of week 2 = %v, %d, %v, want it recorded with no elimination written", recorded, written, err)
+	}
+	recorded, written, err = repo.CloseWeek(t.Context(), c, 3, start.AddDate(0, 0, 22), nil)
+	if err != nil || !recorded || written != 0 {
+		t.Fatalf("CloseWeek() without elimination = %v, %d, %v, want it recorded with none written", recorded, written, err)
 	}
 }
 

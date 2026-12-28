@@ -11,6 +11,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"os/signal"
@@ -55,9 +56,15 @@ const poolSize = 2
 // errUsage is returned for a missing or unknown task.
 var errUsage = errors.New("usage: worker close-weeks|finalize-challenges|retry-auth0-deletions|purge-deleted-subjects")
 
+// errLogged is what run returns once the error of the task is logged.
+var errLogged = errors.New("task failed, error logged")
+
 func main() {
-	if err := run(os.Args[1:]); err != nil {
-		fmt.Fprintln(os.Stderr, err)
+	if err := run(os.Args[1:], os.Stdout); err != nil {
+		// Only an error from before the logger is left to print.
+		if !errors.Is(err, errLogged) {
+			fmt.Fprintln(os.Stderr, err)
+		}
 		os.Exit(1)
 	}
 }
@@ -73,7 +80,10 @@ func workerEnv(key string) string {
 	return value
 }
 
-func run(args []string) error {
+// run runs the task of args and logs to logs. An error of the usage or of the
+// configuration, which comes before the logger, is returned as is; any later
+// one is logged with the task, and errLogged returned.
+func run(args []string, logs io.Writer) error {
 	task, err := parseTask(args)
 	if err != nil {
 		return err
@@ -82,11 +92,21 @@ func run(args []string) error {
 	if err != nil {
 		return err
 	}
-	logger := logging.New(os.Stdout, cfg.LogLevel, "worker")
+	logger := logging.New(logs, cfg.LogLevel, "worker")
 	slog.SetDefault(logger)
 	build := buildinfo.Get()
 	logger.Info("worker started", slog.String("task", task),
 		slog.String("version", build.Version), slog.String("commit", build.Commit))
+	if err := runTask(cfg, logger, task); err != nil {
+		logger.Error("worker failed", slog.String("task", task), slog.String("error", err.Error()))
+		return errLogged
+	}
+	return nil
+}
+
+// runTask connects to the database and runs task, recorded for the admin
+// dashboard.
+func runTask(cfg config.Config, logger *slog.Logger, task string) error {
 	clk := clock.New(cfg.ClockOffset)
 	if cfg.ClockOffset != 0 {
 		logger.Warn("clock moved forward", slog.Duration("offset", cfg.ClockOffset))
@@ -173,7 +193,7 @@ func taskRuns() map[string]func(ctx context.Context, deps taskDeps) error {
 
 // logTaskResult logs the end of a task with its counters: "task failed" at
 // ERROR when it returns an error (the counters are then partial), "task done"
-// at INFO otherwise. The error itself is not repeated: main prints it on exit
+// at INFO otherwise. The error itself is not repeated: run logs it on exit
 // (and the closure logs each failed challenge where it happens).
 func logTaskResult(ctx context.Context, logger *slog.Logger, task string, err error, counters ...slog.Attr) {
 	attrs := append([]slog.Attr{slog.String("task", task)}, counters...)

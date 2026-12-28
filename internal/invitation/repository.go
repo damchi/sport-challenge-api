@@ -73,7 +73,9 @@ func lockUser(tx *gorm.DB, id string) error {
 // (a creator, or an active participant when members may invite), the same
 // rule as the membership query of module challenge. Both parts see the same
 // snapshot, so a link is never made to an invitation the statement found
-// invalid.
+// invalid. The invitation is locked: the deletion of its author's account
+// (EraseUser) waits for the link, or the statement waits for the deletion and
+// finds no invitation.
 const linkQuery = `WITH valid AS (
 	SELECT i.id, i.challenge_id FROM invitations i JOIN challenges c ON c.id = i.challenge_id
 	WHERE i.token_hash = @hash AND i.revoked_at IS NULL AND i.expires_at > @now AND c.deleted_at IS NULL
@@ -81,6 +83,7 @@ const linkQuery = `WITH valid AS (
 		AND (EXISTS (SELECT 1 FROM challenge_creators WHERE challenge_id = c.id AND user_id = i.invited_by)
 			OR (c.members_can_invite AND EXISTS (SELECT 1 FROM participants
 				WHERE challenge_id = c.id AND user_id = i.invited_by AND status = 'active')))
+	FOR KEY SHARE OF i
 ), linked AS (
 	INSERT INTO invitation_recipients (invitation_id, user_id, created_at)
 	SELECT id, @user, @now FROM valid
@@ -128,9 +131,13 @@ func (r *Repository) Reschedule(ctx context.Context, challengeID string, expires
 // EraseUser deletes the invitations userID created, with the links of
 // everybody to them, and the links of userID to the invitations of others.
 // The people who joined through them stay participants. It runs in the
-// transaction of ctx (account deletion).
+// transaction of ctx (account deletion). It locks the invitations first, so
+// that no link is opened between the two deletions (linkQuery).
 func (r *Repository) EraseUser(ctx context.Context, userID string) error {
 	tx := db.Conn(ctx, r.db)
+	if err := tx.Exec("SELECT 1 FROM invitations WHERE invited_by = ? ORDER BY id FOR UPDATE", userID).Error; err != nil {
+		return fmt.Errorf("lock invitations: %w", err)
+	}
 	err := tx.Exec(`DELETE FROM invitation_recipients
 		WHERE user_id = @user OR invitation_id IN (SELECT id FROM invitations WHERE invited_by = @user)`,
 		map[string]any{"user": userID}).Error

@@ -9,12 +9,8 @@ import (
 
 	"github.com/damchi/sport-challenge-api/internal/platform/apperr"
 	"github.com/damchi/sport-challenge-api/internal/platform/auth"
+	"github.com/damchi/sport-challenge-api/internal/scoring"
 )
-
-// podiumRanks is how many ranks the podium shows, always: equal ones share
-// a rank, so it may hold more lines. A value of 0 is never on it (decision
-// of 2026-11-23): at the start of a challenge, everyone is equal at 0.
-const podiumRanks = 3
 
 // Page returns the part of the leaderboard of challenge id that req asks
 // for, as actor may read it (Get, whose rules and computation it keeps: it
@@ -90,7 +86,7 @@ func (s *Service) Page(ctx context.Context, actor auth.Actor, id string, req Pag
 }
 
 // paginate cuts the ranking of a category for userID: without limit, every
-// line; with it, the podium (onPodium), then limit lines after
+// line; with it, the podium (scoring.OnPodium), then limit lines after
 // it from after (nil for the first page), and the position of the next page
 // when lines are left. The ranking orders the ranked lines first, the
 // abandoned ones last, so the lines after the podium keep that order.
@@ -106,15 +102,15 @@ func paginate(cat CategoryRanking, userID string, limit int, after *Position) (C
 		out.Entries = cat.Entries
 		return out, nil
 	}
-	// Every line onPodium, in the order of the ranking, whatever comes before
-	// it (a survivor at 0 ranked by progress, an eliminated one): the medals
-	// of the overall ranking take the same lines. The others follow, in the
-	// same order, paginated.
+	// Every line of the podium, in the order of the ranking, whatever comes
+	// before it (a survivor at 0 ranked by progress): the medals of the
+	// overall ranking take the same lines. The others follow, in the same
+	// order, paginated.
 	// Never nil with a limit: an empty podium is not a missing one.
-	out.Podium = make([]Ranked, 0, podiumRanks)
+	out.Podium = []Ranked{}
 	rest := make([]Ranked, 0, len(cat.Entries))
 	for _, line := range cat.Entries {
-		if onPodium(line) {
+		if scoring.OnPodium(line.Entry) {
 			out.Podium = append(out.Podium, line)
 		} else {
 			rest = append(rest, line)
@@ -139,23 +135,17 @@ func paginate(cat CategoryRanking, userID string, limit int, after *Position) (C
 	return out, nil
 }
 
-// onPodium tells whether line takes a place on the podium: ranks 1 to
-// podiumRanks, a value above 0, never eliminated (README §2.6).
-func onPodium(line Ranked) bool {
-	return line.Rank > 0 && line.Rank <= podiumRanks && line.Value > 0 && !line.Eliminated()
-}
-
 // versionOf is the state of the ranking of a category: who is on each line,
-// with which rank, value, abandonment and elimination (which takes a line
-// off the podium, onPodium), and in the overall ranking with which medals,
-// from which categories. Any change of one (an activity entered, a week
+// with which rank, value, abandonment, elimination and double-or-nothing week
+// (these take a line off the podium, scoring.OnPodium), and in the overall
+// ranking with which medals, from which categories. Any change of one (an activity entered, a week
 // locked, someone leaving or eliminated) changes it; the provisional points
 // and the elimination progress that moves no line do not.
 func versionOf(cat CategoryRanking) string {
 	h := sha256.New()
 	for _, e := range cat.Entries {
 		// A hash never fails to write.
-		_, _ = fmt.Fprintf(h, "%s:%d:%d:%t:%t;", e.UserID, e.Rank, e.Value, e.Abandoned, e.Eliminated())
+		_, _ = fmt.Fprintf(h, "%s:%d:%d:%t:%t:%t;", e.UserID, e.Rank, e.Value, e.Abandoned, e.Eliminated(), e.Progress != nil && e.Progress.DoubleOrNothing)
 		if e.Medals != nil {
 			_, _ = fmt.Fprintf(h, "%d:%d:%d;", e.Medals.Gold, e.Medals.Silver, e.Medals.Bronze)
 			for _, medal := range e.Medals.Won {

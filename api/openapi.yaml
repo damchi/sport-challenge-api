@@ -928,9 +928,8 @@ paths:
         `entries`, `podium` and `next_cursor` null. With `limit`, each
         category gives its `podium` (ranks 1 to 3, equal ones included, so
         possibly more than 3 lines; never a value of 0, so empty while
-        nobody has scored, nor a participant eliminated), then in `entries`
-        up to `limit` lines
-        after it (ranked ones, then those who abandoned), and `next_cursor`
+        nobody has scored, nor a participant eliminated or in a
+        double-or-nothing week), then in `entries` up to `limit` lines after it (ranked ones, then those who abandoned), and `next_cursor`
         for the rest, null at the end. The next page of a category is asked
         with `category` (and `division` for `wod`, and the same `week` if
         any), the same `limit` or another, and `cursor`: it gives that
@@ -1180,7 +1179,11 @@ paths:
         excluded), only the weeks locked by the time they left, as in the
         weekly podiums; for one eliminated, up to the week of the
         elimination. Once the results are frozen, `frozen` is true,
-        `computed_at` is when they were, and every week is locked.
+        `computed_at` is when they were, and every week is locked; the weeks
+        and the total are still computed from the activities, with the rules
+        of today. They differ from the frozen leaderboard, which stands, when
+        a rule changed since the freeze and the results were not frozen
+        again.
 
         Visible to whoever sees the leaderboard of the challenge, for any of
         its participants, values included. A challenge the user may not see
@@ -6245,8 +6248,8 @@ components:
           nullable: true
           description: |
             With `limit`, the lines of ranks 1 to 3, equal ones included,
-            with a value above 0 and not eliminated (the others are in
-            `entries`); null without `limit`.
+            with a value above 0, not eliminated nor in a double-or-nothing
+            week (the others are in `entries`); null without `limit`.
           items:
             $ref: "#/components/schemas/LeaderboardEntry"
         entries:
@@ -6341,10 +6344,10 @@ components:
         computed_at:
           type: string
           format: date-time
-          description: The instant the weeks were computed at (that of the frozen results once frozen).
+          description: The instant the weeks are computed at; once `frozen`, that of the freeze of the results.
         frozen:
           type: boolean
-          description: The results of the challenge are frozen.
+          description: The results of the challenge are frozen; the weeks given are not (see the operation).
         abandoned:
           type: boolean
           description: |
@@ -6356,7 +6359,8 @@ components:
           nullable: true
           description: |
             The sum of the `value` of the weeks: the `value` of the
-            leaderboard unless abandoned. In the `elimination` category, the
+            leaderboard unless abandoned, or frozen under former rules (see
+            the operation). In the `elimination` category, the
             sum of their `progress_meters`, the total progress of the
             leaderboard, null once eliminated; the sum of the `value` in a
             challenge whose `elimination_ranking` is `cumulative_distance`.
@@ -6424,7 +6428,7 @@ components:
             the double-or-nothing week); `in_progress`: not locked yet;
             `not_judged`: a week without minimum (week 1 for one who joined
             after the start or in a challenge whose week 1 is not judged, and
-            every week before the one they joined in).
+            every week before their base week).
         progress_meters:
           type: integer
           minimum: 0
@@ -6439,8 +6443,8 @@ components:
           type: boolean
           description: |
             The week counts in the total progress: false for the base week
-            (week 1, or the week the participant joined in) and the weeks
-            before it, the missed week, the double-or-nothing week and the
+            (week 1, or for one who joined after the start and the creation
+            of the challenge, the week they joined in) and the weeks before it, the missed week, the double-or-nothing week and the
             week of the elimination.
     PointsWeek:
       type: object
@@ -6660,7 +6664,8 @@ components:
           nullable: true
           description: |
             The total progress that ranks a survivor (README §2.3): the sum,
-            over each week after their base week (week 1, or the week they
+            over each week after their base week (week 1, or for one who joined
+            after the start and the creation of the challenge, the week they
             joined in) up to the current one, of what its distance is above
             the distance of the week before, 0 for a week under it: never
             below 0. Without a double-or-nothing, once the weeks are locked,

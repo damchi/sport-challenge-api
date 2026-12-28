@@ -61,6 +61,7 @@ gha-creds-*.json
 # Security audits: they describe the weaknesses of the API, kept out of the
 # public repository (findings go to the issues instead)
 docs/audit-*.md
+docs/audit/
 
 # Production limits and rights (SC-API-601): kept out of the public
 # repository for the same reason

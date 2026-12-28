@@ -87,14 +87,14 @@ func (e Elimination) WeekRankings(w Window, participants []Participant, activiti
 		if participant.Abandoned {
 			upTo = lockedWhenLeft(locks, participant.AbandonedAt, judged)
 		}
-		paths[participant.UserID] = e.judge(weekly[participant.UserID], upTo, e.firstWeekMinimum(w, participant), e.arrivalWeek(w, participant))
+		paths[participant.UserID] = e.judge(weekly[participant.UserID], upTo, e.firstWeekMinimum(w, participant), e.baseWeek(w, participant))
 	}
 	return eachStartedWeek(w, participants, func(week int, inWeek []Participant) []Entry {
 		var ranked []Participant
 		progress := make(map[string]int, len(inWeek))
 		cumulative := make(map[string]int, len(inWeek))
 		for _, participant := range inWeek {
-			user, distances, base := participant.UserID, weekly[participant.UserID], baseWeek(w, participant)
+			user, distances, base := participant.UserID, weekly[participant.UserID], e.baseWeek(w, participant)
 			path := paths[user]
 			if week <= base || (path.eliminatedWeek > 0 && week >= path.eliminatedWeek) || path.aroundDouble(week) {
 				continue
@@ -241,11 +241,11 @@ func (e Elimination) participantWeeks(window Window, participant Participant, ac
 	if participant.Abandoned {
 		judged = shown
 	}
-	path := e.judge(distances, judged, e.firstWeekMinimum(window, participant), e.arrivalWeek(window, participant))
+	path := e.judge(distances, judged, e.firstWeekMinimum(window, participant), e.baseWeek(window, participant))
 	if path.eliminatedWeek > 0 {
 		shown = min(shown, path.eliminatedWeek)
 	}
-	base := baseWeek(window, participant)
+	base := e.baseWeek(window, participant)
 	weeks := make([]WeekValue, shown)
 	sum, progress := 0, 0
 	for week := 1; week <= shown; week++ {

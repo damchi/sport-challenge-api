@@ -38,7 +38,6 @@ func TestPaceCaps(t *testing.T) {
 // distance at that pace, rounded to the second, half a second up (README
 // §2.4 bis); an activity without distance keeps its duration.
 func TestCapSeconds(t *testing.T) {
-	metersOf := func(meters int) *int { return &meters }
 	tests := []struct {
 		name    string
 		seconds int
@@ -46,23 +45,23 @@ func TestCapSeconds(t *testing.T) {
 		pace    int
 		want    int
 	}{
-		{name: "4 h for 9 km: 2 h 15", seconds: 14400, meters: metersOf(9000), pace: 900, want: 8100},
-		{name: "4 h for 11 km: 2 h 45", seconds: 14400, meters: metersOf(11000), pace: 900, want: 9900},
-		{name: "1 h for 5 km: no cap", seconds: 3600, meters: metersOf(5000), pace: 900, want: 3600},
-		{name: "4 h for 10 005 m: 9 004.5 s rounded up", seconds: 14400, meters: metersOf(10005), pace: 900, want: 9005},
-		{name: "10 004 m: 9 003.6 s rounded up", seconds: 14400, meters: metersOf(10004), pace: 900, want: 9004},
-		{name: "10 001 m: 9 000.9 s rounded up", seconds: 14400, meters: metersOf(10001), pace: 900, want: 9001},
-		{name: "1 m: 0.9 s rounded up", seconds: 60, meters: metersOf(1), pace: 900, want: 1},
-		{name: "just below the cap: its duration", seconds: 8099, meters: metersOf(9000), pace: 900, want: 8099},
-		{name: "at the cap: its duration", seconds: 8100, meters: metersOf(9000), pace: 900, want: 8100},
-		{name: "just above the cap: the cap", seconds: 8101, meters: metersOf(9000), pace: 900, want: 8100},
-		{name: "exactly half a second (1 m at 500 s/km): rounded up", seconds: 60, meters: metersOf(1), pace: 500, want: 1},
-		{name: "just under half a second (1 m at 499 s/km): rounded down", seconds: 60, meters: metersOf(1), pace: 499, want: 0},
-		{name: "whole seconds (10 m at 900 s/km): no rounding", seconds: 60, meters: metersOf(10), pace: 900, want: 9},
-		{name: "zero duration with distance: 0", seconds: 0, meters: metersOf(5000), pace: 900, want: 0},
+		{name: "4 h for 9 km: 2 h 15", seconds: 14400, meters: meters(9000), pace: 900, want: 8100},
+		{name: "4 h for 11 km: 2 h 45", seconds: 14400, meters: meters(11000), pace: 900, want: 9900},
+		{name: "1 h for 5 km: no cap", seconds: 3600, meters: meters(5000), pace: 900, want: 3600},
+		{name: "4 h for 10 005 m: 9 004.5 s rounded up", seconds: 14400, meters: meters(10005), pace: 900, want: 9005},
+		{name: "10 004 m: 9 003.6 s rounded up", seconds: 14400, meters: meters(10004), pace: 900, want: 9004},
+		{name: "10 001 m: 9 000.9 s rounded up", seconds: 14400, meters: meters(10001), pace: 900, want: 9001},
+		{name: "1 m: 0.9 s rounded up", seconds: 60, meters: meters(1), pace: 900, want: 1},
+		{name: "just below the cap: its duration", seconds: 8099, meters: meters(9000), pace: 900, want: 8099},
+		{name: "at the cap: its duration", seconds: 8100, meters: meters(9000), pace: 900, want: 8100},
+		{name: "just above the cap: the cap", seconds: 8101, meters: meters(9000), pace: 900, want: 8100},
+		{name: "exactly half a second (1 m at 500 s/km): rounded up", seconds: 60, meters: meters(1), pace: 500, want: 1},
+		{name: "just under half a second (1 m at 499 s/km): rounded down", seconds: 60, meters: meters(1), pace: 499, want: 0},
+		{name: "whole seconds (10 m at 900 s/km): no rounding", seconds: 60, meters: meters(10), pace: 900, want: 9},
+		{name: "zero duration with distance: 0", seconds: 0, meters: meters(5000), pace: 900, want: 0},
 		{name: "zero duration without distance: 0", seconds: 0, meters: nil, pace: 900, want: 0},
-		{name: "ultra distance (100 km in 40 h): capped at 25 h", seconds: 144000, meters: metersOf(100000), pace: 900, want: 90000},
-		{name: "distance 0: no time", seconds: 3600, meters: metersOf(0), pace: 900, want: 0},
+		{name: "ultra distance (100 km in 40 h): capped at 25 h", seconds: 144000, meters: meters(100000), pace: 900, want: 90000},
+		{name: "distance 0: no time", seconds: 3600, meters: meters(0), pace: 900, want: 0},
 		{name: "without distance: its duration", seconds: 14400, meters: nil, pace: 900, want: 14400},
 	}
 	for _, tt := range tests {

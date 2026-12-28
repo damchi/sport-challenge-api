@@ -78,7 +78,7 @@ func TestWODPage(t *testing.T) {
 	}
 	wantWOD := &PageWOD{Format: "for_time", Counting: scoring.ScoreTime}
 	got, err := svc.WODPage(t.Context(), auth.Actor{ID: "a"}, "c1", "w2", PageRequest{})
-	if err != nil || repo.calls != 3 || !got.ComputedAt.Equal(board.ComputedAt) || !reflect.DeepEqual(got.WOD, wantWOD) {
+	if err != nil || repo.calls != 2 || !got.ComputedAt.Equal(board.ComputedAt) || !reflect.DeepEqual(got.WOD, wantWOD) {
 		t.Fatalf("%v, %d reads, computed at %v, wod %+v; want the leaderboard kept, at %v, and %+v", err, repo.calls, got.ComputedAt, got.WOD, board.ComputedAt, wantWOD)
 	}
 	// Each ranking, then who has no result in it.

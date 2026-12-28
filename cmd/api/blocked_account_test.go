@@ -120,7 +120,7 @@ func (b *blockedAccountTest) router(t *testing.T, lock deletionLockFunc) *gin.En
 // path matching no route, answer 403 account_blocked before reaching any
 // storage, as the contract declares it on each of those routes.
 func TestOnlyTheDeletionOfItsAccountIsOpenToABlockedAccount(t *testing.T) {
-	public := map[string]bool{"GET /health": true, "GET /ready": true}
+	public := publicOperations(t)
 	var b blockedAccountTest
 	r := b.router(t, func(context.Context, string) error { return nil })
 

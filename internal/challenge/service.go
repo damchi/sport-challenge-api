@@ -150,6 +150,7 @@ func (s *Service) Create(ctx context.Context, actorID string, draft Draft) (Chal
 		StartsAt:                      window.StartsAt,
 		EndsAt:                        window.EndsAt,
 		CreatedBy:                     actorID,
+		CreatedAt:                     now,
 		Categories:                    categoriesOf(draft),
 		EliminationFirstWeekMinMeters: draft.FirstWeekMinMeters,
 	}, now, func(ctx context.Context, created Challenge) error {

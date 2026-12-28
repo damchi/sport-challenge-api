@@ -13,15 +13,20 @@ const (
 	firstWeekMinimum = 1000
 )
 
-// weeklyRuns is one run of user per week, an hour after its start, none
-// for 0.
+// weeklyRuns is weeklySessions of runs.
 func weeklyRuns(period Window, user string, distances ...int) []Activity {
+	return weeklySessions(period, "run", user, distances...)
+}
+
+// weeklySessions is one activity of sport of user per week, an hour after its
+// start, none for 0.
+func weeklySessions(period Window, sport, user string, distances ...int) []Activity {
 	var activities []Activity
 	for index, distance := range distances {
 		if distance > 0 {
 			start, _ := period.WeekBounds(index + 1)
 			activities = append(activities, Activity{
-				UserID: user, SportCode: "run", StartedAt: start.Add(time.Hour),
+				UserID: user, SportCode: sport, StartedAt: start.Add(time.Hour),
 				DurationSeconds: 1800, DistanceMeters: meters(distance),
 			})
 		}
