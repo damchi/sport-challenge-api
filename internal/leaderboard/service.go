@@ -150,11 +150,14 @@ func (s *Service) compute(ctx context.Context, c Challenge, w scoring.Window, sc
 	}
 	participants := byChallenge[c.ID]
 	scope := scopeOf(c, w)
-	activitiesOf, err := s.repo.ActivitiesOf(ctx, []Scope{scope})
-	if err != nil {
-		return computed{}, err
+	var activities []scoring.Activity
+	if countsActivities(c) {
+		activitiesOf, err := s.repo.ActivitiesOf(ctx, []Scope{scope})
+		if err != nil {
+			return computed{}, err
+		}
+		activities = activitiesOf[c.ID]
 	}
-	activities := activitiesOf[c.ID]
 	ids := make([]string, len(participants))
 	for i, p := range participants {
 		ids[i] = p.UserID
@@ -201,6 +204,12 @@ func (s *Service) compute(ctx context.Context, c Challenge, w scoring.Window, sc
 	return computed{window: w, participants: participants, activities: activities, workouts: workouts, names: names, weeks: weeks, board: board}, nil
 }
 
+// countsActivities reports whether a category of c ranks the activities: all
+// but the WOD, which ranks its results.
+func countsActivities(c Challenge) bool {
+	return slices.ContainsFunc(c.Categories, func(cat Category) bool { return cat.Type != CategoryWOD })
+}
+
 // named gives each line of entries the public name of its participant.
 func named(entries []scoring.Entry, names map[string]Name) []Ranked {
 	ranked := make([]Ranked, len(entries))
@@ -219,8 +228,9 @@ func named(entries []scoring.Entry, names map[string]Name) []Ranked {
 // their division then at the scratch, at the scratch alone without a
 // division. The challenges are the caller's list of the actor's own;
 // however many, they are read in three queries (participants, distance
-// factors and pace caps of the catalogue, totals of the activities), and one
-// more for the WODs when a CrossFit challenge is among them.
+// factors and pace caps of the catalogue, totals of the activities), the last
+// two only when a challenge other than CrossFit is among them, and one more
+// for the WODs when a CrossFit challenge is.
 func (s *Service) Standings(ctx context.Context, actorID string, challenges []Challenge, now time.Time) (map[string]Standing, error) {
 	type running struct {
 		c       Challenge
@@ -248,12 +258,16 @@ func (s *Service) Standings(ctx context.Context, actorID string, challenges []Ch
 	if err != nil {
 		return nil, err
 	}
-	// The activities are only read where the actor is still in the running.
+	// The activities are only read where the actor is still in the running,
+	// and where they count.
 	kept := runs[:0]
 	var scopes []Scope
 	for _, r := range runs {
 		if isActive(participants[r.c.ID], actorID) {
 			kept = append(kept, r)
+			if !countsActivities(r.c) {
+				continue
+			}
 			// The standings have no overall ranking: no need of every week.
 			sc := scopeOf(r.c, r.w)
 			sc.EveryWeek = false
@@ -263,9 +277,11 @@ func (s *Service) Standings(ctx context.Context, actorID string, challenges []Ch
 	if len(kept) == 0 {
 		return out, nil
 	}
-	activities, err := s.repo.ActivitiesOf(ctx, scopes)
-	if err != nil {
-		return nil, err
+	var activities map[string][]scoring.Activity
+	if len(scopes) > 0 {
+		if activities, err = s.repo.ActivitiesOf(ctx, scopes); err != nil {
+			return nil, err
+		}
 	}
 	var wodScopes []Scope
 	for _, r := range kept {

@@ -55,7 +55,7 @@ func TestWeekPage(t *testing.T) {
 			}
 		}
 	}
-	if repo.calls != 3 {
+	if repo.calls != 2 {
 		t.Errorf("%d reads; want the leaderboard kept", repo.calls)
 	}
 
