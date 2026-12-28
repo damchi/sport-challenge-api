@@ -10,7 +10,6 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/damchi/sport-challenge-api/internal/platform/clock"
@@ -34,8 +33,10 @@ type Auth0Management struct {
 	http         *http.Client
 	clock        clock.Clock
 
-	// mu guards the token kept until expiresAt, its expiry less tokenMargin.
-	mu        sync.Mutex
+	// lock, held by who fills it, guards the token kept until expiresAt, its
+	// expiry less tokenMargin. A channel, unlike a mutex, is waited for no
+	// longer than a context allows.
+	lock      chan struct{}
 	token     string
 	expiresAt time.Time
 }
@@ -53,6 +54,7 @@ func newManagement(baseURL, clientID, clientSecret string, clk clock.Clock) *Aut
 		clientID:     clientID,
 		clientSecret: clientSecret,
 		clock:        clk,
+		lock:         make(chan struct{}, 1),
 		http: &http.Client{
 			Timeout: managementHTTPTimeout,
 			// Never followed: a redirect would send the client secret (body
@@ -134,10 +136,15 @@ func (m *Auth0Management) deleteUser(ctx context.Context, subject string, renew 
 }
 
 // accessToken returns the token kept, unless renew or it is about to
-// expire, and then a new one (requestToken); kept tells which.
+// expire, and then a new one (requestToken); kept tells which. Calls at the
+// same time ask for one token: the others wait for it, until their ctx ends.
 func (m *Auth0Management) accessToken(ctx context.Context, renew bool) (token string, kept bool, err error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
+	select {
+	case m.lock <- struct{}{}:
+		defer func() { <-m.lock }()
+	case <-ctx.Done():
+		return "", false, fmt.Errorf("wait for the token: %w", ctx.Err())
+	}
 	now := m.clock.Now()
 	if !renew && m.token != "" && now.Before(m.expiresAt) {
 		return m.token, true, nil

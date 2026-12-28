@@ -13,6 +13,18 @@ import (
 // groups it without needing a stack trace.
 const errorEventType = "type.googleapis.com/google.devtools.clouderrorreporting.v1beta1.ReportedErrorEvent"
 
+// requestIDKey is the attribute of the request identifier.
+const requestIDKey = "request_id"
+
+// requestIDContextKey is the context key of WithRequestID.
+type requestIDContextKey struct{}
+
+// WithRequestID returns ctx carrying the identifier of its request, which the
+// logger adds to every line logged with ctx.
+func WithRequestID(ctx context.Context, id string) context.Context {
+	return context.WithValue(ctx, requestIDContextKey{}, id)
+}
+
 // New returns a logger that writes JSON lines that Cloud Logging understands: "severity"
 // (DEBUG, INFO, WARNING, ERROR), "message" and "time" (in UTC). Lines at ERROR
 // also carry what Error Reporting needs, with service as the name of the
@@ -63,6 +75,7 @@ func (h errorReporting) Enabled(ctx context.Context, level slog.Level) bool {
 }
 
 func (h errorReporting) Handle(ctx context.Context, r slog.Record) error {
+	r = withRequestID(ctx, r)
 	if r.Level < slog.LevelError {
 		return h.plain.Handle(ctx, r)
 	}
@@ -79,6 +92,25 @@ func (h errorReporting) Handle(ctx context.Context, r slog.Record) error {
 		reported = op(reported)
 	}
 	return reported.Handle(ctx, r)
+}
+
+// withRequestID returns r with the request identifier of ctx, if any, unless
+// it already has one.
+func withRequestID(ctx context.Context, r slog.Record) slog.Record {
+	id, ok := ctx.Value(requestIDContextKey{}).(string)
+	if !ok {
+		return r
+	}
+	r.Attrs(func(attr slog.Attr) bool {
+		ok = attr.Key != requestIDKey
+		return ok
+	})
+	if !ok {
+		return r
+	}
+	r = r.Clone()
+	r.AddAttrs(slog.String(requestIDKey, id))
+	return r
 }
 
 func (h errorReporting) WithAttrs(attrs []slog.Attr) slog.Handler {

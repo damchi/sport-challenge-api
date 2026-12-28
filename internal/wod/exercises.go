@@ -39,24 +39,18 @@ const (
 	maxStartInterval    = 60 * 60
 )
 
-// Parts are the parts of a WOD as wods.parts stores them: NULL for none.
+// Parts are the parts of a WOD as wods.parts stores them.
 type Parts []Part
 
-// Value stores parts as a JSON array, NULL for none.
+// Value stores parts as a JSON array.
 func (parts Parts) Value() (driver.Value, error) {
-	if len(parts) == 0 {
-		return nil, nil
-	}
 	return json.Marshal([]Part(parts))
 }
 
-// Scan reads parts from a JSON array; nil for NULL.
+// Scan reads parts from a JSON array.
 func (parts *Parts) Scan(src any) error {
 	var data []byte
 	switch value := src.(type) {
-	case nil:
-		*parts = nil
-		return nil
 	case []byte:
 		data = value
 	case string:
@@ -81,8 +75,8 @@ func (parts *Parts) Scan(src any) error {
 // name, never both nor none (code), with a unit the catalogue allows, and a
 // quantity in its bounds (README §2.5, Q-AB to Q-AD), required in a For
 // Time and in an AMRAP of 2 exercises or more (SC-API-763); a load and a
-// height in their bounds (validLoad, validHeight), and a scaled version that changes
-// something, as validateScaled describes it (Q-AE); none of the three in a
+// height in their bounds (validLoad, validHeight), and a scaled version that
+// is not empty, as validateScaled describes it (Q-AE); none of the three in a
 // Max, whose result is the load or the height (SC-API-764); no quantity
 // with a rep scheme, which gives the reps of each set. parts is not changed.
 func validateParts(format string, parts []Part) ([]Part, []string) {
@@ -191,10 +185,11 @@ func validateExercise(item Exercise, format string, quantityRequired bool) (Exer
 }
 
 // validateScaled returns scaled with its name cleaned, and its invalid
-// fields (scaled.<field>, scaled when it changes nothing): another exercise
-// as in validateExercise, whose catalogue allows unit, that of the exercise
-// (code otherwise), and a quantity, a load and a height in their bounds,
-// all optional (README §2.5, Q-AE).
+// fields (scaled.<field>, scaled when it is empty; one that repeats the
+// exercise is accepted, SC-API-833): another exercise as in
+// validateExercise, whose catalogue allows unit, that of the exercise (code
+// otherwise), and a quantity, a load and a height in their bounds, all
+// optional (README §2.5, Q-AE).
 func validateScaled(scaled Scaled, unit string) (*Scaled, []string) {
 	if scaled == (Scaled{}) {
 		return &scaled, []string{"scaled"}

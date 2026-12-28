@@ -4,6 +4,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"golang.org/x/text/unicode/norm"
+
 	"github.com/damchi/sport-challenge-api/internal/platform/apperr"
 	"github.com/damchi/sport-challenge-api/internal/platform/textx"
 )
@@ -24,15 +26,16 @@ type Draft struct {
 	TakesHeight bool
 }
 
-// CleanName returns name with its surrounding spaces removed and its inner
-// runs of spaces made one, and whether it is a valid name of a created
+// CleanName returns name with its surrounding spaces removed, its inner runs
+// of spaces made one and its accents composed (NFC: two names that look the
+// same are the same), and whether it is a valid name of a created
 // exercise: 2 to 60 characters once cleaned, 2 of them visible
 // (textx.VisibleLen), without a hidden character (textx). A WOD keeps the
 // name of such an exercise under the same rule (module wod).
 func CleanName(name string) (string, bool) {
 	// Checked before cleaning, which would remove a line break.
 	hidden := textx.HasHidden(name, "")
-	cleaned := strings.Join(strings.Fields(name), " ")
+	cleaned := norm.NFC.String(strings.Join(strings.Fields(name), " "))
 	return cleaned, !hidden && textx.VisibleLen(cleaned) >= minName && utf8.RuneCountInString(cleaned) <= maxName
 }
 

@@ -1049,8 +1049,8 @@ func TestChallengeWithCrossFit(t *testing.T) {
 		VALUES ('WOD', 'public', 'America/Toronto', 'crossfit', $1, $2, $3) RETURNING id`, start, start.AddDate(0, 0, 14), m)
 	s.exec(`INSERT INTO categories (challenge_id, type, position) VALUES ($1, 'wod', 7)`, id)
 	s.exec(`INSERT INTO participants (challenge_id, user_id, division, joined_at) VALUES ($1, $2, 'men', $5), ($1, $3, 'women', $5), ($1, $4, NULL, $5)`, id, m, w, n, start)
-	s.scan(&wod, `INSERT INTO wods (challenge_id, day, created_by, format) VALUES ($1, '2026-03-02', $2, 'for_time') RETURNING id`, id, m)
-	s.scan(&maxWOD, `INSERT INTO wods (challenge_id, day, created_by, format, max_unit) VALUES ($1, '2026-03-03', $2, 'max', 'kg') RETURNING id`, id, m)
+	s.scan(&wod, `INSERT INTO wods (challenge_id, day, created_by, format, parts) VALUES ($1, '2026-03-02', $2, 'for_time', '[]') RETURNING id`, id, m)
+	s.scan(&maxWOD, `INSERT INTO wods (challenge_id, day, created_by, format, max_unit, parts) VALUES ($1, '2026-03-03', $2, 'max', 'kg', '[]') RETURNING id`, id, m)
 	maxValues := map[string]float64{m: 100, w: 100, n: 80}
 	for user, seconds := range map[string]int{m: 300, w: 400, n: 350} {
 		var activity string
@@ -1061,7 +1061,7 @@ func TestChallengeWithCrossFit(t *testing.T) {
 	s.exec(`INSERT INTO activities (user_id, sport_code, started_at, duration_seconds) VALUES ($1, 'crossfit', $2, 600)`, m, start.AddDate(0, 0, 8))
 	// In week 2, a For Time with a start interval: m alone, two sets of three
 	// finished (Q-AG).
-	s.scan(&setsWOD, `INSERT INTO wods (challenge_id, day, created_by, format, start_interval_seconds) VALUES ($1, '2026-03-10', $2, 'for_time', 210) RETURNING id`, id, m)
+	s.scan(&setsWOD, `INSERT INTO wods (challenge_id, day, created_by, format, start_interval_seconds, parts) VALUES ($1, '2026-03-10', $2, 'for_time', 210, '[]') RETURNING id`, id, m)
 	var setsActivity string
 	s.scan(&setsActivity, `INSERT INTO activities (user_id, sport_code, started_at, duration_seconds) VALUES ($1, 'crossfit', $2, 3600) RETURNING id`, m, start.AddDate(0, 0, 8).Add(18*time.Hour))
 	s.exec(`INSERT INTO wod_results (activity_id, user_id, wod_id, set_times, rx) VALUES ($1, $2, $3, '{180,NULL,200}', true)`, setsActivity, m, setsWOD)
@@ -1216,23 +1216,39 @@ func TestCloseWeekCountsTheEliminationsWritten(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := seed{t: t, pool: pool}
-	creator, kept, gone := s.user("creator"), s.user("kept"), s.user("gone")
+	creator, kept, other, gone := s.user("creator"), s.user("kept"), s.user("other"), s.user("gone")
 	start := time.Date(2026, 5, 4, 4, 0, 0, 0, time.UTC)
 	challengeID, categoryID := s.challenge(creator, start, false)
 	// gone has no participation any more: their account was erased after
 	// the judgement.
-	s.exec(`INSERT INTO participants (challenge_id, user_id, joined_at) VALUES ($1, $2, $3)`, challengeID, kept, start)
+	s.exec(`INSERT INTO participants (challenge_id, user_id, joined_at) VALUES ($1, $2, $4), ($1, $3, $4)`, challengeID, kept, other, start)
 	c := Challenge{ID: challengeID, CategoryID: categoryID}
-	eliminated := []scoring.Eliminated{{UserID: kept, Week: 1, DistanceMeters: 1, MinimumMeters: 2}, {UserID: gone, Week: 1, DistanceMeters: 1, MinimumMeters: 2}}
+	eliminated := []scoring.Eliminated{{UserID: kept, Week: 1, DistanceMeters: 1, MinimumMeters: 2}, {UserID: other, Week: 1, DistanceMeters: 3, MinimumMeters: 4}, {UserID: gone, Week: 1, DistanceMeters: 1, MinimumMeters: 2}}
 	repo := NewRepository(gdb)
 
 	recorded, written, err := repo.CloseWeek(t.Context(), c, 1, start.AddDate(0, 0, 8), eliminated)
-	if err != nil || !recorded || written != 1 {
-		t.Fatalf("CloseWeek() = %v, %d, %v, want recorded with 1 elimination written", recorded, written, err)
+	if err != nil || !recorded || written != 2 {
+		t.Fatalf("CloseWeek() = %v, %d, %v, want recorded with 2 eliminations written", recorded, written, err)
+	}
+	for _, want := range eliminated[:2] {
+		var got scoring.Eliminated
+		if err := pool.QueryRow(t.Context(), `SELECT user_id, week_number, distance_meters, required_meters FROM elimination
+			WHERE category_id = $1 AND user_id = $2`, categoryID, want.UserID).Scan(&got.UserID, &got.Week, &got.DistanceMeters, &got.MinimumMeters); err != nil || got != want {
+			t.Fatalf("elimination %+v, %v, want %+v", got, err, want)
+		}
 	}
 	recorded, written, err = repo.CloseWeek(t.Context(), c, 1, start.AddDate(0, 0, 9), eliminated)
 	if err != nil || recorded || written != 0 {
 		t.Fatalf("CloseWeek() again = %v, %d, %v, want nothing recorded nor written", recorded, written, err)
+	}
+	// Another week finds the same participants eliminated already.
+	recorded, written, err = repo.CloseWeek(t.Context(), c, 2, start.AddDate(0, 0, 15), eliminated)
+	if err != nil || !recorded || written != 0 {
+		t.Fatalf("CloseWeek() of week 2 = %v, %d, %v, want it recorded with no elimination written", recorded, written, err)
+	}
+	recorded, written, err = repo.CloseWeek(t.Context(), c, 3, start.AddDate(0, 0, 22), nil)
+	if err != nil || !recorded || written != 0 {
+		t.Fatalf("CloseWeek() without elimination = %v, %d, %v, want it recorded with none written", recorded, written, err)
 	}
 }
 

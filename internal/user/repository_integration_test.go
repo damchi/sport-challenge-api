@@ -172,8 +172,8 @@ func TestUpdateProfile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Pseudo == nil || *got.Pseudo != "Marie_92" || got.Language == nil || *got.Language != "fr" || !got.UpdatedAt.After(u.UpdatedAt) && !got.UpdatedAt.Equal(u.UpdatedAt) {
-		t.Fatalf("user = %+v, want pseudo Marie_92 and language fr", got)
+	if got.Pseudo == nil || *got.Pseudo != "Marie_92" || got.Language == nil || *got.Language != "fr" || !got.UpdatedAt.After(u.UpdatedAt) {
+		t.Fatalf("user = %+v, want pseudo Marie_92, language fr and updated_at after %s", got, u.UpdatedAt)
 	}
 
 	// Only the language changes: the pseudo stays.

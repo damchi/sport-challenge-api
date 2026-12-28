@@ -128,7 +128,7 @@ func toAPI(w WOD) (api.WOD, error) {
 	return out, nil
 }
 
-// partsToAPI gives parts in the shape of the contract, [] for none.
+// partsToAPI gives parts in the shape of the contract.
 func partsToAPI(parts Parts) []api.WODPart {
 	out := make([]api.WODPart, len(parts))
 	for partIndex, part := range parts {

@@ -25,8 +25,9 @@ type repository interface {
 	SportCounts(ctx context.Context, userID string) ([]SportCount, int, error)
 	Weeks(ctx context.Context, q WeekQuery) ([]WeekTotals, error)
 	EraseUser(ctx context.Context, userID string) error
-	// Get and LockAccount serve the admin changes, in the transaction of
-	// ctx; Get also serves the read of one activity.
+	// ByKey, Get and LockAccount serve the admin changes, in the transaction
+	// of ctx; Get also serves the read of one activity.
+	ByKey(ctx context.Context, userID, key string) (Activity, bool, error)
 	Get(ctx context.Context, id string) (Activity, error)
 	LockAccount(ctx context.Context, userID string) error
 }

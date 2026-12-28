@@ -4,6 +4,7 @@ package invitation
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"errors"
 	"io"
@@ -240,6 +241,80 @@ func TestRepositoryWritesOfADeletedAccount(t *testing.T) {
 	}
 	if n := countLinks(t, pool, gone); invitations != 0 || n != 0 {
 		t.Fatalf("%d invitations, %d links of the deleted account, want none", invitations, n)
+	}
+}
+
+// TestRepositoryLinkDuringTheDeletionOfItsAuthor: a link opened while the
+// account of its author is deleted waits for the deletion, then is refused;
+// one opened just before is waited for, then erased with the rest.
+func TestRepositoryLinkDuringTheDeletionOfItsAuthor(t *testing.T) {
+	for _, tt := range []struct {
+		name        string
+		linkFirst   bool
+		wantLinkErr error
+	}{
+		{"the deletion comes first", false, errInvalid},
+		{"the link comes first", true, nil},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			repo, pool, creator, challenge := setup(t)
+			if _, err := repo.Create(t.Context(), Invitation{ChallengeID: challenge, InvitedBy: creator, TokenHash: hashOf("t"), ExpiresAt: deadline, CreatedAt: now.Add(-time.Hour)}); err != nil {
+				t.Fatal(err)
+			}
+			guest := insertUser(t, pool, "email|guest")
+			var linkErr, eraseErr error
+			link := func(ctx context.Context) { _, linkErr = repo.Link(ctx, hashOf("t"), guest, now) }
+			erase := func(ctx context.Context) { eraseErr = repo.EraseUser(ctx, creator) }
+			first, second := erase, link
+			if tt.linkFirst {
+				first, second = link, erase
+			}
+
+			done := make(chan struct{})
+			if err := db.InTx(t.Context(), repo.db, func(ctx context.Context) error {
+				first(ctx)
+				go func() {
+					defer close(done)
+					second(t.Context())
+				}()
+				awaitLockWaiter(t, pool)
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+			<-done
+			if !errors.Is(linkErr, tt.wantLinkErr) || eraseErr != nil {
+				t.Fatalf("Link() = %v, want %v; EraseUser() = %v, want nil", linkErr, tt.wantLinkErr, eraseErr)
+			}
+			var invitations int
+			if err := pool.QueryRow(t.Context(), "SELECT count(*) FROM invitations").Scan(&invitations); err != nil {
+				t.Fatal(err)
+			}
+			if links := countLinks(t, pool, guest); invitations != 0 || links != 0 {
+				t.Fatalf("%d invitations, %d links left, want none", invitations, links)
+			}
+		})
+	}
+}
+
+// awaitLockWaiter waits until a transaction of the database of the test
+// waits for a lock.
+func awaitLockWaiter(t *testing.T, pool *pgxpool.Pool) {
+	t.Helper()
+	giveUp := time.Now().Add(10 * time.Second)
+	for {
+		var waiting int
+		if err := pool.QueryRow(t.Context(), `SELECT count(*) FROM pg_stat_activity
+			WHERE datname = current_database() AND wait_event_type = 'Lock'`).Scan(&waiting); err != nil {
+			t.Fatal(err)
+		}
+		if waiting >= 1 {
+			return
+		}
+		if time.Now().After(giveUp) {
+			t.Fatal("no transaction waits for a lock")
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 }
 

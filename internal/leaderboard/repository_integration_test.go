@@ -590,8 +590,8 @@ func BenchmarkActivities5000CrossFit(b *testing.B) {
 	}{
 		{`INSERT INTO participants (challenge_id, user_id, joined_at, division)
 			SELECT $1::uuid, id, $2::timestamptz, CASE WHEN row_number() OVER (ORDER BY id) % 2 = 0 THEN 'men' ELSE 'women' END FROM users`, []any{challengeID, start}},
-		{`INSERT INTO wods (challenge_id, day, created_by, format)
-			SELECT id, '2026-03-02'::date + week * 7 + day, created_by, 'for_time' FROM challenges, generate_series(0, 11) week, generate_series(0, 4) day`, nil},
+		{`INSERT INTO wods (challenge_id, day, created_by, format, parts)
+			SELECT id, '2026-03-02'::date + week * 7 + day, created_by, 'for_time', '[]' FROM challenges, generate_series(0, 11) week, generate_series(0, 4) day`, nil},
 		{`INSERT INTO activities (user_id, sport_code, started_at, duration_seconds)
 			SELECT u.id, 'crossfit', (w.day + time '07:00') AT TIME ZONE 'America/Toronto', 3600 FROM users u, wods w`, nil},
 		// The values differ between users and WODs, some of them equal.
@@ -636,6 +636,30 @@ func BenchmarkActivities5000CrossFit(b *testing.B) {
 			b.ReportMetric(float64(len(rankings[scoring.RankingScratch])), "ranked")
 		}
 	})
+}
+
+// TestCatalogueIsReadOnce: a first read that fails is tried again, a
+// successful one is kept.
+func TestCatalogueIsReadOnce(t *testing.T) {
+	pool := testdb.New(t)
+	gdb, err := db.NewGorm(pool, slog.New(slog.NewJSONHandler(io.Discard, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo := NewRepository(gdb)
+	cancelled, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, _, err := repo.catalogue(cancelled); err == nil {
+		t.Fatal("catalogue read with a cancelled context")
+	}
+	factors, caps, err := repo.catalogue(t.Context())
+	if err != nil || factors["ride"] != 30 || caps["walk"] != 900 {
+		t.Fatalf("ride %d, walk %d, %v after a failed read; want 30, 900", factors["ride"], caps["walk"], err)
+	}
+	seed{t, pool}.exec("UPDATE sports SET distance_factor = 0.5 WHERE code = 'ride'")
+	if factors, _, err = repo.catalogue(t.Context()); err != nil || factors["ride"] != 30 {
+		t.Fatalf("ride %d, %v on the second read, want the 30 kept", factors["ride"], err)
+	}
 }
 
 // TestActivitiesOfKeepsEachChallengeInItsWindow checks that one query over
@@ -1018,8 +1042,8 @@ func TestWODsOfReadsTheResultsThatCount(t *testing.T) {
 	s.exec("INSERT INTO participants (challenge_id, user_id, joined_at, division) VALUES ($1, $2, $3, 'men'), ($1, $4, $3, NULL)", other, man, start, stranger)
 	// An AMRAP and an EMOM have a duration, an EMOM and a Tabata a variant.
 	addWOD := func(challengeID string, day int, format, variant string) (wod string) {
-		if err := pool.QueryRow(t.Context(), `INSERT INTO wods (challenge_id, day, created_by, format, variant, duration_seconds)
-			VALUES ($1, $2, $3, $4::text, NULLIF($5, ''), CASE WHEN $4::text IN ('amrap', 'emom') THEN 600 END) RETURNING id`,
+		if err := pool.QueryRow(t.Context(), `INSERT INTO wods (challenge_id, day, created_by, format, variant, duration_seconds, parts)
+			VALUES ($1, $2, $3, $4::text, NULLIF($5, ''), CASE WHEN $4::text IN ('amrap', 'emom') THEN 600 END, '[]') RETURNING id`,
 			challengeID, time.Date(2026, 6, day, 0, 0, 0, 0, time.UTC), man, format, variant).Scan(&wod); err != nil {
 			t.Fatal(err)
 		}
@@ -1117,8 +1141,8 @@ func TestTypedWOD(t *testing.T) {
 	}
 	typed := func(challengeID string, day int, format string, variant *string, duration *int) string {
 		var wod string
-		if err := pool.QueryRow(t.Context(), `INSERT INTO wods (challenge_id, day, created_by, format, variant, duration_seconds)
-			VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
+		if err := pool.QueryRow(t.Context(), `INSERT INTO wods (challenge_id, day, created_by, format, variant, duration_seconds, parts)
+			VALUES ($1, $2, $3, $4, $5, $6, '[]') RETURNING id`,
 			challengeID, time.Date(2026, 6, day, 0, 0, 0, 0, time.UTC), creator, format, variant, duration).Scan(&wod); err != nil {
 			t.Fatal(err)
 		}
@@ -1128,6 +1152,16 @@ func TestTypedWOD(t *testing.T) {
 	forTime := typed(crossfit, 2, "for_time", nil, nil)
 	emom := typed(crossfit, 4, "emom", &maxReps, &tenMinutes)
 	elsewhere := typed(other, 2, "for_time", nil, nil)
+	var maxWOD, intervals string
+	kilograms, everyThreeMinutes := "kg", 180
+	if err := pool.QueryRow(t.Context(), `INSERT INTO wods (challenge_id, day, created_by, format, max_unit, parts)
+		VALUES ($1, '2026-06-05', $2, 'max', $3, '[]') RETURNING id`, crossfit, creator, kilograms).Scan(&maxWOD); err != nil {
+		t.Fatal(err)
+	}
+	if err := pool.QueryRow(t.Context(), `INSERT INTO wods (challenge_id, day, created_by, format, start_interval_seconds, parts)
+		VALUES ($1, '2026-06-06', $2, 'for_time', $3, '[]') RETURNING id`, crossfit, creator, everyThreeMinutes).Scan(&intervals); err != nil {
+		t.Fatal(err)
+	}
 
 	repo := NewRepository(gdb)
 	for _, tt := range []struct {
@@ -1137,11 +1171,16 @@ func TestTypedWOD(t *testing.T) {
 	}{
 		{"without variant", crossfit, forTime, TypedWOD{Day: time.Date(2026, 6, 2, 0, 0, 0, 0, loc), Format: "for_time"}, true},
 		{"with variant", crossfit, emom, TypedWOD{Day: time.Date(2026, 6, 4, 0, 0, 0, 0, loc), Format: "emom", Variant: maxReps}, true},
+		{"max with its unit", crossfit, maxWOD, TypedWOD{Day: time.Date(2026, 6, 5, 0, 0, 0, 0, loc), Format: "max", MaxUnit: kilograms}, true},
+		{"regular starts", crossfit, intervals, TypedWOD{Day: time.Date(2026, 6, 6, 0, 0, 0, 0, loc), Format: "for_time", StartIntervalSeconds: &everyThreeMinutes}, true},
 		{"of another challenge", crossfit, elsewhere, TypedWOD{}, false},
 		{"unknown", crossfit, "00000000-0000-0000-0000-000000000000", TypedWOD{}, false},
 	} {
 		got, found, err := repo.TypedWOD(t.Context(), tt.challengeID, tt.wodID, scoring.Window{Location: loc})
-		if err != nil || !got.Day.Equal(tt.want.Day) || got.Format != tt.want.Format || got.Variant != tt.want.Variant || found != tt.found {
+		if got.Day.Equal(tt.want.Day) {
+			got.Day = tt.want.Day // the same instant, in another location
+		}
+		if err != nil || !reflect.DeepEqual(got, tt.want) || found != tt.found {
 			t.Errorf("%s: %+v, %v, %v; want %+v, %v", tt.name, got, found, err, tt.want, tt.found)
 		}
 	}

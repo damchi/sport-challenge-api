@@ -928,9 +928,8 @@ paths:
         `entries`, `podium` and `next_cursor` null. With `limit`, each
         category gives its `podium` (ranks 1 to 3, equal ones included, so
         possibly more than 3 lines; never a value of 0, so empty while
-        nobody has scored, nor a participant eliminated), then in `entries`
-        up to `limit` lines
-        after it (ranked ones, then those who abandoned), and `next_cursor`
+        nobody has scored, nor a participant eliminated or in a
+        double-or-nothing week), then in `entries` up to `limit` lines after it (ranked ones, then those who abandoned), and `next_cursor`
         for the rest, null at the end. The next page of a category is asked
         with `category` (and `division` for `wod`, and the same `week` if
         any), the same `limit` or another, and `cursor`: it gives that
@@ -1180,7 +1179,11 @@ paths:
         excluded), only the weeks locked by the time they left, as in the
         weekly podiums; for one eliminated, up to the week of the
         elimination. Once the results are frozen, `frozen` is true,
-        `computed_at` is when they were, and every week is locked.
+        `computed_at` is when they were, and every week is locked; the weeks
+        and the total are still computed from the activities, with the rules
+        of today. They differ from the frozen leaderboard, which stands, when
+        a rule changed since the freeze and the results were not frozen
+        again.
 
         Visible to whoever sees the leaderboard of the challenge, for any of
         its participants, values included. A challenge the user may not see
@@ -5371,7 +5374,7 @@ components:
         name:
           type: string
           maxLength: 60
-          description: 2 to 60 characters once cleaned, 2 of them visible, no hidden character; at most 60 as sent too. Unique for the user, regardless of case.
+          description: 2 to 60 characters once cleaned, 2 of them visible, no hidden character; at most 60 as sent too. Its accents are composed (Unicode NFC). Unique for the user, regardless of case.
           example: Sled push
         unit:
           $ref: "#/components/schemas/ExerciseUnit"
@@ -5481,7 +5484,7 @@ components:
         name:
           type: string
           maxLength: 60
-          description: Kept as written, cleaned, never translated; 2 to 60 characters once cleaned, 2 of them visible, no hidden character.
+          description: Kept as written, cleaned (its accents composed too, Unicode NFC), never translated; 2 to 60 characters once cleaned, 2 of them visible, no hidden character.
           example: Sled push
         unit:
           description: Unit of its quantity, one the catalogue allows for a `code`.
@@ -5559,7 +5562,8 @@ components:
       description: |
         The scaled version of an exercise (README §2.5, Q-AE), done in Scaled:
         only what changes, an absent field staying that of the exercise;
-        empty, it is refused (`validation_failed` on `scaled`). Another
+        empty, it is refused (`validation_failed` on `scaled`); the same as
+        the exercise, it is accepted. Another
         exercise is a `code` or a `name`, as in `WODExercise`, its quantity
         in the unit of the exercise (`validation_failed` on `scaled.code` for
         a code whose catalogue refuses that unit).
@@ -5688,7 +5692,7 @@ components:
             - $ref: "#/components/schemas/WODMaxUnit"
         parts:
           type: array
-          description: Its parts, its exercises in order; `[]` for a WOD made before exercises were required (SC-API-773).
+          description: Its parts, its exercises in order; at least one.
           items:
             $ref: "#/components/schemas/WODPart"
         start_interval_seconds:
@@ -6310,8 +6314,8 @@ components:
           nullable: true
           description: |
             With `limit`, the lines of ranks 1 to 3, equal ones included,
-            with a value above 0 and not eliminated (the others are in
-            `entries`); null without `limit`.
+            with a value above 0, not eliminated nor in a double-or-nothing
+            week (the others are in `entries`); null without `limit`.
           items:
             $ref: "#/components/schemas/LeaderboardEntry"
         entries:
@@ -6406,10 +6410,10 @@ components:
         computed_at:
           type: string
           format: date-time
-          description: The instant the weeks were computed at (that of the frozen results once frozen).
+          description: The instant the weeks are computed at; once `frozen`, that of the freeze of the results.
         frozen:
           type: boolean
-          description: The results of the challenge are frozen.
+          description: The results of the challenge are frozen; the weeks given are not (see the operation).
         abandoned:
           type: boolean
           description: |
@@ -6421,7 +6425,8 @@ components:
           nullable: true
           description: |
             The sum of the `value` of the weeks: the `value` of the
-            leaderboard unless abandoned. In the `elimination` category, the
+            leaderboard unless abandoned, or frozen under former rules (see
+            the operation). In the `elimination` category, the
             sum of their `progress_meters`, the total progress of the
             leaderboard, null once eliminated; the sum of the `value` in a
             challenge whose `elimination_ranking` is `cumulative_distance`.
@@ -6489,7 +6494,7 @@ components:
             the double-or-nothing week); `in_progress`: not locked yet;
             `not_judged`: a week without minimum (week 1 for one who joined
             after the start or in a challenge whose week 1 is not judged, and
-            every week before the one they joined in).
+            every week before their base week).
         progress_meters:
           type: integer
           minimum: 0
@@ -6504,8 +6509,8 @@ components:
           type: boolean
           description: |
             The week counts in the total progress: false for the base week
-            (week 1, or the week the participant joined in) and the weeks
-            before it, the missed week, the double-or-nothing week and the
+            (week 1, or for one who joined after the start and the creation
+            of the challenge, the week they joined in) and the weeks before it, the missed week, the double-or-nothing week and the
             week of the elimination.
     PointsWeek:
       type: object
@@ -6725,7 +6730,8 @@ components:
           nullable: true
           description: |
             The total progress that ranks a survivor (README §2.3): the sum,
-            over each week after their base week (week 1, or the week they
+            over each week after their base week (week 1, or for one who joined
+            after the start and the creation of the challenge, the week they
             joined in) up to the current one, of what its distance is above
             the distance of the week before, 0 for a week under it: never
             below 0. Without a double-or-nothing, once the weeks are locked,
@@ -7446,7 +7452,9 @@ components:
             the leaderboard counts it (a 4 h walk of 9 km brings 2 h 15 to a
             run challenge), its real duration for a sport without a cap, an
             activity without distance or in a challenge whose reference sport
-            has a cap itself. The activity keeps its real `duration_seconds`.
+            has a cap itself. The activity keeps its real `duration_seconds`. In
+            a CrossFit challenge, which has no such category, the duration of
+            the session, for information: it counts in no ranking.
     ActivityPage:
       type: object
       required: [items, next_cursor]

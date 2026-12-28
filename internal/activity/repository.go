@@ -392,6 +392,11 @@ func (r *Repository) Weeks(ctx context.Context, q WeekQuery) ([]WeekTotals, erro
 	return rows, nil
 }
 
+// ByKey is byKey in the transaction ctx carries.
+func (r *Repository) ByKey(ctx context.Context, userID, key string) (Activity, bool, error) {
+	return byKey(db.Conn(ctx, r.db), userID, key)
+}
+
 // byKey returns the activity of userID recorded with key, and false if none.
 // A deleted one gives errActivityNotFound: its key stays taken (unique
 // index), and a creation sent again never brings it back.

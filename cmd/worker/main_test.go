@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/damchi/sport-challenge-api/internal/api"
 	"github.com/damchi/sport-challenge-api/internal/closure"
 	"github.com/damchi/sport-challenge-api/internal/platform/config"
 	"github.com/damchi/sport-challenge-api/internal/user"
@@ -65,18 +66,7 @@ func TestWorkerEnv(t *testing.T) {
 // A job has every variable of the configuration but PORT, which Cloud Run does
 // not let it set: the configuration must load, with the API default port.
 func TestWorkerEnvSatisfiesTheConfiguration(t *testing.T) {
-	for key, value := range map[string]string{
-		"ENV":                      "production",
-		"LOG_LEVEL":                "info",
-		"DATABASE_URL":             "postgres://db.example/x",
-		"AUTH0_DOMAIN":             "tenant.ca.auth0.com",
-		"AUTH0_AUDIENCE":           "https://api.test",
-		"AUTH0_MGMT_CLIENT_ID":     "mgmt-id",
-		"AUTH0_MGMT_CLIENT_SECRET": "mgmt-secret", //nolint:gosec // test value, not a credential
-		"PORT":                     "",
-	} {
-		t.Setenv(key, value)
-	}
+	setWorkerEnv(t, "postgres://db.example/x")
 	cfg, err := config.Load(workerEnv)
 	if err != nil {
 		t.Fatalf("config.Load(workerEnv) = %v, want a valid configuration", err)
@@ -86,9 +76,65 @@ func TestWorkerEnvSatisfiesTheConfiguration(t *testing.T) {
 	}
 }
 
+// setWorkerEnv sets the environment of a job, with databaseURL.
+func setWorkerEnv(t *testing.T, databaseURL string) {
+	t.Helper()
+	for key, value := range map[string]string{
+		"ENV":                      "production",
+		"LOG_LEVEL":                "info",
+		"DATABASE_URL":             databaseURL,
+		"AUTH0_DOMAIN":             "tenant.ca.auth0.com",
+		"AUTH0_AUDIENCE":           "https://api.test",
+		"AUTH0_MGMT_CLIENT_ID":     "mgmt-id",
+		"AUTH0_MGMT_CLIENT_SECRET": "mgmt-secret", //nolint:gosec // test value, not a credential
+		"PORT":                     "",
+	} {
+		t.Setenv(key, value)
+	}
+}
+
+// TestRunLogsTheCauseOfAFailedTask: the error of a task that cannot reach the
+// database is on one JSON line, with the task.
+func TestRunLogsTheCauseOfAFailedTask(t *testing.T) {
+	setWorkerEnv(t, "postgres://127.0.0.1:1/x?sslmode=disable")
+	var logs bytes.Buffer
+	if err := run([]string{taskCloseWeeks}, &logs); !errors.Is(err, errLogged) {
+		t.Fatalf("run() = %v, want errLogged", err)
+	}
+	var causes []string
+	for line := range strings.Lines(logs.String()) {
+		var entry struct{ Message, Severity, Task, Error string }
+		if err := json.Unmarshal([]byte(line), &entry); err != nil {
+			t.Fatalf("not JSON: %q", line)
+		}
+		if entry.Message == "worker failed" && entry.Severity == "ERROR" && entry.Task == taskCloseWeeks {
+			causes = append(causes, entry.Error)
+		}
+	}
+	if len(causes) != 1 || !strings.Contains(causes[0], "127.0.0.1") {
+		t.Fatalf("causes %q, want that of the connection, once", causes)
+	}
+}
+
+// TestRunReturnsTheErrorsBeforeTheLogger: a wrong usage and a wrong
+// configuration are left for main to print.
+func TestRunReturnsTheErrorsBeforeTheLogger(t *testing.T) {
+	setWorkerEnv(t, "")
+	var logs bytes.Buffer
+	if err := run(nil, &logs); !errors.Is(err, errUsage) {
+		t.Errorf("run() without a task = %v, want errUsage", err)
+	}
+	if err := run([]string{taskCloseWeeks}, &logs); err == nil || errors.Is(err, errLogged) {
+		t.Errorf("run() without a database = %v, want the configuration error", err)
+	}
+	if logs.Len() != 0 {
+		t.Errorf("logged %q, want nothing", logs.String())
+	}
+}
+
 // The end of a task is logged as a failure when the task returns an error,
 // with its partial counters, and as done otherwise. The error text is not
-// logged again: it may carry identifiers, and main already prints it.
+// logged here: run logs it, once.
 func TestLogTaskResult(t *testing.T) {
 	tests := []struct {
 		name      string
@@ -152,6 +198,26 @@ func (f *fakeServices) RetryAuth0Deletions(context.Context) (user.RetryResult, e
 func (f *fakeServices) PurgeDeletedSubjects(context.Context) (int64, error) {
 	f.called = append(f.called, "PurgeDeletedSubjects")
 	return 0, nil
+}
+
+// TestTasksMatchTheContract: the tasks of the worker are those of the enum of
+// the contract, which the admin dashboard lists (internal/admin): a task added
+// on one side only fails.
+func TestTasksMatchTheContract(t *testing.T) {
+	spec, err := api.GetSpec()
+	if err != nil {
+		t.Fatal(err)
+	}
+	enum := spec.Components.Schemas["AdminWorkerTask"].Value.Properties["task"].Value.Enum
+	runs := taskRuns()
+	if len(runs) != len(enum) {
+		t.Fatalf("the worker has %d tasks, the contract %v", len(runs), enum)
+	}
+	for _, task := range enum {
+		if name, ok := task.(string); !ok || runs[name] == nil {
+			t.Errorf("task %v of the contract is not one of the worker", task)
+		}
+	}
 }
 
 // TestTaskRuns: each task runs its own service, and only it; every task has

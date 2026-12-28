@@ -150,6 +150,7 @@ func (s *Service) Create(ctx context.Context, actorID string, draft Draft) (Chal
 		StartsAt:                      window.StartsAt,
 		EndsAt:                        window.EndsAt,
 		CreatedBy:                     actorID,
+		CreatedAt:                     now,
 		Categories:                    categoriesOf(draft),
 		EliminationFirstWeekMinMeters: draft.FirstWeekMinMeters,
 	}, now, func(ctx context.Context, created Challenge) error {
@@ -272,7 +273,7 @@ func (s *Service) addRankings(ctx context.Context, actorID string, items []Summa
 			continue
 		}
 		c := Challenge{
-			ID: it.ID, Timezone: it.Timezone, StartsAt: it.StartsAt, EndsAt: it.EndsAt,
+			ID: it.ID, Timezone: it.Timezone, ReferenceSport: it.ReferenceSport, StartsAt: it.StartsAt, EndsAt: it.EndsAt,
 			EliminationFirstWeekMinMeters: it.EliminationFirstWeekMinMeters, EliminationProgressRanking: it.EliminationProgressRanking,
 			CreatedAt: it.CreatedAt,
 		}

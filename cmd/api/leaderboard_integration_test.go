@@ -232,6 +232,80 @@ func TestMyWeekIsTheLeaderboard(t *testing.T) {
 	}
 }
 
+// TestMyWeekFollowsTheReferenceSport: the rider's list and the leaderboard
+// agree in a challenge of each reference sport: ride distances are real in the
+// ride one only (README §2.4), walk times in the walk one only (§2.4 bis).
+func TestMyWeekFollowsTheReferenceSport(t *testing.T) {
+	f := newLeaderboardFixture(t)
+	pseudoProfile := userProfile{pseudo: true}
+	rider, rival := insertUser(t, f.pool, "rider", pseudoProfile), insertUser(t, f.pool, "rival", pseudoProfile)
+	// The rider: 47 real km, 16.9 with the ride ratio; 5 h, 2 h with the walk
+	// cap. The rival: 20 km in 3 h.
+	for _, activity := range []struct {
+		user, sport          string
+		day, minutes, meters int
+	}{{rider, "ride", 2, 30, 20000}, {rider, "ride", 9, 30, 23000}, {rider, "walk", 10, 240, 4000}, {rival, "run", 9, 180, 20000}} {
+		exec(t, f.pool, `INSERT INTO activities (user_id, sport_code, started_at, duration_seconds, distance_meters)
+			VALUES ($1, $2, $3, $4, $5)`, activity.user, activity.sport, toronto(t, 2026, 6, activity.day, 7), activity.minutes*60, activity.meters)
+	}
+
+	start := toronto(t, 2026, 6, 1, 0)
+	for _, tt := range []struct {
+		reference                  string
+		wantTimeRank, wantDistRank int
+	}{{"ride", 2, 1}, {"walk", 1, 2}, {"run", 2, 2}} {
+		t.Run(tt.reference, func(t *testing.T) {
+			var id string
+			if err := f.pool.QueryRow(t.Context(), `INSERT INTO challenges (title, visibility, timezone, reference_sport, starts_at, ends_at, created_by)
+				VALUES ('Reference', 'public', 'America/Toronto', $1, $2, $3, $4) RETURNING id`, tt.reference, start, weeksAfter(t, start, 3), f.runner).Scan(&id); err != nil {
+				t.Fatal(err)
+			}
+			for position, category := range []struct{ typ, params string }{
+				{challenge.CategoryCumulativeTime, `{}`},
+				{challenge.CategoryCumulativeDistance, `{}`},
+				{challenge.CategoryElimination, fmt.Sprintf(`{"sport": %q, "step_meters": 2000}`, tt.reference)},
+			} {
+				exec(t, f.pool, "INSERT INTO categories (challenge_id, type, position, params) VALUES ($1, $2, $3, $4::jsonb)", id, category.typ, position+1, category.params)
+			}
+			for _, user := range []string{rider, rival} {
+				exec(t, f.pool, "INSERT INTO participants (challenge_id, user_id, joined_at) VALUES ($1, $2, $3)", id, user, start)
+			}
+
+			board, err := f.svc.Get(t.Context(), auth.Actor{ID: rider}, id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			page, err := f.challenges.List(t.Context(), rider, challenge.ScopeMine, "", 20, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var mine *challenge.Standing
+			for _, item := range page.Items {
+				if item.ID == id {
+					mine = item.MyWeek
+				}
+			}
+			if mine == nil || len(mine.Rankings) != len(board.Categories) {
+				t.Fatalf("my week %+v, want the %d categories", mine, len(board.Categories))
+			}
+			for index, category := range board.Categories {
+				for _, entry := range category.Entries {
+					ranking := mine.Rankings[index]
+					if entry.UserID == rider && (ranking.Rank != entry.Rank || !reflect.DeepEqual(ranking.Progress, entry.Progress)) {
+						t.Errorf("%s: my week %+v, leaderboard rank %d with %+v", category.Type, ranking, entry.Rank, entry.Progress)
+					}
+				}
+			}
+			if timeRank, distanceRank := mine.Rankings[0].Rank, mine.Rankings[1].Rank; timeRank != tt.wantTimeRank || distanceRank != tt.wantDistRank {
+				t.Errorf("ranks: time %d, distance %d, want %d, %d", timeRank, distanceRank, tt.wantTimeRank, tt.wantDistRank)
+			}
+			if progress := mine.Rankings[2].Progress; tt.reference == "ride" && (progress == nil || progress.Status != scoring.StatusReached) {
+				t.Errorf("elimination %+v, want reached, 23 km for a minimum of 22 (20 in week 1, plus 2)", progress)
+			}
+		})
+	}
+}
+
 // TestRankedCountIsMyRankingCount: in week 3 of a challenge, the leaderboard
 // and the runner's list count the same participants as ranked in each
 // category: the one eliminated in week 2 is, the one who abandoned and the
@@ -470,7 +544,7 @@ func TestMyWeekOfACrossFitChallenge(t *testing.T) {
 	exec(t, r.pool, "INSERT INTO categories (challenge_id, type, position) VALUES ($1, 'wod', 7)", crossFit)
 	// The WOD of week 1 is for time; a Tabata of week 2, not locked yet:
 	// provisional points.
-	exec(t, r.pool, `INSERT INTO wods (challenge_id, day, created_by, format, variant) VALUES ($1, '2026-06-09', $2, 'tabata', 'total')`, crossFit, r.user)
+	exec(t, r.pool, `INSERT INTO wods (challenge_id, day, created_by, format, variant, parts) VALUES ($1, '2026-06-09', $2, 'tabata', 'total', '[]')`, crossFit, r.user)
 	// The fastest of week 1, locked, is first at the scratch.
 	scores := map[string]int{r.user: 300, man: 200, undivided: 250} // seconds in week 1, reps in week 2
 	scratchRanks := map[string]int{man: 1, undivided: 2, r.user: 3}

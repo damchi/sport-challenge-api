@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 
@@ -14,6 +15,7 @@ import (
 	"github.com/damchi/sport-challenge-api/internal/platform/buildinfo"
 	"github.com/damchi/sport-challenge-api/internal/platform/clock"
 	"github.com/damchi/sport-challenge-api/internal/platform/httpx"
+	"github.com/damchi/sport-challenge-api/internal/platform/textx"
 	"github.com/damchi/sport-challenge-api/internal/scoring"
 )
 
@@ -95,6 +97,16 @@ func byTask(runs []TaskRun) []WorkerTask {
 	return out
 }
 
+// checkSearch refuses (400 on q) a search no text can match: a hidden
+// character (textx.HasHidden) or invalid UTF-8. PostgreSQL would fail on NUL
+// and on the latter.
+func checkSearch(search string) error {
+	if !utf8.ValidString(search) || textx.HasHidden(search, "") {
+		return apperr.InvalidFields(nil, "q")
+	}
+	return nil
+}
+
 // Challenges returns a page of at most q.Limit (at least 1) challenges of
 // q, q.Now and q.After (from cursor, "" for the first page) set here,
 // deleted challenges included, each with its status at now and its
@@ -102,6 +114,9 @@ func byTask(runs []TaskRun) []WorkerTask {
 // cursor included: a bad cursor answers a non-admin 404, not 400.
 func (s *Service) Challenges(ctx context.Context, actor auth.Actor, q ChallengeQuery, cursor string) (ChallengePage, error) {
 	if err := RequireAdmin(actor); err != nil {
+		return ChallengePage{}, err
+	}
+	if err := checkSearch(q.Search); err != nil {
 		return ChallengePage{}, err
 	}
 	if cursor != "" {
@@ -255,6 +270,9 @@ func positionID(id string, at time.Time) (string, error) {
 // the cursor included.
 func (s *Service) Users(ctx context.Context, actor auth.Actor, q UserQuery, cursor string) (UserPage, error) {
 	if err := RequireAdmin(actor); err != nil {
+		return UserPage{}, err
+	}
+	if err := checkSearch(q.Search); err != nil {
 		return UserPage{}, err
 	}
 	if cursor != "" {

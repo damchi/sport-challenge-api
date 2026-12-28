@@ -598,8 +598,7 @@ func TestUpdate(t *testing.T) {
 
 // A WOD is a list of exercises, at least one, its title optional (README
 // §2.5, Q-AB): without exercises, validation_failed on parts, the stored WOD
-// unchanged; without a title, published and read back so. A WOD made before,
-// without exercises, reads back without any, and changes once given one.
+// unchanged; without a title, published and read back so.
 func TestExercisesRequired(t *testing.T) {
 	svc, pool, users, ids := setup(t, "crossfit", "crossfit")
 	stored := create(t, svc, users["creator"], ids[0], "2026-03-04")
@@ -615,20 +614,9 @@ func TestExercisesRequired(t *testing.T) {
 	if err := pool.QueryRow(t.Context(), "SELECT count(*) FROM wods WHERE jsonb_array_length(parts) = 1").Scan(&exercises); err != nil || exercises != 1 {
 		t.Errorf("%d WODs with their exercise, %v, want the stored one unchanged", exercises, err)
 	}
-	var former string
-	if err := pool.QueryRow(t.Context(), `INSERT INTO wods (challenge_id, day, created_by, format)
-		VALUES ($1, '2026-03-05', $2, 'for_time') RETURNING id`, ids[0], users["creator"]).Scan(&former); err != nil {
-		t.Fatal(err)
-	}
 	listed, err := svc.List(t.Context(), auth.Actor{ID: users["creator"]}, ids[0])
-	if err != nil || len(listed) != 2 || listed[0].Title != nil || listed[1].ID != former || listed[1].Parts != nil {
-		t.Fatalf("List() = %+v, %v, want the WOD without a title, then the former one without exercises", listed, err)
-	}
-	if _, err := svc.Update(t.Context(), users["creator"], ids[0], former, draft); outcome(err) != "parts" {
-		t.Errorf("Update() of the former WOD without exercises = %v, want validation_failed on parts", err)
-	}
-	if _, err := svc.Update(t.Context(), users["creator"], ids[0], former, withoutScoreType("2026-03-05")); err != nil {
-		t.Errorf("Update() of the former WOD with an exercise = %v, want accepted", err)
+	if err != nil || len(listed) != 1 || listed[0].Title != nil {
+		t.Fatalf("List() = %+v, %v, want the WOD without a title", listed, err)
 	}
 }
 
@@ -1075,19 +1063,16 @@ func TestAdminUpdate(t *testing.T) {
 	svc.clock.(*clock.FakeClock).Set(time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC))
 	admin := auth.Actor{ID: users["outsider"], Admin: true}
 	for _, tt := range []struct {
-		name, sql, challenge, day string
-		actor                     auth.Actor
-		timeCap                   *int
-		want                      apperr.Code
+		name, challenge, day string
+		actor                auth.Actor
+		timeCap              *int
+		want                 apperr.Code
 	}{
-		{"not an admin", "", ids[0], "2026-03-04", auth.Actor{ID: users["creator"]}, ptr(600), apperr.CodeNotFound},
-		{"another challenge", "", ids[1], "2026-03-04", admin, ptr(600), apperr.CodeWODNotFound},
-		{"a day with a WOD (Q-M)", "", ids[0], "2026-03-06", admin, ptr(600), ""},
-		{"the cap and the day", "", ids[0], "2026-03-05", admin, ptr(300), ""},
+		{"not an admin", ids[0], "2026-03-04", auth.Actor{ID: users["creator"]}, ptr(600), apperr.CodeNotFound},
+		{"another challenge", ids[1], "2026-03-04", admin, ptr(600), apperr.CodeWODNotFound},
+		{"a day with a WOD (Q-M)", ids[0], "2026-03-06", admin, ptr(600), ""},
+		{"the cap and the day", ids[0], "2026-03-05", admin, ptr(300), ""},
 	} {
-		if _, err := pool.Exec(t.Context(), tt.sql); err != nil {
-			t.Fatal(err)
-		}
 		draft := valid()
 		draft.Day = tt.day
 		draft.TimeCapSeconds = tt.timeCap

@@ -157,6 +157,23 @@ func TestPaginateEdges(t *testing.T) {
 			t.Fatalf("podium %v, %v, want a alone", usersOf(got.Podium), err)
 		}
 	})
+	t.Run("a participant in a double-or-nothing week is never on the podium", func(t *testing.T) {
+		// Behind every survivor (README §2.3): ranked 3 after two of them, 4
+		// after three.
+		for _, survivors := range [][]string{{"a", "b"}, {"a", "b", "c"}} {
+			cat := CategoryRanking{Type: CategoryElimination}
+			for index, userID := range survivors {
+				cat.Entries = append(cat.Entries, line(userID, index+1, 20000-index))
+			}
+			runner := line("r", len(survivors)+1, 10000)
+			runner.Progress = &scoring.Progress{DoubleOrNothing: true}
+			cat.Entries = append(cat.Entries, runner)
+			got, err := paginate(cat, "r", 10, nil)
+			if err != nil || !reflect.DeepEqual(usersOf(got.Podium), survivors) || !reflect.DeepEqual(usersOf(got.Entries), []string{"r"}) || got.Me.Rank != len(survivors)+1 {
+				t.Fatalf("paginate() = %+v, %v, want %v on the podium, r in the list at its rank", got, err, survivors)
+			}
+		}
+	})
 	t.Run("everyone eliminated: an empty podium, every line in the list", func(t *testing.T) {
 		eliminated := func(userID string, rank, meters, week int) Ranked {
 			ranked := line(userID, rank, meters)
@@ -233,6 +250,19 @@ func TestPaginateEdges(t *testing.T) {
 		_, err := paginate(eliminated, "a", 1, &Position{Category: cat.Type, Offset: 1, Version: version})
 		if !isCode(err, apperr.CodeCursorInvalid, "") {
 			t.Fatalf("err = %v, want cursor_invalid", err)
+		}
+	})
+	t.Run("a double-or-nothing week starting or ending refuses the cursor, rank and value unchanged", func(t *testing.T) {
+		running := CategoryRanking{Type: cat.Type, Entries: append([]Ranked(nil), cat.Entries...)}
+		running.Entries[2].Progress = &scoring.Progress{DoubleOrNothing: true}
+		for _, change := range []struct {
+			now    CategoryRanking
+			before string
+		}{{running, version}, {cat, versionOf(running)}} {
+			_, err := paginate(change.now, "a", 1, &Position{Category: cat.Type, Offset: 1, Version: change.before})
+			if !isCode(err, apperr.CodeCursorInvalid, "") {
+				t.Fatalf("err = %v, want cursor_invalid", err)
+			}
 		}
 	})
 	t.Run("a cursor past the end is refused", func(t *testing.T) {

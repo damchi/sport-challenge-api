@@ -177,8 +177,8 @@ type Place struct {
 
 // PageRequest is the part of the leaderboard asked for: Category alone when
 // set, the ranking Division of the WOD category alone when set too, the
-// rankings of Week of the WOD category instead of the general ones when set
-// (0 for the general ones), and with Limit > 0, the podium then Limit lines
+// rankings of Week instead of the general ones when set (0 for the general
+// ones), and with Limit > 0, the podium then Limit lines
 // after it, from After (nil for the first page). Limit 0 is every line,
 // without podium.
 type PageRequest struct {
@@ -203,8 +203,8 @@ type Position struct {
 }
 
 // Page is the part of a leaderboard asked for, in category order, computed
-// at ComputedAt. Week is the week ranked, for the rankings of a week of the
-// WOD category (PageRequest.Week); nil for the general rankings. Overall is
+// at ComputedAt. Week is the week ranked, for the rankings of a week
+// (PageRequest.Week); nil for the general rankings. Overall is
 // the overall ranking, cut as a category: given with every category or alone
 // (CategoryOverall), nil with another category and in a CrossFit challenge.
 type Page struct {
