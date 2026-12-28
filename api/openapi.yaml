@@ -5627,7 +5627,7 @@ components:
             - $ref: "#/components/schemas/WODMaxUnit"
         parts:
           type: array
-          description: Its parts, its exercises in order; `[]` for a WOD made before exercises were required (SC-API-773).
+          description: Its parts, its exercises in order; at least one.
           items:
             $ref: "#/components/schemas/WODPart"
         start_interval_seconds:

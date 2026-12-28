@@ -18,7 +18,7 @@ type WOD struct {
 	DurationSeconds *int
 	TimeCapSeconds  *int
 	MaxUnit         *string
-	// Parts are its exercises (README §2.5, Q-AB), nil without any. The type
+	// Parts are its exercises (README §2.5, Q-AB), at least one. The type
 	// keeps GORM from taking them for a relation.
 	Parts Parts `gorm:"type:jsonb"`
 	// StartIntervalSeconds starts each of its sets, nil without one (Q-AF).

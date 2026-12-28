@@ -544,7 +544,7 @@ func TestMyWeekOfACrossFitChallenge(t *testing.T) {
 	exec(t, r.pool, "INSERT INTO categories (challenge_id, type, position) VALUES ($1, 'wod', 7)", crossFit)
 	// The WOD of week 1 is for time; a Tabata of week 2, not locked yet:
 	// provisional points.
-	exec(t, r.pool, `INSERT INTO wods (challenge_id, day, created_by, format, variant) VALUES ($1, '2026-06-09', $2, 'tabata', 'total')`, crossFit, r.user)
+	exec(t, r.pool, `INSERT INTO wods (challenge_id, day, created_by, format, variant, parts) VALUES ($1, '2026-06-09', $2, 'tabata', 'total', '[]')`, crossFit, r.user)
 	// The fastest of week 1, locked, is first at the scratch.
 	scores := map[string]int{r.user: 300, man: 200, undivided: 250} // seconds in week 1, reps in week 2
 	scratchRanks := map[string]int{man: 1, undivided: 2, r.user: 3}
