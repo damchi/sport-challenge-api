@@ -328,16 +328,20 @@ func (s *Service) UserChallenges(ctx context.Context, actor auth.Actor, id strin
 	return page, nil
 }
 
-// UserActivities returns a page of at most limit (at least 1) activities of
-// account id, deleted ones excluded, the most recent session first, each
+// UserActivities returns a page of at most q.Limit (at least 1) activities
+// of account id in the period of q, q.After set here from cursor ("" for the
+// first page), deleted ones excluded, the most recent session first, each
 // with where it counts and whether it is locked (ActivityPlaces). Admin
 // only (RequireAdmin), checked before anything is read, the cursor included;
-// 404 user_not_found when there is no such account.
-func (s *Service) UserActivities(ctx context.Context, actor auth.Actor, id string, limit int, cursor string) (ActivityPage, error) {
+// 404 user_not_found when there is no such account, 400 validation_failed on
+// to when it does not come after from.
+func (s *Service) UserActivities(ctx context.Context, actor auth.Actor, id string, q ActivityQuery, cursor string) (ActivityPage, error) {
 	if err := RequireAdmin(actor); err != nil {
 		return ActivityPage{}, err
 	}
-	var q ActivityQuery
+	if q.From != nil && q.To != nil && !q.From.Before(*q.To) {
+		return ActivityPage{}, apperr.InvalidFields(nil, "to")
+	}
 	if cursor != "" {
 		after, err := decodeActivityPosition(cursor)
 		if err != nil {
@@ -345,7 +349,7 @@ func (s *Service) UserActivities(ctx context.Context, actor auth.Actor, id strin
 		}
 		q.After = &after
 	}
-	limit = pageLimit(limit)
+	limit := pageLimit(q.Limit)
 	q.Limit = limit + 1
 	rows, err := s.repo.ListUserActivities(ctx, id, q)
 	if err != nil {

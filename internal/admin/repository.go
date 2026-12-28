@@ -387,8 +387,9 @@ func (r *Repository) ListUserChallenges(ctx context.Context, id string, q PageQu
 	return out, nil
 }
 
-// ListUserActivities returns at most q.Limit activities of account id,
-// deleted ones excluded, the most recent session first; the key
+// ListUserActivities returns at most q.Limit activities of account id
+// started in [q.From, q.To), deleted ones excluded, the most recent session
+// first; the key
 // (started_at, id) makes the order total, on the index
 // activities_user_started_at_idx. errUserNotFound when there is no such
 // account.
@@ -399,6 +400,14 @@ func (r *Repository) ListUserActivities(ctx context.Context, id string, q Activi
 	if q.After != nil {
 		query.WriteString(" AND (a.started_at, a.id) < (@after_started, @after_id)")
 		args["after_started"], args["after_id"] = q.After.StartedAt, q.After.ID
+	}
+	if q.From != nil {
+		query.WriteString(" AND a.started_at >= @from")
+		args["from"] = *q.From
+	}
+	if q.To != nil {
+		query.WriteString(" AND a.started_at < @to")
+		args["to"] = *q.To
 	}
 	query.WriteString(" ORDER BY a.started_at DESC, a.id DESC LIMIT @limit")
 

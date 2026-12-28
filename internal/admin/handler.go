@@ -941,7 +941,7 @@ func (h *Handler) ListAdminUserActivities(ctx context.Context, req api.ListAdmin
 		return nil, apperr.New(apperr.CodeUnauthenticated, nil)
 	}
 	p := req.Params
-	page, err := h.service.UserActivities(ctx, actor, req.UserId.String(), limitOf(p.Limit), cursorOf(p.Cursor))
+	page, err := h.service.UserActivities(ctx, actor, req.UserId.String(), ActivityQuery{From: p.From, To: p.To, Limit: limitOf(p.Limit)}, cursorOf(p.Cursor))
 	if err != nil {
 		return nil, err
 	}

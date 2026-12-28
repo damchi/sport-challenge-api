@@ -75,7 +75,7 @@ func TestUserReadsAreHiddenFromANonAdmin(t *testing.T) {
 			return err
 		},
 		"activities": func(s *Service) error {
-			_, err := s.UserActivities(t.Context(), nonAdmin, someUUID, 20, "")
+			_, err := s.UserActivities(t.Context(), nonAdmin, someUUID, ActivityQuery{Limit: 20}, "")
 			return err
 		},
 		"activity": func(s *Service) error {
@@ -83,7 +83,11 @@ func TestUserReadsAreHiddenFromANonAdmin(t *testing.T) {
 			return err
 		},
 		"activities with a bad cursor": func(s *Service) error {
-			_, err := s.UserActivities(t.Context(), nonAdmin, someUUID, 20, "!!")
+			_, err := s.UserActivities(t.Context(), nonAdmin, someUUID, ActivityQuery{Limit: 20}, "!!")
+			return err
+		},
+		"activities of an empty period": func(s *Service) error {
+			_, err := s.UserActivities(t.Context(), nonAdmin, someUUID, ActivityQuery{From: &listAt, To: &listAt, Limit: 20}, "")
 			return err
 		},
 	} {
@@ -188,7 +192,7 @@ func TestUserActivities(t *testing.T) {
 	repo := &fakeRepo{activities: rows}
 	two := []activity.Contribution{{ChallengeID: "c1", DurationSeconds: 60}, {ChallengeID: "c2", DurationSeconds: 60}}
 	places := &fakePlaces{byID: map[string]activity.Recorded{"a2": {Contributions: two, Locked: true}}}
-	got, err := NewService(repo, places, clock.NewFake(listAt), buildinfo.Info{}).UserActivities(t.Context(), adminActor, otherUUID, 1, encoded(t, after))
+	got, err := NewService(repo, places, clock.NewFake(listAt), buildinfo.Info{}).UserActivities(t.Context(), adminActor, otherUUID, ActivityQuery{Limit: 1}, encoded(t, after))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -204,15 +208,38 @@ func TestUserActivities(t *testing.T) {
 	}
 
 	repo = &fakeRepo{activities: rows}
-	got, err = newChallengeService(repo).UserActivities(t.Context(), adminActor, otherUUID, 2, "")
+	got, err = newChallengeService(repo).UserActivities(t.Context(), adminActor, otherUUID, ActivityQuery{Limit: 2}, "")
 	if err != nil || got.Next != nil || len(got.Items) != 2 || repo.activityQuery.After != nil {
 		t.Fatalf("last page = %+v, %v (after %+v), want both activities and no next page", got, err, repo.activityQuery.After)
 	}
 
 	storage := errors.New("connection reset")
-	_, err = NewService(&fakeRepo{activities: rows}, &fakePlaces{err: storage}, clock.NewFake(listAt), buildinfo.Info{}).UserActivities(t.Context(), adminActor, otherUUID, 2, "")
+	_, err = NewService(&fakeRepo{activities: rows}, &fakePlaces{err: storage}, clock.NewFake(listAt), buildinfo.Info{}).UserActivities(t.Context(), adminActor, otherUUID, ActivityQuery{Limit: 2}, "")
 	if !errors.Is(err, storage) {
 		t.Fatalf("places fail: error = %v, want the cause kept", err)
+	}
+}
+
+// TestUserActivitiesPeriod: the bounds reach the repository, with the cursor
+// too, and an empty or reversed period is refused before anything is read.
+func TestUserActivitiesPeriod(t *testing.T) {
+	from, to := listAt.Add(-time.Hour), listAt
+	repo := &fakeRepo{}
+	cursor := encoded(t, ActivityPosition{StartedAt: listAt, ID: someUUID})
+	if _, err := newChallengeService(repo).UserActivities(t.Context(), adminActor, someUUID, ActivityQuery{From: &from, To: &to, Limit: 20}, cursor); err != nil {
+		t.Fatal(err)
+	}
+	if q := repo.activityQuery; q.From != &from || q.To != &to || q.After == nil {
+		t.Errorf("asked %+v, want both bounds and the cursor", q)
+	}
+
+	for name, end := range map[string]time.Time{"before from": from.Add(-time.Second), "equal to from": from} {
+		repo := &fakeRepo{}
+		_, err := newChallengeService(repo).UserActivities(t.Context(), adminActor, someUUID, ActivityQuery{From: &from, To: &end, Limit: 20}, "")
+		var appErr *apperr.Error
+		if !errors.As(err, &appErr) || appErr.Code != apperr.CodeValidationFailed || appErr.Params[apperr.FieldsParam] != "to" || repo.calls != 0 {
+			t.Errorf("to %s: got %v after %d reads, want validation_failed on to and none", name, err, repo.calls)
+		}
 	}
 }
 
@@ -229,7 +256,7 @@ func TestUserReadsOfAnUnknownAccount(t *testing.T) {
 			return err
 		},
 		"activities": func() error {
-			_, err := s.UserActivities(t.Context(), adminActor, someUUID, 20, "")
+			_, err := s.UserActivities(t.Context(), adminActor, someUUID, ActivityQuery{Limit: 20}, "")
 			return err
 		},
 	} {
@@ -259,7 +286,7 @@ func TestUserReadsStorageFailure(t *testing.T) {
 			return err
 		},
 		"activities": func() error {
-			_, err := s.UserActivities(t.Context(), adminActor, someUUID, 20, "")
+			_, err := s.UserActivities(t.Context(), adminActor, someUUID, ActivityQuery{Limit: 20}, "")
 			return err
 		},
 		"activity": func() error {
@@ -296,7 +323,7 @@ func TestBadCursors(t *testing.T) {
 			return err
 		},
 		"activities": func(s *Service, c string) error {
-			_, err := s.UserActivities(t.Context(), adminActor, someUUID, 20, c)
+			_, err := s.UserActivities(t.Context(), adminActor, someUUID, ActivityQuery{Limit: 20}, c)
 			return err
 		},
 	}
