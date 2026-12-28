@@ -1,6 +1,7 @@
 package closure
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -905,6 +906,67 @@ func TestRunsAwaitTheActivityWrites(t *testing.T) {
 					err, repo.loads, data.loads, repo.closed, repo.snapshots)
 			}
 		})
+	}
+}
+
+// stoppedRepo cancels the run when its listing is read (stopAt 0) or while
+// challenge number stopAt is written, as a SIGTERM does.
+type stoppedRepo struct {
+	*fakeRepo
+	stop     context.CancelFunc
+	stopAt   int
+	attempts int
+}
+
+func (s *stoppedRepo) ClosableChallenges(ctx context.Context, now time.Time) ([]Listed, error) {
+	if s.stopAt == 0 {
+		s.stop()
+	}
+	return s.fakeRepo.ClosableChallenges(ctx, now)
+}
+
+func (s *stoppedRepo) EndedChallenges(ctx context.Context, now time.Time) ([]string, error) {
+	if s.stopAt == 0 {
+		s.stop()
+	}
+	return s.fakeRepo.EndedChallenges(ctx, now)
+}
+
+func (s *stoppedRepo) WithWeeksShared(ctx context.Context, _ func(ctx context.Context) error) error {
+	s.attempts++
+	if s.attempts == s.stopAt {
+		s.stop()
+	}
+	return ctx.Err()
+}
+
+func TestRunsStopOnceCancelled(t *testing.T) {
+	start := time.Date(2026, 3, 2, 5, 0, 0, 0, time.UTC)
+	repo := newFakeRepo()
+	for _, id := range []string{"c1", "c2", "c3"} {
+		end := start.AddDate(0, 0, 28)
+		repo.challenges = append(repo.challenges, Challenge{ID: id, Timezone: "America/Toronto", StartsAt: start, EndsAt: end, CategoryID: "cat3", Sport: "run", StepMeters: 2000})
+		repo.ended = append(repo.ended, ChallengeWithCategories{ID: id, Timezone: "America/Toronto", StartsAt: start, EndsAt: end})
+	}
+	for name, run := range map[string]func(ctx context.Context, svc *Service) error{
+		"close-weeks":         func(ctx context.Context, svc *Service) error { _, err := svc.CloseWeeks(ctx); return err },
+		"finalize-challenges": func(ctx context.Context, svc *Service) error { _, err := svc.FinalizeChallenges(ctx); return err },
+	} {
+		for _, stopAt := range []int{0, 1} {
+			t.Run(fmt.Sprintf("%s stopped at challenge %d", name, stopAt), func(t *testing.T) {
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				stopped := &stoppedRepo{fakeRepo: repo, stop: cancel, stopAt: stopAt}
+				var logs bytes.Buffer
+				err := run(ctx, NewService(stopped, &fakeData{}, clock.NewFake(start.AddDate(0, 0, 40)), slog.New(slog.NewJSONHandler(&logs, nil))))
+				if !errors.Is(err, context.Canceled) || strings.Contains(err.Error(), "\n") {
+					t.Errorf("err = %v, want the cancellation, once", err)
+				}
+				if stopped.attempts != stopAt || logs.Len() != 0 {
+					t.Errorf("%d challenges tried, want %d; logs %q, want none", stopped.attempts, stopAt, &logs)
+				}
+			})
+		}
 	}
 }
 
