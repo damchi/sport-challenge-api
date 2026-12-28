@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/damchi/sport-challenge-api/internal/api"
 	"github.com/damchi/sport-challenge-api/internal/closure"
 	"github.com/damchi/sport-challenge-api/internal/platform/config"
 	"github.com/damchi/sport-challenge-api/internal/user"
@@ -152,6 +153,26 @@ func (f *fakeServices) RetryAuth0Deletions(context.Context) (user.RetryResult, e
 func (f *fakeServices) PurgeDeletedSubjects(context.Context) (int64, error) {
 	f.called = append(f.called, "PurgeDeletedSubjects")
 	return 0, nil
+}
+
+// TestTasksMatchTheContract: the tasks of the worker are those of the enum of
+// the contract, which the admin dashboard lists (internal/admin): a task added
+// on one side only fails.
+func TestTasksMatchTheContract(t *testing.T) {
+	spec, err := api.GetSpec()
+	if err != nil {
+		t.Fatal(err)
+	}
+	enum := spec.Components.Schemas["AdminWorkerTask"].Value.Properties["task"].Value.Enum
+	runs := taskRuns()
+	if len(runs) != len(enum) {
+		t.Fatalf("the worker has %d tasks, the contract %v", len(runs), enum)
+	}
+	for _, task := range enum {
+		if name, ok := task.(string); !ok || runs[name] == nil {
+			t.Errorf("task %v of the contract is not one of the worker", task)
+		}
+	}
 }
 
 // TestTaskRuns: each task runs its own service, and only it; every task has
