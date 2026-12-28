@@ -29,6 +29,10 @@ func TestChallengeReadsAreHiddenFromANonAdmin(t *testing.T) {
 			_, err := s.Challenges(t.Context(), auth.Actor{ID: "u1"}, ChallengeQuery{Limit: 20}, "")
 			return err
 		},
+		"list with a bad search": func(s *Service) error {
+			_, err := s.Challenges(t.Context(), auth.Actor{ID: "u1"}, ChallengeQuery{Search: "\x00", Limit: 20}, "")
+			return err
+		},
 		"list with a bad cursor": func(s *Service) error {
 			_, err := s.Challenges(t.Context(), auth.Actor{ID: "u1"}, ChallengeQuery{Limit: 20}, "!!")
 			return err
