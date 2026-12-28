@@ -55,8 +55,8 @@ var ErrRecordedBefore = errors.New("activity recorded before with this idempoten
 // answers 404 user_not_found. The source is manual, as an entry by the
 // account: the journal tells them apart. idempotencyKey, if any, is that of
 // the account, as for Record: an activity of userID recorded before with it
-// gives ErrRecordedBefore, or 404 activity_not_found once deleted, whatever
-// draft is, before any challenge is ranked. The WOD results of draft are
+// gives ErrRecordedBefore, or 404 activity_not_found once deleted, before any
+// challenge is ranked (draft and the profile are checked first). The WOD results of draft are
 // recorded with it.
 func (s *Service) AdminRecord(ctx context.Context, actor auth.Actor, userID string, idempotencyKey *string, draft Draft) (AdminWrite, error) {
 	draft, err := s.adminDraft(ctx, actor, draft)
