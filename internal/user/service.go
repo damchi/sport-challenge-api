@@ -59,6 +59,12 @@ type classifiedError interface {
 // network, timeout): always transient.
 const requestFailedCode = "auth0_request_failed"
 
+// identityDeletionTimeout bounds the deletion of a user at Auth0 after an
+// account deletion, waiting for the token of another call included. With
+// pendingRemovalTimeout, it leaves 5 s of the deadline of a request (25 s) to
+// the deletion of the account.
+const identityDeletionTimeout = 15 * time.Second
+
 // pendingRemovalTimeout bounds the removal of the pending Auth0 deletion
 // after an account deletion, waiting for a connection of the pool included:
 // detached from the request, it is outside the request deadline.
@@ -206,7 +212,7 @@ func (s *Service) PublicNames(ctx context.Context, ids []string) (map[string]Pub
 // user stays, anonymized, for the challenges it created. The deletion is
 // dated by the clock, like the other business dates. The user is then
 // deleted at Auth0 and the pending deletion removed, even if the client
-// left; the removal has its own deadline. Nothing after the commit fails the
+// left; both have their own deadline. Nothing after the commit fails the
 // call: a deletion at Auth0 that fails, or whose record cannot be removed in
 // time, stays pending for the worker to replay.
 func (s *Service) Delete(ctx context.Context, actorID string) error {
@@ -243,7 +249,7 @@ func (s *Service) erase(ctx context.Context, id string, at time.Time) (string, e
 
 // deleteIdentity deletes subject at Auth0, once its account is erased and
 // committed, then removes its pending deletion, even if the client left;
-// the removal has its own deadline. Nothing fails: a deletion at Auth0 that
+// both have their own deadline. Nothing fails: a deletion at Auth0 that
 // fails, or whose record cannot be removed in time, stays pending for the
 // worker to replay.
 func (s *Service) deleteIdentity(ctx context.Context, subject string) {
@@ -251,7 +257,9 @@ func (s *Service) deleteIdentity(ctx context.Context, subject string) {
 	// follows, or the deletion at Auth0 would wait for the worker.
 	ctx = context.WithoutCancel(ctx)
 	// Never the subject in a log: the errors below do not carry it.
-	if err := s.identities.DeleteUser(ctx, subject); err != nil {
+	deleteCtx, cancelDelete := context.WithTimeout(ctx, identityDeletionTimeout)
+	defer cancelDelete()
+	if err := s.identities.DeleteUser(deleteCtx, subject); err != nil {
 		s.logger.WarnContext(ctx, "auth0 deletion failed, kept for retry", slog.String("error", err.Error()))
 		return
 	}

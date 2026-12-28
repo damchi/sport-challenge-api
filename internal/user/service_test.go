@@ -498,6 +498,10 @@ func TestServiceDeleteSurvivesTheClientLeaving(t *testing.T) {
 	if err != nil || identities.ctxErr != nil {
 		t.Fatalf("error %v, Auth0 called with a context error %v, want neither", err, identities.ctxErr)
 	}
+	// Detached from the request, the call still ends.
+	if identities.deadline.IsZero() || identities.deadline.After(time.Now().Add(identityDeletionTimeout)) {
+		t.Fatalf("Auth0 called until %s, want at most %s", identities.deadline, identityDeletionTimeout)
+	}
 }
 
 func TestServiceDeleteBoundsThePendingRemoval(t *testing.T) {
@@ -571,10 +575,14 @@ func (d *deadlineRepository) RemovePendingAuth0Deletion(ctx context.Context, _ s
 	return d.err
 }
 
-type ctxIdentities struct{ ctxErr error }
+type ctxIdentities struct {
+	ctxErr   error
+	deadline time.Time
+}
 
 func (c *ctxIdentities) DeleteUser(ctx context.Context, _ string) error {
 	c.ctxErr = ctx.Err()
+	c.deadline, _ = ctx.Deadline()
 	return nil
 }
 
