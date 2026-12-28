@@ -1128,6 +1128,26 @@ func TestAddWODExercisesDown(t *testing.T) {
 	}
 }
 
+// TestRequireWODPartsRefusesData applies 000066 with a WOD without parts:
+// refused, the WOD kept without them.
+func TestRequireWODPartsRefusesData(t *testing.T) {
+	pool := upTo(t, "000066_require_wod_parts.up.sql")
+	if _, err := pool.Exec(t.Context(), fixture+wod+`UPDATE wods SET parts = NULL`); err != nil {
+		t.Fatal(err)
+	}
+	sql, err := os.ReadFile("000066_require_wod_parts.up.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(t.Context(), string(sql)); err == nil || !strings.Contains(err.Error(), "contains null values") {
+		t.Fatalf("migration error %v, want one with contains null values", err)
+	}
+	var kept int
+	if err := pool.QueryRow(t.Context(), `SELECT count(*) FROM wods WHERE parts IS NULL`).Scan(&kept); err != nil || kept != 1 {
+		t.Fatalf("%d WODs without parts kept after the refusal (%v), want 1", kept, err)
+	}
+}
+
 // TestAllowMaxWODsInInchesDown rolls 000058 back once a Max is in inches:
 // refused, the WOD kept with its unit.
 func TestAllowMaxWODsInInchesDown(t *testing.T) {
