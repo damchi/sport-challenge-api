@@ -185,8 +185,10 @@ func publicOperations(t *testing.T) map[string]bool {
 			}
 		}
 	}
-	if len(public) == 0 {
-		t.Fatal("no public operation in the contract")
+	// The list is written here too: a route opened by mistake in the contract
+	// must not pass for a public one.
+	if want := map[string]bool{"GET /health": true, "GET /ready": true}; !maps.Equal(public, want) {
+		t.Fatalf("public operations of the contract: %v, want %v", public, want)
 	}
 	return public
 }
