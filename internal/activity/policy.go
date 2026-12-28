@@ -218,7 +218,8 @@ type ScoreTarget struct {
 // one for a WOD not found, and wodIDs as many, the WODs they entered, as sent. Only a
 // CrossFit activity carries results (422 scores_not_allowed, without
 // params); otherwise each WOD is judged (wodRefusal), the refusal has the
-// code of the first refused and names every one refused in params.wods.
+// code of the first refused, names every one refused in params.wods and gives
+// the code of each in params.reasons, in the same order.
 func ScoresRefusal(a Activity, wodIDs []string, targets []*ScoreTarget, challenges []Participation) error {
 	if len(targets) == 0 {
 		return nil
@@ -229,23 +230,23 @@ func ScoresRefusal(a Activity, wodIDs []string, targets []*ScoreTarget, challeng
 	if len(wodIDs) != len(targets) {
 		return fmt.Errorf("judge results: %d wod ids for %d targets", len(wodIDs), len(targets))
 	}
-	var code apperr.Code
-	var refused []string
+	var refused, reasons []string
 	for index, target := range targets {
 		refusal := wodRefusal(a, target, challenges)
 		if refusal == "" {
 			continue
 		}
-		if code == "" {
-			code = refusal
-		}
 		refused = append(refused, wodIDs[index])
+		reasons = append(reasons, string(refusal))
 	}
-	if code == "" {
+	if len(refused) == 0 {
 		return nil
 	}
-	refusal := apperr.New(code, nil)
-	refusal.Params = map[string]string{apperr.WODsParam: strings.Join(refused, ",")}
+	refusal := apperr.New(apperr.Code(reasons[0]), nil)
+	refusal.Params = map[string]string{
+		apperr.WODsParam:    strings.Join(refused, ","),
+		apperr.ReasonsParam: strings.Join(reasons, ","),
+	}
 	return refusal
 }
 
