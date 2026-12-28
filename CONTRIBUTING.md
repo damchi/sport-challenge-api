@@ -38,8 +38,8 @@ Chemin d'une requête : middlewares (`SecurityHeaders`, `RequestID`, `Logger`, `
 Dans **Settings → Rules → Rulesets → New branch ruleset**, cible `main`, statut **Active** :
 
 1. **Bypass list** : vide (même l'administrateur ne contourne pas les règles).
-2. **Require a pull request before merging** : activé, avec **Required approvals** à `0` (un développeur seul doit pouvoir fusionner sa propre pull request).
-3. **Require status checks to pass** : activé, avec le contrôle `fmt, lint, test` et la source **GitHub Actions** (il apparaît après la première exécution de la CI) ; cocher **Require branches to be up to date before merging**.
+2. **Require a pull request before merging** : activé, avec **Required approvals** à `0` (un développeur seul doit pouvoir fusionner sa propre pull request) et **Require conversation resolution before merging** coché.
+3. **Require status checks to pass** : activé, avec les contrôles `fmt, lint, test`, `integration tests`, `migrations up, down, up` et `docker image`, source **GitHub Actions** (ils apparaissent après la première exécution de la CI) ; **Require branches to be up to date before merging** reste décoché.
 4. **Block force pushes** et **Restrict deletions** : activés.
 
 Dans **Settings → Actions → General** :

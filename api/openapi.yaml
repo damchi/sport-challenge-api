@@ -928,9 +928,8 @@ paths:
         `entries`, `podium` and `next_cursor` null. With `limit`, each
         category gives its `podium` (ranks 1 to 3, equal ones included, so
         possibly more than 3 lines; never a value of 0, so empty while
-        nobody has scored, nor a participant eliminated), then in `entries`
-        up to `limit` lines
-        after it (ranked ones, then those who abandoned), and `next_cursor`
+        nobody has scored, nor a participant eliminated or in a
+        double-or-nothing week), then in `entries` up to `limit` lines after it (ranked ones, then those who abandoned), and `next_cursor`
         for the rest, null at the end. The next page of a category is asked
         with `category` (and `division` for `wod`, and the same `week` if
         any), the same `limit` or another, and `cursor`: it gives that
@@ -6245,8 +6244,8 @@ components:
           nullable: true
           description: |
             With `limit`, the lines of ranks 1 to 3, equal ones included,
-            with a value above 0 and not eliminated (the others are in
-            `entries`); null without `limit`.
+            with a value above 0, not eliminated nor in a double-or-nothing
+            week (the others are in `entries`); null without `limit`.
           items:
             $ref: "#/components/schemas/LeaderboardEntry"
         entries:

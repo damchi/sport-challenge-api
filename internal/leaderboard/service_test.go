@@ -1128,6 +1128,9 @@ func TestStandingsCrossFit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if _, err := svc.Standings(t.Context(), "a", []Challenge{c}, now); err != nil || repo.scopes != nil {
+		t.Fatalf("a CrossFit challenge alone: %v, activities read for %+v, want none", err, repo.scopes)
+	}
 	for _, tt := range []struct {
 		actor, divisions string
 		reads, wods      int
@@ -1143,6 +1146,10 @@ func TestStandingsCrossFit(t *testing.T) {
 		got, err := svc.Standings(t.Context(), tt.actor, []Challenge{c, running}, now)
 		if err != nil || repo.calls != tt.reads || repo.wodsCalls != tt.wods {
 			t.Fatalf("%s: %v after %d reads, %d of the WODs; want %d, %d", tt.actor, err, repo.calls, repo.wodsCalls, tt.reads, tt.wods)
+		}
+		// The activities of the running challenge alone.
+		if tt.wods > 0 && (len(repo.scopes) != 1 || repo.scopes[0].ChallengeID != "c2") {
+			t.Fatalf("%s: activities read for %+v, want c2 alone", tt.actor, repo.scopes)
 		}
 		var divisions []string
 		compared := 0
@@ -1302,8 +1309,8 @@ func TestWODChallenge(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if repo.calls != 3 || repo.wodsCalls != 1 {
-		t.Fatalf("%d reads, %d of the WODs; want the participants, the activities and the WODs", repo.calls, repo.wodsCalls)
+	if repo.calls != 2 || repo.wodsCalls != 1 || repo.scopes != nil {
+		t.Fatalf("%d reads, %d of the WODs; want the participants and the WODs, no activity", repo.calls, repo.wodsCalls)
 	}
 	w := scoring.Window{Start: c.StartsAt, End: c.EndsAt, Location: toronto(t), Now: now}
 	want := scoring.WOD{Workouts: repo.workouts}.Score(w, repo.participants)

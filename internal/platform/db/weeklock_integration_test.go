@@ -33,7 +33,13 @@ func TestAwaitWeekWrites(t *testing.T) {
 	t.Run("waits for the writes holding the lock", func(t *testing.T) {
 		release := make(chan struct{})
 		held, written := holdShared(t, gdb, release)
-		<-held
+		select {
+		case <-held:
+		case err := <-written:
+			t.Fatalf("ShareWeekLock() = %v, want the lock", err)
+		case <-time.After(5 * time.Second):
+			t.Fatal("the shared week lock is not taken")
+		}
 		awaited := make(chan error, 1)
 		go func() { awaited <- AwaitWeekWrites(t.Context(), gdb) }()
 		select {
