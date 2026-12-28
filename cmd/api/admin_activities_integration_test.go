@@ -309,6 +309,25 @@ func TestAdminActivityCorrections(t *testing.T) {
 		return out
 	}
 
+	t.Run("idempotency key: two requests at once record one activity", func(t *testing.T) {
+		key, before := "simultaneous-key", len(journal())
+		errs := make(chan error, 2)
+		for range 2 {
+			go func() {
+				_, err := corrections.Record(t.Context(), adminActor, bob, &key, run(toronto(t, 2026, 5, 12, 15), 3000), "Clé simultanée", false)
+				errs <- err
+			}()
+		}
+		for range 2 {
+			if err := <-errs; err != nil {
+				t.Error(err)
+			}
+		}
+		if all, _ := keyed(bob, key); all != 1 || len(journal()) != before+1 {
+			t.Fatalf("%d activities, %d new journal lines, want one of each", all, len(journal())-before)
+		}
+	})
+
 	t.Run("idempotency key: the same key for two accounts records two activities", func(t *testing.T) {
 		key, before := "shared-key", len(journal())
 		for _, userID := range []string{bob, dan} {
