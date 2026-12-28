@@ -31,9 +31,11 @@ type fakeRepo struct {
 	snapshotAt time.Time
 	// last is the closure of the last week given with the snapshots.
 	last LastWeek
-	// awaitErr is the error of AwaitActivityWrites; awaits counts its calls.
-	awaitErr error
-	awaits   int
+	// awaitErr is the error of AwaitActivityWrites; awaits counts its calls,
+	// awaitUntil is the deadline of the last one.
+	awaitErr   error
+	awaits     int
+	awaitUntil time.Time
 	// deletedSince is how many SaveSnapshots fail as if an account ranked
 	// had been deleted since the ranking.
 	deletedSince int
@@ -86,8 +88,9 @@ func (f *fakeRepo) ClearResults(_ context.Context, id string) error {
 	return nil
 }
 
-func (f *fakeRepo) AwaitActivityWrites(context.Context) error {
+func (f *fakeRepo) AwaitActivityWrites(ctx context.Context) error {
 	f.awaits++
+	f.awaitUntil, _ = ctx.Deadline()
 	return f.awaitErr
 }
 
@@ -884,6 +887,11 @@ func TestRunsAwaitTheActivityWrites(t *testing.T) {
 			}
 			if repo.awaits != 1 {
 				t.Fatalf("%d waits, want 1", repo.awaits)
+			}
+			// Zero without a deadline: the worker would hold back every
+			// activity write behind its own wait.
+			if repo.awaitUntil.IsZero() || repo.awaitUntil.After(time.Now().Add(30*time.Second)) {
+				t.Fatalf("wait until %s, want at most 30 s", repo.awaitUntil)
 			}
 		})
 		t.Run(tt.name+" judges nothing when the wait fails", func(t *testing.T) {
