@@ -177,17 +177,21 @@ func TestGetAdminStats(t *testing.T) {
 	}
 }
 
-// TestWorkerTasksMatchTheContract: the dashboard lists every task the
-// contract knows, and only those, so a task added to the worker is added to
-// both.
+// TestWorkerTasksMatchTheContract: the dashboard lists the tasks of the enum
+// of the contract, in its order: a task added on one side only fails. The
+// worker compares its own to the same enum (cmd/worker).
 func TestWorkerTasksMatchTheContract(t *testing.T) {
-	contract := []api.AdminWorkerTaskTask{api.CloseWeeks, api.FinalizeChallenges, api.RetryAuth0Deletions, api.PurgeDeletedSubjects}
-	if len(workerTasks) != len(contract) {
-		t.Fatalf("workerTasks = %v, contract = %v", workerTasks, contract)
+	spec, err := api.GetSpec()
+	if err != nil {
+		t.Fatal(err)
 	}
-	for i, task := range workerTasks {
-		if !api.AdminWorkerTaskTask(task).Valid() || string(contract[i]) != task {
-			t.Errorf("workerTasks[%d] = %q, contract has %q", i, task, contract[i])
+	enum := spec.Components.Schemas["AdminWorkerTask"].Value.Properties["task"].Value.Enum
+	if len(workerTasks) != len(enum) {
+		t.Fatalf("workerTasks = %v, contract = %v", workerTasks, enum)
+	}
+	for index, task := range workerTasks {
+		if enum[index] != task {
+			t.Errorf("workerTasks[%d] = %q, contract has %v", index, task, enum[index])
 		}
 	}
 }
