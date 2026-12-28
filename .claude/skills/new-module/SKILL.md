@@ -30,7 +30,7 @@ internal/<nom>/
 4. **Service** : définis l'interface `Repository` dans `service.go` avec seulement les méthodes dont le service a besoin. Le temps vient de `clock.Clock` injecté, jamais de `time.Now()`.
 5. **Repository** : implémente l'interface. Contexte en premier paramètre ; transactions via le helper de `platform/db` quand plusieurs écritures vont ensemble ; pas de `Preload` en boucle.
 6. **Handler** : implémente les méthodes que `make generate` ajoute à `api.StrictServerInterface` (skill `new-endpoint`) : requête typée en entrée, appel du service, réponse typée du contrat en sortie. Aucun routage écrit à la main ; les erreurs `apperr` sont traduites en réponses par `platform/httpx`.
-7. **Câblage** : instancie repository → service → handler dans `cmd/api/main.go` (`api.NewStrictHandlerWithOptions`), et dans `cmd/worker/main.go` si une tâche en a besoin.
+7. **Câblage** : instancie repository → service dans `cmd/api/wiring.go` (`wire`), déclare le handler dans `server` (`cmd/api/router.go`) et instancie-le dans `cmd/api/main.go`, et dans `cmd/worker/main.go` si une tâche en a besoin.
 8. **Tests** : unitaires (table-driven) ; test d'intégration sur le repository si le SQL est non trivial.
 
 ## Règles
