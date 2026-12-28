@@ -313,10 +313,11 @@ func TestBadCursors(t *testing.T) {
 	}
 }
 
-// TestSearchPostgreSQLRefuses: it takes neither NUL nor invalid UTF-8 (%FF in
-// the URL of the challenges) in a text, so both searches answer 400 validation_failed on q before anything is read.
-func TestSearchPostgreSQLRefuses(t *testing.T) {
-	for name, search := range map[string]string{"alone": "\x00", "in a text": "an\x00n", "invalid UTF-8": "\xff"} {
+// TestSearchRefused: PostgreSQL takes neither NUL nor invalid UTF-8 (%FF in
+// the URL of the challenges) in a text, and no pseudo, name nor title holds
+// the other hidden characters, so both searches answer 400 validation_failed on q before anything is read.
+func TestSearchRefused(t *testing.T) {
+	for name, search := range map[string]string{"alone": "\x00", "in a text": "an\x00n", "line break": "ann\n", "zero width space": "a\u200bnn", "invalid UTF-8": "\xff"} {
 		t.Run(name, func(t *testing.T) {
 			repo := &fakeRepo{}
 			s := newChallengeService(repo)
