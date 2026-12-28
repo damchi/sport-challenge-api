@@ -1128,6 +1128,16 @@ func TestTypedWOD(t *testing.T) {
 	forTime := typed(crossfit, 2, "for_time", nil, nil)
 	emom := typed(crossfit, 4, "emom", &maxReps, &tenMinutes)
 	elsewhere := typed(other, 2, "for_time", nil, nil)
+	var maxWOD, intervals string
+	kilograms, everyThreeMinutes := "kg", 180
+	if err := pool.QueryRow(t.Context(), `INSERT INTO wods (challenge_id, day, created_by, format, max_unit)
+		VALUES ($1, '2026-06-05', $2, 'max', $3) RETURNING id`, crossfit, creator, kilograms).Scan(&maxWOD); err != nil {
+		t.Fatal(err)
+	}
+	if err := pool.QueryRow(t.Context(), `INSERT INTO wods (challenge_id, day, created_by, format, start_interval_seconds)
+		VALUES ($1, '2026-06-06', $2, 'for_time', $3) RETURNING id`, crossfit, creator, everyThreeMinutes).Scan(&intervals); err != nil {
+		t.Fatal(err)
+	}
 
 	repo := NewRepository(gdb)
 	for _, tt := range []struct {
@@ -1137,11 +1147,16 @@ func TestTypedWOD(t *testing.T) {
 	}{
 		{"without variant", crossfit, forTime, TypedWOD{Day: time.Date(2026, 6, 2, 0, 0, 0, 0, loc), Format: "for_time"}, true},
 		{"with variant", crossfit, emom, TypedWOD{Day: time.Date(2026, 6, 4, 0, 0, 0, 0, loc), Format: "emom", Variant: maxReps}, true},
+		{"max with its unit", crossfit, maxWOD, TypedWOD{Day: time.Date(2026, 6, 5, 0, 0, 0, 0, loc), Format: "max", MaxUnit: kilograms}, true},
+		{"regular starts", crossfit, intervals, TypedWOD{Day: time.Date(2026, 6, 6, 0, 0, 0, 0, loc), Format: "for_time", StartIntervalSeconds: &everyThreeMinutes}, true},
 		{"of another challenge", crossfit, elsewhere, TypedWOD{}, false},
 		{"unknown", crossfit, "00000000-0000-0000-0000-000000000000", TypedWOD{}, false},
 	} {
 		got, found, err := repo.TypedWOD(t.Context(), tt.challengeID, tt.wodID, scoring.Window{Location: loc})
-		if err != nil || !got.Day.Equal(tt.want.Day) || got.Format != tt.want.Format || got.Variant != tt.want.Variant || found != tt.found {
+		if got.Day.Equal(tt.want.Day) {
+			got.Day = tt.want.Day // the same instant, in another location
+		}
+		if err != nil || !reflect.DeepEqual(got, tt.want) || found != tt.found {
 			t.Errorf("%s: %+v, %v, %v; want %+v, %v", tt.name, got, found, err, tt.want, tt.found)
 		}
 	}
