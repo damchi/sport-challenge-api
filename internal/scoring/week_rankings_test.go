@@ -300,6 +300,76 @@ func TestEliminationWeekRankings(t *testing.T) {
 	}
 }
 
+// TestEliminationProgressFromWeek1: one who joined at the creation is there at
+// the start, whatever week the admin moved the start back to, so their
+// progress starts at week 1, as their judgement (SC-API-798); one who joined
+// later starts at the week they joined in.
+func TestEliminationProgressFromWeek1(t *testing.T) {
+	period := window(t, "America/Toronto", [3]int{2026, 3, 2}, 4)
+	period.Now = period.End.Add(24 * time.Hour)
+	weekStart, _ := period.WeekBounds(3)
+	created := weekStart.Add(10 * time.Hour)
+	startDay := period.Start.Add(10 * time.Hour)
+	activities := weeklyRuns(period, "a", 5000, 7000, 9000, 11000)
+	line := []Entry{{UserID: "a", Rank: 1, Value: 2000}}
+	tests := []struct {
+		name         string
+		createdAt    time.Time
+		joinedAt     time.Time
+		wantProgress int
+		wantWeeks    [][]Entry
+	}{
+		{name: "joined at the creation, in week 3", createdAt: created, joinedAt: created, wantProgress: 6000, wantWeeks: [][]Entry{{}, line, line, line}},
+		{name: "joined after the creation, in week 3", createdAt: created, joinedAt: created.Add(time.Second), wantProgress: 2000, wantWeeks: [][]Entry{{}, {}, {}, line}},
+		{name: "created and joined on the start day, never moved back", createdAt: startDay, joinedAt: startDay, wantProgress: 6000, wantWeeks: [][]Entry{{}, line, line, line}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			category := Elimination{Sport: "run", StepMeters: 2000, FirstWeekMinMeters: 1000, ProgressRanking: true, ChallengeCreatedAt: tt.createdAt}
+			participant := Participant{UserID: "a", JoinedAt: tt.joinedAt}
+			entries := category.Score(period, []Participant{participant}, activities)
+			if got := entries[0].Progress.ProgressMeters; got == nil || *got != tt.wantProgress {
+				t.Errorf("Score() progress = %v, want %d", got, tt.wantProgress)
+			}
+			if got := category.WeekRankings(period, []Participant{participant}, activities); !reflect.DeepEqual(got, tt.wantWeeks) {
+				t.Errorf("WeekRankings() = %v, want %v", got, tt.wantWeeks)
+			}
+			if _, total := ParticipantWeeks(category, period, participant, activities); total == nil || *total != tt.wantProgress {
+				t.Errorf("ParticipantWeeks() total = %v, want %d", total, tt.wantProgress)
+			}
+		})
+	}
+}
+
+// TestEliminationsDoubleInWeek1: one there at the start of a challenge moved
+// back before its creation misses week 1 and gets the double-or-nothing week
+// 2; a late one is not judged in week 1 (SC-API-798).
+func TestEliminationsDoubleInWeek1(t *testing.T) {
+	period := window(t, "America/Toronto", [3]int{2026, 3, 2}, 4)
+	period.Now = period.End.Add(24 * time.Hour)
+	weekStart, _ := period.WeekBounds(3)
+	created := weekStart.Add(10 * time.Hour)
+	category := Elimination{Sport: "run", StepMeters: 2000, FirstWeekMinMeters: 1000, ChallengeCreatedAt: created}
+	tests := []struct {
+		name      string
+		joinedAt  time.Time
+		distances []int
+		want      []Eliminated
+	}{
+		{name: "present at the start, double reached", joinedAt: created, distances: []int{500, 2000, 3000, 5000}},
+		{name: "present at the start, double missed", joinedAt: created, distances: []int{500, 1999, 3000, 5000}, want: []Eliminated{{UserID: "a", Week: 2, DistanceMeters: 1999, MinimumMeters: 2000}}},
+		{name: "late, week 1 not judged", joinedAt: created.Add(time.Second), distances: []int{500, 1999, 5000, 9000}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := category.Eliminations(period, []Participant{{UserID: "a", JoinedAt: tt.joinedAt}}, weeklyRuns(period, "a", tt.distances...))
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("Eliminations() = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
 // TestEliminationWeekRankingsAroundADouble: the missed week and the
 // double-or-nothing week rank nobody once the missed week is locked, and the
 // week after the double counts from the missed minimum, the base week

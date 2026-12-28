@@ -6423,7 +6423,7 @@ components:
             the double-or-nothing week); `in_progress`: not locked yet;
             `not_judged`: a week without minimum (week 1 for one who joined
             after the start or in a challenge whose week 1 is not judged, and
-            every week before the one they joined in).
+            every week before their base week).
         progress_meters:
           type: integer
           minimum: 0
@@ -6438,8 +6438,8 @@ components:
           type: boolean
           description: |
             The week counts in the total progress: false for the base week
-            (week 1, or the week the participant joined in) and the weeks
-            before it, the missed week, the double-or-nothing week and the
+            (week 1, or for one who joined after the start and the creation
+            of the challenge, the week they joined in) and the weeks before it, the missed week, the double-or-nothing week and the
             week of the elimination.
     PointsWeek:
       type: object
@@ -6659,7 +6659,8 @@ components:
           nullable: true
           description: |
             The total progress that ranks a survivor (README §2.3): the sum,
-            over each week after their base week (week 1, or the week they
+            over each week after their base week (week 1, or for one who joined
+            after the start and the creation of the challenge, the week they
             joined in) up to the current one, of what its distance is above
             the distance of the week before, 0 for a week under it: never
             below 0. Without a double-or-nothing, once the weeks are locked,
