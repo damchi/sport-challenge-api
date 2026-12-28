@@ -1179,7 +1179,11 @@ paths:
         excluded), only the weeks locked by the time they left, as in the
         weekly podiums; for one eliminated, up to the week of the
         elimination. Once the results are frozen, `frozen` is true,
-        `computed_at` is when they were, and every week is locked.
+        `computed_at` is when they were, and every week is locked; the weeks
+        and the total are still computed from the activities, with the rules
+        of today. They differ from the frozen leaderboard, which stands, when
+        a rule changed since the freeze and the results were not frozen
+        again.
 
         Visible to whoever sees the leaderboard of the challenge, for any of
         its participants, values included. A challenge the user may not see
@@ -6340,10 +6344,10 @@ components:
         computed_at:
           type: string
           format: date-time
-          description: The instant the weeks were computed at (that of the frozen results once frozen).
+          description: The instant the weeks are computed at; once `frozen`, that of the freeze of the results.
         frozen:
           type: boolean
-          description: The results of the challenge are frozen.
+          description: The results of the challenge are frozen; the weeks given are not (see the operation).
         abandoned:
           type: boolean
           description: |
@@ -6355,7 +6359,8 @@ components:
           nullable: true
           description: |
             The sum of the `value` of the weeks: the `value` of the
-            leaderboard unless abandoned. In the `elimination` category, the
+            leaderboard unless abandoned, or frozen under former rules (see
+            the operation). In the `elimination` category, the
             sum of their `progress_meters`, the total progress of the
             leaderboard, null once eliminated; the sum of the `value` in a
             challenge whose `elimination_ranking` is `cumulative_distance`.
