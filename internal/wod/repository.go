@@ -230,7 +230,7 @@ func (r *Repository) Delete(ctx context.Context, challengeID, id string, authori
 		if err := decide(locked[0]); err != nil {
 			return err
 		}
-		// The parts go with it (ON DELETE CASCADE).
+		// Its results go with it (ON DELETE CASCADE).
 		if err := tx.Exec("DELETE FROM wods WHERE id = ? AND challenge_id = ?", id, challengeID).Error; err != nil {
 			return fmt.Errorf("delete wod row: %w", err)
 		}
