@@ -947,53 +947,77 @@ func (h *Handler) ListAdminUserActivities(ctx context.Context, req api.ListAdmin
 	}
 	out := api.AdminActivityPage{Items: make([]api.AdminActivity, len(page.Items))}
 	for i, a := range page.Items {
-		id, err := uuid.Parse(a.ID)
-		if err != nil {
-			return nil, fmt.Errorf("activity id: %w", err)
-		}
-		results, err := activity.ToWODResults(a.Results)
-		if err != nil {
-			return nil, fmt.Errorf("wod results: %w", err)
-		}
-		out.Items[i] = api.AdminActivity{
-			Id:                  id,
-			SportCode:           a.SportCode,
-			SportLabel:          a.SportLabel,
-			StartedAt:           a.StartedAt.UTC(),
-			DurationSeconds:     a.DurationSeconds,
-			DistanceMeters:      a.DistanceMeters,
-			ElevationGainMeters: a.ElevationGainMeters,
-			Source:              api.AdminActivitySource(a.Source),
-			CreatedAt:           a.CreatedAt.UTC(),
-			Contributions:       make([]api.ActivityContribution, len(a.Contributions)),
-			Locked:              a.Locked,
-			WodResults:          results,
-		}
-		if a.DistanceMeters != nil {
-			v := activity.Speed(*a.DistanceMeters, a.DurationSeconds)
-			out.Items[i].SpeedMps, out.Items[i].PaceSecondsPerKm = &v.MetersPerSecond, &v.SecondsPerKilometer
-		}
-		if c := a.AdminChange; c != nil {
-			adminID, err := uuid.Parse(c.AdminID)
-			if err != nil {
-				return nil, fmt.Errorf("admin id: %w", err)
-			}
-			out.Items[i].AdminChange = &api.AdminActivityChange{Action: api.AdminActivityChangeAction(c.Action), At: c.At.UTC(), AdminId: adminID}
-		}
-		for j, c := range a.Contributions {
-			cid, err := uuid.Parse(c.ChallengeID)
-			if err != nil {
-				return nil, fmt.Errorf("challenge id: %w", err)
-			}
-			out.Items[i].Contributions[j] = api.ActivityContribution{
-				ChallengeId: cid, ChallengeTitle: c.ChallengeTitle, DistanceMeters: c.DistanceMeters, DurationSeconds: c.DurationSeconds,
-			}
+		if out.Items[i], err = toAdminActivity(a); err != nil {
+			return nil, err
 		}
 	}
 	if out.NextCursor, err = nextCursor(page.Next); err != nil {
 		return nil, err
 	}
 	return api.ListAdminUserActivities200JSONResponse(out), nil
+}
+
+// GetAdminActivity answers one activity, of any account.
+func (h *Handler) GetAdminActivity(ctx context.Context, req api.GetAdminActivityRequestObject) (api.GetAdminActivityResponseObject, error) {
+	actor, ok := auth.ActorFrom(ctx)
+	if !ok {
+		return nil, apperr.New(apperr.CodeUnauthenticated, nil)
+	}
+	found, err := h.service.Activity(ctx, actor, req.ActivityId.String())
+	if err != nil {
+		return nil, err
+	}
+	out, err := toAdminActivity(found)
+	if err != nil {
+		return nil, err
+	}
+	return api.GetAdminActivity200JSONResponse(out), nil
+}
+
+func toAdminActivity(a UserActivity) (api.AdminActivity, error) {
+	id, err := uuid.Parse(a.ID)
+	if err != nil {
+		return api.AdminActivity{}, fmt.Errorf("activity id: %w", err)
+	}
+	results, err := activity.ToWODResults(a.Results)
+	if err != nil {
+		return api.AdminActivity{}, fmt.Errorf("wod results: %w", err)
+	}
+	out := api.AdminActivity{
+		Id:                  id,
+		SportCode:           a.SportCode,
+		SportLabel:          a.SportLabel,
+		StartedAt:           a.StartedAt.UTC(),
+		DurationSeconds:     a.DurationSeconds,
+		DistanceMeters:      a.DistanceMeters,
+		ElevationGainMeters: a.ElevationGainMeters,
+		Source:              api.AdminActivitySource(a.Source),
+		CreatedAt:           a.CreatedAt.UTC(),
+		Contributions:       make([]api.ActivityContribution, len(a.Contributions)),
+		Locked:              a.Locked,
+		WodResults:          results,
+	}
+	if a.DistanceMeters != nil {
+		v := activity.Speed(*a.DistanceMeters, a.DurationSeconds)
+		out.SpeedMps, out.PaceSecondsPerKm = &v.MetersPerSecond, &v.SecondsPerKilometer
+	}
+	if c := a.AdminChange; c != nil {
+		adminID, err := uuid.Parse(c.AdminID)
+		if err != nil {
+			return api.AdminActivity{}, fmt.Errorf("admin id: %w", err)
+		}
+		out.AdminChange = &api.AdminActivityChange{Action: api.AdminActivityChangeAction(c.Action), At: c.At.UTC(), AdminId: adminID}
+	}
+	for j, c := range a.Contributions {
+		cid, err := uuid.Parse(c.ChallengeID)
+		if err != nil {
+			return api.AdminActivity{}, fmt.Errorf("challenge id: %w", err)
+		}
+		out.Contributions[j] = api.ActivityContribution{
+			ChallengeId: cid, ChallengeTitle: c.ChallengeTitle, DistanceMeters: c.DistanceMeters, DurationSeconds: c.DurationSeconds,
+		}
+	}
+	return out, nil
 }
 
 func toAdminUser(u UserRow) (api.AdminUser, error) {

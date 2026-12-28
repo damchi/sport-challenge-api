@@ -361,6 +361,7 @@ type ActivityPosition struct {
 // ActivityRow is an activity as stored.
 type ActivityRow struct {
 	ID                  string
+	UserID              string
 	SportCode           string
 	SportLabel          *string
 	StartedAt           time.Time
