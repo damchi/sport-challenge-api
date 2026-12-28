@@ -52,6 +52,23 @@ func (h *Handler) CreateActivity(ctx context.Context, req api.CreateActivityRequ
 	return api.CreateActivity201JSONResponse(out), nil
 }
 
+// GetActivity answers an activity of the authenticated user.
+func (h *Handler) GetActivity(ctx context.Context, req api.GetActivityRequestObject) (api.GetActivityResponseObject, error) {
+	actorID, ok := auth.UserID(ctx)
+	if !ok {
+		return nil, apperr.New(apperr.CodeUnauthenticated, nil)
+	}
+	found, err := h.service.Get(ctx, actorID, req.ActivityId.String())
+	if err != nil {
+		return nil, err
+	}
+	out, err := toAPI(found)
+	if err != nil {
+		return nil, err
+	}
+	return api.GetActivity200JSONResponse(out), nil
+}
+
 // UpdateActivity replaces an activity of the authenticated user.
 func (h *Handler) UpdateActivity(ctx context.Context, req api.UpdateActivityRequestObject) (api.UpdateActivityResponseObject, error) {
 	actorID, ok := auth.UserID(ctx)
@@ -397,7 +414,7 @@ func toAPI(rec Recorded) (api.Activity, error) {
 			DurationSeconds: c.DurationSeconds,
 		})
 	}
-	if rec.Results != nil { // read by the lists only
+	if rec.Results != nil { // given by the reads only
 		results, err := ToWODResults(rec.Results)
 		if err != nil {
 			return api.Activity{}, err
