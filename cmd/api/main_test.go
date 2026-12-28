@@ -656,7 +656,7 @@ func TestParticipationsActiveComesFromTheStatus(t *testing.T) {
 					t.Errorf("memberships of %q, want u1", userID)
 				}
 				return []challenge.UserChallenge{{ID: "c1", Timezone: "America/Toronto", StartsAt: start, EndsAt: end, Membership: tt.membership}}, nil
-			}), sportsCatalogue}
+			}), sportsCatalogue, clock.NewZones()}
 			got, err := p.Participations(t.Context(), "u1")
 			if err != nil || len(got) != 1 {
 				t.Fatalf("Participations() = %+v, %v", got, err)
@@ -672,18 +672,18 @@ func TestParticipationsActiveComesFromTheStatus(t *testing.T) {
 func TestParticipationsUnknownZoneAndFailure(t *testing.T) {
 	p := participations{membershipsFunc(func(context.Context, string) ([]challenge.UserChallenge, error) {
 		return []challenge.UserChallenge{{ID: "c1", Timezone: "Mars/Olympus"}}, nil
-	}), sportsCatalogue}
+	}), sportsCatalogue, clock.NewZones()}
 	if got, err := p.Participations(t.Context(), "u1"); err == nil {
 		t.Fatalf("Participations() = %+v, want an error for an unknown time zone", got)
 	}
 
 	storage := errors.New("connection refused")
-	p = participations{membershipsFunc(func(context.Context, string) ([]challenge.UserChallenge, error) { return nil, storage }), sportsCatalogue}
+	p = participations{membershipsFunc(func(context.Context, string) ([]challenge.UserChallenge, error) { return nil, storage }), sportsCatalogue, clock.NewZones()}
 	if _, err := p.Participations(t.Context(), "u1"); !errors.Is(err, storage) {
 		t.Fatalf("error = %v, want %v", err, storage)
 	}
 
-	p = participations{membershipsFunc(func(context.Context, string) ([]challenge.UserChallenge, error) { return nil, nil }), failingSports{storage}}
+	p = participations{membershipsFunc(func(context.Context, string) ([]challenge.UserChallenge, error) { return nil, nil }), failingSports{storage}, clock.NewZones()}
 	if _, err := p.Participations(t.Context(), "u1"); !errors.Is(err, storage) {
 		t.Fatalf("error = %v, want %v from the catalogue", err, storage)
 	}
@@ -715,7 +715,7 @@ func TestParticipationsCarryTheDistanceFactors(t *testing.T) {
 			{ID: "ride", Timezone: "America/Toronto", StartsAt: start, EndsAt: start.AddDate(0, 0, 21), ReferenceSport: "ride", Membership: active},
 			{ID: "walk", Timezone: "America/Toronto", StartsAt: start, EndsAt: start.AddDate(0, 0, 21), ReferenceSport: "walk", Membership: active},
 		}, nil
-	}), sportsCatalogue}
+	}), sportsCatalogue, clock.NewZones()}
 	got, err := p.Participations(t.Context(), "u1")
 	if err != nil || len(got) != 3 {
 		t.Fatalf("Participations() = %+v, %v", got, err)
@@ -752,7 +752,7 @@ func TestAllActivitiesScopeSharesTheChallenge(t *testing.T) {
 	}
 	a := activityScopes{allScopesFunc(func(context.Context, auth.Actor, string) (challenge.UserChallenge, map[string]challenge.Membership, error) {
 		return challenge.UserChallenge{ID: "c1", Timezone: "America/Toronto", StartsAt: start, EndsAt: start.AddDate(0, 0, 21), Membership: members["active"]}, members, nil
-	}), sportsCatalogue}
+	}), sportsCatalogue, clock.NewZones()}
 	out, byUser, err := a.AllActivitiesScope(t.Context(), auth.Actor{}, "c1")
 	if err != nil || len(byUser) != len(members) {
 		t.Fatalf("AllActivitiesScope() = %+v, %v", byUser, err)
