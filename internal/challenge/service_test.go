@@ -857,6 +857,8 @@ func TestServiceListStandings(t *testing.T) {
 	// The minimum of week 1 frozen on a challenge goes with it (SC-API-447).
 	judged := ongoing("running", &active)
 	judged.EliminationFirstWeekMinMeters, judged.CreatedAt = 1000, now.Add(-day)
+	// So does its reference sport: no ratio in a ride one (README §2.4).
+	judged.ReferenceSport = "ride"
 	items := []Summary{
 		judged,
 		ongoing("abandoned", &abandoned),
@@ -881,7 +883,7 @@ func TestServiceListStandings(t *testing.T) {
 		t.Fatalf("categories read for %v, want %v", repo.categoriesAsked, want)
 	}
 	want := []Challenge{
-		{ID: "running", Timezone: "America/Toronto", StartsAt: items[0].StartsAt, EndsAt: items[0].EndsAt, EliminationFirstWeekMinMeters: 1000, CreatedAt: now.Add(-day), Categories: cats},
+		{ID: "running", Timezone: "America/Toronto", StartsAt: items[0].StartsAt, EndsAt: items[0].EndsAt, ReferenceSport: "ride", EliminationFirstWeekMinMeters: 1000, CreatedAt: now.Add(-day), Categories: cats},
 		{ID: "also running", Timezone: "America/Toronto", StartsAt: items[5].StartsAt, EndsAt: items[5].EndsAt, Categories: cats},
 	}
 	if !reflect.DeepEqual(asked, want) {
