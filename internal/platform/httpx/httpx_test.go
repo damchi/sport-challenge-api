@@ -17,6 +17,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"github.com/damchi/sport-challenge-api/internal/platform/apperr"
+	"github.com/damchi/sport-challenge-api/internal/platform/logging"
 )
 
 func TestMain(m *testing.M) {
@@ -87,11 +88,19 @@ func TestRequestID(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			r, _ := newTestRouter(t)
-			req := httptest.NewRequest(http.MethodGet, "/items/1", nil)
+			var logs bytes.Buffer
+			r.GET("/logged", func(c *gin.Context) {
+				logging.New(&logs, slog.LevelInfo, "api").InfoContext(c.Request.Context(), "from the handler")
+			})
+			req := httptest.NewRequest(http.MethodGet, "/logged", nil)
 			if tt.incoming != "" {
 				req.Header.Set(RequestIDHeader, tt.incoming)
 			}
 			got := serve(r, req).Header().Get(RequestIDHeader)
+			// The context of the request carries it to the lines of the handlers.
+			if want := fmt.Sprintf(`"request_id":%q`, got); !strings.Contains(logs.String(), want) {
+				t.Errorf("line logged with the context of the request: %s, want %s", logs.String(), want)
+			}
 			if tt.reused {
 				if got != tt.incoming {
 					t.Fatalf("request id = %q, want %q", got, tt.incoming)

@@ -29,13 +29,28 @@ Le job utilise la même image que l'API et le worker, avec la commande `migrate`
    `--wait` rend un code de sortie non nul si la migration échoue : **le pipeline s'arrête là et le déploiement n'a pas lieu**. L'échec est visible dans l'exécution du pipeline (et, avec le ticket d'observabilité, dans une alerte).
 2. Seulement si le job a réussi : déployer l'API et le worker.
 
+### Changer un ratio ou une allure plafond du catalogue
+
+L'API garde en mémoire les ratios de distance et les allures plafond de `sports` après leur première lecture. Une migration qui les change ne vaut donc que pour de **nouvelles instances** : le déploiement qui suit la migration les crée. Appliquée seule, il faut déployer une nouvelle révision. Le worker relit le catalogue à chaque exécution.
+
 ### Refigeage des résultats avec le ratio du vélo (`000063`)
 
-`000063_refreeze_ride_factor_results` efface les résultats figés des défis terminés que le ratio du vélo change (README §2.4) ; `finalize-challenges` les refige à son passage suivant. Elle ne se déploie **qu'une fois le code de SC-API-785 en production** : le job de migration passe avant le déploiement, et un passage du worker de l'ancienne version entre les deux refigerait les résultats sans le ratio. Entre la migration et ce passage (une heure au plus), le classement de ces défis est calculé à la lecture, déjà avec le ratio. Sa descente ne fait rien : les résultats effacés ne reviennent pas, mais le worker les refige depuis les activités.
+`000063_refreeze_ride_factor_results` efface les résultats figés des défis terminés que le ratio du vélo change (README §2.4) ; `finalize-challenges` les refige à son passage suivant. Elle ne se déploie **qu'une fois le code de SC-API-785 en production** : le job de migration passe avant le déploiement, et un passage du worker de l'ancienne version entre les deux refigerait les résultats sans le ratio. Entre la migration et ce passage (une heure au plus), le classement de ces défis est calculé à la lecture, déjà avec le ratio. Sa descente ne fait rien : les résultats effacés ne reviennent pas, mais le worker les refige depuis les activités. Avant de la remonter : « Second passage », ci-dessous.
 
 ### Refigeage des résultats avec le plafond de la marche (`000065`)
 
-`000065_refreeze_walk_pace_results` efface les résultats figés des défis terminés que le plafond de la marche change (README §2.4 bis) : une marche d'un participant dans la fenêtre plus lente que 4 km/h, dans un défi sans allure plafond sur son sport de référence qui a un temps cumulé ou un critère de temps des Points. `finalize-challenges` les refige à son passage suivant. Comme `000063`, elle ne se déploie **qu'une fois le code de SC-API-790 en production**, pour la même raison : un passage du worker de l'ancienne version refigerait les résultats sans le plafond. Sa descente ne fait rien.
+`000065_refreeze_walk_pace_results` efface les résultats figés des défis terminés que le plafond de la marche change (README §2.4 bis) : une marche d'un participant dans la fenêtre plus lente que 4 km/h, dans un défi sans allure plafond sur son sport de référence qui a un temps cumulé ou un critère de temps des Points. `finalize-challenges` les refige à son passage suivant. Comme `000063`, elle ne se déploie **qu'une fois le code de SC-API-790 en production**, pour la même raison : un passage du worker de l'ancienne version refigerait les résultats sans le plafond. Sa descente ne fait rien. Avant de la remonter : « Second passage », ci-dessous.
+
+### Second passage de `000063` et `000065`
+
+Un `down` puis un `up` relance celles qu'il a annulées : elles effacent de nouveau les résultats figés des défis concernés, et `finalize-challenges` les refige avec les règles et les données du moment, **sans ligne au journal admin**, alors que le README (§2.4, §2.4 bis) prévoit un seul refigeage. Leur descente ne faisant rien, les annuler n'apporte rien : préférer une correction en avant. Si une descente les a quand même passées, avant tout `migrate up` (donc avant tout déploiement) :
+
+- base à la version 64 (seule `000065` est annulée) : `migrate force 65`, qui la note comme appliquée sans l'exécuter ;
+- base à la version 63 : `migrate up` relance `000064`, nécessaire (elle recrée la colonne de l'allure plafond), puis `000065` ;
+- base à la version 62 : `migrate force 63` évite `000063` ; la suite est celle de la version 63 ;
+- base plus basse : `migrate up` relance les deux.
+
+Ne jamais forcer 65 depuis une version plus basse que 64 : la colonne de `000064` manquerait. Dans les trois derniers cas, demander d'abord l'accord du propriétaire du produit : des résultats de défis terminés peuvent changer.
 
 ### Livraison de `crossfit`
 

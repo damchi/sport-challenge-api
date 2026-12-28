@@ -309,6 +309,25 @@ func TestAdminActivityCorrections(t *testing.T) {
 		return out
 	}
 
+	t.Run("idempotency key: two requests at once record one activity", func(t *testing.T) {
+		key, before := "simultaneous-key", len(journal())
+		errs := make(chan error, 2)
+		for range 2 {
+			go func() {
+				_, err := corrections.Record(t.Context(), adminActor, bob, &key, run(toronto(t, 2026, 5, 12, 15), 3000), "Clé simultanée", false)
+				errs <- err
+			}()
+		}
+		for range 2 {
+			if err := <-errs; err != nil {
+				t.Error(err)
+			}
+		}
+		if all, _ := keyed(bob, key); all != 1 || len(journal()) != before+1 {
+			t.Fatalf("%d activities, %d new journal lines, want one of each", all, len(journal())-before)
+		}
+	})
+
 	t.Run("idempotency key: the same key for two accounts records two activities", func(t *testing.T) {
 		key, before := "shared-key", len(journal())
 		for _, userID := range []string{bob, dan} {
@@ -601,17 +620,18 @@ func TestAdminCorrectsWODResults(t *testing.T) {
 	sameDay, sameDaySeconds := fixture.forTime(challengeID, "2026-06-02"), 270
 	for _, tt := range []struct {
 		name, sql string
+		args      []any
 		draft     activity.Draft
 		want      apperr.Code
 		stored    int
 	}{
-		{"reps for a WOD without a time cap", "SELECT 1", draft(activity.Result{WODID: wodID, Rx: &prescribed, Reps: &reps}), apperr.CodeValidationFailed, 300},
-		{"replaced", "SELECT 1", draft(timed(250)), "", 250},
-		{"two WODs of its day (Q-S)", "SELECT 1", draft(timed(250), activity.Result{WODID: sameDay, Rx: &prescribed, TimeSeconds: &sameDaySeconds}), "", 270},
-		{"its author left after the lock: still counted", `UPDATE participants SET status = 'abandoned', abandoned_at = '2026-06-09 12:00Z' WHERE user_id = '` + fixture.user + `'`, draft(timed(260)), "", 260},
-		{"left out: removed", "SELECT 1", draft(), "", 0},
+		{"reps for a WOD without a time cap", "SELECT 1", nil, draft(activity.Result{WODID: wodID, Rx: &prescribed, Reps: &reps}), apperr.CodeValidationFailed, 300},
+		{"replaced", "SELECT 1", nil, draft(timed(250)), "", 250},
+		{"two WODs of its day (Q-S)", "SELECT 1", nil, draft(timed(250), activity.Result{WODID: sameDay, Rx: &prescribed, TimeSeconds: &sameDaySeconds}), "", 270},
+		{"its author left after the lock: still counted", `UPDATE participants SET status = 'abandoned', abandoned_at = '2026-06-09 12:00Z' WHERE user_id = $1`, []any{fixture.user}, draft(timed(260)), "", 260},
+		{"left out: removed", "SELECT 1", nil, draft(), "", 0},
 	} {
-		if _, err := fixture.pool.Exec(t.Context(), tt.sql); err != nil {
+		if _, err := fixture.pool.Exec(t.Context(), tt.sql, tt.args...); err != nil {
 			t.Fatal(err)
 		}
 		_, err := svc.activityCorrections.Update(t.Context(), adminActor, activityID, tt.draft, "Résultat corrigé : "+tt.name, false)
