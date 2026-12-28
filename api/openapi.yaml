@@ -5494,7 +5494,8 @@ components:
       description: |
         The scaled version of an exercise (README §2.5, Q-AE), done in Scaled:
         only what changes, an absent field staying that of the exercise;
-        empty, it is refused (`validation_failed` on `scaled`). Another
+        empty, it is refused (`validation_failed` on `scaled`); the same as
+        the exercise, it is accepted. Another
         exercise is a `code` or a `name`, as in `WODExercise`, its quantity
         in the unit of the exercise (`validation_failed` on `scaled.code` for
         a code whose catalogue refuses that unit).
