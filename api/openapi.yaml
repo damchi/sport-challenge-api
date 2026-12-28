@@ -4924,13 +4924,17 @@ components:
           description: Pass it as `cursor` for the next page; null on the last page.
     AdminActivity:
       type: object
-      required: [id, sport_code, sport_label, started_at, duration_seconds, distance_meters, elevation_gain_meters, source, speed_mps, pace_seconds_per_km, created_at, contributions, locked, wod_results, admin_change]
+      required: [id, user_id, sport_code, sport_label, started_at, duration_seconds, distance_meters, elevation_gain_meters, source, speed_mps, pace_seconds_per_km, created_at, contributions, locked, wod_results, admin_change]
       additionalProperties: false
       description: An activity as stored, with where it counts now.
       properties:
         id:
           type: string
           format: uuid
+        user_id:
+          type: string
+          format: uuid
+          description: The account the activity belongs to.
         sport_code:
           type: string
         sport_label:

@@ -237,6 +237,9 @@ func TestGetAdminActivity(t *testing.T) {
 	if rec.Code != http.StatusOK || len(items) != 1 || !reflect.DeepEqual(any(got), items[0]) {
 		t.Fatalf("got %d %v, want 200 and the activity of the list %v", rec.Code, got, items)
 	}
+	if got["user_id"] != annID {
+		t.Errorf("user_id = %v, want the author %q", got["user_id"], annID)
+	}
 	if repo.id != inviteID || places.user != annID {
 		t.Errorf("asked activity %q, placed for %q, want %q and its author %q", repo.id, places.user, inviteID, annID)
 	}
@@ -254,17 +257,17 @@ func TestListAdminUserActivities(t *testing.T) {
 	started := listAt.Add(-3 * time.Hour)
 	repo := &fakeRepo{activities: []ActivityRow{
 		{
-			ID: inviteID, SportCode: "run", StartedAt: started, DurationSeconds: 1800, DistanceMeters: ptr(5000), ElevationGainMeters: ptr(40), Source: "manual", CreatedAt: listAt.Add(-time.Hour),
+			ID: inviteID, UserID: annID, SportCode: "run", StartedAt: started, DurationSeconds: 1800, DistanceMeters: ptr(5000), ElevationGainMeters: ptr(40), Source: "manual", CreatedAt: listAt.Add(-time.Hour),
 			AdminChange: &ActivityChange{Action: ActivityCreated, At: listAt.Add(-time.Hour), AdminID: bobID},
 		},
 		{
-			ID: bobID, SportCode: "other", SportLabel: ptr("Escalade"), StartedAt: started.Add(-time.Hour), DurationSeconds: 600, Source: "manual", CreatedAt: listAt,
+			ID: bobID, UserID: annID, SportCode: "other", SportLabel: ptr("Escalade"), StartedAt: started.Add(-time.Hour), DurationSeconds: 600, Source: "manual", CreatedAt: listAt,
 		},
 		{
-			ID: challengeID, SportCode: "run", StartedAt: started.Add(-2 * time.Hour), DurationSeconds: 600, Source: "manual", CreatedAt: listAt,
+			ID: challengeID, UserID: annID, SportCode: "run", StartedAt: started.Add(-2 * time.Hour), DurationSeconds: 600, Source: "manual", CreatedAt: listAt,
 			AdminChange: &ActivityChange{Action: ActivityUpdated, At: listAt, AdminID: bobID},
 		},
-		{ID: annID, SportCode: "run", StartedAt: started.Add(-3 * time.Hour), DurationSeconds: 600, Source: "manual", CreatedAt: listAt},
+		{ID: annID, UserID: annID, SportCode: "run", StartedAt: started.Add(-3 * time.Hour), DurationSeconds: 600, Source: "manual", CreatedAt: listAt},
 	}}
 	timeOnly := []activity.Contribution{
 		{ChallengeID: challengeID, ChallengeTitle: "Défi", DistanceMeters: ptr(5000), DurationSeconds: 1800},
@@ -283,7 +286,7 @@ func TestListAdminUserActivities(t *testing.T) {
 	}
 	sameJSON(t, got, map[string]any{
 		"items": []any{map[string]any{
-			"id": inviteID, "sport_code": "run", "sport_label": nil, "started_at": "2026-11-23T12:30:00Z",
+			"id": inviteID, "user_id": annID, "sport_code": "run", "sport_label": nil, "started_at": "2026-11-23T12:30:00Z",
 			"duration_seconds": 1800.0, "distance_meters": 5000.0, "elevation_gain_meters": 40.0,
 			"source": "manual", "created_at": "2026-11-23T14:30:00Z", "locked": true,
 			// Computed as for Activity: 5 km in 30 min.
@@ -299,14 +302,14 @@ func TestListAdminUserActivities(t *testing.T) {
 			// The admin by its id only.
 			"admin_change": map[string]any{"action": "created", "at": "2026-11-23T14:30:00Z", "admin_id": bobID},
 		}, map[string]any{
-			"id": bobID, "sport_code": "other", "sport_label": "Escalade", "started_at": "2026-11-23T11:30:00Z",
+			"id": bobID, "user_id": annID, "sport_code": "other", "sport_label": "Escalade", "started_at": "2026-11-23T11:30:00Z",
 			"duration_seconds": 600.0, "distance_meters": nil, "elevation_gain_meters": nil,
 			"source": "manual", "created_at": "2026-11-23T15:30:00Z", "locked": false, "contributions": []any{},
 			// No distance, no speed nor pace.
 			"speed_mps": nil, "pace_seconds_per_km": nil, "wod_results": []any{},
 			"admin_change": nil,
 		}, map[string]any{
-			"id": challengeID, "sport_code": "run", "sport_label": nil, "started_at": "2026-11-23T10:30:00Z",
+			"id": challengeID, "user_id": annID, "sport_code": "run", "sport_label": nil, "started_at": "2026-11-23T10:30:00Z",
 			"duration_seconds": 600.0, "distance_meters": nil, "elevation_gain_meters": nil,
 			"source": "manual", "created_at": "2026-11-23T15:30:00Z", "locked": false, "contributions": []any{},
 			"speed_mps": nil, "pace_seconds_per_km": nil, "wod_results": []any{},
