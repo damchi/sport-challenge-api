@@ -519,7 +519,8 @@ func TestScoresRefusal(t *testing.T) {
 }
 
 // A refusal of a WOD names in params.wods every WOD refused, as sent, and
-// only them, with the code of the first refused (SC-API-577).
+// only them, with the code of the first refused (SC-API-577), and in
+// params.reasons the code of each, in the same order (SC-API-851).
 func TestScoresRefusalNamesWODs(t *testing.T) {
 	monday, thursday := participation(t, [3]int{2026, 3, 2}, 3), participation(t, [3]int{2026, 3, 5}, 3)
 	monday.ChallengeID, thursday.ChallengeID = "monday", "thursday"
@@ -535,10 +536,11 @@ func TestScoresRefusalNamesWODs(t *testing.T) {
 		wantParams map[string]string
 	}{
 		{"none refused", saturday, []*ScoreTarget{target("monday", "2026-03-02"), target("thursday", "2026-03-05")}, both, "", nil},
-		{"one challenge of two refuses", saturday, []*ScoreTarget{target("monday", "2026-03-02"), target("thursday", "2026-03-05")}, []Participation{thursday}, apperr.CodeWODPartUnavailable, map[string]string{"wods": "wod-0"}},
-		{"two refused, the code of the first", saturday, []*ScoreTarget{target("monday", "2026-03-09"), target("monday", "2026-03-02"), target("other", "2026-03-02")}, both, apperr.CodeWODOtherWeek, map[string]string{"wods": "wod-0,wod-2"}},
-		{"two refused, the other way round", saturday, []*ScoreTarget{target("other", "2026-03-02"), target("monday", "2026-03-09")}, both, apperr.CodeWODPartUnavailable, map[string]string{"wods": "wod-0,wod-1"}},
-		{"an unknown WOD, as sent", saturday, []*ScoreTarget{target("monday", "2026-03-02"), nil}, both, apperr.CodeWODPartUnavailable, map[string]string{"wods": "wod-1"}},
+		{"one challenge of two refuses", saturday, []*ScoreTarget{target("monday", "2026-03-02"), target("thursday", "2026-03-05")}, []Participation{thursday}, apperr.CodeWODPartUnavailable, map[string]string{"wods": "wod-0", "reasons": "wod_part_unavailable"}},
+		{"two refused, the code of the first", saturday, []*ScoreTarget{target("monday", "2026-03-09"), target("monday", "2026-03-02"), target("other", "2026-03-02")}, both, apperr.CodeWODOtherWeek, map[string]string{"wods": "wod-0,wod-2", "reasons": "wod_other_week,wod_part_unavailable"}},
+		{"two refused, the other way round", saturday, []*ScoreTarget{target("other", "2026-03-02"), target("monday", "2026-03-09")}, both, apperr.CodeWODPartUnavailable, map[string]string{"wods": "wod-0,wod-1", "reasons": "wod_part_unavailable,wod_other_week"}},
+		{"two refused alike, an unknown WOD and one that does not count", saturday, []*ScoreTarget{nil, target("other", "2026-03-02")}, both, apperr.CodeWODPartUnavailable, map[string]string{"wods": "wod-0,wod-1", "reasons": "wod_part_unavailable,wod_part_unavailable"}},
+		{"an unknown WOD, as sent", saturday, []*ScoreTarget{target("monday", "2026-03-02"), nil}, both, apperr.CodeWODPartUnavailable, map[string]string{"wods": "wod-1", "reasons": "wod_part_unavailable"}},
 		{"not CrossFit: no params", Activity{SportCode: "run", StartedAt: saturday.StartedAt}, []*ScoreTarget{target("monday", "2026-03-02")}, both, apperr.CodeScoresNotAllowed, nil},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
