@@ -979,12 +979,17 @@ func toAdminActivity(a UserActivity) (api.AdminActivity, error) {
 	if err != nil {
 		return api.AdminActivity{}, fmt.Errorf("activity id: %w", err)
 	}
+	userID, err := uuid.Parse(a.UserID)
+	if err != nil {
+		return api.AdminActivity{}, fmt.Errorf("user id: %w", err)
+	}
 	results, err := activity.ToWODResults(a.Results)
 	if err != nil {
 		return api.AdminActivity{}, fmt.Errorf("wod results: %w", err)
 	}
 	out := api.AdminActivity{
 		Id:                  id,
+		UserId:              userID,
 		SportCode:           a.SportCode,
 		SportLabel:          a.SportLabel,
 		StartedAt:           a.StartedAt.UTC(),
