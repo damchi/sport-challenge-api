@@ -134,6 +134,7 @@ func TestValidateParts(t *testing.T) {
 		// Loads, heights and scaled versions (SC-API-764, Q-AD, Q-AE).
 		{name: "back squats 135/95 lbs, scaled to 95/65 lbs", format: FormatForTime, parts: one(loaded(coded("back_squat", "reps", men(10)), &Measure{Men: 135, Women: decimal(95), Unit: "lbs"}, &Scaled{Load: &Measure{Men: 95, Women: decimal(65), Unit: "lbs"}}))},
 		{name: "box jumps 30/24 in, scaled to 24/20 in", format: FormatForTime, parts: one(loaded(raised(coded("box_jump", "reps", men(15)), &Measure{Men: 30, Women: decimal(24), Unit: "in"}), nil, &Scaled{Height: &Measure{Men: 24, Women: decimal(20), Unit: "in"}}))},
+		{name: "a scaled version that repeats the exercise", format: FormatForTime, parts: one(loaded(coded("back_squat", "reps", men(10)), &Measure{Men: 135, Unit: "lbs"}, &Scaled{Code: text("back_squat"), Quantity: men(10), Load: &Measure{Men: 135, Unit: "lbs"}}))},
 		{name: "toes-to-bar scaled to hanging knee raises", format: FormatAMRAP, parts: one(loaded(coded("toes_to_bar", "reps", men(10)), nil, &Scaled{Name: text("Hanging knee raises")}))},
 		{name: "another exercise of the catalogue and fewer reps", format: FormatForTime, parts: one(loaded(coded("bar_muscle_up", "reps", men(10)), nil, &Scaled{Code: text("strict_pull_up"), Quantity: men(15)}))},
 		{name: "a weighted pull-up", format: FormatForTime, parts: one(loaded(coded("strict_pull_up", "reps", men(5)), &Measure{Men: 20, Unit: "kg"}, nil))},
