@@ -1,6 +1,0 @@
-# Redocly lint exceptions, one entry per justified case.
-openapi.yaml:
-  # Health probes never answer 4xx.
-  operation-4xx-response:
-    - '#/paths/~1health/get/responses'
-    - '#/paths/~1ready/get/responses'
